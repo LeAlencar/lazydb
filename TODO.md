@@ -31,11 +31,11 @@
 
 ---
 
-## Phase 2 — Connection Manager (huh form)
+## Phase 2 — Connection Manager (huh form) ✅
 
 > Goal: interactive form to add/select a PostgreSQL connection on first launch.
 
-- [ ] Build `connmanager.Model` using `huh.Form` with fields:
+- [x] Build `connmanager.Model` using `huh.Form` with fields:
   - Name (string input)
   - Host (string input, default `localhost`)
   - Port (int input, default `5432`)
@@ -43,9 +43,10 @@
   - Username (string input)
   - Password (string input, echo mode off)
   - SSL mode (select: disable / require / verify-full)
-- [ ] On submit: save to config, emit `ConnectionSelectedMsg`
-- [ ] On cancel: quit or return to existing connection list
-- [ ] Show existing connections in a `bubbles/list` before "Add new"
+- [x] On submit: save to config, emit `ConnectionSavedMsg`
+- [x] On cancel: quit or return to existing connection list
+- [x] Show existing connections in a `bubbles/list` before "Add new"
+- [x] Write unit tests (13 tests, all passing)
 
 **Learning focus:** `huh` forms embedded in Bubble Tea, message passing
 
