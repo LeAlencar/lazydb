@@ -99,11 +99,11 @@
 - [x] Tab switching with `1`/`2`/`3` keys
 - [x] Focus indicator: purple border when main panel is active
 - [x] Async loading with status bar feedback ("loading...", row count)
-- [ ] Pagination: `n/p` for next/prev page
-- [ ] Row count display: "Showing 1–200 of N rows"
-- [ ] `bubbles/spinner` while query is running
-- [ ] `y` to copy selected cell to clipboard (`golang.design/x/clipboard`)
-- [ ] `r` to refresh data
+- [x] Pagination: `n/p` for next/prev page
+- [x] Row count display: "Showing 1–200 of N rows"
+- [x] `bubbles/spinner` while query is running
+- [x] `y` to copy selected cell to clipboard (`atotto/clipboard`)
+- [x] `r` to refresh data
 
 **Learning focus:** `bubbles/table`, Bubble Tea commands for async DB calls
 

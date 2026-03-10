@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/atotto/clipboard"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/table"
 	"charm.land/lipgloss/v2"
 	"github.com/lealencar/lazydb/internal/db"
@@ -14,6 +16,8 @@ const (
 	TabData      = 0
 	TabStructure = 1
 	TabIndexes   = 2
+
+	PageSize = 200
 )
 
 // TableDataMsg carries the query result for the Data tab.
@@ -36,6 +40,29 @@ type TableErrMsg struct {
 	Err error
 }
 
+// RequestPageMsg is emitted when the user wants to navigate to a different page.
+type RequestPageMsg struct {
+	Schema string
+	Table  string
+	Page   int
+}
+
+// RefreshMsg is emitted when the user presses 'r' to refresh.
+type RefreshMsg struct {
+	Schema string
+	Table  string
+}
+
+// CopiedMsg is emitted after a cell is copied to clipboard.
+type CopiedMsg struct {
+	Value string
+}
+
+// CopyErrMsg is emitted when clipboard copy fails.
+type CopyErrMsg struct {
+	Err error
+}
+
 // Model is the main panel component for displaying table data, structure, and indexes.
 type Model struct {
 	dataTable      table.Model
@@ -49,14 +76,27 @@ type Model struct {
 	height         int
 	loading        bool
 	err            string
+
+	// Pagination
+	currentPage int
+	totalRows   int
+
+	// Spinner
+	spinner spinner.Model
+
+	// Copy feedback
+	copyMsg string
 }
 
 // New creates a new tableview model.
 func New() Model {
+	s := spinner.New(spinner.WithSpinner(spinner.Dot))
+	s.Style = lipgloss.NewStyle().Foreground(lipgloss.Color("#7C3AED"))
 	return Model{
 		dataTable:      newEmptyTable(),
 		structureTable: newEmptyTable(),
 		indexesTable:   newEmptyTable(),
+		spinner:        s,
 	}
 }
 
@@ -72,7 +112,7 @@ func newEmptyTable() table.Model {
 func (m *Model) SetSize(w, h int) {
 	m.width = w
 	m.height = h
-	tableH := h - 3 // tabs + border
+	tableH := h - 4 // tabs + border + pagination row
 	m.dataTable.SetWidth(w)
 	m.dataTable.SetHeight(tableH)
 	m.structureTable.SetWidth(w)
@@ -92,6 +132,7 @@ func (m *Model) SetLoading(schema, tableName string) {
 	m.tableName = tableName
 	m.loading = true
 	m.err = ""
+	m.copyMsg = ""
 }
 
 // SetData populates the Data tab.
@@ -125,7 +166,7 @@ func (m *Model) SetData(result *db.QueryResult) {
 		table.WithRows(rows),
 		table.WithFocused(m.activeTab == TabData),
 		table.WithWidth(m.width),
-		table.WithHeight(m.height-3),
+		table.WithHeight(m.height-4),
 	)
 }
 
@@ -157,7 +198,7 @@ func (m *Model) SetStructure(columns []db.ColumnInfo) {
 		table.WithRows(rows),
 		table.WithFocused(m.activeTab == TabStructure),
 		table.WithWidth(m.width),
-		table.WithHeight(m.height-3),
+		table.WithHeight(m.height-4),
 	)
 }
 
@@ -183,8 +224,18 @@ func (m *Model) SetIndexes(indexes []db.IndexInfo) {
 		table.WithRows(rows),
 		table.WithFocused(m.activeTab == TabIndexes),
 		table.WithWidth(m.width),
-		table.WithHeight(m.height-3),
+		table.WithHeight(m.height-4),
 	)
+}
+
+// SetTotalRows sets the total row count for pagination display.
+func (m *Model) SetTotalRows(total int) {
+	m.totalRows = total
+}
+
+// SetPage sets the current page number (0-indexed).
+func (m *Model) SetPage(page int) {
+	m.currentPage = page
 }
 
 // SetError displays an error message.
@@ -193,13 +244,49 @@ func (m *Model) SetError(err string) {
 	m.err = err
 }
 
+// Schema returns the current schema name.
+func (m Model) Schema() string {
+	return m.schema
+}
+
+// TableName returns the current table name.
+func (m Model) TableName() string {
+	return m.tableName
+}
+
+// CurrentPage returns the current page number.
+func (m Model) CurrentPage() int {
+	return m.currentPage
+}
+
+// TotalPages returns the total number of pages.
+func (m Model) TotalPages() int {
+	if m.totalRows <= 0 {
+		return 1
+	}
+	pages := m.totalRows / PageSize
+	if m.totalRows%PageSize != 0 {
+		pages++
+	}
+	return pages
+}
+
 // Init implements tea.Model.
 func (m Model) Init() tea.Cmd {
-	return nil
+	return m.spinner.Tick
 }
 
 // Update implements tea.Model.
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
+	// Always update spinner
+	if m.loading {
+		var cmd tea.Cmd
+		m.spinner, cmd = m.spinner.Update(msg)
+		if cmd != nil {
+			return m, cmd
+		}
+	}
+
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		switch msg.String() {
@@ -221,7 +308,63 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			m.structureTable.Blur()
 			m.indexesTable.Focus()
 			return m, nil
+		case "n":
+			if m.schema != "" && m.tableName != "" && m.currentPage < m.TotalPages()-1 {
+				return m, func() tea.Msg {
+					return RequestPageMsg{
+						Schema: m.schema,
+						Table:  m.tableName,
+						Page:   m.currentPage + 1,
+					}
+				}
+			}
+			return m, nil
+		case "p":
+			if m.schema != "" && m.tableName != "" && m.currentPage > 0 {
+				return m, func() tea.Msg {
+					return RequestPageMsg{
+						Schema: m.schema,
+						Table:  m.tableName,
+						Page:   m.currentPage - 1,
+					}
+				}
+			}
+			return m, nil
+		case "r":
+			if m.schema != "" && m.tableName != "" {
+				return m, func() tea.Msg {
+					return RefreshMsg{
+						Schema: m.schema,
+						Table:  m.tableName,
+					}
+				}
+			}
+			return m, nil
+		case "y":
+			if m.activeTab == TabData {
+				row := m.dataTable.SelectedRow()
+				cursor := m.dataTable.Cursor()
+				if row != nil && cursor >= 0 && cursor < len(row) {
+					val := row[cursor]
+					return m, func() tea.Msg {
+						err := clipboard.WriteAll(val)
+						if err != nil {
+							return CopyErrMsg{Err: err}
+						}
+						return CopiedMsg{Value: val}
+					}
+				}
+			}
+			return m, nil
 		}
+
+	case CopiedMsg:
+		m.copyMsg = "Copied!"
+		return m, nil
+
+	case CopyErrMsg:
+		m.copyMsg = "Copy failed"
+		return m, nil
 	}
 
 	var cmd tea.Cmd
@@ -266,9 +409,16 @@ func (m Model) View() string {
 		header.WriteString(titleStyle.Render(m.schema + "." + m.tableName))
 	}
 
+	if m.copyMsg != "" {
+		copyStyle := lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#10B981")).
+			MarginLeft(2)
+		header.WriteString(copyStyle.Render(m.copyMsg))
+	}
+
 	var body string
 	if m.loading {
-		body = lipgloss.NewStyle().Foreground(lipgloss.Color("#6B7280")).Render("Loading...")
+		body = m.spinner.View() + " Loading..."
 	} else if m.err != "" {
 		body = lipgloss.NewStyle().Foreground(lipgloss.Color("#EF4444")).Render("Error: " + m.err)
 	} else {
@@ -279,6 +429,21 @@ func (m Model) View() string {
 			body = m.structureTable.View()
 		case TabIndexes:
 			body = m.indexesTable.View()
+		}
+	}
+
+	// Pagination footer for Data tab
+	var footer string
+	if m.activeTab == TabData && m.schema != "" && !m.loading {
+		start := m.currentPage*PageSize + 1
+		end := start + PageSize - 1
+		if m.totalRows > 0 && end > m.totalRows {
+			end = m.totalRows
+		}
+		if m.totalRows > 0 {
+			footer = lipgloss.NewStyle().Foreground(lipgloss.Color("#6B7280")).Render(
+				fmt.Sprintf("Showing %d–%d of %d rows  (n/p: next/prev page)", start, end, m.totalRows),
+			)
 		}
 	}
 
@@ -295,5 +460,10 @@ func (m Model) View() string {
 		containerStyle = containerStyle.Width(m.width - 2)
 	}
 
-	return containerStyle.Render(header.String() + "\n" + body)
+	content := header.String() + "\n" + body
+	if footer != "" {
+		content += "\n" + footer
+	}
+
+	return containerStyle.Render(content)
 }

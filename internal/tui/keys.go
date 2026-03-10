@@ -18,6 +18,9 @@ type KeyMap struct {
 	Connect     key.Binding
 	QueryEditor key.Binding
 	Refresh     key.Binding
+	NextPage    key.Binding
+	PrevPage    key.Binding
+	Copy        key.Binding
 	Help        key.Binding
 	Quit        key.Binding
 }
@@ -61,6 +64,18 @@ func DefaultKeyMap() KeyMap {
 			key.WithKeys("r"),
 			key.WithHelp("r", "refresh"),
 		),
+		NextPage: key.NewBinding(
+			key.WithKeys("n"),
+			key.WithHelp("n", "next page"),
+		),
+		PrevPage: key.NewBinding(
+			key.WithKeys("p"),
+			key.WithHelp("p", "prev page"),
+		),
+		Copy: key.NewBinding(
+			key.WithKeys("y"),
+			key.WithHelp("y", "copy cell"),
+		),
 		Help: key.NewBinding(
 			key.WithKeys("?"),
 			key.WithHelp("?", "help"),
@@ -74,7 +89,7 @@ func DefaultKeyMap() KeyMap {
 
 // ShortHelp returns bindings shown in the short help bar.
 func (k KeyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Help, k.Connect, k.Tab, k.QueryEditor, k.Quit}
+	return []key.Binding{k.Help, k.Connect, k.Tab, k.QueryEditor, k.Refresh, k.Copy, k.Quit}
 }
 
 // FullHelp returns all bindings for the full help overlay.
@@ -82,7 +97,8 @@ func (k KeyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{k.Up, k.Down, k.Left, k.Right},
 		{k.Tab, k.ShiftTab},
-		{k.Connect, k.QueryEditor, k.Refresh},
+		{k.Connect, k.QueryEditor, k.Refresh, k.Copy},
+		{k.NextPage, k.PrevPage},
 		{k.Help, k.Quit},
 	}
 }
