@@ -43,6 +43,12 @@ type Model struct {
 // New creates the root application model.
 func New(cfg *config.Config) Model {
 	keys := DefaultKeyMap()
+	cm := connmanager.New(cfg)
+	// Show connection manager on startup if no connections exist
+	if len(cfg.Connections) == 0 {
+		cm.SetActive(true)
+	}
+
 	return Model{
 		cfg:         cfg,
 		keys:        keys,
@@ -51,13 +57,16 @@ func New(cfg *config.Config) Model {
 		sidebar:     sidebar.New(),
 		tableview:   tableview.New(),
 		queryeditor: queryeditor.New(),
-		connmanager: connmanager.New(cfg),
+		connmanager: cm,
 		statusbar:   statusbar.New(cfg),
 	}
 }
 
 // Init runs startup commands.
 func (m Model) Init() tea.Cmd {
+	if m.connmanager.Active() {
+		return m.connmanager.Init()
+	}
 	return nil
 }
 
@@ -67,12 +76,41 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+		m.connmanager.SetSize(msg.Width, msg.Height)
 		return m, nil
 
+	case connmanager.ConnectionSavedMsg:
+		m.statusbar.SetStatus("connected: " + msg.Conn.Name)
+		return m, nil
+
+	case connmanager.ConnectionSelectedMsg:
+		m.statusbar.SetStatus("connected: " + msg.Conn.Name)
+		return m, nil
+
+	case connmanager.CancelledMsg:
+		return m, nil
+	}
+
+	// If connection manager is active, delegate all input to it
+	if m.connmanager.Active() {
+		var cmd tea.Cmd
+		m.connmanager, cmd = m.connmanager.Update(msg)
+		return m, cmd
+	}
+
+	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		switch {
-		case msg.String() == "ctrl+c", msg.String() == "q":
+		case msg.String() == "ctrl+c":
 			return m, tea.Quit
+
+		case msg.String() == "q":
+			return m, tea.Quit
+
+		case msg.String() == "c":
+			m.connmanager.SetActive(true)
+			m.connmanager.SetSize(m.width, m.height)
+			return m, m.connmanager.Init()
 
 		case msg.String() == "tab":
 			m.activePanel = (m.activePanel + 1) % 2
@@ -115,6 +153,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m Model) View() tea.View {
 	if m.width == 0 {
 		return tea.NewView("Loading…")
+	}
+
+	// Show connection manager overlay when active
+	if m.connmanager.Active() {
+		return tea.NewView(m.connmanager.View())
 	}
 
 	sidebarView := m.sidebar.View()
