@@ -1,0 +1,18 @@
+# Binary
+lazydb
+/bin/
+
+# Go
+*.exe
+*.test
+*.out
+vendor/
+
+# Config (keep the schema, not personal data)
+# ~/.config/lazydb/ is outside the project
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
