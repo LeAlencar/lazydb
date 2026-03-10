@@ -14,6 +14,7 @@
 - [x] Add all dependencies to `go.mod` via `go mod tidy`
 - [x] Set up `.gitignore`
 - [x] Verify `go build ./...` and `go vet ./...` pass
+- [x] Add `cmd/lazydb/main.go` entry point
 
 ---
 
@@ -43,7 +44,8 @@
   - Username (string input)
   - Password (string input, echo mode off)
   - SSL mode (select: disable / require / verify-full)
-- [x] On submit: save to config, emit `ConnectionSavedMsg`
+- [x] On submit: save to config, emit `ConnectionSavedMsg`, then actually connect to DB
+- [x] Fix form data binding (heap-allocated `formData` struct to survive value receiver copies)
 - [x] On cancel: quit or return to existing connection list
 - [x] Show existing connections in a `bubbles/list` before "Add new"
 - [x] Write unit tests (13 tests, all passing)
@@ -52,51 +54,54 @@
 
 ---
 
-## Phase 3 — DB Layer
+## Phase 3 — DB Layer ✅
 
 > Goal: connect to PostgreSQL and introspect the schema.
 
-- [ ] `db.Connect(dsn string) (*pgxpool.Pool, error)` with ping check
+- [x] `db.Connect(dsn string) (*pgxpool.Pool, error)` with ping check
 - [ ] `db.ListDatabases(ctx, pool) ([]string, error)`
-- [ ] `db.ListSchemas(ctx, pool, database) ([]string, error)`
-- [ ] `db.ListTables(ctx, pool, schema) ([]TableInfo, error)`
-- [ ] `db.ListViews(ctx, pool, schema) ([]string, error)`
-- [ ] `db.DescribeTable(ctx, pool, schema, table) ([]ColumnInfo, error)` — name, type, nullable, default, pk
-- [ ] `db.ListIndexes(ctx, pool, schema, table) ([]IndexInfo, error)`
-- [ ] `db.ExecuteQuery(ctx, pool, sql) (*QueryResult, error)` — columns + rows
+- [x] `db.ListSchemas(ctx, pool) ([]string, error)`
+- [x] `db.ListTables(ctx, pool, schema) ([]TableInfo, error)` (includes views via `table_type`)
+- [x] `db.DescribeTable(ctx, pool, schema, table) ([]ColumnInfo, error)` — name, type, nullable, default, pk
+- [x] `db.ListIndexes(ctx, pool, schema, table) ([]IndexInfo, error)`
+- [x] `db.ExecuteQuery(ctx, pool, sql) (*QueryResult, error)` — columns + rows
 - [ ] Write unit tests with a test database (use `pgx` + `testcontainers-go` or mock)
 
 **Learning focus:** `pgx/v5`, context propagation, `information_schema` queries
 
 ---
 
-## Phase 4 — Sidebar Component
+## Phase 4 — Sidebar Component ✅
 
 > Goal: keyboard-navigable tree showing databases → schemas → tables/views.
 
-- [ ] `sidebar.Model` with tree state (expanded nodes, cursor)
-- [ ] Use `bubbles/list` for each level or custom tree renderer with `lipgloss`
-- [ ] Keyboard navigation: `j/k` move, `enter/→` expand, `←/esc` collapse
+- [x] `sidebar.Model` with schema/table tree using `bubbles/list`
+- [x] Custom `list.Item` types for schemas and tables (with `[T]`/`[V]` icons)
+- [x] Keyboard navigation: `j/k` move, `enter` selects table
 - [ ] Filter with `/` (bubbles/list built-in filtering)
-- [ ] Emit `TableSelectedMsg{Schema, Table}` when user selects a table
+- [x] Emit `TableSelectedMsg{Schema, Table}` when user selects a table
+- [x] Focus indicator: purple border when sidebar is active
 - [ ] Loading spinner (`bubbles/spinner`) while fetching schema
 
 **Learning focus:** Bubble Tea component composition, custom `list.Item`
 
 ---
 
-## Phase 5 — Table Data Viewer
+## Phase 5 — Table Data Viewer ✅
 
 > Goal: display table rows in a scrollable, navigable grid.
 
-- [ ] `tableview.Model` with 3 tabs: **Data**, **Structure**, **Indexes**
-- [ ] **Data tab**: use `bubbles/table` with dynamic columns from query result
-- [ ] Fetch first 100 rows on load (`LIMIT 100 OFFSET 0`)
+- [x] `tableview.Model` with 3 tabs: **Data**, **Structure**, **Indexes**
+- [x] **Data tab**: use `bubbles/table` with dynamic columns from query result
+- [x] Fetch first 200 rows on load (`LIMIT 200`)
+- [x] **Structure tab**: columns list with `bubbles/table` (name, type, nullable, default, PK)
+- [x] **Indexes tab**: indexes list with `bubbles/table` (name, columns, unique)
+- [x] Tab switching with `1`/`2`/`3` keys
+- [x] Focus indicator: purple border when main panel is active
+- [x] Async loading with status bar feedback ("loading...", row count)
 - [ ] Pagination: `n/p` for next/prev page
-- [ ] Row count display: "Showing 1–100 of 1,432 rows"
+- [ ] Row count display: "Showing 1–200 of N rows"
 - [ ] `bubbles/spinner` while query is running
-- [ ] **Structure tab**: columns list with `bubbles/table` (name, type, nullable, default, PK)
-- [ ] **Indexes tab**: indexes list
 - [ ] `y` to copy selected cell to clipboard (`golang.design/x/clipboard`)
 - [ ] `r` to refresh data
 

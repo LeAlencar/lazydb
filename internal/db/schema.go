@@ -117,3 +117,35 @@ func DescribeTable(ctx context.Context, pool *pgxpool.Pool, schema, table string
 	}
 	return cols, rows.Err()
 }
+
+// ListIndexes returns index metadata for the given table.
+func ListIndexes(ctx context.Context, pool *pgxpool.Pool, schema, table string) ([]IndexInfo, error) {
+	rows, err := pool.Query(ctx, `
+		SELECT
+			i.relname AS index_name,
+			ix.indisunique AS is_unique,
+			array_agg(a.attname ORDER BY array_position(ix.indkey, a.attnum)) AS columns
+		FROM pg_index ix
+		JOIN pg_class t ON t.oid = ix.indrelid
+		JOIN pg_class i ON i.oid = ix.indexrelid
+		JOIN pg_namespace n ON n.oid = t.relnamespace
+		JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
+		WHERE n.nspname = $1 AND t.relname = $2
+		GROUP BY i.relname, ix.indisunique
+		ORDER BY i.relname
+	`, schema, table)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var indexes []IndexInfo
+	for rows.Next() {
+		var idx IndexInfo
+		if err := rows.Scan(&idx.Name, &idx.IsUnique, &idx.Columns); err != nil {
+			return nil, err
+		}
+		indexes = append(indexes, idx)
+	}
+	return indexes, rows.Err()
+}

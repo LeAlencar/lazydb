@@ -42,18 +42,24 @@ func (i connItem) Title() string       { return i.conn.Name }
 func (i connItem) Description() string { return fmt.Sprintf("%s@%s:%d/%s", i.conn.Username, i.conn.Host, i.conn.Port, i.conn.Database) }
 func (i connItem) FilterValue() string { return i.conn.Name }
 
+// formData holds heap-allocated values that huh form fields bind to.
+// This survives Bubble Tea's value-receiver copies of Model.
+type formData struct {
+	conn    config.Connection
+	portStr string
+}
+
 // Model is the connection manager component.
 type Model struct {
-	cfg      *config.Config
-	list     list.Model
-	form     *huh.Form
-	conn     config.Connection
-	portStr  string
-	view     view
-	active   bool
-	width    int
-	height   int
-	err      string
+	cfg    *config.Config
+	list   list.Model
+	form   *huh.Form
+	data   *formData
+	view   view
+	active bool
+	width  int
+	height int
+	err    string
 }
 
 // New creates a new connection manager model.
@@ -88,44 +94,46 @@ func (m *Model) buildList() list.Model {
 }
 
 func (m *Model) buildForm() {
-	m.conn = config.Connection{
-		Host:    "localhost",
-		Port:    5432,
-		SSLMode: "disable",
+	m.data = &formData{
+		conn: config.Connection{
+			Host:    "localhost",
+			Port:    5432,
+			SSLMode: "disable",
+		},
+		portStr: "5432",
 	}
-	m.portStr = "5432"
 	m.err = ""
 
 	m.form = huh.NewForm(
 		huh.NewGroup(
 			huh.NewInput().
 				Title("Connection Name").
-				Value(&m.conn.Name).
+				Value(&m.data.conn.Name).
 				Placeholder("my-local-db"),
 
 			huh.NewInput().
 				Title("Host").
-				Value(&m.conn.Host).
+				Value(&m.data.conn.Host).
 				Placeholder("localhost"),
 
 			huh.NewInput().
 				Title("Port").
-				Value(&m.portStr).
+				Value(&m.data.portStr).
 				Placeholder("5432"),
 
 			huh.NewInput().
 				Title("Database").
-				Value(&m.conn.Database).
+				Value(&m.data.conn.Database).
 				Placeholder("postgres"),
 
 			huh.NewInput().
 				Title("Username").
-				Value(&m.conn.Username).
+				Value(&m.data.conn.Username).
 				Placeholder("postgres"),
 
 			huh.NewInput().
 				Title("Password").
-				Value(&m.conn.Password).
+				Value(&m.data.conn.Password).
 				EchoMode(huh.EchoModePassword),
 
 			huh.NewSelect[string]().
@@ -135,7 +143,7 @@ func (m *Model) buildForm() {
 					huh.NewOption("Require", "require"),
 					huh.NewOption("Verify Full", "verify-full"),
 				).
-				Value(&m.conn.SSLMode),
+				Value(&m.data.conn.SSLMode),
 		),
 	)
 }
@@ -239,27 +247,27 @@ func (m Model) updateForm(msg tea.Msg) (Model, tea.Cmd) {
 	}
 
 	if m.form.State == huh.StateCompleted {
-		port, err := strconv.Atoi(m.portStr)
+		port, err := strconv.Atoi(m.data.portStr)
 		if err != nil {
 			m.err = "invalid port number"
 			m.view = viewForm
 			m.buildForm()
 			return m, m.form.Init()
 		}
-		m.conn.Port = port
+		m.data.conn.Port = port
 
-		if err := m.conn.Validate(); err != nil {
+		if err := m.data.conn.Validate(); err != nil {
 			m.err = err.Error()
 			m.view = viewForm
 			m.buildForm()
 			return m, m.form.Init()
 		}
 
-		m.cfg.AddConnection(m.conn)
+		conn := m.data.conn
+		m.cfg.AddConnection(conn)
 		_ = config.Save(m.cfg)
 		m.active = false
 
-		conn := m.conn
 		return m, func() tea.Msg {
 			return ConnectionSavedMsg{Conn: conn}
 		}
