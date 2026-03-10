@@ -41,6 +41,11 @@ type tableDataLoadedMsg struct {
 	indexes   []db.IndexInfo
 	schema    string
 	tableName string
+	page      int
+}
+
+type totalRowsMsg struct {
+	total int
 }
 
 type tableDataErrMsg struct {
@@ -156,15 +161,15 @@ func loadSchemasCmd(pool *pgxpool.Pool) tea.Cmd {
 	}
 }
 
-// loadTableCmd fetches data, structure, and indexes for a table.
-func loadTableCmd(pool *pgxpool.Pool, schema, tableName string) tea.Cmd {
+// loadTableCmd fetches data, structure, and indexes for a table at a given page.
+func loadTableCmd(pool *pgxpool.Pool, schema, tableName string, page int) tea.Cmd {
 	return func() tea.Msg {
 		ctx := context.Background()
 
-		// Fetch first 200 rows
+		offset := page * tableview.PageSize
 		query := fmt.Sprintf(
-			`SELECT * FROM "%s"."%s" LIMIT 200`,
-			schema, tableName,
+			`SELECT * FROM "%s"."%s" LIMIT %d OFFSET %d`,
+			schema, tableName, tableview.PageSize, offset,
 		)
 		result, err := db.ExecuteQuery(ctx, pool, query)
 		if err != nil {
@@ -187,7 +192,20 @@ func loadTableCmd(pool *pgxpool.Pool, schema, tableName string) tea.Cmd {
 			indexes:   indexes,
 			schema:    schema,
 			tableName: tableName,
+			page:      page,
 		}
+	}
+}
+
+// countRowsCmd returns the total row count for a table.
+func countRowsCmd(pool *pgxpool.Pool, schema, tableName string) tea.Cmd {
+	return func() tea.Msg {
+		ctx := context.Background()
+		count, err := db.CountRows(ctx, pool, schema, tableName)
+		if err != nil {
+			return tableDataErrMsg{err: err}
+		}
+		return totalRowsMsg{total: count}
 	}
 }
 
@@ -242,13 +260,53 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.tableview.SetLoading(msg.Schema, msg.Table)
 		m.statusbar.SetStatus(fmt.Sprintf("loading %s.%s...", msg.Schema, msg.Table))
-		return m, loadTableCmd(m.pool, msg.Schema, msg.Table)
+		return m, tea.Batch(
+			loadTableCmd(m.pool, msg.Schema, msg.Table, 0),
+			countRowsCmd(m.pool, msg.Schema, msg.Table),
+			m.tableview.Init(),
+		)
+
+	case tableview.RequestPageMsg:
+		if m.pool == nil {
+			return m, nil
+		}
+		m.tableview.SetLoading(msg.Schema, msg.Table)
+		m.statusbar.SetStatus(fmt.Sprintf("loading page %d...", msg.Page+1))
+		return m, tea.Batch(
+			loadTableCmd(m.pool, msg.Schema, msg.Table, msg.Page),
+			m.tableview.Init(),
+		)
+
+	case tableview.RefreshMsg:
+		if m.pool == nil {
+			return m, nil
+		}
+		m.tableview.SetLoading(msg.Schema, msg.Table)
+		m.statusbar.SetStatus(fmt.Sprintf("refreshing %s.%s...", msg.Schema, msg.Table))
+		return m, tea.Batch(
+			loadTableCmd(m.pool, msg.Schema, msg.Table, m.tableview.CurrentPage()),
+			countRowsCmd(m.pool, msg.Schema, msg.Table),
+			m.tableview.Init(),
+		)
+
+	case tableview.CopiedMsg:
+		m.statusbar.SetStatus("copied to clipboard")
+		return m, nil
+
+	case tableview.CopyErrMsg:
+		m.statusbar.SetStatus("copy failed: " + msg.Err.Error())
+		return m, nil
 
 	case tableDataLoadedMsg:
 		m.tableview.SetData(msg.result)
 		m.tableview.SetStructure(msg.columns)
 		m.tableview.SetIndexes(msg.indexes)
+		m.tableview.SetPage(msg.page)
 		m.statusbar.SetStatus(fmt.Sprintf("%s.%s  (%d rows)", msg.schema, msg.tableName, len(msg.result.Rows)))
+		return m, nil
+
+	case totalRowsMsg:
+		m.tableview.SetTotalRows(msg.total)
 		return m, nil
 
 	case tableDataErrMsg:
