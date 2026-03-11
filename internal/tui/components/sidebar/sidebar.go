@@ -7,6 +7,7 @@ import (
 	"charm.land/bubbles/v2/list"
 	"charm.land/lipgloss/v2"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/tui/theme"
 )
 
 // schemaItem implements list.Item for schema entries.
@@ -123,9 +124,10 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 // View implements tea.Model.
 func (m Model) View() string {
-	borderColor := lipgloss.Color("#374151")
+	t := theme.Active
+	borderColor := t.Border
 	if m.focused {
-		borderColor = lipgloss.Color("#7C3AED")
+		borderColor = t.Primary
 	}
 	style := lipgloss.NewStyle().
 		BorderStyle(lipgloss.RoundedBorder()).

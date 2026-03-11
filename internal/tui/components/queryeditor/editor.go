@@ -10,6 +10,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	"charm.land/lipgloss/v2"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/tui/theme"
 )
 
 // ExecuteQueryMsg is emitted when the user presses ctrl+enter to run a query.
@@ -234,23 +235,24 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 // View implements tea.Model.
 func (m Model) View() string {
-	borderColor := lipgloss.Color("#374151")
+	t := theme.Active
+	borderColor := t.Border
 	if m.focused {
-		borderColor = lipgloss.Color("#7C3AED")
+		borderColor = t.Primary
 	}
 
 	titleStyle := lipgloss.NewStyle().
 		Bold(true).
-		Foreground(lipgloss.Color("#7C3AED"))
+		Foreground(t.Primary)
 
 	mutedStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#6B7280"))
+		Foreground(t.Muted)
 
 	errorStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#EF4444"))
+		Foreground(t.Error)
 
 	successStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#10B981"))
+		Foreground(t.Success)
 
 	// Header with hints
 	header := titleStyle.Render("Query Editor") +
@@ -331,13 +333,15 @@ func formatResultTable(result *db.QueryResult, maxWidth int) string {
 		}
 	}
 
+	t := theme.Active
+
 	keywordStyle := lipgloss.NewStyle().
 		Bold(true).
-		Foreground(lipgloss.Color("#7C3AED"))
+		Foreground(t.Primary)
 
 	headerStyle := lipgloss.NewStyle().
 		Bold(true).
-		Foreground(lipgloss.Color("#06B6D4"))
+		Foreground(t.Secondary)
 
 	_ = keywordStyle // reserved for future syntax highlighting
 
