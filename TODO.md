@@ -109,16 +109,16 @@
 
 ---
 
-## Phase 6 — Query Editor
+## Phase 6 — Query Editor ✅
 
 > Goal: write and run arbitrary SQL, see results inline.
 
-- [ ] `queryeditor.Model` with `bubbles/textarea` for input
-- [ ] Collapsible panel (toggle with `:`)
-- [ ] `ctrl+enter` to execute query
-- [ ] Results shown in `bubbles/viewport` below editor
-- [ ] Error messages styled in red with `lipgloss`
-- [ ] Query history: `ctrl+p/n` to cycle through previous queries
+- [x] `queryeditor.Model` with `bubbles/textarea` for input
+- [x] Collapsible panel (toggle with `:`)
+- [x] `ctrl+enter` to execute query
+- [x] Results shown in `bubbles/viewport` below editor
+- [x] Error messages styled in red with `lipgloss`
+- [x] Query history: `ctrl+p/n` to cycle through previous queries
 - [ ] Syntax highlighting (basic: keywords in bold via lipgloss)
 
 **Learning focus:** `bubbles/textarea`, `bubbles/viewport`, command execution

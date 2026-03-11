@@ -119,10 +119,32 @@ func (m Model) Init() tea.Cmd {
 	return nil
 }
 
-// updateFocus syncs the focused state of sidebar and tableview with the active panel.
+// updateFocus syncs the focused state of sidebar, tableview, and queryeditor with the active panel.
 func (m *Model) updateFocus() {
 	m.sidebar.SetFocused(m.activePanel == panelSidebar)
 	m.tableview.SetFocused(m.activePanel == panelMain)
+	m.queryeditor.SetFocused(m.activePanel == panelQuery)
+}
+
+// recalcLayout recalculates component sizes based on current state.
+func (m *Model) recalcLayout() {
+	if m.width == 0 {
+		return
+	}
+	sidebarWidth := m.width / 4
+	mainWidth := m.width - sidebarWidth - 1
+	queryH := 0
+	if m.showQuery {
+		queryH = m.height / 3
+		if queryH < 10 {
+			queryH = 10
+		}
+	}
+	m.sidebar.SetSize(sidebarWidth, m.height-4-queryH)
+	m.tableview.SetSize(mainWidth, m.height-4-queryH)
+	if m.showQuery {
+		m.queryeditor.SetSize(m.width, queryH)
+	}
 }
 
 // connectCmd returns a command that connects to the database asynchronously.
@@ -209,6 +231,18 @@ func countRowsCmd(pool *pgxpool.Pool, schema, tableName string) tea.Cmd {
 	}
 }
 
+// executeUserQueryCmd runs an arbitrary SQL query asynchronously.
+func executeUserQueryCmd(pool *pgxpool.Pool, query string) tea.Cmd {
+	return func() tea.Msg {
+		ctx := context.Background()
+		result, err := db.ExecuteQuery(ctx, pool, query)
+		if err != nil {
+			return queryeditor.QueryErrMsg{Err: err, Query: query}
+		}
+		return queryeditor.QueryResultMsg{Result: result, Query: query}
+	}
+}
+
 // Update handles incoming messages and updates state.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -218,8 +252,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.connmanager.SetSize(msg.Width, msg.Height)
 		sidebarWidth := msg.Width / 4
 		mainWidth := msg.Width - sidebarWidth - 1
-		m.sidebar.SetSize(sidebarWidth, msg.Height-4)
-		m.tableview.SetSize(mainWidth, msg.Height-4)
+		queryH := 0
+		if m.showQuery {
+			queryH = msg.Height / 3
+			if queryH < 10 {
+				queryH = 10
+			}
+		}
+		m.sidebar.SetSize(sidebarWidth, msg.Height-4-queryH)
+		m.tableview.SetSize(mainWidth, msg.Height-4-queryH)
+		if m.showQuery {
+			m.queryeditor.SetSize(msg.Width, queryH)
+		}
 		return m, nil
 
 	case connmanager.ConnectionSavedMsg:
@@ -313,6 +357,26 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.tableview.SetError(msg.err.Error())
 		m.statusbar.SetStatus("error: " + msg.err.Error())
 		return m, nil
+
+	case queryeditor.ExecuteQueryMsg:
+		if m.pool == nil {
+			m.statusbar.SetStatus("not connected")
+			return m, nil
+		}
+		m.statusbar.SetStatus("executing query...")
+		return m, executeUserQueryCmd(m.pool, msg.Query)
+
+	case queryeditor.QueryResultMsg:
+		m.statusbar.SetStatus(fmt.Sprintf("query OK — %d rows", len(msg.Result.Rows)))
+		var cmd tea.Cmd
+		m.queryeditor, cmd = m.queryeditor.Update(msg)
+		return m, cmd
+
+	case queryeditor.QueryErrMsg:
+		m.statusbar.SetStatus("query error: " + msg.Err.Error())
+		var cmd tea.Cmd
+		m.queryeditor, cmd = m.queryeditor.Update(msg)
+		return m, cmd
 	}
 
 	// If connection manager is active, delegate all input to it
@@ -329,7 +393,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 
 		case msg.String() == "q":
+			// Don't quit if the query editor is focused (user may be typing)
+			if m.activePanel == panelQuery {
+				break
+			}
 			return m, tea.Quit
+
+		case msg.String() == "esc":
+			if m.showQuery && m.activePanel == panelQuery {
+				m.showQuery = false
+				m.activePanel = panelSidebar
+				m.updateFocus()
+				m.recalcLayout()
+				return m, nil
+			}
 
 		case msg.String() == "c":
 			m.connmanager.SetActive(true)
@@ -337,12 +414,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.connmanager.Init()
 
 		case msg.String() == "tab":
-			m.activePanel = (m.activePanel + 1) % 2
+			panelCount := panel(2)
+			if m.showQuery {
+				panelCount = 3
+			}
+			m.activePanel = (m.activePanel + 1) % panelCount
 			m.updateFocus()
 			return m, nil
 
 		case msg.String() == "shift+tab":
-			m.activePanel = (m.activePanel + 1) % 2
+			panelCount := panel(2)
+			if m.showQuery {
+				panelCount = 3
+			}
+			m.activePanel = (m.activePanel - 1 + panelCount) % panelCount
 			m.updateFocus()
 			return m, nil
 
@@ -358,6 +443,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.activePanel = panelSidebar
 			}
 			m.updateFocus()
+			// Recalculate sizes when toggling query editor
+			m.recalcLayout()
+			if m.showQuery {
+				return m, m.queryeditor.Init()
+			}
 			return m, nil
 		}
 	}
