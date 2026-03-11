@@ -109,16 +109,16 @@
 
 ---
 
-## Phase 6 — Query Editor
+## Phase 6 — Query Editor ✅
 
 > Goal: write and run arbitrary SQL, see results inline.
 
-- [ ] `queryeditor.Model` with `bubbles/textarea` for input
-- [ ] Collapsible panel (toggle with `:`)
-- [ ] `ctrl+enter` to execute query
-- [ ] Results shown in `bubbles/viewport` below editor
-- [ ] Error messages styled in red with `lipgloss`
-- [ ] Query history: `ctrl+p/n` to cycle through previous queries
+- [x] `queryeditor.Model` with `bubbles/textarea` for input
+- [x] Collapsible panel (toggle with `:`)
+- [x] `ctrl+enter` to execute query
+- [x] Results shown in `bubbles/viewport` below editor
+- [x] Error messages styled in red with `lipgloss`
+- [x] Query history: `ctrl+p/n` to cycle through previous queries
 - [ ] Syntax highlighting (basic: keywords in bold via lipgloss)
 
 **Learning focus:** `bubbles/textarea`, `bubbles/viewport`, command execution
@@ -138,17 +138,17 @@
 
 ---
 
-## Phase 8 — Animations & Polish
+## Phase 8 — Animations & Polish ✅
 
 > Goal: smooth UX with harmonica spring animations and consistent visual design.
 
 - [ ] Sidebar panel slide animation using `harmonica.NewSpring`
-- [ ] Query editor panel expand/collapse animation
-- [ ] Lipgloss theme: define a full color palette (dark/light)
-- [ ] Theme switching: `t` to toggle dark/light
-- [ ] Consistent border styles throughout (lipgloss `Border()`)
-- [ ] Window resize handling (`tea.WindowSizeMsg`)
-- [ ] Status bar: show query execution time, row count, connection latency
+- [x] Query editor panel expand/collapse animation
+- [x] Lipgloss theme: define a full color palette (dark/light)
+- [x] Theme switching: `t` to toggle dark/light
+- [x] Consistent border styles throughout (lipgloss `Border()`)
+- [x] Window resize handling (`tea.WindowSizeMsg`)
+- [x] Status bar: show query execution time, row count, connection latency
 
 **Learning focus:** `harmonica`, lipgloss layout, `tea.WindowSizeMsg`
 

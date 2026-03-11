@@ -10,6 +10,7 @@ import (
 	"charm.land/bubbles/v2/table"
 	"charm.land/lipgloss/v2"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/tui/theme"
 )
 
 const (
@@ -381,19 +382,21 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 
 // View implements tea.Model.
 func (m Model) View() string {
+	t := theme.Active
+
 	activeStyle := lipgloss.NewStyle().
 		Bold(true).
-		Foreground(lipgloss.Color("#7C3AED")).
+		Foreground(t.Primary).
 		Padding(0, 1)
 
 	inactiveStyle := lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#6B7280")).
+		Foreground(t.Muted).
 		Padding(0, 1)
 
 	tabs := []string{"Data", "Structure", "Indexes"}
 	var header strings.Builder
-	for i, t := range tabs {
-		label := fmt.Sprintf("%d:%s", i+1, t)
+	for i, tab := range tabs {
+		label := fmt.Sprintf("%d:%s", i+1, tab)
 		if i == m.activeTab {
 			header.WriteString(activeStyle.Render("[" + label + "]"))
 		} else {
@@ -403,7 +406,7 @@ func (m Model) View() string {
 
 	if m.schema != "" && m.tableName != "" {
 		titleStyle := lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#06B6D4")).
+			Foreground(t.Secondary).
 			Bold(true).
 			MarginLeft(2)
 		header.WriteString(titleStyle.Render(m.schema + "." + m.tableName))
@@ -411,7 +414,7 @@ func (m Model) View() string {
 
 	if m.copyMsg != "" {
 		copyStyle := lipgloss.NewStyle().
-			Foreground(lipgloss.Color("#10B981")).
+			Foreground(t.Success).
 			MarginLeft(2)
 		header.WriteString(copyStyle.Render(m.copyMsg))
 	}
@@ -420,7 +423,7 @@ func (m Model) View() string {
 	if m.loading {
 		body = m.spinner.View() + " Loading..."
 	} else if m.err != "" {
-		body = lipgloss.NewStyle().Foreground(lipgloss.Color("#EF4444")).Render("Error: " + m.err)
+		body = lipgloss.NewStyle().Foreground(t.Error).Render("Error: " + m.err)
 	} else {
 		switch m.activeTab {
 		case TabData:
@@ -441,15 +444,15 @@ func (m Model) View() string {
 			end = m.totalRows
 		}
 		if m.totalRows > 0 {
-			footer = lipgloss.NewStyle().Foreground(lipgloss.Color("#6B7280")).Render(
+			footer = lipgloss.NewStyle().Foreground(t.Muted).Render(
 				fmt.Sprintf("Showing %d–%d of %d rows  (n/p: next/prev page)", start, end, m.totalRows),
 			)
 		}
 	}
 
-	borderColor := lipgloss.Color("#374151")
+	borderColor := t.Border
 	if m.focused {
-		borderColor = lipgloss.Color("#7C3AED")
+		borderColor = t.Primary
 	}
 	containerStyle := lipgloss.NewStyle().
 		BorderStyle(lipgloss.RoundedBorder()).

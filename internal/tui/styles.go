@@ -2,7 +2,7 @@ package tui
 
 import "charm.land/lipgloss/v2"
 
-// Color palette
+// Color palette (used for Styles struct initialization with dark theme defaults)
 var (
 	colorPrimary   = lipgloss.Color("#7C3AED") // purple
 	colorSecondary = lipgloss.Color("#06B6D4") // cyan

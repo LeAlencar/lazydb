@@ -3,10 +3,12 @@ package tui
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"charm.land/bubbles/v2/help"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/harmonica"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
@@ -15,6 +17,7 @@ import (
 	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
 	"github.com/lealencar/lazydb/internal/tui/components/statusbar"
 	"github.com/lealencar/lazydb/internal/tui/components/tableview"
+	"github.com/lealencar/lazydb/internal/tui/theme"
 )
 
 // Internal messages for async operations.
@@ -52,6 +55,30 @@ type tableDataErrMsg struct {
 	err error
 }
 
+// animTickMsg drives spring animations at 60fps.
+type animTickMsg struct{}
+
+// queryTimedResultMsg wraps a query result with execution duration.
+type queryTimedResultMsg struct {
+	result   *db.QueryResult
+	query    string
+	duration time.Duration
+}
+
+// queryTimedErrMsg wraps a query error with execution duration.
+type queryTimedErrMsg struct {
+	err      error
+	query    string
+	duration time.Duration
+}
+
+// connTimedMsg wraps a successful connection with latency.
+type connTimedMsg struct {
+	pool    *pgxpool.Pool
+	conn    config.Connection
+	latency time.Duration
+}
+
 // panel represents which panel currently has focus.
 type panel int
 
@@ -80,6 +107,13 @@ type Model struct {
 
 	width  int
 	height int
+
+	// Animation state for query editor expand/collapse
+	querySpring   harmonica.Spring
+	queryHeight   float64 // current animated height
+	queryVelocity float64 // spring velocity
+	queryTargetH  float64 // target height
+	animating     bool
 }
 
 // New creates the root application model.
@@ -104,6 +138,7 @@ func New(cfg *config.Config) Model {
 		queryeditor: queryeditor.New(),
 		connmanager: cm,
 		statusbar:   statusbar.New(cfg),
+		querySpring: harmonica.NewSpring(harmonica.FPS(60), 6.0, 0.4),
 	}
 }
 
@@ -119,21 +154,65 @@ func (m Model) Init() tea.Cmd {
 	return nil
 }
 
-// updateFocus syncs the focused state of sidebar and tableview with the active panel.
+// updateFocus syncs the focused state of sidebar, tableview, and queryeditor with the active panel.
 func (m *Model) updateFocus() {
 	m.sidebar.SetFocused(m.activePanel == panelSidebar)
 	m.tableview.SetFocused(m.activePanel == panelMain)
+	m.queryeditor.SetFocused(m.activePanel == panelQuery)
 }
 
-// connectCmd returns a command that connects to the database asynchronously.
+// queryTargetHeight returns the target height for the query editor panel.
+func (m *Model) queryTargetHeight() int {
+	if !m.showQuery {
+		return 0
+	}
+	h := m.height / 3
+	if h < 10 {
+		h = 10
+	}
+	return h
+}
+
+// recalcLayout recalculates component sizes based on current animated height.
+func (m *Model) recalcLayout() {
+	if m.width == 0 {
+		return
+	}
+	sidebarWidth := m.width / 4
+	mainWidth := m.width - sidebarWidth - 1
+	queryH := int(m.queryHeight)
+	m.sidebar.SetSize(sidebarWidth, m.height-4-queryH)
+	m.tableview.SetSize(mainWidth, m.height-4-queryH)
+	if queryH > 0 {
+		m.queryeditor.SetSize(m.width, queryH)
+	}
+}
+
+// startQueryAnimation sets the target and starts the spring animation.
+func (m *Model) startQueryAnimation() tea.Cmd {
+	m.queryTargetH = float64(m.queryTargetHeight())
+	m.animating = true
+	return animTickCmd()
+}
+
+// animTickCmd returns a command that fires an animation tick at 60fps.
+func animTickCmd() tea.Cmd {
+	return tea.Tick(time.Second/60, func(time.Time) tea.Msg {
+		return animTickMsg{}
+	})
+}
+
+// connectCmd returns a command that connects to the database asynchronously and measures latency.
 func connectCmd(conn config.Connection) tea.Cmd {
 	return func() tea.Msg {
 		ctx := context.Background()
+		start := time.Now()
 		pool, err := db.Connect(ctx, conn.DSN())
+		latency := time.Since(start)
 		if err != nil {
 			return connectErrMsg{err: err}
 		}
-		return connectedMsg{pool: pool, conn: conn}
+		return connTimedMsg{pool: pool, conn: conn, latency: latency}
 	}
 }
 
@@ -209,6 +288,20 @@ func countRowsCmd(pool *pgxpool.Pool, schema, tableName string) tea.Cmd {
 	}
 }
 
+// executeUserQueryCmd runs an arbitrary SQL query asynchronously and measures execution time.
+func executeUserQueryCmd(pool *pgxpool.Pool, query string) tea.Cmd {
+	return func() tea.Msg {
+		ctx := context.Background()
+		start := time.Now()
+		result, err := db.ExecuteQuery(ctx, pool, query)
+		duration := time.Since(start)
+		if err != nil {
+			return queryTimedErrMsg{err: err, query: query, duration: duration}
+		}
+		return queryTimedResultMsg{result: result, query: query, duration: duration}
+	}
+}
+
 // Update handles incoming messages and updates state.
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
@@ -216,10 +309,33 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		m.connmanager.SetSize(msg.Width, msg.Height)
-		sidebarWidth := msg.Width / 4
-		mainWidth := msg.Width - sidebarWidth - 1
-		m.sidebar.SetSize(sidebarWidth, msg.Height-4)
-		m.tableview.SetSize(mainWidth, msg.Height-4)
+		// Snap animated height to target on resize
+		if m.showQuery {
+			m.queryHeight = float64(m.queryTargetHeight())
+		}
+		m.recalcLayout()
+		return m, nil
+
+	case animTickMsg:
+		if !m.animating {
+			return m, nil
+		}
+		m.queryHeight, m.queryVelocity = m.querySpring.Update(
+			m.queryHeight, m.queryVelocity, m.queryTargetH,
+		)
+		// Stop animating when close enough to target
+		diff := m.queryHeight - m.queryTargetH
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff < 0.5 && m.queryVelocity < 0.5 && m.queryVelocity > -0.5 {
+			m.queryHeight = m.queryTargetH
+			m.animating = false
+		}
+		m.recalcLayout()
+		if m.animating {
+			return m, animTickCmd()
+		}
 		return m, nil
 
 	case connmanager.ConnectionSavedMsg:
@@ -232,6 +348,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case connmanager.CancelledMsg:
 		return m, nil
+
+	case connTimedMsg:
+		if m.pool != nil {
+			m.pool.Close()
+		}
+		m.pool = msg.pool
+		m.statusbar.SetStatus(fmt.Sprintf("connected: %s @ %s", msg.conn.Database, msg.conn.Host))
+		m.statusbar.SetConnLatency(msg.latency)
+		return m, loadSchemasCmd(m.pool)
 
 	case connectedMsg:
 		if m.pool != nil {
@@ -313,6 +438,43 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.tableview.SetError(msg.err.Error())
 		m.statusbar.SetStatus("error: " + msg.err.Error())
 		return m, nil
+
+	case queryeditor.ExecuteQueryMsg:
+		if m.pool == nil {
+			m.statusbar.SetStatus("not connected")
+			return m, nil
+		}
+		m.statusbar.SetStatus("executing query...")
+		m.statusbar.ClearExecDuration()
+		return m, executeUserQueryCmd(m.pool, msg.Query)
+
+	case queryTimedResultMsg:
+		m.statusbar.SetStatus(fmt.Sprintf("query OK — %d rows", len(msg.result.Rows)))
+		m.statusbar.SetExecDuration(msg.duration)
+		resultMsg := queryeditor.QueryResultMsg{Result: msg.result, Query: msg.query}
+		var cmd tea.Cmd
+		m.queryeditor, cmd = m.queryeditor.Update(resultMsg)
+		return m, cmd
+
+	case queryTimedErrMsg:
+		m.statusbar.SetStatus("query error: " + msg.err.Error())
+		m.statusbar.SetExecDuration(msg.duration)
+		errMsg := queryeditor.QueryErrMsg{Err: msg.err, Query: msg.query}
+		var cmd tea.Cmd
+		m.queryeditor, cmd = m.queryeditor.Update(errMsg)
+		return m, cmd
+
+	case queryeditor.QueryResultMsg:
+		m.statusbar.SetStatus(fmt.Sprintf("query OK — %d rows", len(msg.Result.Rows)))
+		var cmd tea.Cmd
+		m.queryeditor, cmd = m.queryeditor.Update(msg)
+		return m, cmd
+
+	case queryeditor.QueryErrMsg:
+		m.statusbar.SetStatus("query error: " + msg.Err.Error())
+		var cmd tea.Cmd
+		m.queryeditor, cmd = m.queryeditor.Update(msg)
+		return m, cmd
 	}
 
 	// If connection manager is active, delegate all input to it
@@ -329,7 +491,27 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, tea.Quit
 
 		case msg.String() == "q":
+			// Don't quit if the query editor is focused (user may be typing)
+			if m.activePanel == panelQuery {
+				break
+			}
 			return m, tea.Quit
+
+		case msg.String() == "esc":
+			if m.showQuery && m.activePanel == panelQuery {
+				m.showQuery = false
+				m.activePanel = panelSidebar
+				m.updateFocus()
+				return m, m.startQueryAnimation()
+			}
+
+		case msg.String() == "t":
+			// Don't toggle theme if typing in query editor
+			if m.activePanel == panelQuery {
+				break
+			}
+			theme.Toggle()
+			return m, nil
 
 		case msg.String() == "c":
 			m.connmanager.SetActive(true)
@@ -337,12 +519,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.connmanager.Init()
 
 		case msg.String() == "tab":
-			m.activePanel = (m.activePanel + 1) % 2
+			panelCount := panel(2)
+			if m.showQuery {
+				panelCount = 3
+			}
+			m.activePanel = (m.activePanel + 1) % panelCount
 			m.updateFocus()
 			return m, nil
 
 		case msg.String() == "shift+tab":
-			m.activePanel = (m.activePanel + 1) % 2
+			panelCount := panel(2)
+			if m.showQuery {
+				panelCount = 3
+			}
+			m.activePanel = (m.activePanel - 1 + panelCount) % panelCount
 			m.updateFocus()
 			return m, nil
 
@@ -358,7 +548,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.activePanel = panelSidebar
 			}
 			m.updateFocus()
-			return m, nil
+			animCmd := m.startQueryAnimation()
+			if m.showQuery {
+				return m, tea.Batch(m.queryeditor.Init(), animCmd)
+			}
+			return m, animCmd
 		}
 	}
 
@@ -400,7 +594,7 @@ func (m Model) View() tea.View {
 	status := m.statusbar.View(m.width)
 
 	sections := []string{top, status, helpView}
-	if m.showQuery {
+	if int(m.queryHeight) > 0 {
 		sections = []string{top, m.queryeditor.View(), status, helpView}
 	}
 
