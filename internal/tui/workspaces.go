@@ -72,6 +72,17 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		}
 		return bind(event.tab, owner.process(event.msg))
 	}
+	if m.filter != nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg:
+			return bind(m.workspace, m.editFilter(msg))
+		case tea.MouseClickMsg:
+			m.filter = nil
+			return nil
+		case tea.MouseMsg:
+			return nil
+		}
+	}
 	if paste, ok := msg.(tea.PasteMsg); ok && (m.picker != nil || m.confirming || m.prefix) {
 		if m.picker != nil {
 			m.picker.filter += render.Cell(paste.Content)

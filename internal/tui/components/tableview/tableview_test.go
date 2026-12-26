@@ -519,3 +519,21 @@ func TestInspectorFollowsCompositeKeyAndNulls(t *testing.T) {
 		t.Fatal("NULL key should not trigger a lookup")
 	}
 }
+
+func TestPinAcrossPages(t *testing.T) {
+	m := New()
+	m.SetSize(80, 24)
+	m.SetLoading("sales", "orders")
+	m.SetData(sampleResult())
+	m, _ = m.Update(keyPress('P'))
+	m.SetLoading("sales", "orders")
+	m.SetData(sampleResult())
+	if !strings.Contains(ansi.Strip(m.View()), "◆ id") {
+		t.Fatal("pin did not survive page change")
+	}
+	m.SetLoading("sales", "clients")
+	m.SetData(sampleResult())
+	if strings.Contains(ansi.Strip(m.View()), "◆ id") {
+		t.Fatal("pin leaked to another table")
+	}
+}

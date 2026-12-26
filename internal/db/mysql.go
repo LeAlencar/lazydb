@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"net"
 	"net/url"
 	"regexp"
@@ -100,18 +99,7 @@ func (b *mysqlBackend) CountRows(ctx context.Context, schema, table string) (int
 }
 
 func (b *mysqlBackend) TablePage(ctx context.Context, schema, table string, columns []ColumnInfo, size, page int) (*QueryResult, error) {
-	statement := "SELECT * FROM " + mysqlTable(schema, table)
-	var keys []string
-	for _, col := range columns {
-		if col.IsPrimary {
-			keys = append(keys, mysqlQuote(col.Name))
-		}
-	}
-	if len(keys) > 0 {
-		statement += " ORDER BY " + strings.Join(keys, ", ")
-	}
-	statement += fmt.Sprintf(" LIMIT %d OFFSET %d", size, page*size)
-	return sqlResult(ctx, b.pool, statement, size)
+	return TableQuery{}.Page(ctx, b, schema, table, columns, size, page)
 }
 
 var mysqlReadStart = regexp.MustCompile(`(?i)^(?:select|with|show|desc|describe|explain|values|table)\b`)

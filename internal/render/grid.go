@@ -54,10 +54,13 @@ func paint(s string, fg color.Color, bold, colors bool) string {
 type Grid struct {
 	Data   *db.QueryResult
 	widths []int
+	pinned int
+	sorted int
+	desc   bool
 }
 
 func NewGrid(data *db.QueryResult) Grid {
-	g := Grid{Data: data}
+	g := Grid{Data: data, pinned: -1, sorted: -1}
 	if data == nil {
 		return g
 	}
@@ -180,74 +183,148 @@ const (
 
 // Both the renderer and mouse selection use these terminal-cell coordinates.
 type gridViewport struct {
-	first, start, end int
-	gutter            int
-	widths            []int
+	start, end, gutter int
+	columns, widths    []int
+	leftHidden         bool
+}
+
+// Pin keeps the source order intact for copying, record details and foreign keys.
+func (g *Grid) Pin(col int) {
+	if col < 0 || col >= len(g.widths) {
+		col = -1
+	}
+	g.pinned = col
+}
+
+// SetSort marks an order already applied by the database.
+func (g *Grid) SetSort(col int, desc bool) {
+	g.sorted, g.desc = col, desc
+}
+
+func (g Grid) columnWidth(col int) int {
+	w := g.widths[col]
+	if col == g.sorted {
+		w += 2
+	}
+	return w
+}
+
+func (g Grid) visiblePin(width int) int {
+	if width < 18 || len(g.widths) < 2 {
+		return -1
+	}
+	return g.pinned
+}
+
+// StepColumn follows the displayed order when the pinned field moves to the left.
+func (g Grid) StepColumn(width, col, delta int) int {
+	pin := g.visiblePin(width)
+	pos := col
+	if pin >= 0 {
+		if col == pin {
+			pos = 0
+		} else if col < pin {
+			pos++
+		}
+	}
+	pos = max(0, min(pos+delta, len(g.widths)-1))
+	if pin >= 0 {
+		if pos == 0 {
+			return pin
+		}
+		if pos <= pin {
+			return pos - 1
+		}
+	}
+	return pos
 }
 
 func (g Grid) viewport(width, height, row, col int) gridViewport {
+	var v gridViewport
 	if len(g.widths) == 0 || width < 1 || height < 1 {
-		return gridViewport{}
+		return v
 	}
-	// The gutter keeps selection visible on monochrome terminals.
-	gutter := 0
+	pin := g.visiblePin(width)
 	if width >= 18 {
-		gutter = 2
-		width -= gutter
+		v.gutter = 2
+		width -= 2
 	}
-	widths := make([]int, 0, len(g.widths))
-	first, used := 0, 0
-	for i, w := range g.widths {
-		w = min(w, width, max(16, width/2))
-		if len(g.widths) == 1 {
-			w = min(g.widths[i], width)
+	if pin >= 0 {
+		w := min(g.columnWidth(pin)+2, width/3)
+		v.columns = append(v.columns, pin)
+		v.widths = append(v.widths, w)
+		width -= w + gridGap
+	}
+	var columns, widths []int
+	used := 0
+	for i := range g.widths {
+		if i == pin {
+			continue
 		}
-		for used+w > width && len(widths) > 0 && i <= col {
+		w := min(g.columnWidth(i), width, max(16, width/2))
+		if len(g.widths) == 1 {
+			w = min(g.columnWidth(i), width)
+		}
+		for used+w > width && len(widths) > 0 && i <= col && col != pin {
 			used -= widths[0] + gridGap
-			widths = widths[1:]
-			first++
+			columns, widths = columns[1:], widths[1:]
+			v.leftHidden = true
 		}
 		if used+w > width {
 			break
 		}
+		columns = append(columns, i)
 		widths = append(widths, w)
 		used += w + gridGap
 	}
-	// Give short columns some breathing room without splitting a compact
-	// table across a very wide terminal or hiding another column.
 	if len(widths) > 1 {
 		extra := min(12, (width-used+gridGap)/len(widths))
 		for i := range widths {
 			widths[i] += extra
 		}
 	}
+	if pin < 0 {
+		v.columns, v.widths = columns, widths
+	} else {
+		v.columns = append(v.columns, columns...)
+		v.widths = append(v.widths, widths...)
+	}
 	n := max(0, height-gridHeadingRows)
-	start := max(0, min(row-n/2, len(g.Data.Rows)-n))
-	return gridViewport{first: first, start: start, end: min(start+n, len(g.Data.Rows)), gutter: gutter, widths: widths}
+	v.start = max(0, min(row-n/2, len(g.Data.Rows)-n))
+	v.end = min(v.start+n, len(g.Data.Rows))
+	return v
 }
 
-// CellAt resolves a click in the same viewport as Window and PassiveWindow.
-// Column padding belongs to the cell, but dividers and the gutter do not.
+// Column padding belongs to the cell. The gutter and gaps are separate.
+func (v gridViewport) columnAt(x int) (int, bool) {
+	x -= v.gutter
+	for i, w := range v.widths {
+		if x < 0 {
+			break
+		}
+		if x < w {
+			return v.columns[i], true
+		}
+		x -= w + gridGap
+	}
+	return 0, false
+}
+
+func (g Grid) HeaderAt(x, width, col int) (int, bool) {
+	return g.viewport(width, 1, 0, col).columnAt(x)
+}
+
 func (g Grid) CellAt(x, y, width, height, row, col int) (int, int, bool) {
 	if x < 0 || x >= width || y < gridHeadingRows || y >= height {
 		return 0, 0, false
 	}
 	v := g.viewport(width, height, row, col)
 	target := v.start + y - gridHeadingRows
-	if target >= v.end || x < v.gutter {
+	if target >= v.end {
 		return 0, 0, false
 	}
-	x -= v.gutter
-	for i, w := range v.widths {
-		if x < w {
-			return target, v.first + i, true
-		}
-		x -= w + gridGap
-		if x < 0 {
-			break
-		}
-	}
-	return 0, 0, false
+	c, ok := v.columnAt(x)
+	return target, c, ok
 }
 
 // Field returns the terminal-safe version of a value, shared by the inspector.
@@ -269,18 +346,33 @@ func (g Grid) window(width, height, row, col int, active bool) string {
 			if selected {
 				prefix = paint(theme.Symbol("› ", "> "), t.Primary, theme.Bold, true)
 			}
-			if r < 0 && v.first > 0 {
+			if r < 0 && v.leftHidden {
 				prefix = paint(theme.Symbol("‹ ", "< "), t.Muted, false, true)
 			}
 		}
 		cells := make([]string, len(v.widths))
 		for i, w := range v.widths {
-			c := v.first + i
+			c := v.columns[i]
 			number := c < len(g.Data.Numeric) && g.Data.Numeric[c]
 			value := Cell(g.Data.Columns[c])
 			style := lipgloss.NewStyle()
 			if r < 0 {
 				style = style.Foreground(t.Muted)
+				if c == g.sorted {
+					arrow := theme.Symbol("↑ ", "^ ")
+					if g.desc {
+						arrow = theme.Symbol("↓ ", "v ")
+					}
+					value = arrow + value
+					style = style.Foreground(t.Primary).Bold(theme.Bold)
+				}
+				if active && len(g.Data.Rows) == 0 && c == col {
+					style = style.Foreground(t.Primary).Reverse(true)
+				}
+				if c == g.visiblePin(width) {
+					value = theme.Symbol("◆ ", "* ") + value
+					style = style.Foreground(t.Primary)
+				}
 			} else {
 				value = g.value(r, c)
 				switch {

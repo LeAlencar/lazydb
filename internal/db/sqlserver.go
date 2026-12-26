@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"net"
 	"net/url"
 	"strings"
@@ -246,18 +245,7 @@ func (s *sqlServer) CountRows(ctx context.Context, schema, table string) (int, e
 }
 
 func (s *sqlServer) TablePage(ctx context.Context, schema, table string, columns []ColumnInfo, size, page int) (*QueryResult, error) {
-	q := mssql.TSQLQuoter{}
-	var keys []string
-	for _, col := range columns {
-		if col.IsPrimary {
-			keys = append(keys, q.ID(col.Name))
-		}
-	}
-	if len(keys) == 0 {
-		keys = []string{"(SELECT NULL)"}
-	}
-	statement := fmt.Sprintf("SELECT * FROM %s ORDER BY %s OFFSET %d ROWS FETCH NEXT %d ROWS ONLY", sqlServerTable(schema, table), strings.Join(keys, ", "), size*page, size)
-	return sqlResult(ctx, s.db, statement, size)
+	return TableQuery{}.Page(ctx, s, schema, table, columns, size, page)
 }
 
 func (s *sqlServer) ExecuteQuery(ctx context.Context, statement string) (*QueryResult, error) {

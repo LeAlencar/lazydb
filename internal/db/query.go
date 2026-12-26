@@ -3,7 +3,6 @@ package db
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -118,16 +117,5 @@ func query(ctx context.Context, q querier, sql string, limit int, stop context.C
 // TablePage quotes every identifier, including embedded quotes. Use all primary
 // key columns for stable pages when PostgreSQL exposes a primary key.
 func (pool *postgresBackend) TablePage(ctx context.Context, schema, table string, columns []ColumnInfo, size, page int) (*QueryResult, error) {
-	sql := "SELECT * FROM " + pgx.Identifier{schema, table}.Sanitize()
-	var keys []string
-	for _, column := range columns {
-		if column.IsPrimary {
-			keys = append(keys, pgx.Identifier{column.Name}.Sanitize())
-		}
-	}
-	if len(keys) > 0 {
-		sql += " ORDER BY " + strings.Join(keys, ", ")
-	}
-	sql += fmt.Sprintf(" LIMIT %d OFFSET %d", size, page*size)
-	return pool.ExecuteQuery(ctx, sql)
+	return TableQuery{}.Page(ctx, pool, schema, table, columns, size, page)
 }

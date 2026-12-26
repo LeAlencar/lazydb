@@ -2,7 +2,6 @@ package tui
 
 import (
 	tea "charm.land/bubbletea/v2"
-	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
 )
 
 type divider int
@@ -102,10 +101,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 			target = panelSidebar
 		} else if click {
 			if y >= top+q-m.tableview.RelatedHeight(n) {
-				key, _ := m.tableview.Relation()
-				if key.Table != "" {
-					return m.openTable(sidebar.TableSelectedMsg{Schema: key.Schema, Table: key.Table}, true)
-				}
+				return m.followRecord()
 			}
 			m.focus(panelMain)
 			return m.transition()
@@ -139,6 +135,12 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	case panelSidebar:
 		cmd = m.sidebar.Click(y)
 	case panelMain:
+		if y == 1 && m.tableview.SelectHeader(x-left) {
+			if e.Mod&tea.ModShift != 0 {
+				return m.startFilter()
+			}
+			return m.sortColumn()
+		}
 		m.tableview.Click(x-left, y)
 	case panelQuery:
 		if m.queryeditor.Click(x-left, y-top) && top > 0 && m.filterDemoCity() {

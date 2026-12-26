@@ -25,7 +25,17 @@ func New(data *db.QueryResult) Model {
 	return Model{Grid: render.NewGrid(data)}
 }
 
+func (m Model) Detail() bool { return m.detail }
+
 func (m Model) Cursor() (int, int) { return m.row, m.col }
+
+func (m *Model) SetCursor(row, col int) {
+	if m.Data == nil {
+		return
+	}
+	m.row = max(0, min(row, len(m.Data.Rows)-1))
+	m.col = max(0, min(col, len(m.Data.Columns)-1))
+}
 
 func (m Model) Selected() (string, bool) {
 	if m.Data == nil || len(m.Data.Rows) == 0 || len(m.Data.Columns) == 0 {
@@ -60,7 +70,18 @@ func (m *Model) Click(x, y, w, h int) bool {
 }
 
 func (m *Model) Key(key string, w, h int) tea.Cmd {
-	if m.Data == nil || len(m.Data.Rows) == 0 || len(m.Data.Columns) == 0 {
+	if m.Data == nil || len(m.Data.Columns) == 0 {
+		return nil
+	}
+	switch key {
+	case "left", "h":
+		m.col = m.StepColumn(w, m.col, -1)
+		return nil
+	case "right", "l":
+		m.col = m.StepColumn(w, m.col, 1)
+		return nil
+	}
+	if len(m.Data.Rows) == 0 {
 		return nil
 	}
 	if key == "enter" {
@@ -95,10 +116,6 @@ func (m *Model) Key(key string, w, h int) tea.Cmd {
 		*line -= max(1, h-1)
 	case "pgdown":
 		*line += max(1, h-1)
-	case "left", "h":
-		m.col = max(0, m.col-1)
-	case "right", "l":
-		m.col = min(len(m.Data.Columns)-1, m.col+1)
 	}
 	*line = min(last, max(0, *line))
 	return nil

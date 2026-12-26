@@ -226,17 +226,7 @@ func (s *sqliteBackend) CountRows(ctx context.Context, schema, table string) (in
 }
 
 func (s *sqliteBackend) TablePage(ctx context.Context, schema, table string, cols []ColumnInfo, size, page int) (*QueryResult, error) {
-	statement := "SELECT * FROM " + sqliteIdent(schema) + "." + sqliteIdent(table)
-	var keys []string
-	for _, c := range cols {
-		if c.IsPrimary {
-			keys = append(keys, sqliteIdent(c.Name))
-		}
-	}
-	if len(keys) > 0 {
-		statement += " ORDER BY " + strings.Join(keys, ", ")
-	}
-	return sqlResult(ctx, s.db, statement+fmt.Sprintf(" LIMIT %d OFFSET %d", size, size*page), size)
+	return TableQuery{}.Page(ctx, s, schema, table, cols, size, page)
 }
 
 func (s *sqliteBackend) ReadQuery(ctx context.Context, statement string, limit int) (*QueryResult, error) {

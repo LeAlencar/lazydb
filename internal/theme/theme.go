@@ -55,6 +55,7 @@ var terminalTheme = Theme{
 }
 
 var (
+	revision            uint64
 	Active              = darkTheme
 	Bold, Italic, Icons = true, true, true
 	overrides           map[string]string
@@ -80,6 +81,9 @@ func Configure(a config.Appearance) bool {
 	return true
 }
 
+// Revision identifies the applied palette, including user overrides.
+func Revision() uint64 { return revision }
+
 func Set(name Name) {
 	t := darkTheme
 	switch name {
@@ -99,6 +103,7 @@ func Set(name Name) {
 		}
 	}
 	Active = t
+	revision++
 }
 
 func Symbol(icon, fallback string) string {

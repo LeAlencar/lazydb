@@ -8,7 +8,7 @@ TARGETS := linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64 windo
 archive = lazydb_$(VERSION)_$(subst -,_,$(1)).$(if $(filter windows-%,$(1)),zip,tar.gz)
 ARCHIVES := $(foreach target,$(TARGETS),$(call archive,$(target)))
 
-.PHONY: build run install test lint check dist $(TARGETS)
+.PHONY: build run install test lint check ci verify-dist dist $(TARGETS)
 
 build:
 	go build $(BUILD_FLAGS) -o bin/$(BINARY) ./cmd/lazydb
@@ -31,6 +31,13 @@ check: lint build
 	go test -race ./...
 	./bin/$(BINARY) --help --json > /dev/null
 	./bin/$(BINARY) --demo query 'SELECT 1' --json > /dev/null
+
+ci:
+	bash scripts/ci-local.sh
+	$(MAKE) -j2 verify-dist VERSION="$(VERSION)"
+
+verify-dist: dist
+	bash scripts/check-release.sh dist "$(VERSION)"
 
 # Each architecture has independent inputs and outputs, so make -j can build
 # several at once. Hash exactly this version's archives after all six succeed.

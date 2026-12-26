@@ -130,11 +130,17 @@ func TestLayoutFitsWindow(t *testing.T) {
 	}
 }
 
-func TestDemoAndRelationshipNavigation(t *testing.T) {
+func demoApp(t *testing.T) (*Model, func(tea.Cmd)) {
+	t.Helper()
+	return connectedApp(t, db.DemoDSN)
+}
+
+func connectedApp(t *testing.T, dsn string) (*Model, func(tea.Cmd)) {
+	t.Helper()
 	t.Setenv("LAZYDB_MOUSE", "1")
 	t.Setenv("LAZYDB_REDUCE_MOTION", "1")
-	m := NewWithDSN(&config.Config{}, db.DemoDSN)
-	defer func() { m.Close() }()
+	m := NewWithDSN(&config.Config{}, dsn)
+	t.Cleanup(func() { m.Close() })
 	step(&m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	// Drive real database requests synchronously. Ignore spinner ticks and
 	// terminal probes, which are owned by the Bubble Tea runtime.
@@ -150,14 +156,19 @@ func TestDemoAndRelationshipNavigation(t *testing.T) {
 			}
 		case tabMsg:
 			switch msg.msg.(type) {
-			case response, queryeditor.ExecuteQueryMsg, tableview.FollowMsg:
+			case response, queryeditor.ExecuteQueryMsg, tableview.FollowMsg, tableview.RequestPageMsg:
 				dispatch(step(&m, msg))
 			}
-		case response, queryeditor.ExecuteQueryMsg, tableview.FollowMsg:
+		case response, queryeditor.ExecuteQueryMsg, tableview.FollowMsg, tableview.RequestPageMsg:
 			dispatch(step(&m, msg))
 		}
 	}
 	dispatch(m.Init())
+	return &m, dispatch
+}
+
+func TestDemoAndRelationshipNavigation(t *testing.T) {
+	m, dispatch := demoApp(t)
 	screen := ansi.Strip(m.View().Content)
 	for _, s := range []string{"main.orders", "São Paulo", "GROUP BY", "5 rows", "› orders", "Marina", "Porto", "7 rows", "click city to filter"} {
 		if !strings.Contains(screen, s) {
@@ -166,13 +177,13 @@ func TestDemoAndRelationshipNavigation(t *testing.T) {
 	}
 	// A delayed parent lookup cannot overwrite the next record.
 	down := tea.KeyPressMsg{Code: tea.KeyDown}
-	prior := step(&m, down)
+	prior := step(m, down)
 	if prior == nil {
 		t.Fatal("missing preview request")
 	}
 	late := prior()
-	dispatch(step(&m, down))
-	dispatch(step(&m, late))
+	dispatch(step(m, down))
+	dispatch(step(m, late))
 	screen = ansi.Strip(m.View().Content)
 	if !strings.Contains(screen, "Akira") || strings.Contains(screen, "João") {
 		t.Fatal(screen)
@@ -185,7 +196,7 @@ func TestDemoAndRelationshipNavigation(t *testing.T) {
 				continue
 			}
 			if before, _, ok := strings.Cut(line, label); ok {
-				dispatch(step(&m, tea.MouseClickMsg{X: ansi.StringWidth(before), Y: y, Button: tea.MouseLeft}))
+				dispatch(step(m, tea.MouseClickMsg{X: ansi.StringWidth(before), Y: y, Button: tea.MouseLeft}))
 				return
 			}
 		}
@@ -196,11 +207,11 @@ func TestDemoAndRelationshipNavigation(t *testing.T) {
 	if !strings.Contains(screen, "2 / 7 rows") || !strings.Contains(screen, "João") || !strings.Contains(screen, "107") || strings.Contains(screen, "101") {
 		t.Fatal(screen)
 	}
-	step(&m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if g, _ := m.tableview.Record(); len(g.Data.Rows) != 7 {
 		t.Fatal("escape must restore all orders")
 	}
-	typeText(&m, ":f")
+	typeText(m, ":f")
 	if g, _ := m.tableview.Record(); len(g.Data.Rows) != 2 {
 		t.Fatal("keyboard demo filter")
 	}
@@ -209,29 +220,29 @@ func TestDemoAndRelationshipNavigation(t *testing.T) {
 		t.Fatal("second click must clear the city")
 	}
 	click("↳ customers", 16)
-	if m.tableview.TableName() != "customers" {
+	if g, _ := m.tableview.Record(); m.tableview.TableName() != "customers" || len(g.Data.Rows) != 1 || g.Data.Rows[0][0] != "1" {
 		t.Fatal("inspector did not open table")
 	}
-	dispatch(step(&m, tea.KeyPressMsg{Code: tea.KeyBackspace}))
-	typeText(&m, "4")
+	dispatch(step(m, tea.KeyPressMsg{Code: tea.KeyBackspace}))
+	typeText(m, "4")
 	screen = ansi.Strip(m.View().Content)
 	if !strings.Contains(screen, "main.customers") || !strings.Contains(screen, "customer_id → customer_id") {
 		t.Fatal(screen)
 	}
-	dispatch(step(&m, tea.KeyPressMsg{Code: tea.KeyEnter}))
-	if m.tableview.TableName() != "customers" || !strings.Contains(ansi.Strip(m.View().Content), "Marina") {
+	dispatch(step(m, tea.KeyPressMsg{Code: tea.KeyEnter}))
+	if g, _ := m.tableview.Record(); m.tableview.TableName() != "customers" || len(g.Data.Rows) != 5 || !strings.Contains(ansi.Strip(m.View().Content), "Marina") {
 		t.Fatal("did not follow foreign key")
 	}
-	dispatch(step(&m, tea.KeyPressMsg{Code: tea.KeyBackspace}))
+	dispatch(step(m, tea.KeyPressMsg{Code: tea.KeyBackspace}))
 	sel, ok := m.sidebar.SelectedTable()
 	if !ok || sel.Table != "orders" || m.tableview.TableName() != "orders" {
 		t.Fatal("history and explorer diverged")
 	}
-	typeText(&m, "b")
+	typeText(m, "b")
 	if m.animating || m.leftWidth() != 0 {
 		t.Fatal("reduced motion should snap immediately")
 	}
-	typeText(&m, "/cust")
+	typeText(m, "/cust")
 	if !m.sidebar.Filtering() || m.leftWidth() == 0 || m.activePanel != panelSidebar {
 		t.Fatal("search did not reveal explorer")
 	}
