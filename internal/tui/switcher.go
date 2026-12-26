@@ -127,6 +127,9 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		m.toggleTheme()
 	case "explorer":
 		return m.toggleExplorer()
+	case "pin":
+		m.tableview.TogglePin()
+		return m.move("right")
 	case "zoom":
 		return m.toggleZoom()
 	case "reset":
@@ -158,6 +161,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Toggle color theme", detail: "t", action: "theme"},
 		paletteEntry{title: "Keyboard shortcuts", detail: "F1", action: "help"},
 	)
+	if m.tableview.DataActive() {
+		entries = append(entries, paletteEntry{title: "Pin or unpin column", detail: "P", action: "pin"})
+	}
 	if m.tableview.TableName() != "" {
 		entries = append(entries, paletteEntry{title: "Refresh table", detail: "r", action: "refresh"})
 		for i, name := range []string{"Data", "Columns", "Indexes", "Foreign key links"} {

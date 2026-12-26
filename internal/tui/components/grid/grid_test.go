@@ -104,3 +104,35 @@ func TestClickMissLeavesSelectionUntouched(t *testing.T) {
 		}
 	}
 }
+
+func TestPinKeepsSourceIndexes(t *testing.T) {
+	g := New(&db.QueryResult{Columns: []string{"customer", "id", "long_description", "amount"}, Rows: [][]string{{"東京", "102", "long long text", "123.45"}}})
+	g.Pin(1)
+	g.SetCursor(0, 1)
+	g.Key("right", 24, 4)
+	if s, _ := g.Selected(); s != "東京" {
+		t.Fatal(s)
+	}
+	g.Key("right", 24, 4)
+	g.Key("right", 24, 4)
+	screen := strings.Split(ansi.Strip(g.View(24, 4)), "\n")
+	if !strings.Contains(screen[0], "◆ id") || !strings.Contains(screen[1], "102") || !strings.Contains(screen[1], "123.45") {
+		t.Fatal(screen)
+	}
+	if !g.Click(2, 1, 24, 4) || g.col != 1 {
+		t.Fatal("wrong pinned cell")
+	}
+	for w := 1; w < 68; w++ {
+		g.SetCursor(0, 3)
+		for _, line := range strings.Split(g.View(w, 4), "\n") {
+			if ansi.StringWidth(line) > w {
+				t.Fatalf("overflow %d %q", w, line)
+			}
+		}
+	}
+	g.Pin(-1)
+	g.Key("left", 24, 4)
+	if g.col != 2 {
+		t.Fatal("unpin lost original column order")
+	}
+}

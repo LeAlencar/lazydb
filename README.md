@@ -86,6 +86,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Table | `1 2 3 4` | Data / columns / indexes / foreign keys |
 | Links | `Enter` / `Backspace` | Follow a foreign key / return to the previous table |
 | Table | `n p` / `r` | Page forward or back by 200 rows / refresh |
+| Table | `P` | Pin the selected column on the left or unpin it. Also available in Ctrl+K |
 | Table and results | `h j k l` or arrows | Select a cell, including columns outside the viewport |
 | Table and results | `Enter` / `y` | Toggle full record / copy cell |
 | Table and results | `g G` / `PgUp PgDn` | First or last row / scroll |

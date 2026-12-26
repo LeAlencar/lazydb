@@ -2,6 +2,7 @@ package tableview
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/spinner"
@@ -49,6 +50,7 @@ type Model struct {
 	related         *db.QueryResult
 	source          *db.QueryResult
 	filter          string
+	pinned          string
 	linkError       string
 	indexError      string
 	metadataLoading bool
@@ -108,6 +110,7 @@ func (m *Model) SetFocused(focused bool) {
 func (m *Model) SetLoading(schema, tableName string) {
 	if m.schema != schema || m.tableName != tableName {
 		m.totalRows, m.currentPage = 0, 0
+		m.pinned = ""
 		m.activeTab = TabData
 	}
 	m.schema = schema
@@ -121,7 +124,7 @@ func (m *Model) SetData(result *db.QueryResult) {
 	m.loading = false
 	m.source = result
 	m.filter = ""
-	m.grids[TabData] = grid.New(result)
+	m.replaceRows(result)
 }
 
 func (m *Model) SetStructure(columns []db.ColumnInfo) {
@@ -215,6 +218,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		switch msg.String() {
 		case "1", "2", "3", "4":
 			m.SelectTab(int(msg.String()[0] - '1'))
+			return m, nil
+		case "P":
+			m.TogglePin()
 			return m, nil
 		case "n":
 			if m.activeTab != TabData {
@@ -427,7 +433,7 @@ func (m *Model) FilterOrders(cities map[string]string, city string) bool {
 		return false
 	}
 	m.filter = city
-	m.grids[TabData] = grid.New(&view)
+	m.replaceRows(&view)
 	return true
 }
 
@@ -436,6 +442,34 @@ func (m *Model) ClearFilter() bool {
 		return false
 	}
 	m.filter = ""
-	m.grids[TabData] = grid.New(m.source)
+	m.replaceRows(m.source)
 	return true
+}
+
+func (m *Model) replaceRows(data *db.QueryResult) {
+	g := grid.New(data)
+	if data != nil && m.pinned != "" {
+		g.Pin(slices.Index(data.Columns, m.pinned))
+	}
+	m.grids[TabData] = g
+}
+
+func (m Model) DataActive() bool {
+	return m.activeTab == TabData && m.err == "" && !m.loading && m.source != nil && len(m.source.Columns) > 0
+}
+
+func (m *Model) TogglePin() {
+	if !m.DataActive() {
+		return
+	}
+	g := &m.grids[TabData]
+	_, c := g.Cursor()
+	name := g.Data.Columns[c]
+	if m.pinned == name {
+		m.pinned = ""
+		g.Pin(-1)
+		return
+	}
+	m.pinned = name
+	g.Pin(c)
 }
