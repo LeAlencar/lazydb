@@ -1,6 +1,6 @@
 # lazydb
 
-Explore databases in the terminal with a keyboard or mouse. Keep a table open while you write SQL, follow a foreign key to its parent, or switch databases while a query runs. The same binary gives scripts and AI agents a JSON CLI and a [read-only MCP server](docs/mcp.md).
+Explore databases in the terminal with a keyboard or mouse. Keep a table open while you write SQL, follow foreign keys in either direction, or switch databases while a query runs. Generate a [CSV and an offline HTML report](docs/reports.md) from one query. The same binary gives scripts and AI agents a JSON CLI and a [read-only MCP server](docs/mcp.md).
 
 ## Try it
 
@@ -15,7 +15,7 @@ The default install directory is `~/.local/bin`. To run without installing, use 
 
 The demo opens an in-memory, read-only SQLite database. Move down to order 102 to see João and Belém in the inspector. Click **Belém** in the query results to see both orders from that city. Click again or press **Esc** to clear the filter. With the keyboard, press **:** then **Ctrl+O**, choose a city and press **f**. This shortcut only links the built-in join to the demo orders.
 
-On order 102, press **o** or click **Related** to open João's customer record. **Backspace** returns to the same order and column. To browse all customers, use **4** followed by **Enter**. Press **:** to focus SQL and **F5** to run a query.
+On order 102, press **o** or click **Related** to open João's customer record. Press **O** and choose `main.orders` to see his orders 102 and 107. **Backspace** returns one step at a time. **Ctrl+B** then **Backspace** opens the navigation history for this tab. To browse all customers, use **4** followed by **Enter**. Press **:** to focus SQL and **F5** to run a query.
 
 ```sql
 SELECT city, COUNT(*) AS orders, SUM(total) AS revenue
@@ -48,9 +48,29 @@ lazydb --sqlite ./reports.db
 lazydb connections remove reports --yes
 ```
 
-Mark a profile with `--production` when adding it, or add `"production": true` to its existing connection object. The browser displays **PROD** on the active connection and previews every SQL editor submission, including reads. Review the target and scroll through the statement with the arrow keys. **Ctrl+Y** executes it and **Esc** cancels. The guard applies to the same resolved connection string across tabs. A different URL for the same server needs its own marking. The database role still controls permissions.
+Mark a profile with `--production` when adding it, or add `"production": true` to its existing connection object. The browser displays **PROD** on the active connection and previews every SQL editor submission, including reads. Review the target and scroll through the statement with the arrow keys. **Ctrl+Y** executes it and **Esc** cancels. Duplicating a guarded tab keeps the confirmation. Mark each production profile, including aliases. The database role still controls permissions.
 
-An environment profile saves only the variable name. A file profile stores an absolute path. Removing a profile leaves the database intact. The interactive password field saves plain text in the OS user configuration directory, usually `~/.config/lazydb/config.json` on Linux, with mode 0600 on Unix. Prefer an environment profile and avoid passwords in command arguments. Temporary targets are never saved.
+An environment profile saves only the variable name. A file profile stores an absolute path. Removing a profile leaves the database intact. The connection form saves new server credentials in the [OS keyring](docs/keyring.md). Existing inline credentials stay in your configuration until you explicitly move them with `lazydb connections migrate NAME --keyring --yes`. Keep passwords out of command arguments. Temporary targets are never saved.
+
+### Reports for a client
+
+Set up the profile once in a trusted terminal. Use a dedicated read-only database role. Enter the database URL at the hidden prompt. The keyring must be available in the session running lazydb.
+
+```sh
+lazydb connections add acme --keyring --production
+lazydb --conn acme ping --json
+```
+
+Give the agent the profile name, the SQL file or task, and the desired output paths. For example, to run a reviewed statement and create two files from the same result, use
+
+```sh
+lazydb --conn acme report -f orders.sql --csv orders.csv --html orders.html \
+  --title 'Monthly orders' --timeout 2m --json
+```
+
+The [report](docs/reports.md) streams all rows unless you pass a positive `--limit`. It creates new files and returns `row_count`, `truncated` and `files`. The HTML works offline and contains no automatic query or connection details. The CSV preserves raw fields. Import them as text in spreadsheets. Both files contain the data you selected. Review them before sharing.
+
+A profile name keeps credentials out of prompts. Access to the same unlocked OS account can still grant access to its keyring. To constrain an agent to one database, expose only the [read-only MCP tools](docs/mcp.md) for that profile and keep shell and keyring access separate. File generation is a CLI operation.
 
 | Engine | URL for `LAZYDB_DSN` or `--dsn` | Default schema and connection notes |
 | --- | --- | --- |
@@ -81,34 +101,38 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Focus | Keys | Action |
 | --- | --- | --- |
 | Browser | `?` or `F1` | Show shortcuts. F1 works while typing SQL |
-| Browser | `Ctrl+K` | Search tabs, tables and commands from any pane |
+| Browser | `Ctrl+K` | Search tabs, tables and commands. Prefix with `#` for [catalog objects](docs/search.md) or `@` for saved SQL |
 | Browser | `Tab` / `Shift+Tab` | Next / previous pane |
 | Browser | `c` / `t` / `q` | Connect in a new tab / change theme / quit |
 | Browser | `/` then type | Find tables across schemas. Arrows select, Enter opens, Esc clears |
 | Explorer | `j k` / `h l` / `r` | Move / fold or open / reload catalog |
 | Table | `1 2 3 4` | Data / columns / indexes / foreign keys |
 | Links | `Enter` | Browse the full referenced table |
-| Table | `o` / `Backspace` | Open the matching parent row / return to the previous cell |
+| Table | `o` / `O` | [Open the parent or choose a child relationship](docs/relationships.md) |
+| Table | `Backspace` / `Ctrl+B` then `Backspace` | Return to the previous cell / jump back several steps |
 | Table | `n p` / `r` | Page forward or back by 200 rows / refresh |
 | Table | `e` | [Edit one cell](docs/edit.md), preview the row key and change, then confirm with Ctrl+Y |
 | Table | `P` | Pin the selected column on the left or unpin it. Also available in Ctrl+K |
 | Table | `s` or click a header | Cycle through ascending, descending and default order |
-| Table | `f` or Shift+click a header | Filter by equality. Enter applies the value, Ctrl+N matches SQL NULL and Esc cancels |
+| Table | `f` or Shift+click a header | [Filter a column](docs/filters.md). Tab cycles operators, Enter applies, Ctrl+N matches SQL NULL and Esc cancels |
+| Table | `F` / `V` | Remove one filter / preview SQL and parameters. Press `y` to copy SQL |
 | Table | `=` / `Esc` | Match the selected cell / clear filters and sorting |
 | Table and results | `h j k l` or arrows | Select a cell, including columns outside the viewport |
 | Table and results | `Enter` / `y` | Toggle full record / copy cell |
+| Table and results | `J` | [Explore JSON](docs/json.md). Copy a path with `p` or a value with `y` |
 | Table and results | `g G` / `PgUp PgDn` | First or last row / scroll |
 | Browser | `:` | Open or focus the SQL editor |
 | SQL | `F2` or `Ctrl+Space` | [Complete names, aliases and JOINs](docs/autocomplete.md). Tab inserts and Esc dismisses |
 | Browser | `F3` | [Search saved queries](docs/history.md). Ctrl+S stars a query and Ctrl+D deletes it |
 | Browser | `F4` | [Inspect the estimated query plan](docs/explain.md) on PostgreSQL or SQLite |
 | SQL | `F5` or `Ctrl+Enter` | Execute SQL against the target named above the editor |
+| SQL | `F6` | [Run the selection or current statement](docs/statements.md). Shift+arrows select text |
 | SQL | `Ctrl+O` / `Ctrl+F` | Browse results / expand editor |
 | SQL | `Ctrl+P / Ctrl+N` / `Ctrl+R` | Previous or next query / clear input |
 | SQL | `Ctrl+X` / `Esc` | Cancel running query / leave results or close editor |
 | Anywhere | `Ctrl+C` | Quit all tabs |
 
-In **Ctrl+K**, search for `export` to [save the current table page or SQL results](docs/exports.md) as CSV, JSON or Markdown. Search for a [snippet](docs/autocomplete.md#snippets) to insert it at the caret.
+In **Ctrl+K**, search for `export` to [save the current table page or SQL results](docs/exports.md) as CSV, HTML, JSON or Markdown. Search for a [snippet](docs/autocomplete.md#snippets) to insert it at the caret.
 
 The editor allows writes with the connected role's privileges. It displays up to 1,000 rows with a two-minute deadline. A statement may affect more rows than are displayed. Each execution can use a different pooled connection. Keep transactions within one execution.
 
@@ -120,7 +144,7 @@ Large tables use [keyset pagination](docs/paging.md) on supported primary keys. 
 
 In **Data**, select `status` and press **f**, type `paid` and press **Enter**. Select `total` and press **s** twice to see the largest paid orders first. The demo shows four matches, with order 102 at the top. The SQL draft stays untouched.
 
-The database applies the criteria before pagination. Filters on different columns use `AND`. Filtering the same column replaces its previous value. Type `NULL` for the literal text or use **Ctrl+N** for a missing value. Each engine uses its own comparison rules. The footer shows the criteria, and the header shows the matching count once available. Tables use primary key order by default and to break ties when sorting. Without a primary key, tied rows can change order between pages.
+The database applies the criteria before pagination. Filters use `AND`. Different operators on the same column combine, and repeating an operator replaces that criterion. **Ctrl+N** replaces the criteria for the selected column. Type `NULL` for the literal text or use **Ctrl+N** for a missing value. Each engine uses its own comparison rules. The footer shows the criteria, and the header shows the matching count once available. Tables use primary key order by default and to break ties when sorting. Without a primary key, tied rows can change order between pages.
 
 ### Record inspector
 
@@ -175,7 +199,7 @@ Use **Ctrl+K** to try a named appearance for the session. Set `appearance_profil
 }
 ```
 
-The bindable actions are `editor`, `find`, `connect`, `theme`, `explorer`, `sort`, `filter`, `match`, `parent`, `pin` and `edit`. Choose a single printable ASCII character other than space. Navigation keys, quit, help and the four table tabs are reserved. Run `lazydb config check` to catch conflicts before restarting. **F1** shows the active bindings.
+The bindable actions are `editor`, `find`, `connect`, `theme`, `explorer`, `sort`, `filter`, `match`, `parent`, `children`, `json`, `filters`, `preview`, `pin` and `edit`. Choose a single printable ASCII character other than space. Navigation keys, quit, help and the four table tabs are reserved. Run `lazydb config check` to catch conflicts before restarting. **F1** shows the active bindings.
 
 To keep [SQL history and favorites](docs/history.md) across restarts, enable `"history": true`. It is off by default. The history file contains plain-text queries, including any sensitive literals.
 
@@ -187,7 +211,9 @@ Discover commands, flags, engine restrictions and the result contract with `lazy
 lazydb --demo ping --json
 lazydb --demo databases --json
 lazydb --demo schemas --json
+lazydb --demo search customer_id --json
 lazydb --demo context main --limit 10 --json
+lazydb --demo context main --table customers --depth 1 --json
 lazydb --demo join orders customers --json
 lazydb --demo tables main --json
 lazydb --demo describe main orders --json
@@ -199,11 +225,11 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 ```
 
 - [`context` and `join`](docs/catalog.md) inspect catalog metadata. Use `context` for a schema snapshot and `join` for shortest paths over declared foreign keys. Inspect `ambiguous` and `truncated` before choosing a path. Generated SQL is returned for review.
-- [`lazydb mcp --demo`](docs/mcp.md) starts a single-target MCP server over stdio. The tools are `ping`, `schemas`, `tables`, `describe` and `query`.
+- [`lazydb mcp --demo`](docs/mcp.md) starts a single-target MCP server over stdio. The tools are `ping`, `schemas`, `tables`, `describe`, `context`, `join` and `query`.
 - [`lazydb completion bash|zsh|fish`](docs/completion.md) generates a completion script offline. Choose one shell.
 - `tables` lists visible tables and views. Pass schema and table as separate arguments for names containing dots. `describe` includes types, nullability, defaults, primary keys, indexes and outgoing foreign keys. Pair `columns` and `target_columns` by index within each foreign key.
 - Each result row is an array in column order, preserving duplicate labels. SQL NULL becomes JSON `null`. Other values are strings. Numeric formatting depends on the driver. Oracle NUMBER can omit trailing fractional zeros.
-- `row_count` counts returned rows. The default limit is 200, adjustable with `--limit` from 1 to 10,000. When `truncated` is true, narrow the query or page with deterministic ordering. The default `--timeout 15s` covers connection and database work.
+- `row_count` counts returned rows. The default `query` limit is 200, adjustable with `--limit` from 1 to 10,000. When `truncated` is true, narrow the query or page with deterministic ordering. The default `--timeout 15s` covers connection and database work.
 - Database commands default to JSON on redirected stdout and a table on a terminal. Use `--json` or `--format table` to pin the format. JSON contains no terminal styling. Use `NO_COLOR=1` for plain CLI text.
 - Exit codes are **0** for success, **1** for runtime errors and **2** for invalid usage. In JSON mode errors appear on stderr as one object, such as `{"error":{"message":"division by zero","sqlstate":"22012"}}`. PostgreSQL errors include position and hint when available.
 
