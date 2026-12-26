@@ -18,9 +18,9 @@ func hint(label, action string) key.Binding {
 var (
 	showKeys     = hint("?", "help")
 	explorerKeys = []key.Binding{hint("/", "filter"), hint("enter", "open"), hint("h/l", "fold/unfold"), hint("r", "refresh")}
-	gridKeys     = []key.Binding{hint("hjkl", "move"), hint("enter", "record"), hint("y", "copy"), hint("g/G", "first/last"), hint("pgup/dn", "scroll")}
-	tableKeys    = []key.Binding{hint("1–4", "data/columns/indexes/links"), hint("enter", "follow link"), hint("⌫", "previous table"), hint("P", "pin column"), hint("e", "edit cell"), hint("o", "parent row"), hint("s", "sort"), hint("f", "filter column"), hint("=", "match cell"), hint("esc", "clear criteria"), hint("n/p", "next/prev page"), hint("r", "refresh")}
-	editorKeys   = []key.Binding{hint("F5", "run"), hint("F2", "complete"), hint("F3", "search history"), hint("F4", "plan"), hint("ctrl+o", "results"), hint("ctrl+f", "expand"), hint("esc", "close"), hint("ctrl+enter", "run"), hint("ctrl+p/n", "history"), hint("ctrl+r", "clear"), hint("ctrl+x", "cancel query")}
+	gridKeys     = []key.Binding{hint("hjkl", "move"), hint("enter", "record"), hint("y", "copy"), hint("g/G", "first/last"), hint("pgup/dn", "scroll"), hint("J", "inspect JSON")}
+	tableKeys    = []key.Binding{hint("1–4", "data/columns/indexes/links"), hint("enter", "follow link"), hint("⌫", "previous table"), hint("P", "pin column"), hint("e", "edit cell"), hint("o", "parent row"), hint("O", "child records"), hint("V", "preview SQL"), hint("s", "sort"), hint("f", "filter · tab operator"), hint("F", "remove filter"), hint("=", "match cell"), hint("esc", "clear criteria"), hint("n/p", "next/prev page"), hint("r", "refresh")}
+	editorKeys   = []key.Binding{hint("F5", "run all"), hint("F6", "run selection/statement"), hint("F2", "complete"), hint("F3", "search history"), hint("F4", "plan"), hint("ctrl+o", "results"), hint("ctrl+f", "expand"), hint("esc", "close"), hint("ctrl+enter", "run"), hint("ctrl+p/n", "history"), hint("ctrl+r", "clear"), hint("ctrl+x", "cancel query")}
 	globalKeys   = []key.Binding{showKeys, hint(":", "SQL"), hint("tab", "panel"), hint("shift+tab", "previous panel"), hint("c", "connect"), hint("t", "theme"), hint("q", "quit"), hint("b", "toggle explorer"), hint("F1", "help anywhere"), hint("ctrl+c", "quit")}
 )
 
@@ -38,7 +38,7 @@ func helpModel() help.Model {
 }
 
 var workspaceKeys = []key.Binding{
-	hint("c", "new tab"), hint("w", "jump"), hint("n/p", "next/prev"), hint("z", "zoom"), hint("x", "close tab"), hint("h/j/k/l", "focus"), hint("1–9", "tab"), hint("b", "explorer"), hint("r", "reset splits"),
+	hint("c", "new tab"), hint("w", "jump"), hint("⌫", "history"), hint("n/p", "next/prev"), hint("z", "zoom"), hint("x", "close tab"), hint("h/j/k/l", "focus"), hint("1–9", "tab"), hint("b", "explorer"), hint("r", "reset splits"),
 }
 
 func (m Model) shortHelp() string {
@@ -57,7 +57,7 @@ func (m Model) shortHelp() string {
 	case m.sidebar.Filtering():
 		keys = []key.Binding{hint("↑↓", "move"), hint("enter", "open"), hint("esc", "clear")}
 	case m.activePanel == panelQuery && m.queryeditor.Browsing():
-		keys = append([]key.Binding{hint("esc", "edit")}, gridKeys...)
+		keys = append([]key.Binding{hint("esc", "edit")}, m.labels(gridKeys)...)
 	case m.activePanel == panelQuery:
 		keys = append([]key.Binding{hint("F1", "help")}, editorKeys...)
 	case m.activePanel == panelMain:
@@ -69,7 +69,7 @@ func (m Model) shortHelp() string {
 			keys = append(keys, hint("enter", "follow"), hint("⌫", "back"), hint("1", "data"))
 		} else {
 			if m.tableview.DataActive() {
-				keys = append(keys, hint("s", "sort"), hint("f", "filter"), hint("P", "pin"), hint("o", "parent"), gridKeys[1], gridKeys[2])
+				keys = append(keys, hint("s", "sort"), hint("f", "filter"), hint("P", "pin"), hint("o", "parent"), hint("O", "children"), gridKeys[1], gridKeys[2], hint("J", "JSON"), hint("V", "SQL preview"))
 			} else {
 				keys = append(keys, gridKeys[1], gridKeys[2], hint("1–4", "views"))
 			}
@@ -90,8 +90,8 @@ func (m Model) helpLines() []string {
 	group := func(name string, keys []key.Binding) string {
 		return components.Title(name) + "\n" + h.FullHelpView([][]key.Binding{keys})
 	}
-	left := group("Navigation", m.labels(append(globalKeys, hint("ctrl+k", "command palette")))) + "\n\n" + group("Explorer", m.labels(explorerKeys)) + "\n\n" + group("After ctrl+b", workspaceKeys)
-	right := group("Query Editor", editorKeys) + "\n\n" + group("Rows and columns", gridKeys) + "\n\n" + group("Table", m.labels(tableKeys))
+	left := group("Navigation", m.labels(append(globalKeys, hint("ctrl+k", "command palette"), hint("# / @", "catalog / history in palette")))) + "\n\n" + group("Explorer", m.labels(explorerKeys)) + "\n\n" + group("After ctrl+b", workspaceKeys)
+	right := group("Query Editor", editorKeys) + "\n\n" + group("Rows and columns", m.labels(gridKeys)) + "\n\n" + group("Table", m.labels(tableKeys))
 	if m.width >= 68 {
 		return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(m.width/2-2).Render(left), right), "\n")
 	}

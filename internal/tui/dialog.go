@@ -18,6 +18,7 @@ import (
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
+	"github.com/lealencar/lazydb/internal/tui/components/grid"
 )
 
 type dialogMode int
@@ -40,6 +41,7 @@ type dialog struct {
 	input         textinput.Model
 	cancel        context.CancelFunc
 	sql, format   string
+	copyText      string
 	data          *db.QueryResult
 	row, col      int
 	schema, table string
@@ -259,6 +261,10 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 		return cmd
 	}
 	switch key {
+	case "y":
+		if d.mode == messageDialog && d.copyText != "" {
+			return grid.Copy(d.copyText)
+		}
 	case "ctrl+y":
 		switch d.mode {
 		case runDialog:
@@ -314,6 +320,10 @@ func (m Model) dialogView(background string) string {
 	}
 	hint := "esc close"
 	switch d.mode {
+	case messageDialog:
+		if d.copyText != "" {
+			hint = "y copy SQL   esc close"
+		}
 	case runDialog:
 		hint = "ctrl+y run    esc cancel"
 	case commitDialog:

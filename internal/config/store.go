@@ -35,6 +35,14 @@ func LoadFromPath(path string) (*Config, error) {
 
 // SaveToPath writes the config to the given path, creating parent directories if needed.
 func SaveToPath(path string, cfg *Config) error {
+	// Never persist a keyring reference together with inline credentials.
+	for _, c := range cfg.Connections {
+		if c.Keyring != "" {
+			if err := c.Validate(); err != nil {
+				return err
+			}
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}

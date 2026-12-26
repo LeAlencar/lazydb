@@ -1,0 +1,47 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/export"
+	"github.com/lealencar/lazydb/internal/render"
+)
+
+// Keep stdout machine-readable. Only an interactive session receives progress,
+// and no result values or connection details appear in the receipt.
+func (p printer) reportFiles(ctx context.Context, pool db.Backend, sql string, o options) error {
+	opts := export.Options{CSV: o.csvPath, HTML: o.htmlPath, Title: o.title, Limit: o.limit}
+	if !p.machine && isTerminal(p.err) {
+		last := time.Now()
+		opts.Progress = func(rows int) {
+			if time.Since(last) >= time.Second {
+				fmt.Fprintf(p.err, "Writing report · %d rows\n", rows)
+				last = time.Now()
+			}
+		}
+	}
+	result, err := export.Report(ctx, pool, sql, opts)
+	if err != nil {
+		return err
+	}
+	if p.machine {
+		return json.NewEncoder(p.out).Encode(result)
+	}
+	status := "complete"
+	if result.Truncated {
+		status = "truncated by --limit"
+	}
+	if _, err := fmt.Fprintf(p.out, "%d rows · %s\n", result.RowCount, status); err != nil {
+		return err
+	}
+	for _, file := range result.Files {
+		if _, err := fmt.Fprintln(p.out, render.Cell(file)); err != nil {
+			return err
+		}
+	}
+	return nil
+}

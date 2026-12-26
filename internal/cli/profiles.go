@@ -1,18 +1,22 @@
 package cli
 
 import (
+	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"unicode/utf8"
 
+	"github.com/charmbracelet/x/term"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/render"
 )
 
-// Only an environment variable reference or a local file path is persisted.
-func (p printer) profiles(cfg *config.Config, args []string, o options) int {
+func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Reader) int {
 	fail := func(code int, err error) int { return report(p.err, p.machine, code, err) }
 	if len(args) == 0 || (len(args) == 1 && args[0] == "list") {
 		names := make([]string, len(cfg.Connections))
@@ -25,18 +29,40 @@ func (p printer) profiles(cfg *config.Config, args []string, o options) int {
 		return 0
 	}
 	if len(args) != 2 {
-		return fail(2, errors.New("usage: connections add NAME (--env VAR | --sqlite FILE) or connections remove NAME --yes"))
+		return fail(2, errors.New("usage: connections add NAME (--keyring | --env VAR | --sqlite FILE), migrate NAME --keyring --yes or remove NAME --yes"))
 	}
 	action, name := args[0], args[1]
+	if err := config.ValidateConnectionName(name); err != nil {
+		return fail(2, err)
+	}
 	switch action {
 	case "add":
-		if (o.env == "") == (o.sqlite == "") {
-			return fail(2, errors.New("choose --env VARIABLE or --sqlite FILE"))
+		sources := 0
+		for _, set := range []bool{o.keyring, o.env != "", o.sqlite != ""} {
+			if set {
+				sources++
+			}
+		}
+		if sources != 1 {
+			return fail(2, errors.New("choose one of --keyring, --env VARIABLE or --sqlite FILE"))
 		}
 		for _, c := range cfg.Connections {
 			if c.Name == name {
 				return fail(2, fmt.Errorf("connection %q already exists", name))
 			}
+		}
+		if o.keyring {
+			dsn, err := readProfileDSN(in, p.err)
+			if err == nil {
+				err = cfg.AddKeyring(name, o.production, dsn)
+			}
+			if errors.Is(err, config.ErrInvalidDSN) {
+				return fail(2, err)
+			}
+			if err != nil {
+				return fail(1, err)
+			}
+			break
 		}
 		c := config.Connection{Name: name, Env: o.env, Production: o.production}
 		if o.sqlite != "" {
@@ -57,6 +83,23 @@ func (p printer) profiles(cfg *config.Config, args []string, o options) int {
 			return fail(2, err)
 		}
 		cfg.AddConnection(c)
+		if err := config.Save(cfg); err != nil {
+			return fail(1, err)
+		}
+	case "migrate":
+		if !o.keyring || !o.yes {
+			return fail(2, errors.New("pass --keyring --yes to migrate an inline server profile"))
+		}
+		i, err := cfg.Find(name)
+		if err != nil {
+			return fail(2, err)
+		}
+		if err := cfg.MigrateKeyring(i); err != nil {
+			if errors.Is(err, config.ErrNotMigratable) || errors.Is(err, config.ErrInvalidDSN) {
+				return fail(2, err)
+			}
+			return fail(1, err)
+		}
 	case "remove":
 		if !o.yes {
 			return fail(2, errors.New("pass --yes to remove the saved profile"))
@@ -65,18 +108,96 @@ func (p printer) profiles(cfg *config.Config, args []string, o options) int {
 		if err != nil {
 			return fail(2, err)
 		}
-		cfg.RemoveConnection(i)
+		if err := cfg.DeleteProfile(i); err != nil {
+			return fail(1, err)
+		}
 	default:
-		return fail(2, errors.New("expected connections list, add or remove"))
-	}
-	if err := config.Save(cfg); err != nil {
-		return fail(1, err)
+		return fail(2, errors.New("expected connections list, add, migrate or remove"))
 	}
 	if p.machine {
 		return output(p.out, p.err, map[string]string{"action": action, "name": name})
 	}
-	fmt.Fprintln(p.out, map[string]string{"add": "Saved", "remove": "Removed"}[action], render.Cell(name))
+	fmt.Fprintln(p.out, map[string]string{"add": "Saved", "migrate": "Migrated", "remove": "Removed"}[action], render.Cell(name))
 	return 0
+}
+
+const maxProfileBytes = 64 << 10
+
+// Read a single private URL. Never fall back to echoed input on a terminal
+// or pass through an error from a reader that may contain part of the value.
+func readProfileDSN(in io.Reader, prompt io.Writer) (string, error) {
+	readErr := errors.New("could not read database URL privately from stdin")
+	if in == nil {
+		return "", readErr
+	}
+	var data []byte
+	var err error
+	if isTerminal(in) {
+		data, err = readHiddenURL(in.(*os.File), prompt)
+	} else {
+		if f, ok := in.(*os.File); ok {
+			// A failed terminal probe must not turn a console into an
+			// ordinary (possibly echoed) input stream.
+			if info, err := f.Stat(); err != nil || info.Mode()&os.ModeCharDevice != 0 {
+				return "", readErr
+			}
+		}
+		data, err = io.ReadAll(io.LimitReader(in, maxProfileBytes+3))
+		if bytes.HasSuffix(data, []byte("\n")) {
+			data = bytes.TrimSuffix(data[:len(data)-1], []byte("\r"))
+		}
+	}
+	defer clear(data)
+	if err != nil {
+		return "", readErr
+	}
+	if len(data) == 0 || len(data) > maxProfileBytes {
+		return "", config.ErrInvalidDSN
+	}
+	return string(data), nil
+}
+
+// Switch off echo before displaying the prompt. Raw mode lets Ctrl+C cancel
+// even though main intercepts SIGINT, and avoids canonical line truncation.
+func readHiddenURL(file *os.File, prompt io.Writer) (data []byte, err error) {
+	state, err := term.MakeRaw(file.Fd())
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		err = errors.Join(err, term.Restore(file.Fd(), state))
+		fmt.Fprintln(prompt)
+	}()
+	if _, err = fmt.Fprint(prompt, "Database URL (hidden) > "); err != nil {
+		return nil, err
+	}
+	r := bufio.NewReader(file)
+	for {
+		b, err := r.ReadByte()
+		if err != nil {
+			return data, err
+		}
+		switch b {
+		case '\r', '\n':
+			return data, nil
+		case 3, 4: // Ctrl+C, Ctrl+D
+			return data, io.EOF
+		}
+		// Consume an oversized line privately without storing a prefix.
+		if len(data) > maxProfileBytes {
+			continue
+		}
+		switch b {
+		case 21: // Ctrl+U
+			clear(data)
+			data = data[:0]
+		case '\b', 127:
+			_, n := utf8.DecodeLastRune(data)
+			data = data[:len(data)-n]
+		default:
+			data = append(data, b)
+		}
+	}
 }
 
 func (p printer) drivers() int {

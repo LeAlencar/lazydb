@@ -3,6 +3,7 @@ package tableview
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -86,16 +87,35 @@ func (m Model) Column() (string, bool) {
 	return g.Data.Columns[col], true
 }
 
+// PreviewSQL uses the loaded table metadata, so opening the preview never
+// starts an additional catalog or data request.
+func (m Model) PreviewSQL(pool db.Backend) (string, []any, error) {
+	return m.query.Preview(pool, m.schema, m.tableName, m.columns)
+}
+
+func FilterLabel(f db.Filter) string {
+	label := render.Cell(f.Column) + " " + f.Operator()
+	switch {
+	case f.Null || f.Op == db.OpNotNull:
+		return label
+	case f.Op == db.OpBetween || f.Op == db.OpIn:
+		values := make([]string, len(f.Values))
+		for i, v := range f.Values {
+			values[i] = strconv.Quote(v)
+		}
+		if f.Op == db.OpBetween {
+			return label + " " + strings.Join(values, " AND ")
+		}
+		return label + " (" + strings.Join(values, ", ") + ")"
+	default:
+		return label + " " + strconv.Quote(f.Value)
+	}
+}
+
 func (m Model) criteriaFooter(width int, position string) string {
 	var fields []string
 	for _, f := range m.query.Filters {
-		s := render.Cell(f.Column)
-		if f.Null {
-			s += " IS NULL"
-		} else {
-			s += " = " + render.Cell(fmt.Sprintf("%q", f.Value))
-		}
-		fields = append(fields, s)
+		fields = append(fields, FilterLabel(f))
 	}
 	if m.query.Sort != "" {
 		arrow := theme.Symbol(" ↑", " asc")
@@ -105,11 +125,18 @@ func (m Model) criteriaFooter(width int, position string) string {
 		fields = append(fields, render.Cell(m.query.Sort)+arrow)
 	}
 	reset := "esc clear"
-	if width < 30 {
+	if n := len(m.query.Filters); n > 1 && width >= 58 {
+		reset = fmt.Sprintf("%d filters  esc clear", n)
+	} else if width < 30 {
 		reset = "esc"
 	}
-	label := ansi.Truncate(strings.Join(fields, "  ·  "), max(1, width-len(reset)-2), "…")
-	return components.Across(width, components.Across(width-len(reset)-2, label, position), reset)
+	space := max(1, width-len(reset)-2)
+	budget := space
+	if n := ansi.StringWidth(position); n > 0 && n+20 <= space {
+		budget -= n + 2
+	}
+	label := ansi.Truncate(strings.Join(fields, "  ·  "), budget, "…")
+	return components.Across(width, components.Across(space, label, position), reset)
 }
 
 // EditKey identifies the row in the confirmation prompt. EditCell validates

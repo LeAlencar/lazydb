@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/lealencar/lazydb/internal/catalog"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/mcpserver"
@@ -33,18 +34,21 @@ var commands = []command{
 	{"config path", "", "Locate config.json without opening it"},
 	{"config check", "", "Check JSON and appearance settings offline"},
 	{"connections", "[list]", "List names without credentials"},
-	{"connections add", "NAME", "Save an --env variable reference or --sqlite path"},
-	{"connections remove", "NAME --yes", "Remove only the saved profile"},
+	{"connections add", "NAME", "Save a --keyring, --env or --sqlite connection"},
+	{"connections migrate", "NAME --keyring --yes", "Move a saved server profile into the OS keyring"},
+	{"connections remove", "NAME --yes", "Remove a saved profile and its keyring entry"},
 	{"ping", "", "Verify the target and show its default schema"},
 	{"databases", "", "List databases accessible to the current role"},
 	{"schemas", "", "List user schemas"},
 	{"tables", "[schema]", "List tables and views, optionally limited to one schema"},
 	{"describe", "[schema] table", "Inspect columns, indexes and foreign keys"},
-	{"context", "[schema]", "List tables, columns and keys up to --limit tables"},
+	{"search", "[schema] TERM", "Find tables, views, columns and indexes"},
+	{"context", "[schema]", "List tables and keys or explore --table NAME --depth N"},
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
 	{"mcp", "", "Serve read-only database tools over MCP stdio"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
+	{"report", "[SQL]", "Stream a read-only query to new --csv and/or --html files"},
 	{"sql", "[SQL]", "Read SQL with highlighting and line numbers, without connecting"},
 }
 
@@ -60,6 +64,7 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
 		"query_read_only": true, "default_limit": defaultLimit,
+		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--html"}, "result": []string{"row_count", "truncated", "files"}},
 		"workflow":     []string{"ping", "schemas", "tables SCHEMA", "describe SCHEMA TABLE", "query --limit 20"},
 		"foreign_keys": "Pair columns with target_columns by index. Preserve object names and case from the catalog.",
 		"query_result": map[string]string{"columns": "ordered names", "rows": "arrays of text or null", "row_count": "returned rows", "truncated": "more rows exist"},
@@ -68,6 +73,10 @@ func guide(f *pflag.FlagSet, version string) any {
 }
 
 type options struct {
+	keyring                              bool
+	csvPath, htmlPath, title             string
+	table                                string
+	depth                                int
 	name, dsn, file, format, sqlite, env string
 	demo, yes, production                bool
 	limit                                int
@@ -83,12 +92,18 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
 	f.StringVar(&o.env, "env", "", "Variable name for connections add")
+	f.BoolVar(&o.keyring, "keyring", false, "Use the OS keyring for connections add or migrate")
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
-	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal")
+	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal or migration")
 	f.StringVarP(&o.file, "file", "f", "", "SQL file, or - for stdin")
 	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
-	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum query rows or context tables (1–10000)")
+	f.StringVar(&o.csvPath, "csv", "", "New CSV file for report")
+	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report")
+	f.StringVar(&o.title, "title", "", "Title for report --html")
+	f.IntVar(&o.limit, "limit", defaultLimit, "Query rows, search matches or context tables (1–10000). Reports allow any positive limit and default to all rows")
+	f.StringVar(&o.table, "table", "", "Start context at this exact table name")
+	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
 	f.DurationVar(&o.timeout, "timeout", 15*time.Second, "CLI connection and query deadline")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
@@ -125,8 +140,30 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	default:
 		return errors.New("expected --format table, json or csv")
 	}
-	if o.timeout <= 0 || o.limit < 1 || o.limit > 10000 || (f.Changed("limit") && cmd != "query" && cmd != "context") {
-		return errors.New("use a positive --timeout and a query or context --limit between 1 and 10000")
+	if o.timeout <= 0 || o.limit < 1 {
+		return errors.New("--timeout and --limit must be positive")
+	}
+	if cmd != "report" && f.Changed("limit") && (o.limit > 10000 || cmd != "query" && cmd != "context" && cmd != "search") {
+		return errors.New("use a query, search or context --limit between 1 and 10000")
+	}
+	if cmd != "report" && (f.Changed("csv") || f.Changed("html") || f.Changed("title")) {
+		return errors.New("--csv, --html and --title require report")
+	}
+	if cmd == "report" {
+		if o.csvPath == "" && o.htmlPath == "" || f.Changed("csv") && o.csvPath == "" || f.Changed("html") && o.htmlPath == "" {
+			return errors.New("report requires --csv FILE and/or --html FILE")
+		}
+		if f.Changed("title") && o.htmlPath == "" {
+			return errors.New("--title requires --html")
+		}
+		if o.csvPath == o.htmlPath || o.csvPath == "-" || o.htmlPath == "-" {
+			return errors.New("choose distinct, new report files on disk")
+		}
+	}
+	if f.Changed("table") || f.Changed("depth") {
+		if cmd != "context" || o.table == "" || o.depth < 0 || o.depth > catalog.MaxDepth {
+			return fmt.Errorf("use context --table NAME with optional --depth between 0 and %d", catalog.MaxDepth)
+		}
 	}
 	targets := 0
 	for _, flag := range []string{"conn", "dsn", "sqlite"} {
@@ -144,7 +181,10 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		return errors.New("choose one target from --conn, --dsn, --sqlite or --demo")
 	}
 	if cmd == "connections" && targets > 0 && !(o.sqlite != "" && f.Arg(1) == "add") {
-		return errors.New("profiles store --env VARIABLE or --sqlite FILE only")
+		return errors.New("use connections add NAME with --env, --keyring or --sqlite")
+	}
+	if f.Changed("keyring") && (cmd != "connections" || f.Arg(1) != "add" && f.Arg(1) != "migrate" || targets > 0 || f.Changed("env")) {
+		return errors.New("use --keyring alone with connections add or migrate")
 	}
 	if f.Changed("production") && !(cmd == "connections" && f.Arg(1) == "add") {
 		return errors.New("--production requires connections add")
@@ -152,11 +192,11 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if f.Changed("env") && !(cmd == "connections" && f.Arg(1) == "add") {
 		return errors.New("--env requires connections add")
 	}
-	if o.yes && !(cmd == "connections" && f.Arg(1) == "remove") {
-		return errors.New("--yes requires connections remove")
+	if o.yes && !(cmd == "connections" && (f.Arg(1) == "remove" || f.Arg(1) == "migrate")) {
+		return errors.New("--yes requires connections remove or migrate")
 	}
-	if o.file != "" && cmd != "sql" && cmd != "query" {
-		return errors.New("--file requires sql or query")
+	if o.file != "" && cmd != "sql" && cmd != "query" && cmd != "report" {
+		return errors.New("--file requires sql, query or report")
 	}
 	switch cmd {
 	case "":
@@ -188,11 +228,15 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if f.NArg() > 2 {
 			return fmt.Errorf("usage: lazydb %s [schema]", cmd)
 		}
+	case "search":
+		if f.NArg() < 2 || f.NArg() > 3 || strings.TrimSpace(f.Arg(f.NArg()-1)) == "" || f.Arg(1) == "" {
+			return errors.New("usage: lazydb search [schema] TERM")
+		}
 	case "describe":
 		if f.NArg() < 2 || f.NArg() > 3 {
 			return errors.New("usage: lazydb describe [schema] table")
 		}
-	case "query", "sql":
+	case "query", "sql", "report":
 		if f.NArg() > 2 || (o.file != "" && f.NArg() == 2) {
 			return errors.New("supply one SQL argument or --file, not both")
 		}
@@ -215,6 +259,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	machine := o.json || o.format == "json" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
 	if err != nil {
+		// Flag parsing errors can include the value passed to a boolean flag.
+		for _, arg := range args {
+			if strings.HasPrefix(arg, "--keyring=") {
+				return fail(2, errors.New("pass --keyring without a value and enter the URL on stdin"))
+			}
+		}
 		return fail(2, err)
 	}
 	if o.version {
@@ -280,7 +330,10 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return p.drivers()
 	}
 	var sql string
-	if cmd == "query" || cmd == "sql" {
+	if cmd == "query" || cmd == "sql" || cmd == "report" {
+		if cmd == "report" && !f.Changed("limit") {
+			o.limit = 0
+		}
 		sql, err = readSQL(f.Arg(1), o.file, in)
 		if err != nil {
 			return fail(2, err)
@@ -303,7 +356,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	if cmd == "connections" {
-		return p.profiles(cfg, f.Args()[1:], o)
+		return p.profiles(cfg, f.Args()[1:], o, in)
 	}
 	switch {
 	case o.name != "":
@@ -313,7 +366,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		cfg.ActiveConnIndex = index
 		c := cfg.ActiveConnection()
-		o.dsn = c.DSN()
+		if cmd == "" && c.Keyring != "" {
+			// The TUI resolves the selected profile and retains its production flag.
+			break
+		}
+		o.dsn, err = c.ResolveDSN()
+		if err != nil {
+			return fail(1, err)
+		}
 		if o.dsn == "" {
 			return fail(2, fmt.Errorf("set %s to use this connection", c.Env))
 		}
@@ -350,6 +410,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if cmd == "mcp" {
 			return fail(1, errors.New("cannot open MCP database target"))
 		}
+		if o.name != "" && cfg.ActiveConnection().Keyring != "" {
+			return fail(1, errors.New("cannot open saved database connection"))
+		}
 		return fail(1, err)
 	}
 	defer pool.Close()
@@ -360,7 +423,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		return 0
 	}
-	if err := p.database(ctx, pool, cmd, f.Args()[1:], sql, o.limit); err != nil {
+	if err := p.database(ctx, pool, cmd, f.Args()[1:], sql, o); err != nil {
 		return fail(1, err)
 	}
 	return 0

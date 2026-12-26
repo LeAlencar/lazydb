@@ -20,6 +20,7 @@ import (
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
 	"github.com/lealencar/lazydb/internal/tui/components/connmanager"
+	"github.com/lealencar/lazydb/internal/tui/components/jsonview"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
 	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
 	"github.com/lealencar/lazydb/internal/tui/components/statusbar"
@@ -58,9 +59,11 @@ type Model struct {
 }
 
 type workspace struct {
-	production, skipCount                                   bool
+	production, skipCount, keyring                          bool
 	queries                                                 history.Store
 	dialog                                                  *dialog
+	tree                                                    *jsonview.Model
+	jump                                                    objectFocus
 	preview                                                 previewRequest
 	filter                                                  *columnFilter
 	demoCities                                              map[string]string
@@ -87,8 +90,13 @@ func New(cfg *config.Config) Model { return NewWithDSN(cfg, "") }
 
 // NewWithDSN opens an optional one-off connection without persisting it.
 func NewWithDSN(cfg *config.Config, dsn string) Model {
-	if conn := cfg.ActiveConnection(); dsn == "" && conn != nil {
-		dsn = conn.DSN()
+	var profile *config.Connection
+	var err error
+	if dsn == "" {
+		profile = cfg.ActiveConnection()
+		if profile != nil {
+			dsn, err = profile.ResolveDSN()
+		}
 	}
 	a := cfg.SelectedAppearance()
 	m := Model{cfg: cfg, relatedPreview: a.RelatedPreview == nil || *a.RelatedPreview, manualTheme: theme.Configure(a), sidebarWidth: a.SidebarWidth, connmanager: connmanager.New(cfg),
@@ -97,7 +105,13 @@ func NewWithDSN(cfg *config.Config, dsn string) Model {
 		mouseEnabled:  (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"}
 	m.configureKeys()
 	m.connmanager.SetActive(dsn == "")
+	if err != nil {
+		m.connmanager.SetError(err.Error())
+	}
 	m.addWorkspace(dsn)
+	if profile != nil && dsn != "" {
+		m.applyProfile(*profile)
+	}
 	return m
 }
 
@@ -264,6 +278,7 @@ func (m *Model) loadTable(schema, table string, page int, recount bool) tea.Cmd 
 }
 
 func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount bool) tea.Cmd {
+	m.jump = objectFocus{}
 	if m.pool == nil {
 		m.statusbar.SetStatus("not connected")
 		return nil
@@ -337,16 +352,20 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.queryeditor, cmd = m.queryeditor.Update(msg)
 		cmd = tea.Batch(a, b, cmd)
 	case connmanager.ConnectionSavedMsg:
-		cmd = m.openConnection(msg.Conn.DSN())
+		cmd = m.openProfile(msg.Conn)
 	case connmanager.ConnectionSelectedMsg:
-		cmd = m.openConnection(msg.Conn.DSN())
+		cmd = m.openProfile(msg.Conn)
 	case connmanager.DemoMsg:
 		cmd = m.openConnection(db.DemoDSN)
 	case connmanager.CancelledMsg:
 		return nil
 	case connectionMsg:
 		if msg.err != nil {
-			m.tableview.SetError(msg.err.Error())
+			if m.keyring {
+				m.tableview.SetError("Cannot open saved database connection")
+			} else {
+				m.tableview.SetError(msg.err.Error())
+			}
 			m.layout()
 			m.statusbar.SetStatus("connection failed · c to retry")
 			return nil
@@ -362,7 +381,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.statusbar.SetStatus("loading schema…")
 		cmd = tea.Batch(loadSchemasCmd(m.session, m.pool), m.sidebar.StartLoading())
 	case schemasMsg:
-		if m.picker != nil && !m.picker.history {
+		if m.picker != nil && m.picker.commands() && m.workspace == m.tabs[m.current] {
 			m.picker.entries, m.picker.source, m.picker.labels = nil, nil, nil
 		}
 		m.sidebar.SetSchemas(msg.entries)
@@ -395,6 +414,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.statusbar.SetStatus("copy failed: " + msg.Err.Error())
 	case relatedMsg:
 		m.tableview.SetRelated(msg.result)
+	case pickerResult:
+		m.finishPicker(msg)
 	case tableMsg:
 		m.demoCities = msg.cities
 		if msg.err != nil {
@@ -406,10 +427,12 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.tableview.SetData(msg.result)
 		m.tableview.SetStructure(msg.columns)
 		m.tableview.Restore(msg.view, msg.cities)
+		m.focusObject("column")
 		m.layout()
 		m.statusbar.SetStatus("")
 	case metadataMsg:
 		m.tableview.SetIndexes(msg.indexes)
+		m.focusObject("index")
 		if msg.indexErr != nil {
 			m.tableview.SetIndexError(msg.indexErr)
 		}
@@ -514,6 +537,13 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	if isKey && k == "f4" {
 		return m.showPlan()
 	}
+	if isKey && k == "f6" && m.activePanel == panelQuery && !m.queryeditor.Browsing() {
+		return m.runStatement()
+	}
+	if isKey && k == m.keyLabel["J"] && m.activePanel == panelQuery && m.queryeditor.Browsing() {
+		m.openJSON()
+		return nil
+	}
 	if isKey && (k == "f1" || (k == "?" && !typing)) {
 		m.showHelp, m.helpOffset = true, 0
 		return nil
@@ -557,12 +587,22 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 			}
 		}
 		if !typing {
+			if m.activePanel == panelMain && k == "F" && len(m.tableview.Bookmark().Query.Filters) > 0 {
+				return m.manageFilters()
+			}
 			if m.activePanel == panelMain && m.tableview.DataActive() {
 				switch k {
 				case "e":
 					return m.startEdit()
 				case "o":
 					return m.followRecord()
+				case "O":
+					return m.showChildren()
+				case "J":
+					m.openJSON()
+					return nil
+				case "V":
+					return m.previewSQL()
 				case "s":
 					return m.sortColumn()
 				case "f":
@@ -584,11 +624,7 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 				m.sidebar, cmd = m.sidebar.Update(msg)
 				return tea.Batch(cmd, m.transition())
 			case "backspace":
-				if n := len(m.back); n > 0 {
-					prev := m.back[n-1]
-					m.back = m.back[:n-1]
-					return m.navigate(prev, false)
-				}
+				return m.goBack(len(m.back) - 1)
 			case "c":
 				return m.connections()
 			case ":":
@@ -626,6 +662,9 @@ func (m Model) View() tea.View {
 		v.Content = m.connmanager.View()
 	case m.showHelp:
 		v.Content = m.helpView()
+	case m.tree != nil && m.dialog == nil:
+		bar, _ := m.workspaceBar()
+		v.Content = bar + "\n" + m.tree.View(m.width, m.height-1)
 	default:
 		if m.mouseEnabled {
 			v.MouseMode = tea.MouseModeCellMotion

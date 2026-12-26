@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
-	"strings"
+	"unicode/utf8"
 )
 
 type Engine struct {
@@ -30,6 +30,7 @@ var Engines = []Engine{
 }
 
 var envKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+var connectionStringName = regexp.MustCompile(`(?i)://|^sqlite:|(?:^|\s)(?:host|user|password|dbname|port|sslmode)\s*=`)
 
 // Connection preserves legacy PostgreSQL profiles when Driver is empty.
 type Connection struct {
@@ -37,6 +38,7 @@ type Connection struct {
 	Name       string `json:"name"`
 	Driver     string `json:"driver,omitempty"`
 	Env        string `json:"env,omitempty"`
+	Keyring    string `json:"keyring,omitempty"`
 	Host       string `json:"host,omitempty"`
 	Port       int    `json:"port,omitempty"`
 	Database   string `json:"database,omitempty"`
@@ -58,8 +60,11 @@ func SQLiteDSN(path string) string {
 	return "sqlite:" + (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath()
 }
 
-// DSN resolves environment profiles at use time. The value is never saved.
+// DSN never opens the keyring. Use ResolveDSN when connecting.
 func (c Connection) DSN() string {
+	if c.Keyring != "" {
+		return ""
+	}
 	if c.Env != "" {
 		return os.Getenv(c.Env)
 	}
@@ -85,10 +90,24 @@ func (c Connection) DSN() string {
 	return u.String()
 }
 
-// Validate checks that the Connection has all required fields populated.
+// ValidateConnectionName rejects connection strings in a public name field.
+func ValidateConnectionName(name string) error {
+	if !utf8.ValidString(name) || !validName(name) || connectionStringName.MatchString(name) {
+		return errors.New("expected a connection name")
+	}
+	return nil
+}
+
+// Validate checks the profile offline, without accessing the keyring.
 func (c Connection) Validate() error {
-	if strings.TrimSpace(c.Name) == "" {
-		return errors.New("connection name is required")
+	if err := ValidateConnectionName(c.Name); err != nil {
+		return err
+	}
+	if c.Keyring != "" {
+		if !keyringRef.MatchString(c.Keyring) || c != (Connection{Name: c.Name, Production: c.Production, Keyring: c.Keyring}) {
+			return errors.New("invalid keyring profile")
+		}
+		return nil
 	}
 	if c.Env != "" {
 		if !envKey.MatchString(c.Env) {
@@ -139,6 +158,9 @@ type Config struct {
 
 // Find refuses ambiguous legacy profiles instead of picking an arbitrary target.
 func (c *Config) Find(name string) (int, error) {
+	if err := ValidateConnectionName(name); err != nil {
+		return -1, err
+	}
 	index := -1
 	for i, conn := range c.Connections {
 		if conn.Name != name {

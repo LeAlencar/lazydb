@@ -79,6 +79,14 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 			return bind(m.workspace, m.dialogInput(msg))
 		}
 	}
+	if m.tree != nil {
+		switch v := msg.(type) {
+		case tea.KeyPressMsg:
+			return bind(m.workspace, m.treeKey(v.String()))
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return nil
+		}
+	}
 	if m.filter != nil {
 		switch msg.(type) {
 		case tea.KeyMsg, tea.PasteMsg:
@@ -92,8 +100,7 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	}
 	if paste, ok := msg.(tea.PasteMsg); ok && (m.picker != nil || m.confirming || m.prefix) {
 		if m.picker != nil {
-			m.picker.filter += render.Cell(paste.Content)
-			m.picker.row = 0
+			return bind(m.workspace, m.filterPicker(m.picker.filter+render.Cell(paste.Content)))
 		}
 		return nil
 	}
@@ -126,9 +133,9 @@ func (m *Model) addWorkspace(dsn string) {
 		}
 		// Duplicating a tab must preserve the guard even after profile removal.
 		for _, existing := range m.tabs {
-			if existing.production && existing.dsn == dsn {
-				w.production = true
-				break
+			if existing.dsn == dsn {
+				w.production = w.production || existing.production
+				w.keyring = w.keyring || existing.keyring
 			}
 		}
 		if m.cfg.History {
@@ -149,6 +156,27 @@ func (m *Model) connections() tea.Cmd {
 	m.connmanager.AllowCancel()
 	m.connmanager.SetSize(m.width, m.height)
 	return m.connmanager.Init()
+}
+
+func (m *Model) applyProfile(profile config.Connection) {
+	m.production = m.production || profile.Production
+	m.keyring = m.keyring || profile.Keyring != ""
+}
+
+func (m *Model) openProfile(profile config.Connection) tea.Cmd {
+	dsn, err := profile.ResolveDSN()
+	if err != nil || dsn == "" {
+		cmd := m.connections()
+		if err != nil {
+			m.connmanager.SetError(err.Error())
+		} else {
+			m.connmanager.SetError("The selected profile is unavailable")
+		}
+		return cmd
+	}
+	cmd := m.openConnection(dsn)
+	m.applyProfile(profile)
+	return cmd
 }
 
 func (m *Model) openConnection(dsn string) tea.Cmd {
@@ -226,7 +254,7 @@ func (m Model) workspaceBar() (string, []tabHit) {
 	if len(m.tabs) == 1 {
 		left += m.indicator() + "  "
 		room := m.width - ansi.StringWidth(left) - 5
-		left += ansi.Truncate(m.title(), room, "…")
+		left += m.breadcrumbs(room)
 		x := ansi.StringWidth(left) + 1
 		left += " " + components.Title(" + ")
 		right := m.statusbar.View()
@@ -251,7 +279,7 @@ func (m Model) workspaceBar() (string, []tabHit) {
 	for i := start; i < start+count; i++ {
 		w := m.tabs[i]
 		x := ansi.StringWidth(left)
-		label := fmt.Sprintf(" %d %s ", i+1, ansi.Truncate(w.title(), min(22, max(3, space/count-6)), "…"))
+		label := fmt.Sprintf(" %d %s ", i+1, w.breadcrumbs(min(22, max(3, space/count-6))))
 		if i == m.current {
 			label = lipgloss.NewStyle().Background(t.Selected).Foreground(t.Fg).Bold(theme.Bold).Render(label)
 		} else {

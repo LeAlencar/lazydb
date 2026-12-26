@@ -11,6 +11,7 @@ import (
 var browserKeys = map[string]string{
 	"editor": ":", "find": "/", "connect": "c", "theme": "t", "explorer": "b",
 	"sort": "s", "filter": "f", "match": "=", "parent": "o", "pin": "P", "edit": "e",
+	"children": "O", "json": "J", "filters": "F", "preview": "V",
 }
 
 func (c *Config) BrowserKeys() map[string]string {
