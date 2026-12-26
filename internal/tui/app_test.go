@@ -1,0 +1,130 @@
+package tui
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/lealencar/lazydb/internal/config"
+	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
+	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
+)
+
+func testApp(t *testing.T) Model {
+	m := NewWithDSN(&config.Config{}, "unused")
+	t.Cleanup(m.Close)
+	m.sidebar.SetSchemas([]sidebar.SchemaEntry{{Name: "public", Tables: []db.TableInfo{{Name: "customers"}, {Name: "orders"}}}})
+	step(&m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	return m
+}
+
+func step(m *Model, msg tea.Msg) tea.Cmd {
+	updated, cmd := m.Update(msg)
+	*m = updated.(Model)
+	return cmd
+}
+
+func typeText(m *Model, s string) {
+	for _, r := range s {
+		step(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+}
+
+func TestEditorOwnsPrintableKeys(t *testing.T) {
+	m := testApp(t)
+	typeText(&m, ":")
+	sql := "select 'q?t:c'::text"
+	typeText(&m, sql)
+	cmd := step(&m, tea.KeyPressMsg{Code: tea.KeyF5})
+	if cmd == nil {
+		t.Fatal("F5 did not execute query")
+	}
+	exec, ok := cmd().(queryeditor.ExecuteQueryMsg)
+	if !ok || exec.Query != sql || m.showHelp || m.connmanager.Active() {
+		t.Fatalf("wrong query or focus: %#v", exec)
+	}
+	step(&m, exec)
+	m.snapLayout()
+	if !strings.Contains(ansi.Strip(m.View().Content), "Not connected") {
+		t.Fatal("missing connection error")
+	}
+	if step(&m, tea.KeyPressMsg{Code: tea.KeyF5}) == nil {
+		t.Fatal("editor stuck loading after error")
+	}
+}
+
+func TestFilterAndHelpOwnInput(t *testing.T) {
+	m := testApp(t)
+	typeText(&m, "/cust")
+	if !m.sidebar.Filtering() || m.connmanager.Active() {
+		t.Fatal("shortcut stole filter focus")
+	}
+	cmd := step(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil || cmd().(sidebar.TableSelectedMsg).Table != "customers" {
+		t.Fatal("wrong filtered table")
+	}
+	typeText(&m, "?c")
+	screen := ansi.Strip(m.View().Content)
+	for _, want := range []string{"Keyboard shortcuts", "ctrl+enter", "filter", "structure", "copy"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("help missing %s", want)
+		}
+	}
+	if m.connmanager.Active() {
+		t.Fatal("help forwarded a shortcut")
+	}
+}
+
+func TestStaleResponseIgnored(t *testing.T) {
+	m := testApp(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	m.tableview.SetLoading("public", "current")
+	step(&m, response{ctx, tableMsg{result: &db.QueryResult{Columns: []string{"obsolete"}}}})
+	if strings.Contains(ansi.Strip(m.View().Content), "obsolete") {
+		t.Fatal("cancelled request reached screen")
+	}
+	step(&m, response{ctx, schemasMsg{}})
+	typeText(&m, "j")
+	if item, ok := m.sidebar.SelectedTable(); !ok || item.Table != "customers" {
+		t.Fatal("stale catalog replaced current one")
+	}
+}
+
+func TestLayoutFitsWindow(t *testing.T) {
+	m := testApp(t)
+	m.tableview.SetLoading("public", "customers")
+	m.tableview.SetData(&db.QueryResult{Columns: []string{"name", "amount", "name"}, Rows: [][]string{{"東京", "500", strings.Repeat("界", 100)}}})
+	typeText(&m, ":SELECT 'São Paulo', count(*) FROM customers")
+	for _, size := range [][2]int{{32, 12}, {48, 18}, {67, 21}, {68, 22}, {80, 24}, {120, 40}} {
+		w, h := size[0], size[1]
+		for _, state := range []string{"split", "full", "help", "table", "explorer", "connections"} {
+			m.showQuery = state == "split" || state == "full"
+			m.fullQuery = state == "full"
+			m.showHelp = state == "help"
+			m.connmanager.SetActive(state == "connections")
+			switch {
+			case m.showQuery:
+				m.focus(panelQuery)
+			case state == "table":
+				m.focus(panelMain)
+			default:
+				m.focus(panelSidebar)
+			}
+			step(&m, tea.WindowSizeMsg{Width: w, Height: h})
+			screen := m.View().Content
+			lines := strings.Split(screen, "\n")
+			if len(lines) != h {
+				t.Errorf("%s %dx%d has %d lines", state, w, h, len(lines))
+			}
+			for _, line := range lines {
+				if ansi.StringWidth(line) > w {
+					t.Errorf("%s %dx%d overflow %q", state, w, h, ansi.Strip(line))
+				}
+			}
+		}
+	}
+}

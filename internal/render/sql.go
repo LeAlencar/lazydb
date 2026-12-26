@@ -1,0 +1,198 @@
+package render
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"charm.land/lipgloss/v2"
+	"github.com/lealencar/lazydb/internal/theme"
+	"github.com/rivo/uniseg"
+)
+
+var keywords = func() map[string]bool {
+	words := strings.Fields(`
+		SELECT FROM WHERE INSERT UPDATE DELETE CREATE DROP ALTER TABLE INTO VALUES
+		SET AND OR NOT NULL IS IN LIKE ILIKE ORDER BY GROUP HAVING LIMIT OFFSET JOIN
+		LEFT RIGHT INNER OUTER CROSS FULL LATERAL USING ON AS DISTINCT CASE WHEN THEN
+		ELSE END BEGIN COMMIT ROLLBACK WITH RECURSIVE UNION ALL EXISTS BETWEEN ASC
+		DESC TRUE FALSE RETURNING CONFLICT DO NOTHING DEFAULT EXPLAIN ANALYZE INDEX
+		UNIQUE PRIMARY KEY REFERENCES OVER PARTITION FILTER WINDOW NULLS LAST FIRST
+		FETCH ONLY EXCEPT INTERSECT CAST ARRAY ANY SOME VIEW MATERIALIZED SCHEMA
+		TRUNCATE IF CASCADE FOR TO SHOW INTERVAL TIME ZONE AT`)
+	m := make(map[string]bool, len(words))
+	for _, word := range words {
+		m[word] = true
+	}
+	return m
+}()
+
+var tokenPattern = regexp.MustCompile(`^(?:--[^\n]*|/\*|[eE]?'|"|\$(?:[\pL_][\pL\pN_]*)?\$|\$[0-9]+|[\pL_][\pL\pN_$]*|[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|[ \t]+|(?s:.))`)
+
+// nextToken is a display lexer only. Execution always uses the original input.
+func nextToken(s string) (string, lipgloss.Style) {
+	t := theme.Active
+	style := lipgloss.NewStyle()
+	v := tokenPattern.FindString(s)
+	switch {
+	case v == "/*":
+		i, depth := 2, 1
+		for i < len(s) && depth > 0 {
+			switch {
+			case strings.HasPrefix(s[i:], "/*"):
+				depth++
+				i += 2
+			case strings.HasPrefix(s[i:], "*/"):
+				depth--
+				i += 2
+			default:
+				i++
+			}
+		}
+		return s[:i], style.Foreground(t.Muted).Italic(true)
+	case strings.HasPrefix(v, "--"):
+		style = style.Foreground(t.Muted).Italic(true)
+	case strings.HasSuffix(v, "'") || v == "\"":
+		quote := v[len(v)-1]
+		i := len(v)
+		for i < len(s) {
+			if len(v) == 2 && s[i] == '\\' && i+1 < len(s) {
+				i += 2
+				continue
+			}
+			i++
+			if s[i-1] == quote {
+				if i < len(s) && s[i] == quote {
+					i++
+					continue
+				}
+				break
+			}
+		}
+		return s[:i], style.Foreground(t.Success)
+	case len(v) > 1 && v[0] == '$' && strings.HasSuffix(v, "$"):
+		end := strings.Index(s[len(v):], v)
+		if end < 0 {
+			end = len(s)
+		} else {
+			end += 2 * len(v)
+		}
+		return s[:end], style.Foreground(t.Success)
+	case keywords[strings.ToUpper(v)]:
+		style = style.Foreground(t.Primary).Bold(true)
+	case v[0] == '$' || (v[0] >= '0' && v[0] <= '9'):
+		style = style.Foreground(t.Warning)
+	case strings.HasPrefix(s[len(v):], "("):
+		r, _ := utf8.DecodeRuneInString(v)
+		if unicode.IsLetter(r) || r == '_' {
+			style = style.Foreground(t.Secondary)
+		}
+	}
+	return v, style
+}
+
+// SQL wraps at grapheme boundaries and returns the visual row of the cursor.
+// Pass -1 as cursorLine for a read-only listing.
+func SQL(src string, width int, colors bool, cursorLine, cursorCol int) ([]string, int) {
+	src = strings.ReplaceAll(src, "\r\n", "\n")
+	digits := len(strconv.Itoa(strings.Count(src, "\n") + 1))
+	available := max(2, width-digits-3)
+	var lines []string
+	var line strings.Builder
+	var row, col, used, caret int
+	gutter := func(continued bool) {
+		label := fmt.Sprintf("%*d │ ", digits, row+1)
+		if continued {
+			label = strings.Repeat(" ", digits) + " │ "
+		}
+		fg := theme.Active.Muted
+		if row == cursorLine {
+			fg = theme.Active.Primary
+		}
+		line.WriteString(paint(label, fg, false, colors))
+	}
+	flush := func() {
+		lines = append(lines, line.String())
+		line.Reset()
+		used = 0
+	}
+	gutter(false)
+	for src != "" {
+		token, style := nextToken(src)
+		src = src[len(token):]
+		// Prefer a break before a word to splitting an identifier in two.
+		if used > 0 && !strings.ContainsAny(token, "\n\t") {
+			tokenWidth := uniseg.StringWidth(token)
+			if tokenWidth <= available && used+tokenWidth > available {
+				flush()
+				gutter(true)
+			}
+		}
+		var span strings.Builder
+		write := func() {
+			if span.Len() == 0 {
+				return
+			}
+			if colors {
+				line.WriteString(style.Render(span.String()))
+			} else {
+				line.WriteString(span.String())
+			}
+			span.Reset()
+		}
+		gr := uniseg.NewGraphemes(token)
+		for gr.Next() {
+			s, w := gr.Str(), gr.Width()
+			n := utf8.RuneCountInString(s)
+			active := row == cursorLine && col <= cursorCol && cursorCol < col+n
+			if s == "\t" {
+				s, w = "    ", 4
+			}
+			if s == "\n" {
+				w = 1
+			} else if w == 0 {
+				s = Cell(s)
+				w = uniseg.StringWidth(s)
+			}
+			if used+w > available && (s != "\n" || active) {
+				write()
+				flush()
+				gutter(true)
+			}
+			if active {
+				write()
+				caret = len(lines)
+				ch := s
+				if ch == "\n" {
+					ch = " "
+				}
+				line.WriteString(lipgloss.NewStyle().Reverse(true).Render(ch))
+			} else if s != "\n" {
+				span.WriteString(s)
+			}
+			col += n
+			used += w
+			if s == "\n" {
+				write()
+				flush()
+				row++
+				col = 0
+				gutter(false)
+			}
+		}
+		write()
+	}
+	if row == cursorLine && col == cursorCol {
+		if used >= available {
+			flush()
+			gutter(true)
+		}
+		caret = len(lines)
+		line.WriteString(lipgloss.NewStyle().Reverse(true).Render(" "))
+	}
+	flush()
+	return lines, caret
+}

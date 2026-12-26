@@ -34,7 +34,7 @@ func LoadFromPath(path string) (*Config, error) {
 
 // SaveToPath writes the config to the given path, creating parent directories if needed.
 func SaveToPath(path string, cfg *Config) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
 
@@ -43,7 +43,21 @@ func SaveToPath(path string, cfg *Config) error {
 		return err
 	}
 
-	return os.WriteFile(path, data, 0o600)
+	// Replace atomically so an interrupted save cannot corrupt a working config.
+	f, err := os.CreateTemp(filepath.Dir(path), ".config-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, writeErr := f.Write(data)
+	closeErr := f.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), path)
 }
 
 // Load reads the config from the default path (~/.config/lazydb/config.json).

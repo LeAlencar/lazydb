@@ -1,109 +1,86 @@
 package tui
 
-import "charm.land/bubbles/v2/key"
+import (
+	"strings"
 
-// KeyMap defines all global keybindings for lazydb.
-type KeyMap struct {
-	// Navigation
-	Up    key.Binding
-	Down  key.Binding
-	Left  key.Binding
-	Right key.Binding
+	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/key"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/lealencar/lazydb/internal/theme"
+	"github.com/lealencar/lazydb/internal/tui/components"
+)
 
-	// Panel switching
-	Tab      key.Binding
-	ShiftTab key.Binding
-
-	// Actions
-	Connect     key.Binding
-	QueryEditor key.Binding
-	Refresh     key.Binding
-	NextPage    key.Binding
-	PrevPage    key.Binding
-	Copy        key.Binding
-	ToggleTheme key.Binding
-	Help        key.Binding
-	Quit        key.Binding
+func hint(label, action string) key.Binding {
+	return key.NewBinding(key.WithKeys(label), key.WithHelp(label, action))
 }
 
-// DefaultKeyMap returns the default keybindings.
-func DefaultKeyMap() KeyMap {
-	return KeyMap{
-		Up: key.NewBinding(
-			key.WithKeys("up", "k"),
-			key.WithHelp("↑/k", "up"),
-		),
-		Down: key.NewBinding(
-			key.WithKeys("down", "j"),
-			key.WithHelp("↓/j", "down"),
-		),
-		Left: key.NewBinding(
-			key.WithKeys("left", "h"),
-			key.WithHelp("←/h", "collapse"),
-		),
-		Right: key.NewBinding(
-			key.WithKeys("right", "l"),
-			key.WithHelp("→/l", "expand"),
-		),
-		Tab: key.NewBinding(
-			key.WithKeys("tab"),
-			key.WithHelp("tab", "next panel"),
-		),
-		ShiftTab: key.NewBinding(
-			key.WithKeys("shift+tab"),
-			key.WithHelp("shift+tab", "prev panel"),
-		),
-		Connect: key.NewBinding(
-			key.WithKeys("c"),
-			key.WithHelp("c", "connect"),
-		),
-		QueryEditor: key.NewBinding(
-			key.WithKeys(":"),
-			key.WithHelp(":", "query editor"),
-		),
-		Refresh: key.NewBinding(
-			key.WithKeys("r"),
-			key.WithHelp("r", "refresh"),
-		),
-		NextPage: key.NewBinding(
-			key.WithKeys("n"),
-			key.WithHelp("n", "next page"),
-		),
-		PrevPage: key.NewBinding(
-			key.WithKeys("p"),
-			key.WithHelp("p", "prev page"),
-		),
-		Copy: key.NewBinding(
-			key.WithKeys("y"),
-			key.WithHelp("y", "copy cell"),
-		),
-		ToggleTheme: key.NewBinding(
-			key.WithKeys("t"),
-			key.WithHelp("t", "theme"),
-		),
-		Help: key.NewBinding(
-			key.WithKeys("?"),
-			key.WithHelp("?", "help"),
-		),
-		Quit: key.NewBinding(
-			key.WithKeys("q", "ctrl+c"),
-			key.WithHelp("q", "quit"),
-		),
+var (
+	showKeys     = hint("?", "help")
+	explorerKeys = []key.Binding{hint("/", "filter"), hint("enter", "open"), hint("h/l", "fold/unfold"), hint("r", "refresh")}
+	gridKeys     = []key.Binding{hint("hjkl", "move"), hint("enter", "record"), hint("y", "copy"), hint("g/G", "first/last"), hint("pgup/dn", "scroll")}
+	tableKeys    = []key.Binding{hint("1/2/3", "data/structure/indexes"), hint("n/p", "next/prev page"), hint("r", "refresh")}
+	editorKeys   = []key.Binding{hint("F5", "run"), hint("ctrl+o", "results"), hint("ctrl+f", "expand"), hint("esc", "close"), hint("ctrl+enter", "run"), hint("ctrl+p/n", "history"), hint("ctrl+r", "clear"), hint("ctrl+x", "cancel query")}
+	globalKeys   = []key.Binding{showKeys, hint(":", "SQL"), hint("tab", "panel"), hint("shift+tab", "previous panel"), hint("c", "connect"), hint("t", "theme"), hint("q", "quit"), hint("F1", "help anywhere"), hint("ctrl+c", "quit")}
+)
+
+func helpModel() help.Model {
+	h := help.New()
+	t := theme.Active
+	h.Styles.ShortKey = lipgloss.NewStyle().Bold(true).Foreground(t.Secondary)
+	h.Styles.ShortDesc = lipgloss.NewStyle().Foreground(t.Muted)
+	h.Styles.ShortSeparator = lipgloss.NewStyle().Foreground(t.Border)
+	h.ShortSeparator = "  "
+	h.Styles.FullKey = h.Styles.ShortKey
+	h.Styles.FullDesc = lipgloss.NewStyle().Foreground(t.Fg)
+	return h
+}
+
+func (m Model) shortHelp() string {
+	h := helpModel()
+	h.SetWidth(m.width - 2)
+	var keys []key.Binding
+	switch {
+	case m.sidebar.Filtering():
+		keys = []key.Binding{hint("↑↓", "move"), hint("enter", "open"), hint("esc", "clear")}
+	case m.activePanel == panelQuery && m.queryeditor.Browsing():
+		keys = append([]key.Binding{hint("esc", "edit")}, gridKeys...)
+	case m.activePanel == panelQuery:
+		keys = append([]key.Binding{hint("F1", "help")}, editorKeys...)
+	case m.activePanel == panelMain:
+		keys = append([]key.Binding{showKeys}, gridKeys[:3]...)
+		keys = append(keys, tableKeys...)
+	default:
+		keys = append(keys, globalKeys[:3]...)
+		keys = append(keys, explorerKeys...)
+		keys = append(keys, globalKeys[4:7]...)
 	}
+	return " " + ansi.Truncate(h.ShortHelpView(keys), m.width-2, "…")
 }
 
-// ShortHelp returns bindings shown in the short help bar.
-func (k KeyMap) ShortHelp() []key.Binding {
-	return []key.Binding{k.Help, k.Connect, k.Tab, k.QueryEditor, k.Refresh, k.Copy, k.ToggleTheme, k.Quit}
-}
-
-// FullHelp returns all bindings for the full help overlay.
-func (k KeyMap) FullHelp() [][]key.Binding {
-	return [][]key.Binding{
-		{k.Up, k.Down, k.Left, k.Right},
-		{k.Tab, k.ShiftTab},
-		{k.Connect, k.QueryEditor, k.Refresh, k.Copy, k.ToggleTheme},
-		{k.NextPage, k.PrevPage},
-		{k.Help, k.Quit},
+func (m Model) helpLines() []string {
+	h := helpModel()
+	group := func(name string, keys []key.Binding) string {
+		return components.Title(name) + "\n" + h.FullHelpView([][]key.Binding{keys})
 	}
+	left := group("Navigation", globalKeys) + "\n\n" + group("Explorer", explorerKeys)
+	right := group("Query Editor", editorKeys) + "\n\n" + group("Results", gridKeys) + "\n\n" + group("Table", tableKeys)
+	if m.width >= 68 {
+		return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(m.width/2-2).Render(left), right), "\n")
+	}
+	return strings.Split(left+"\n\n"+right, "\n")
+}
+
+func (m Model) maxHelpOffset() int { return max(0, len(m.helpLines())-(m.height-4)) }
+
+func (m Model) helpView() string {
+	lines := m.helpLines()
+	h := m.height - 4
+	start := min(m.helpOffset, max(0, len(lines)-h))
+	title := components.Title("Keyboard shortcuts") + "  " + components.Muted("esc close")
+	footer := "F1 opens help while typing"
+	if h < len(lines) {
+		footer = "↑↓ scroll  ·  esc close"
+	}
+	return components.Panel(m.width, m.height, true, title+"\n"+strings.Join(lines[start:min(len(lines), start+h)], "\n")+"\n"+components.Muted(footer))
 }

@@ -5,78 +5,46 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
-	"github.com/lealencar/lazydb/internal/config"
-	"github.com/lealencar/lazydb/internal/tui/theme"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/lealencar/lazydb/internal/render"
+	"github.com/lealencar/lazydb/internal/theme"
 )
 
-// Model is the status bar displayed at the bottom of the screen.
 type Model struct {
-	cfg           *config.Config
-	status        string
-	execDuration  time.Duration
-	showExecTime  bool
-	connLatency   time.Duration
-	showLatency   bool
+	connection, status string
+	elapsed, latency   time.Duration
 }
 
-// New creates a new status bar model.
-func New(cfg *config.Config) Model {
-	return Model{cfg: cfg, status: "ready"}
+func New() Model { return Model{connection: "offline", status: "ready"} }
+
+func (m *Model) SetConnection(database, host string, latency time.Duration) {
+	m.connection = database + " @ " + host
+	m.latency = latency
 }
 
-// SetStatus updates the status message.
 func (m *Model) SetStatus(s string) {
 	m.status = s
+	m.elapsed = 0
 }
 
-// SetExecDuration sets the query execution time to display.
-func (m *Model) SetExecDuration(d time.Duration) {
-	m.execDuration = d
-	m.showExecTime = true
-}
+func (m *Model) SetExecDuration(d time.Duration) { m.elapsed = d }
 
-// ClearExecDuration hides the execution time.
-func (m *Model) ClearExecDuration() {
-	m.showExecTime = false
-}
-
-// SetConnLatency sets the connection latency to display.
-func (m *Model) SetConnLatency(d time.Duration) {
-	m.connLatency = d
-	m.showLatency = true
-}
-
-// View renders the status bar to fit the given width.
 func (m Model) View(width int) string {
 	t := theme.Active
-
-	style := lipgloss.NewStyle().
-		Background(t.Bg).
-		Foreground(t.Muted).
-		Width(width).
-		Padding(0, 1)
-
-	conn := "not connected"
-	if c := m.cfg.ActiveConnection(); c != nil {
-		conn = fmt.Sprintf("%s @ %s", c.Database, c.Host)
+	style := lipgloss.NewStyle().Background(t.Bg).Foreground(t.Fg).Width(width).Padding(0, 1)
+	left := "lazydb  │  " + render.Cell(m.connection)
+	left = ansi.Truncate(left, max(1, width/2), "…")
+	bar := left + "  │  " + render.Cell(m.status)
+	if m.elapsed > 0 {
+		bar += "  ·  " + formatDuration(m.elapsed)
 	}
-
-	bar := fmt.Sprintf("lazydb  │  %s  │  %s", conn, m.status)
-
-	if m.showExecTime {
-		dur := formatDuration(m.execDuration)
-		bar += fmt.Sprintf("  │  %s", dur)
+	latency := "  │  connect " + formatDuration(m.latency)
+	if m.latency > 0 && ansi.StringWidth(bar+latency) <= width-2 {
+		bar += latency
 	}
-
-	if m.showLatency {
-		lat := formatDuration(m.connLatency)
-		bar += fmt.Sprintf("  │  latency: %s", lat)
-	}
-
-	return style.Render(bar)
+	return style.Render(ansi.Truncate(bar, max(1, width-2), "…"))
 }
 
-// formatDuration formats a duration in a human-friendly way.
 func formatDuration(d time.Duration) string {
 	if d < time.Millisecond {
 		return fmt.Sprintf("%dμs", d.Microseconds())

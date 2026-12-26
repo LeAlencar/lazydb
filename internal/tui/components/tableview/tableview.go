@@ -4,13 +4,16 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/atotto/clipboard"
-	tea "charm.land/bubbletea/v2"
 	"charm.land/bubbles/v2/spinner"
-	"charm.land/bubbles/v2/table"
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/lealencar/lazydb/internal/render"
+	"github.com/lealencar/lazydb/internal/tui/components"
+	"github.com/lealencar/lazydb/internal/tui/components/grid"
+
 	"charm.land/lipgloss/v2"
 	"github.com/lealencar/lazydb/internal/db"
-	"github.com/lealencar/lazydb/internal/tui/theme"
+	"github.com/lealencar/lazydb/internal/theme"
 )
 
 const (
@@ -20,26 +23,6 @@ const (
 
 	PageSize = 200
 )
-
-// TableDataMsg carries the query result for the Data tab.
-type TableDataMsg struct {
-	Result *db.QueryResult
-}
-
-// TableStructureMsg carries column info for the Structure tab.
-type TableStructureMsg struct {
-	Columns []db.ColumnInfo
-}
-
-// TableIndexesMsg carries index info for the Indexes tab.
-type TableIndexesMsg struct {
-	Indexes []db.IndexInfo
-}
-
-// TableErrMsg carries an error from any table loading operation.
-type TableErrMsg struct {
-	Err error
-}
 
 // RequestPageMsg is emitted when the user wants to navigate to a different page.
 type RequestPageMsg struct {
@@ -54,29 +37,19 @@ type RefreshMsg struct {
 	Table  string
 }
 
-// CopiedMsg is emitted after a cell is copied to clipboard.
-type CopiedMsg struct {
-	Value string
-}
+type CopiedMsg = grid.CopiedMsg
+type CopyErrMsg = grid.CopyErrMsg
 
-// CopyErrMsg is emitted when clipboard copy fails.
-type CopyErrMsg struct {
-	Err error
-}
-
-// Model is the main panel component for displaying table data, structure, and indexes.
 type Model struct {
-	dataTable      table.Model
-	structureTable table.Model
-	indexesTable    table.Model
-	activeTab      int
-	schema         string
-	tableName      string
-	focused        bool
-	width          int
-	height         int
-	loading        bool
-	err            string
+	grids     [3]grid.Model
+	activeTab int
+	schema    string
+	tableName string
+	focused   bool
+	width     int
+	height    int
+	loading   bool
+	err       string
 
 	// Pagination
 	currentPage int
@@ -92,35 +65,10 @@ type Model struct {
 // New creates a new tableview model.
 func New() Model {
 	s := spinner.New(spinner.WithSpinner(spinner.Dot))
-	s.Style = lipgloss.NewStyle().Foreground(lipgloss.Color("#7C3AED"))
-	return Model{
-		dataTable:      newEmptyTable(),
-		structureTable: newEmptyTable(),
-		indexesTable:   newEmptyTable(),
-		spinner:        s,
-	}
+	return Model{spinner: s}
 }
 
-func newEmptyTable() table.Model {
-	return table.New(
-		table.WithColumns([]table.Column{}),
-		table.WithRows([]table.Row{}),
-		table.WithFocused(false),
-	)
-}
-
-// SetSize updates the dimensions available for rendering.
-func (m *Model) SetSize(w, h int) {
-	m.width = w
-	m.height = h
-	tableH := h - 4 // tabs + border + pagination row
-	m.dataTable.SetWidth(w)
-	m.dataTable.SetHeight(tableH)
-	m.structureTable.SetWidth(w)
-	m.structureTable.SetHeight(tableH)
-	m.indexesTable.SetWidth(w)
-	m.indexesTable.SetHeight(tableH)
-}
+func (m *Model) SetSize(w, h int) { m.width, m.height = w, h }
 
 // SetFocused sets whether the tableview has focus.
 func (m *Model) SetFocused(focused bool) {
@@ -129,6 +77,10 @@ func (m *Model) SetFocused(focused bool) {
 
 // SetLoading marks the view as loading new data.
 func (m *Model) SetLoading(schema, tableName string) {
+	if m.schema != schema || m.tableName != tableName {
+		m.totalRows, m.currentPage = 0, 0
+		m.activeTab = TabData
+	}
 	m.schema = schema
 	m.tableName = tableName
 	m.loading = true
@@ -136,97 +88,17 @@ func (m *Model) SetLoading(schema, tableName string) {
 	m.copyMsg = ""
 }
 
-// SetData populates the Data tab.
 func (m *Model) SetData(result *db.QueryResult) {
 	m.loading = false
-	if result == nil || len(result.Columns) == 0 {
-		m.dataTable = newEmptyTable()
-		return
-	}
-
-	colWidth := m.width / len(result.Columns)
-	if colWidth < 10 {
-		colWidth = 10
-	}
-	if colWidth > 30 {
-		colWidth = 30
-	}
-
-	cols := make([]table.Column, len(result.Columns))
-	for i, c := range result.Columns {
-		cols[i] = table.Column{Title: c, Width: colWidth}
-	}
-
-	rows := make([]table.Row, len(result.Rows))
-	for i, r := range result.Rows {
-		rows[i] = table.Row(r)
-	}
-
-	m.dataTable = table.New(
-		table.WithColumns(cols),
-		table.WithRows(rows),
-		table.WithFocused(m.activeTab == TabData),
-		table.WithWidth(m.width),
-		table.WithHeight(m.height-4),
-	)
+	m.grids[TabData] = grid.New(result)
 }
 
-// SetStructure populates the Structure tab.
 func (m *Model) SetStructure(columns []db.ColumnInfo) {
-	cols := []table.Column{
-		{Title: "Column", Width: 20},
-		{Title: "Type", Width: 18},
-		{Title: "Nullable", Width: 10},
-		{Title: "Default", Width: 20},
-		{Title: "PK", Width: 5},
-	}
-
-	rows := make([]table.Row, len(columns))
-	for i, c := range columns {
-		nullable := "NO"
-		if c.IsNullable {
-			nullable = "YES"
-		}
-		pk := ""
-		if c.IsPrimary {
-			pk = "PK"
-		}
-		rows[i] = table.Row{c.Name, c.DataType, nullable, c.Default, pk}
-	}
-
-	m.structureTable = table.New(
-		table.WithColumns(cols),
-		table.WithRows(rows),
-		table.WithFocused(m.activeTab == TabStructure),
-		table.WithWidth(m.width),
-		table.WithHeight(m.height-4),
-	)
+	m.grids[TabStructure] = grid.New(render.Columns(columns))
 }
 
-// SetIndexes populates the Indexes tab.
 func (m *Model) SetIndexes(indexes []db.IndexInfo) {
-	cols := []table.Column{
-		{Title: "Index Name", Width: 30},
-		{Title: "Columns", Width: 30},
-		{Title: "Unique", Width: 8},
-	}
-
-	rows := make([]table.Row, len(indexes))
-	for i, idx := range indexes {
-		unique := "NO"
-		if idx.IsUnique {
-			unique = "YES"
-		}
-		rows[i] = table.Row{idx.Name, strings.Join(idx.Columns, ", "), unique}
-	}
-
-	m.indexesTable = table.New(
-		table.WithColumns(cols),
-		table.WithRows(rows),
-		table.WithFocused(m.activeTab == TabIndexes),
-		table.WithWidth(m.width),
-		table.WithHeight(m.height-4),
-	)
+	m.grids[TabIndexes] = grid.New(render.Indexes(indexes))
 }
 
 // SetTotalRows sets the total row count for pagination display.
@@ -291,23 +163,8 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		switch msg.String() {
-		case "1":
-			m.activeTab = TabData
-			m.dataTable.Focus()
-			m.structureTable.Blur()
-			m.indexesTable.Blur()
-			return m, nil
-		case "2":
-			m.activeTab = TabStructure
-			m.dataTable.Blur()
-			m.structureTable.Focus()
-			m.indexesTable.Blur()
-			return m, nil
-		case "3":
-			m.activeTab = TabIndexes
-			m.dataTable.Blur()
-			m.structureTable.Blur()
-			m.indexesTable.Focus()
+		case "1", "2", "3":
+			m.activeTab = int(msg.String()[0] - '1')
 			return m, nil
 		case "n":
 			if m.schema != "" && m.tableName != "" && m.currentPage < m.TotalPages()-1 {
@@ -341,22 +198,12 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				}
 			}
 			return m, nil
-		case "y":
-			if m.activeTab == TabData {
-				row := m.dataTable.SelectedRow()
-				cursor := m.dataTable.Cursor()
-				if row != nil && cursor >= 0 && cursor < len(row) {
-					val := row[cursor]
-					return m, func() tea.Msg {
-						err := clipboard.WriteAll(val)
-						if err != nil {
-							return CopyErrMsg{Err: err}
-						}
-						return CopiedMsg{Value: val}
-					}
-				}
+		default:
+			if m.loading || m.err != "" {
+				return m, nil
 			}
-			return m, nil
+			cmd := m.grids[m.activeTab].Key(msg.String(), m.width-4, m.height-4)
+			return m, cmd
 		}
 
 	case CopiedMsg:
@@ -368,105 +215,55 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	}
 
-	var cmd tea.Cmd
-	switch m.activeTab {
-	case TabData:
-		m.dataTable, cmd = m.dataTable.Update(msg)
-	case TabStructure:
-		m.structureTable, cmd = m.structureTable.Update(msg)
-	case TabIndexes:
-		m.indexesTable, cmd = m.indexesTable.Update(msg)
-	}
-	return m, cmd
+	return m, nil
 }
 
-// View implements tea.Model.
 func (m Model) View() string {
+	w, h := max(1, m.width-4), max(1, m.height-4)
 	t := theme.Active
-
-	activeStyle := lipgloss.NewStyle().
-		Bold(true).
-		Foreground(t.Primary).
-		Padding(0, 1)
-
-	inactiveStyle := lipgloss.NewStyle().
-		Foreground(t.Muted).
-		Padding(0, 1)
-
-	tabs := []string{"Data", "Structure", "Indexes"}
-	var header strings.Builder
-	for i, tab := range tabs {
-		label := fmt.Sprintf("%d:%s", i+1, tab)
+	if m.schema == "" && m.err == "" && !m.loading {
+		content := components.Title("lazydb") + "\n\n" +
+			"Select a table in Explorer\n" + components.Muted("/  filter   ·   :  write SQL   ·   ?  help")
+		return components.Panel(m.width, m.height, m.focused, content)
+	}
+	var tabs []string
+	for i, label := range []string{"1:Data", "2:Structure", "3:Indexes"} {
+		if w < 48 {
+			label = []string{"1", "2", "3"}[i]
+		}
 		if i == m.activeTab {
-			header.WriteString(activeStyle.Render("[" + label + "]"))
+			tabs = append(tabs, components.Title("["+label+"]"))
 		} else {
-			header.WriteString(inactiveStyle.Render(" " + label + " "))
+			tabs = append(tabs, components.Muted(label))
 		}
 	}
-
-	if m.schema != "" && m.tableName != "" {
-		titleStyle := lipgloss.NewStyle().
-			Foreground(t.Secondary).
-			Bold(true).
-			MarginLeft(2)
-		header.WriteString(titleStyle.Render(m.schema + "." + m.tableName))
-	}
-
+	header := strings.Join(tabs, "  ") + "   " + lipgloss.NewStyle().Bold(true).Foreground(t.Secondary).Render(render.Cell(m.schema+"."+m.tableName))
 	if m.copyMsg != "" {
-		copyStyle := lipgloss.NewStyle().
-			Foreground(t.Success).
-			MarginLeft(2)
-		header.WriteString(copyStyle.Render(m.copyMsg))
+		header += "  " + m.copyMsg
 	}
-
-	var body string
-	if m.loading {
+	var body, footer string
+	switch {
+	case m.loading:
 		body = m.spinner.View() + " Loading..."
-	} else if m.err != "" {
-		body = lipgloss.NewStyle().Foreground(t.Error).Render("Error: " + m.err)
-	} else {
-		switch m.activeTab {
-		case TabData:
-			body = m.dataTable.View()
-		case TabStructure:
-			body = m.structureTable.View()
-		case TabIndexes:
-			body = m.indexesTable.View()
+	case m.err != "":
+		body = lipgloss.NewStyle().Foreground(t.Error).Render(ansi.Hardwrap("Error: "+render.Cell(m.err), w, true))
+	default:
+		g := m.grids[m.activeTab]
+		body = g.View(w, h)
+		footer = g.Position()
+		if g.Data != nil && len(g.Data.Rows) == 0 {
+			footer = "0 rows"
+		}
+		if m.activeTab == TabData && m.totalRows > 0 && g.Data != nil {
+			first := m.currentPage*PageSize + 1
+			end := min(first+len(g.Data.Rows)-1, m.totalRows)
+			page := fmt.Sprintf("Showing %d–%d of %d rows", first, end, m.totalRows)
+			if ansi.StringWidth(page+"  ·  "+footer) > w {
+				page = fmt.Sprintf("%d–%d/%d", first, end, m.totalRows)
+			}
+			footer = page + "  ·  " + footer
 		}
 	}
-
-	// Pagination footer for Data tab
-	var footer string
-	if m.activeTab == TabData && m.schema != "" && !m.loading {
-		start := m.currentPage*PageSize + 1
-		end := start + PageSize - 1
-		if m.totalRows > 0 && end > m.totalRows {
-			end = m.totalRows
-		}
-		if m.totalRows > 0 {
-			footer = lipgloss.NewStyle().Foreground(t.Muted).Render(
-				fmt.Sprintf("Showing %d–%d of %d rows  (n/p: next/prev page)", start, end, m.totalRows),
-			)
-		}
-	}
-
-	borderColor := t.Border
-	if m.focused {
-		borderColor = t.Primary
-	}
-	containerStyle := lipgloss.NewStyle().
-		BorderStyle(lipgloss.RoundedBorder()).
-		BorderForeground(borderColor).
-		Padding(0, 1)
-
-	if m.width > 0 {
-		containerStyle = containerStyle.Width(m.width - 2)
-	}
-
-	content := header.String() + "\n" + body
-	if footer != "" {
-		content += "\n" + footer
-	}
-
-	return containerStyle.Render(content)
+	body += strings.Repeat("\n", max(0, h-1-strings.Count(body, "\n")))
+	return components.Panel(m.width, m.height, m.focused, header+"\n"+body+"\n"+components.Muted(footer))
 }

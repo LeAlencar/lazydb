@@ -211,3 +211,11 @@ func TestFilePermissions(t *testing.T) {
 		t.Errorf("file permissions: got %o, want %o", got, want)
 	}
 }
+
+func TestDSNEscapesCredentialsAndIPv6(t *testing.T) {
+	c := sampleConn()
+	c.Username, c.Password, c.Host, c.Database = "a:b", "p@ss/?#", "::1", "one two"
+	if got, want := c.DSN(), "postgres://a%3Ab:p%40ss%2F%3F%23@[::1]:5432/one%20two?sslmode=disable"; got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+}

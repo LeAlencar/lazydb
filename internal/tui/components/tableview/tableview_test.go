@@ -64,9 +64,9 @@ func TestNew(t *testing.T) {
 
 func TestTotalPages(t *testing.T) {
 	tests := []struct {
-		name       string
-		totalRows  int
-		wantPages  int
+		name      string
+		totalRows int
+		wantPages int
 	}{
 		{"zero rows", 0, 1},
 		{"one row", 1, 1},

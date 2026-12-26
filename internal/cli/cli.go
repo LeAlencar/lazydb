@@ -1,0 +1,314 @@
+// Package cli provides the non-interactive entry point for people and agents.
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/term"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/lealencar/lazydb/internal/config"
+	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/render"
+	"github.com/lealencar/lazydb/internal/tui"
+	"github.com/spf13/pflag"
+)
+
+type command struct {
+	Name        string `json:"name"`
+	Args        string `json:"arguments"`
+	Description string `json:"description"`
+}
+
+var commands = []command{
+	{"connections", "", "List saved connection names without credentials"},
+	{"databases", "", "List databases accessible to the current role"},
+	{"schemas", "", "List user schemas"},
+	{"tables", "[schema]", "List tables and views, optionally limited to one schema"},
+	{"describe", "[schema] table", "Inspect columns, indexes and foreign keys (default schema: public)"},
+	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
+	{"sql", "[SQL]", "Read SQL with highlighting and line numbers, without connecting"},
+}
+
+const defaultLimit = 200
+
+// guide exposes the same commands and flags as the terminal help without
+// requiring a client to parse columns or know the installed version.
+func guide(f *pflag.FlagSet, version string) any {
+	flags := map[string]any{}
+	f.VisitAll(func(flag *pflag.Flag) {
+		flags[flag.Name] = map[string]string{"type": flag.Value.Type(), "default": flag.DefValue, "description": flag.Usage}
+	})
+	return map[string]any{
+		"version": version, "commands": commands, "flags": flags,
+		"query_read_only": true, "default_limit": defaultLimit,
+		"query_result": map[string]string{"columns": "ordered names", "rows": "arrays of PostgreSQL text or null", "row_count": "returned rows", "truncated": "more rows exist"},
+		"exit_codes":   map[string]string{"0": "success", "1": "runtime error", "2": "usage error"},
+	}
+}
+
+type options struct {
+	name, dsn, file, format string
+	limit                   int
+	timeout                 time.Duration
+	json, help, version     bool
+}
+
+func (o *options) flags() *pflag.FlagSet {
+	f := pflag.NewFlagSet("lazydb", pflag.ContinueOnError)
+	f.SetOutput(io.Discard)
+	f.StringVar(&o.name, "conn", "", "Saved connection name")
+	f.StringVar(&o.dsn, "dsn", "", "PostgreSQL connection string (or set LAZYDB_DSN)")
+	f.StringVarP(&o.file, "file", "f", "", "SQL file, or - for stdin")
+	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
+	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
+	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum query rows (1–10000)")
+	f.DurationVar(&o.timeout, "timeout", 15*time.Second, "CLI connection and query deadline")
+	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
+	f.BoolVar(&o.version, "version", false, "Show build version")
+	return f
+}
+
+func usage(f *pflag.FlagSet) string {
+	var b strings.Builder
+	b.WriteString("lazydb  ·  PostgreSQL for terminals and agents\n\n  lazydb [--conn NAME | --dsn DSN]\n  lazydb COMMAND [arguments] [flags]\n\n")
+	for _, cmd := range commands {
+		fmt.Fprintf(&b, "  %-27s %s\n", cmd.Name+" "+cmd.Args, cmd.Description)
+	}
+	b.WriteString("\n" + f.FlagUsages() + "\n")
+	b.WriteString("Use LAZYDB_DSN or --conn for database commands. Pipes default to JSON.\n\n  lazydb tables public --json\n  lazydb describe public orders\n  lazydb query 'SELECT current_database()'\n  lazydb sql -f report.sql\n")
+	return b.String()
+}
+
+func isTerminal(f any) bool {
+	file, ok := f.(*os.File)
+	return ok && term.IsTerminal(file.Fd())
+}
+
+func (o options) validate(f *pflag.FlagSet, interactive bool) error {
+	cmd := f.Arg(0)
+	if o.json && o.format != "" && o.format != "json" {
+		return errors.New("--json conflicts with --format")
+	}
+	switch o.format {
+	case "", "table", "json":
+	case "csv":
+		if cmd != "query" {
+			return errors.New("CSV is available for query only")
+		}
+	default:
+		return errors.New("expected --format table, json or csv")
+	}
+	if o.timeout <= 0 || o.limit < 1 || o.limit > 10000 || (f.Changed("limit") && cmd != "query") {
+		return errors.New("use a positive --timeout and a query --limit between 1 and 10000")
+	}
+	if o.name != "" && o.dsn != "" {
+		return errors.New("choose either --conn or --dsn")
+	}
+	if o.file != "" && cmd != "sql" && cmd != "query" {
+		return errors.New("--file requires sql or query")
+	}
+	switch cmd {
+	case "":
+		if o.format != "" || !interactive {
+			return errors.New("specify a command, or use --help")
+		}
+	case "connections", "databases", "schemas":
+		if f.NArg() != 1 {
+			return fmt.Errorf("%s takes no arguments", cmd)
+		}
+	case "tables":
+		if f.NArg() > 2 {
+			return errors.New("usage: lazydb tables [schema]")
+		}
+	case "describe":
+		if f.NArg() < 2 || f.NArg() > 3 {
+			return errors.New("usage: lazydb describe [schema] table")
+		}
+	case "query", "sql":
+		if f.NArg() > 2 || (o.file != "" && f.NArg() == 2) {
+			return errors.New("supply one SQL argument or --file, not both")
+		}
+		if f.NArg() == 2 && strings.TrimSpace(f.Arg(1)) == "" {
+			return errors.New("empty SQL argument")
+		}
+	default:
+		return fmt.Errorf("unknown command %q, see lazydb --help", cmd)
+	}
+	return nil
+}
+
+// Run returns 0 on success, 2 for usage errors and 1 for other failures.
+func Run(ctx context.Context, version string, args []string, in io.Reader, out, stderr io.Writer) int {
+	var o options
+	f := o.flags()
+	err := f.Parse(args)
+	tty := isTerminal(out)
+	cmd := f.Arg(0)
+	machine := o.json || o.format == "json" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
+	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
+	if err != nil {
+		return fail(2, err)
+	}
+	if o.version {
+		if machine {
+			return output(out, stderr, map[string]string{"version": version})
+		}
+		fmt.Fprintln(out, "lazydb", version)
+		return 0
+	}
+	if o.help || cmd == "help" || (cmd == "" && (machine || (!tty && o.format == ""))) {
+		if o.json || o.format == "json" {
+			return output(out, stderr, guide(f, version))
+		}
+		fmt.Fprint(out, usage(f))
+		return 0
+	}
+	if err := o.validate(f, tty && isTerminal(in)); err != nil {
+		return fail(2, err)
+	}
+	width := 100
+	if file, ok := out.(*os.File); ok && tty {
+		if w, _, err := term.GetSize(file.Fd()); err == nil && w > 0 {
+			width = w
+		}
+	}
+	p := printer{out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
+	var sql string
+	if cmd == "query" || cmd == "sql" {
+		sql, err = readSQL(f.Arg(1), o.file, in)
+		if err != nil {
+			return fail(2, err)
+		}
+		if cmd == "sql" {
+			if machine {
+				return output(out, stderr, map[string]string{"sql": sql})
+			}
+			lines, _ := render.SQL(sql, width, p.colors, -1, 0)
+			fmt.Fprintln(out, strings.Join(lines, "\n"))
+			return 0
+		}
+	}
+
+	cfg := &config.Config{ActiveConnIndex: -1}
+	if cmd == "" || cmd == "connections" || o.name != "" {
+		cfg, err = config.Load()
+		if err != nil {
+			return fail(1, err)
+		}
+	}
+	if cmd == "connections" {
+		names := make([]string, len(cfg.Connections))
+		for i, c := range cfg.Connections {
+			names[i] = c.Name
+		}
+		if err := p.names(cmd, names); err != nil {
+			return fail(1, err)
+		}
+		return 0
+	}
+	if o.name != "" {
+		index := -1
+		for i, c := range cfg.Connections {
+			if c.Name != o.name {
+				continue
+			}
+			if index >= 0 {
+				return fail(2, fmt.Errorf("ambiguous connection %q", o.name))
+			}
+			index = i
+		}
+		if index < 0 {
+			return fail(2, fmt.Errorf("unknown connection %q, see lazydb connections", o.name))
+		}
+		cfg.ActiveConnIndex = index
+	} else if o.dsn == "" {
+		o.dsn = os.Getenv("LAZYDB_DSN")
+	}
+	if cmd == "" {
+		m := tui.NewWithDSN(cfg, o.dsn)
+		final, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
+		if model, ok := final.(tui.Model); ok {
+			model.Close()
+		}
+		if err != nil && ctx.Err() == nil {
+			return fail(1, err)
+		}
+		return 0
+	}
+	if o.name != "" {
+		o.dsn = cfg.ActiveConnection().DSN()
+	}
+	if o.dsn == "" {
+		return fail(2, errors.New("set LAZYDB_DSN or supply --conn or --dsn"))
+	}
+	ctx, cancel := context.WithTimeout(ctx, o.timeout)
+	defer cancel()
+	pool, err := db.Connect(ctx, o.dsn)
+	if err != nil {
+		return fail(1, err)
+	}
+	defer pool.Close()
+	if err := p.database(ctx, pool, cmd, f.Args()[1:], sql, o.limit); err != nil {
+		return fail(1, err)
+	}
+	return 0
+}
+
+func readSQL(arg, path string, in io.Reader) (string, error) {
+	if path != "" && path != "-" {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return "", err
+		}
+		arg = string(b)
+	} else if arg == "" && (path == "-" || !isTerminal(in)) {
+		b, err := io.ReadAll(in)
+		if err != nil {
+			return "", err
+		}
+		arg = string(b)
+	}
+	if strings.TrimSpace(arg) == "" {
+		return "", errors.New("provide SQL as one argument, --file or stdin")
+	}
+	return strings.TrimSuffix(arg, "\n"), nil
+}
+
+func report(stderr io.Writer, machine bool, code int, err error) int {
+	message := err.Error()
+	details := map[string]any{}
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) {
+		message = pg.Message
+		details["sqlstate"] = pg.Code
+		if pg.Position > 0 {
+			details["position"] = pg.Position
+		}
+		if pg.Hint != "" {
+			details["hint"] = pg.Hint
+		}
+	}
+	if machine {
+		details["message"] = message
+		_ = json.NewEncoder(stderr).Encode(map[string]any{"error": details})
+	} else {
+		fmt.Fprintln(stderr, "lazydb:", render.Cell(err.Error()))
+	}
+	return code
+}
+
+func output(out, stderr io.Writer, v any) int {
+	if err := json.NewEncoder(out).Encode(v); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
