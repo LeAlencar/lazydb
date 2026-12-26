@@ -46,6 +46,7 @@ type listing struct {
 // escape sequences never enter the SQL sent to the server or its history.
 type Model struct {
 	listing                    *listing
+	menu                       *completionMenu
 	textarea                   textarea.Model
 	spinner                    spinner.Model
 	focused, loading, browsing bool
@@ -69,6 +70,9 @@ func New() Model {
 
 func (m Model) editorHeight() int {
 	available := max(1, m.height-2)
+	if m.menu != nil {
+		return max(1, min(14, available/2))
+	}
 	if m.browsing {
 		return min(4, max(1, available*2/5))
 	}
@@ -89,13 +93,38 @@ func (m *Model) SetFocused(focused bool) {
 	if focused {
 		m.textarea.Focus()
 	} else {
+		m.dismiss()
 		m.textarea.Blur()
 	}
 }
 
 func (m *Model) SetTarget(target string) { m.target = render.Cell(target) }
 
-func (m *Model) SetQuery(sql string) { m.textarea.SetValue(sql) }
+func (m Model) SQL() string { return m.textarea.Value() }
+func (m Model) Results() *db.QueryResult {
+	if m.loading {
+		return nil
+	}
+	return m.results.Data
+}
+func (m *Model) CancelRun() { m.loading = false }
+
+func (m *Model) SetQuery(sql string) {
+	m.dismiss()
+	m.browsing = false
+	m.historyIdx, m.draft = -1, ""
+	m.textarea.SetValue(sql)
+}
+
+// InsertSQL keeps the draft on both sides of the caret, even when the
+// snippet was selected from the palette while browsing query results.
+func (m *Model) InsertSQL(sql string) {
+	m.dismiss()
+	m.browsing = false
+	m.historyIdx, m.draft = -1, ""
+	m.textarea.ClearSelection()
+	m.textarea.InsertString(sql)
+}
 
 func (m Model) Browsing() bool { return m.browsing }
 func (m Model) Init() tea.Cmd  { return m.spinner.Tick }
@@ -128,13 +157,12 @@ func queryError(msg QueryErrMsg) string {
 }
 
 func (m *Model) Run() tea.Cmd {
+	m.dismiss()
 	query := strings.TrimSpace(m.textarea.Value())
 	if query == "" || m.loading {
 		return nil
 	}
 	m.loading = true
-	m.err = ""
-	m.results = grid.Model{}
 	if len(m.history) == 0 || m.history[len(m.history)-1] != query {
 		m.history = append(m.history, query)
 	}
@@ -144,6 +172,13 @@ func (m *Model) Run() tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case CompletionMsg:
+		if m.menu != nil && msg.Owner == m.menu.owner && msg.Owner.Err() == nil {
+			m.menu.matches, m.menu.pending = msg.Matches, false
+		}
+		return m, nil
+	case tea.PasteMsg:
+		m.dismiss()
 	case spinner.TickMsg:
 		if !m.loading {
 			return m, nil
@@ -163,7 +198,10 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyPressMsg:
 		key := msg.String()
-		if key == "ctrl+o" && m.results.Data != nil && len(m.results.Data.Rows) > 0 {
+		if m.menu != nil && m.completionKey(key) {
+			return m, nil
+		}
+		if key == "ctrl+o" && m.Results() != nil && len(m.results.Data.Rows) > 0 {
 			m.browsing = !m.browsing
 			return m, nil
 		}
@@ -248,8 +286,15 @@ func (m *Model) Click(x, y int) bool {
 		return false
 	}
 	h := m.editorHeight()
+	if m.menu != nil && y > h {
+		if i := m.firstSuggestion() + y - h - 2; y >= h+2 && i < len(m.menu.matches.Items) {
+			m.menu.index = i
+			m.accept()
+		}
+		return false
+	}
 	if y >= 2+h {
-		if m.results.Click(x, y-(2+h), m.width-1, m.height-h-2) {
+		if !m.loading && m.results.Click(x, y-(2+h), m.width-1, m.height-h-2) {
 			m.browsing = true
 			return true
 		}
@@ -257,6 +302,7 @@ func (m *Model) Click(x, y int) bool {
 	}
 	if y <= h {
 		m.clickSQL(x, y-1)
+		m.dismiss()
 		m.browsing = false
 	}
 	return false
@@ -275,6 +321,10 @@ func (m *Model) clickSQL(x, y int) {
 		return
 	}
 	line, col := render.SQLPosition(m.textarea.Value(), m.width-1, m.cursorLine(), m.textarea.Column(), x, start+y)
+	m.setCursor(line, col)
+}
+
+func (m *Model) setCursor(line, col int) {
 	if line < m.textarea.Line()-line {
 		// An unfocused editor shows the top, even for a caret far below it.
 		m.textarea.MoveToBegin()
@@ -294,7 +344,11 @@ func (m *Model) clickSQL(x, y int) {
 
 // Scroll moves the result selection or record viewport without editing SQL.
 func (m *Model) Scroll(delta int) {
-	if delta == 0 || m.results.Data == nil || len(m.results.Data.Rows) == 0 {
+	if m.menu != nil {
+		m.moveSuggestion(delta)
+		return
+	}
+	if delta == 0 || m.Results() == nil || len(m.results.Data.Rows) == 0 {
 		return
 	}
 	m.browsing = true
@@ -329,6 +383,8 @@ func (m Model) ViewWithHint(resultHint string) string {
 	label := title("Results", m.browsing)
 	var body, hint string
 	switch {
+	case m.menu != nil:
+		label, hint, body = m.suggestionView()
 	case m.loading:
 		body = m.spinner.View() + " Executing query…"
 	case m.err != "":
