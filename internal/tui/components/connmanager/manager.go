@@ -45,7 +45,12 @@ type connItem struct {
 	conn config.Connection
 }
 
-func (i connItem) Title() string { return render.Cell(i.conn.Name) }
+func (i connItem) Title() string {
+	if i.conn.Production {
+		return "PROD  " + render.Cell(i.conn.Name)
+	}
+	return render.Cell(i.conn.Name)
+}
 func (i connItem) Description() string {
 	c := i.conn
 	if c.Env != "" {

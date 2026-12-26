@@ -12,6 +12,7 @@ import (
 
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/history"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
@@ -72,6 +73,12 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		}
 		return bind(event.tab, owner.process(event.msg))
 	}
+	if m.dialog != nil && !m.connmanager.Active() && !m.showHelp {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return bind(m.workspace, m.dialogInput(msg))
+		}
+	}
 	if m.filter != nil {
 		switch msg.(type) {
 		case tea.KeyMsg, tea.PasteMsg:
@@ -109,7 +116,26 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 func (m *Model) addWorkspace(dsn string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &workspace{dsn: dsn, session: ctx, cancelSession: cancel, sidebar: sidebar.New(), tableview: tableview.New(), queryeditor: queryeditor.New(), statusbar: statusbar.New()}
+	w.skipCount = m.cfg.SkipCount
 	if dsn != "" {
+		for _, profile := range m.cfg.Connections {
+			if profile.Production && profile.DSN() == dsn {
+				w.production = true
+				break
+			}
+		}
+		// Duplicating a tab must preserve the guard even after profile removal.
+		for _, existing := range m.tabs {
+			if existing.production && existing.dsn == dsn {
+				w.production = true
+				break
+			}
+		}
+		if m.cfg.History {
+			if path, err := config.Path(); err == nil {
+				w.queries = history.New(path, dsn)
+			}
+		}
 		w.statusbar.SetStatus("connecting…")
 	}
 	m.tabs = append(m.tabs, w)
@@ -194,6 +220,9 @@ type tabHit struct{ start, end, index int }
 func (m Model) workspaceBar() (string, []tabHit) {
 	t := theme.Active
 	left := components.Title(theme.Symbol(" ▞ lazydb  ", " lazydb  "))
+	if m.production {
+		left = lipgloss.NewStyle().Foreground(t.Error).Bold(true).Render(" PROD  ")
+	}
 	if len(m.tabs) == 1 {
 		left += m.indicator() + "  "
 		room := m.width - ansi.StringWidth(left) - 5
