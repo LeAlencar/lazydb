@@ -183,9 +183,18 @@ Use a restricted database account for automation. The `query` command is intende
 
 Run `make check` for formatting, vet, a build, race tests and CLI smoke tests. SQLite and demo tests run without a server. See [AGENTS.md](AGENTS.md) for opt-in database tests.
 
+Run the full CI matrix locally with Bash, Docker, Go, Make, jq, tar, zip, unzip and sha256sum or shasum. Use a local Linux Docker engine with support for the SQL Server and Oracle images. Review the [Microsoft SQL Server license terms](https://aka.ms/useterms) before accepting them for the temporary Developer instance.
+
 ```sh
-make -j2 dist VERSION=v0.1.0
-(cd dist && sha256sum --check sha256sums.txt)
+ACCEPT_EULA=Y make ci
 ```
 
-The build creates archives for Linux, macOS and Windows on amd64 and arm64 in `dist/`. The tag workflow runs CI before preparing a draft release for manual review. See the [release checklist](TODO.md) and [MIT license](LICENSE).
+The local job ignores inherited targets, uses disposable loopback ports and removes its containers and volumes on exit. It runs the race tests with PostgreSQL 16, 17 and 18 alongside SQLite, MySQL 8.4, MariaDB 11.4, SQL Server 2022 and Oracle Free 23. It builds all six archives and smoke-tests the extracted native binary when the host is a release target. Cross-compilation checks the other platforms' build metadata. Exercise their interactive terminal behavior on native machines.
+
+For a release, run `ACCEPT_EULA=Y make ci VERSION=vX.Y.Z` from the clean release commit. To repeat packaging and validation alone, run the following command with the intended version.
+
+```sh
+make -j2 verify-dist VERSION=vX.Y.Z
+```
+
+The build creates archives for Linux, macOS and Windows on amd64 and arm64 in `dist/`. Hosted workflows only run on manual dispatch. To opt in to a hosted draft, dispatch the release workflow against a version tag. Review the uploaded packages before publishing. See the [release checklist](TODO.md) and [MIT license](LICENSE).

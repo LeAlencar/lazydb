@@ -11,10 +11,10 @@
 
 ## Publication
 
-- [ ] Confirm hosted CI passes on the release commit.
+- [x] Check the release commit against the local database matrix and verify all six archives.
 - [ ] Check terminal colors, clipboard and key handling on native macOS and Windows machines.
-- [ ] Review the candidate and merge the PR.
-- [ ] After release approval, push the version tag, verify the draft and publish.
+- [x] Review the candidate and merge the PR.
+- [x] After release approval, push the version tag, verify the draft and publish.
 
 ## Follow-ups
 

@@ -30,5 +30,6 @@ When interacting with Cloudflare, use the cf CLI unless the project has a Wrangl
 ## Verifying changes
 
 - Run `gofmt -w cmd internal` and `make check`. Tests beside each package exercise its contract.
+- Run the full matrix locally with `ACCEPT_EULA=Y make ci` when authorized to use SQL Server Developer. Hosted workflows require manual dispatch.
 - Use only isolated databases for integration tests. Set `LAZYDB_TEST_DSN` (PostgreSQL), `LAZYDB_TEST_MYSQL_DSN`, `LAZYDB_TEST_MARIADB_DSN`, `LAZYDB_TEST_SQLSERVER_DSN` or `LAZYDB_TEST_ORACLE_DSN` to opt in. The tests create and drop fixtures. Config tests use temporary paths, including the OS config directory when exercising `config.Save`.
 - Keep raw SQL and values separate from display text. Test changes to stdout and stderr in `internal/cli/cli_test.go`. Verify focus and terminal widths in `internal/tui/app_test.go`.
