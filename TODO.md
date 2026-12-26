@@ -18,6 +18,6 @@
 
 ## Follow-ups
 
-- [ ] Add shell completions and reusable SQL snippets.
+- [x] Add shell completions and reusable SQL snippets.
 - [ ] Support optional OS credential storage.
-- [ ] Add keyset pagination and an alternative to exact counts for large tables.
+- [x] Add keyset pagination and an alternative to exact counts for large tables.

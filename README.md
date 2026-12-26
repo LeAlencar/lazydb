@@ -1,6 +1,6 @@
 # lazydb
 
-Explore databases in the terminal with a keyboard or mouse. Keep a table open while you write SQL, follow a foreign key to its parent, or switch databases while a query runs. The same binary gives scripts and AI agents a JSON interface.
+Explore databases in the terminal with a keyboard or mouse. Keep a table open while you write SQL, follow a foreign key to its parent, or switch databases while a query runs. The same binary gives scripts and AI agents a JSON CLI and a [read-only MCP server](docs/mcp.md).
 
 ## Try it
 
@@ -40,12 +40,15 @@ Run `lazydb` and press **a** to add a profile or **s** to try the demo. For scri
 ```sh
 lazydb drivers
 lazydb connections add staging --env STAGING_DATABASE_URL
+lazydb connections add live --env LIVE_DATABASE_URL --production
 lazydb connections add reports --sqlite ./reports.db
 lazydb connections --json
 lazydb --conn staging ping --json
 lazydb --sqlite ./reports.db
 lazydb connections remove reports --yes
 ```
+
+Mark a profile with `--production` when adding it, or add `"production": true` to its existing connection object. The browser displays **PROD** on the active connection and previews every SQL editor submission, including reads. Review the target and scroll through the statement with the arrow keys. **Ctrl+Y** executes it and **Esc** cancels. The guard applies to the same resolved connection string across tabs. A different URL for the same server needs its own marking. The database role still controls permissions.
 
 An environment profile saves only the variable name. A file profile stores an absolute path. Removing a profile leaves the database intact. The interactive password field saves plain text in the OS user configuration directory, usually `~/.config/lazydb/config.json` on Linux, with mode 0600 on Unix. Prefer an environment profile and avoid passwords in command arguments. Temporary targets are never saved.
 
@@ -87,6 +90,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Links | `Enter` | Browse the full referenced table |
 | Table | `o` / `Backspace` | Open the matching parent row / return to the previous cell |
 | Table | `n p` / `r` | Page forward or back by 200 rows / refresh |
+| Table | `e` | [Edit one cell](docs/edit.md), preview the row key and change, then confirm with Ctrl+Y |
 | Table | `P` | Pin the selected column on the left or unpin it. Also available in Ctrl+K |
 | Table | `s` or click a header | Cycle through ascending, descending and default order |
 | Table | `f` or Shift+click a header | Filter by equality. Enter applies the value, Ctrl+N matches SQL NULL and Esc cancels |
@@ -95,17 +99,24 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Table and results | `Enter` / `y` | Toggle full record / copy cell |
 | Table and results | `g G` / `PgUp PgDn` | First or last row / scroll |
 | Browser | `:` | Open or focus the SQL editor |
+| SQL | `F2` or `Ctrl+Space` | [Complete names, aliases and JOINs](docs/autocomplete.md). Tab inserts and Esc dismisses |
+| Browser | `F3` | [Search saved queries](docs/history.md). Ctrl+S stars a query and Ctrl+D deletes it |
+| Browser | `F4` | [Inspect the estimated query plan](docs/explain.md) on PostgreSQL or SQLite |
 | SQL | `F5` or `Ctrl+Enter` | Execute SQL against the target named above the editor |
 | SQL | `Ctrl+O` / `Ctrl+F` | Browse results / expand editor |
 | SQL | `Ctrl+P / Ctrl+N` / `Ctrl+R` | Previous or next query / clear input |
 | SQL | `Ctrl+X` / `Esc` | Cancel running query / leave results or close editor |
 | Anywhere | `Ctrl+C` | Quit all tabs |
 
+In **Ctrl+K**, search for `export` to [save the current table page or SQL results](docs/exports.md) as CSV, JSON or Markdown. Search for a [snippet](docs/autocomplete.md#snippets) to insert it at the caret.
+
 The editor allows writes with the connected role's privileges. It displays up to 1,000 rows with a two-minute deadline. A statement may affect more rows than are displayed. Each execution can use a different pooled connection. Keep transactions within one execution.
 
 The UI adapts down to 32×12. Below 68 columns it shows one upper pane at a time. Set `LAZYDB_REDUCE_MOTION=1` for instant transitions or `LAZYDB_MOUSE=0` to leave mouse selection to your terminal. Clipboard copying may require a clipboard utility on Linux.
 
 ### Filtering and sorting tables
+
+Large tables use [keyset pagination](docs/paging.md) on supported primary keys. Set `"skip_count": true` at the top level of the configuration to avoid a separate row count. A plus sign after the page number means more rows are available.
 
 In **Data**, select `status` and press **f**, type `paid` and press **Enter**. Select `total` and press **s** twice to see the largest paid orders first. The demo shows four matches, with order 102 at the top. The SQL draft stays untouched.
 
@@ -146,6 +157,28 @@ Run `lazydb config path` to locate your user configuration. Add the optional `ap
 - Use `sidebar_width` from 16 to 80 terminal cells or `0` for automatic sizing. Dragging a divider changes the current tab. **Ctrl+B** then **r** restores your configured layout.
 - Choose the font family, size and ligatures in your terminal emulator. The app controls bold and italic styling. Set `icons` to `false` for plain navigation markers. The environment switches for mouse and motion take precedence over the configuration.
 
+### Profiles and shortcuts
+
+Use **Ctrl+K** to try a named appearance for the session. Set `appearance_profile` to choose one at startup. Each profile is a complete appearance with its own defaults. **Restore base appearance** returns to the original `appearance` object. Browser shortcuts are independent of typing in the SQL editor or input fields.
+
+```json
+{
+  "appearance_profile": "day",
+  "appearance_profiles": {
+    "day": {"theme": "light", "sidebar_width": 26},
+    "night": {"theme": "dark", "colors": {"accent": "#8CDDD6"}}
+  },
+  "keybindings": {"pin": "z", "edit": "E"},
+  "snippets": {"Customer lookup": "SELECT name, city FROM customers"},
+  "skip_count": true,
+  "history": false
+}
+```
+
+The bindable actions are `editor`, `find`, `connect`, `theme`, `explorer`, `sort`, `filter`, `match`, `parent`, `pin` and `edit`. Choose a single printable ASCII character other than space. Navigation keys, quit, help and the four table tabs are reserved. Run `lazydb config check` to catch conflicts before restarting. **F1** shows the active bindings.
+
+To keep [SQL history and favorites](docs/history.md) across restarts, enable `"history": true`. It is off by default. The history file contains plain-text queries, including any sensitive literals.
+
 ## CLI for scripts and AI agents
 
 Discover commands, flags, engine restrictions and the result contract with `lazydb --help --json`. Inspect the target before proposing SQL. The following walkthrough runs entirely on the sample database.
@@ -154,6 +187,8 @@ Discover commands, flags, engine restrictions and the result contract with `lazy
 lazydb --demo ping --json
 lazydb --demo databases --json
 lazydb --demo schemas --json
+lazydb --demo context main --limit 10 --json
+lazydb --demo join orders customers --json
 lazydb --demo tables main --json
 lazydb --demo describe main orders --json
 printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query --limit 2 --json
@@ -163,6 +198,9 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 {"columns":["id","total"],"row_count":2,"rows":[["101","92.75"],["102","154.25"]],"truncated":true}
 ```
 
+- [`context` and `join`](docs/catalog.md) inspect catalog metadata. Use `context` for a schema snapshot and `join` for shortest paths over declared foreign keys. Inspect `ambiguous` and `truncated` before choosing a path. Generated SQL is returned for review.
+- [`lazydb mcp --demo`](docs/mcp.md) starts a single-target MCP server over stdio. The tools are `ping`, `schemas`, `tables`, `describe` and `query`.
+- [`lazydb completion bash|zsh|fish`](docs/completion.md) generates a completion script offline. Choose one shell.
 - `tables` lists visible tables and views. Pass schema and table as separate arguments for names containing dots. `describe` includes types, nullability, defaults, primary keys, indexes and outgoing foreign keys. Pair `columns` and `target_columns` by index within each foreign key.
 - Each result row is an array in column order, preserving duplicate labels. SQL NULL becomes JSON `null`. Other values are strings. Numeric formatting depends on the driver. Oracle NUMBER can omit trailing fractional zeros.
 - `row_count` counts returned rows. The default limit is 200, adjustable with `--limit` from 1 to 10,000. When `truncated` is true, narrow the query or page with deterministic ordering. The default `--timeout 15s` covers connection and database work.
@@ -200,7 +238,7 @@ Run the full CI matrix locally with Bash, Docker, Go, Make, jq, tar, zip, unzip 
 ACCEPT_EULA=Y make ci
 ```
 
-The local job ignores inherited targets, uses disposable loopback ports and removes its containers and volumes on exit. It runs the race tests with PostgreSQL 16, 17 and 18 alongside SQLite, MySQL 8.4, MariaDB 11.4, SQL Server 2022 and Oracle Free 23. It builds all six archives and smoke-tests the extracted native binary when the host is a release target. Cross-compilation checks the other platforms' build metadata. Exercise their interactive terminal behavior on native machines.
+The local job ignores inherited targets, uses disposable loopback ports and removes its containers and volumes on exit. It runs the race tests with PostgreSQL 16, 17 and 18 alongside SQLite, MySQL 8.4, MariaDB 11.4, SQL Server 2022 and Oracle Free 23. It builds all six archives and smoke-tests the extracted native binary when the host is a release target. Cross-compilation checks the other platforms' build metadata. Use the [native validation runner](docs/native.md) for interactive checks on each platform.
 
 For a release, run `ACCEPT_EULA=Y make ci VERSION=vX.Y.Z` from the clean release commit. To repeat packaging and validation alone, run the following command with the intended version.
 
