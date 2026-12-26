@@ -13,5 +13,24 @@
     "icons": false,
     "italic": false,
     "sidebar_width": 21
-  }
+  },
+  "appearance_profiles": {
+    "day": {
+      "theme": "light",
+      "sidebar_width": 26
+    },
+    "terminal": {
+      "theme": "terminal",
+      "icons": false
+    }
+  },
+  "keybindings": {
+    "pin": "P",
+    "edit": "e"
+  },
+  "snippets": {
+    "Customer lookup": "SELECT name, city\nFROM customers"
+  },
+  "skip_count": false,
+  "history": false
 }
