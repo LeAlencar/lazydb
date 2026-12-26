@@ -69,7 +69,7 @@ func TestFilterAndHelpOwnInput(t *testing.T) {
 	}
 	typeText(&m, "?c")
 	screen := ansi.Strip(m.View().Content)
-	for _, want := range []string{"Keyboard shortcuts", "ctrl+enter", "filter", "structure", "copy"} {
+	for _, want := range []string{"Keyboard shortcuts", "ctrl+enter", "filter", "columns", "copy"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("help missing %s", want)
 		}
@@ -131,6 +131,7 @@ func TestLayoutFitsWindow(t *testing.T) {
 }
 
 func TestDemoAndRelationshipNavigation(t *testing.T) {
+	t.Setenv("LAZYDB_MOUSE", "1")
 	t.Setenv("LAZYDB_REDUCE_MOTION", "1")
 	m := NewWithDSN(&config.Config{}, db.DemoDSN)
 	defer func() { m.Close() }()
@@ -158,11 +159,60 @@ func TestDemoAndRelationshipNavigation(t *testing.T) {
 	}
 	dispatch(m.Init())
 	screen := ansi.Strip(m.View().Content)
-	for _, s := range []string{"main.orders", "São Paulo", "GROUP BY", "5 rows", "› orders"} {
+	for _, s := range []string{"main.orders", "São Paulo", "GROUP BY", "5 rows", "› orders", "Marina", "Porto", "7 rows", "click city to filter"} {
 		if !strings.Contains(screen, s) {
 			t.Fatalf("missing %s in demo:\n%s", s, screen)
 		}
 	}
+	// A delayed parent lookup cannot overwrite the next record.
+	down := tea.KeyPressMsg{Code: tea.KeyDown}
+	prior := step(&m, down)
+	if prior == nil {
+		t.Fatal("missing preview request")
+	}
+	late := prior()
+	dispatch(step(&m, down))
+	dispatch(step(&m, late))
+	screen = ansi.Strip(m.View().Content)
+	if !strings.Contains(screen, "Akira") || strings.Contains(screen, "João") {
+		t.Fatal(screen)
+	}
+	// City filters apply to the demo only. Locate the result in the real view.
+	click := func(label string, from int) {
+		t.Helper()
+		for y, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+			if y < from {
+				continue
+			}
+			if before, _, ok := strings.Cut(line, label); ok {
+				dispatch(step(&m, tea.MouseClickMsg{X: ansi.StringWidth(before), Y: y, Button: tea.MouseLeft}))
+				return
+			}
+		}
+		t.Fatalf("missing %q", label)
+	}
+	click("Belém", 17)
+	screen = ansi.Strip(m.View().Content)
+	if !strings.Contains(screen, "2 / 7 rows") || !strings.Contains(screen, "João") || !strings.Contains(screen, "107") || strings.Contains(screen, "101") {
+		t.Fatal(screen)
+	}
+	step(&m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if g, _ := m.tableview.Record(); len(g.Data.Rows) != 7 {
+		t.Fatal("escape must restore all orders")
+	}
+	typeText(&m, ":f")
+	if g, _ := m.tableview.Record(); len(g.Data.Rows) != 2 {
+		t.Fatal("keyboard demo filter")
+	}
+	click("Belém", 17)
+	if g, _ := m.tableview.Record(); len(g.Data.Rows) != 7 {
+		t.Fatal("second click must clear the city")
+	}
+	click("↳ customers", 16)
+	if m.tableview.TableName() != "customers" {
+		t.Fatal("inspector did not open table")
+	}
+	dispatch(step(&m, tea.KeyPressMsg{Code: tea.KeyBackspace}))
 	typeText(&m, "4")
 	screen = ansi.Strip(m.View().Content)
 	if !strings.Contains(screen, "main.customers") || !strings.Contains(screen, "customer_id → customer_id") {

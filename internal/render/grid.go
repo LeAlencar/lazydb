@@ -47,7 +47,7 @@ func paint(s string, fg color.Color, bold, colors bool) string {
 	if !colors {
 		return s
 	}
-	return lipgloss.NewStyle().Foreground(fg).Bold(bold).Render(s)
+	return lipgloss.NewStyle().Foreground(fg).Bold(bold && theme.Bold).Render(s)
 }
 
 // Grid measures cells once. A repaint only formats the visible rows.
@@ -86,7 +86,7 @@ func (g Grid) value(r, c int) string {
 	}
 }
 
-func (g Grid) line(row, first int, widths []int, selected int, colors bool) string {
+func (g Grid) line(row, first int, widths []int, colors bool) string {
 	t := theme.Active
 	parts := make([]string, len(widths))
 	for i, w := range widths {
@@ -98,10 +98,6 @@ func (g Grid) line(row, first int, widths []int, selected int, colors bool) stri
 		}
 		s := pad(value, w, numeric)
 		switch {
-		case c == selected && colors:
-			s = lipgloss.NewStyle().Background(t.Secondary).Foreground(t.Bg).Bold(true).Render(s)
-		case selected >= 0 && colors:
-			s = lipgloss.NewStyle().Background(t.Selected).Foreground(t.Fg).Render(s)
 		case row < 0:
 			s = paint(s, t.Secondary, true, colors)
 		case g.Data.IsNull(row, c):
@@ -111,25 +107,18 @@ func (g Grid) line(row, first int, widths []int, selected int, colors bool) stri
 		}
 		parts[i] = s
 	}
-	if colors && selected >= 0 {
-		return strings.Join(parts, lipgloss.NewStyle().Foreground(t.Muted).Background(t.Selected).Render(" │ "))
-	}
 	return strings.Join(parts, paint(" │ ", t.Border, false, colors))
 }
 
-func (g Grid) draw(first int, widths []int, start, end, row, col int, colors bool) string {
-	lines := []string{g.line(-1, first, widths, -1, colors)}
+func (g Grid) draw(first int, widths []int, start, end int, colors bool) string {
+	lines := []string{g.line(-1, first, widths, colors)}
 	bars := make([]string, len(widths))
 	for i, w := range widths {
 		bars[i] = strings.Repeat("─", w)
 	}
 	lines = append(lines, paint(strings.Join(bars, "─┼─"), theme.Active.Border, false, colors))
 	for i := start; i < end; i++ {
-		selected := -1
-		if i == row {
-			selected = col
-		}
-		lines = append(lines, g.line(i, first, widths, selected, colors))
+		lines = append(lines, g.line(i, first, widths, colors))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -144,7 +133,7 @@ func (g Grid) Table(width int, colors bool) string {
 		total += w
 	}
 	if total <= width || len(g.Data.Rows) == 0 {
-		return g.draw(0, g.widths, 0, len(g.Data.Rows), -1, -1, colors)
+		return g.draw(0, g.widths, 0, len(g.Data.Rows), colors)
 	}
 	records := make([]string, len(g.Data.Rows))
 	for i := range records {
@@ -185,8 +174,8 @@ func (g Grid) PassiveWindow(width, height, row, col int) string {
 }
 
 const (
-	gridHeadingRows = 2
-	gridGap         = 3 // " │ "
+	gridHeadingRows = 1
+	gridGap         = 3 // whitespace between fields
 )
 
 // Both the renderer and mouse selection use these terminal-cell coordinates.
@@ -227,7 +216,7 @@ func (g Grid) viewport(width, height, row, col int) gridViewport {
 	// Give short columns some breathing room without splitting a compact
 	// table across a very wide terminal or hiding another column.
 	if len(widths) > 1 {
-		extra := min(5, (width-used+gridGap)/len(widths))
+		extra := min(12, (width-used+gridGap)/len(widths))
 		for i := range widths {
 			widths[i] += extra
 		}
@@ -261,28 +250,59 @@ func (g Grid) CellAt(x, y, width, height, row, col int) (int, int, bool) {
 	return 0, 0, false
 }
 
+// Field returns the terminal-safe version of a value, shared by the inspector.
+// The underlying row remains untouched for copying and relationship lookups.
+func (g Grid) Field(row, col int) string { return g.value(row, col) }
+
+// The interactive grid is deliberately denser than the CLI's ruled table.
+// Keep the same cell coordinates when focus changes.
 func (g Grid) window(width, height, row, col int, active bool) string {
 	v := g.viewport(width, height, row, col)
 	if len(v.widths) == 0 {
 		return ""
 	}
-	if !active {
-		row = -1
-	}
-	body := g.draw(v.first, v.widths, v.start, v.end, row, col, true)
-	if v.gutter == 0 {
-		return body
-	}
-	lines := strings.Split(body, "\n")
-	for i := range lines {
-		prefix := "  "
-		if i >= gridHeadingRows && row == v.start+i-gridHeadingRows {
-			prefix = paint("› ", theme.Active.Secondary, true, true)
+	t := theme.Active
+	line := func(r int) string {
+		selected := active && row == r && r >= 0
+		prefix := strings.Repeat(" ", v.gutter)
+		if v.gutter > 0 {
+			if selected {
+				prefix = paint(theme.Symbol("› ", "> "), t.Primary, theme.Bold, true)
+			}
+			if r < 0 && v.first > 0 {
+				prefix = paint(theme.Symbol("‹ ", "< "), t.Muted, false, true)
+			}
 		}
-		if i == 0 && v.first > 0 {
-			prefix = paint("‹ ", theme.Active.Muted, true, true)
+		cells := make([]string, len(v.widths))
+		for i, w := range v.widths {
+			c := v.first + i
+			number := c < len(g.Data.Numeric) && g.Data.Numeric[c]
+			value := Cell(g.Data.Columns[c])
+			style := lipgloss.NewStyle()
+			if r < 0 {
+				style = style.Foreground(t.Muted)
+			} else {
+				value = g.value(r, c)
+				switch {
+				case selected && c == col:
+					style = style.Foreground(t.Primary).Reverse(true).Bold(theme.Bold)
+				case g.Data.IsNull(r, c):
+					style = style.Foreground(t.Muted).Italic(theme.Italic)
+				case number && !selected:
+					style = style.Foreground(t.Warning)
+				}
+			}
+			cells[i] = style.Render(pad(value, w, number))
 		}
-		lines[i] = prefix + lines[i]
+		out := prefix + strings.Join(cells, strings.Repeat(" ", gridGap))
+		if selected {
+			out = theme.Fill(out+strings.Repeat(" ", max(0, width-ansi.StringWidth(out))), t.Selected)
+		}
+		return out
+	}
+	lines := []string{line(-1)}
+	for r := v.start; r < v.end; r++ {
+		lines = append(lines, line(r))
 	}
 	return strings.Join(lines, "\n")
 }

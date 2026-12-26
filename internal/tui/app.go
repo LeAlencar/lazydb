@@ -17,6 +17,7 @@ import (
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/theme"
+	"github.com/lealencar/lazydb/internal/tui/components"
 	"github.com/lealencar/lazydb/internal/tui/components/connmanager"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
 	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
@@ -46,12 +47,17 @@ type Model struct {
 	helpOffset                  int
 	spring                      harmonica.Spring
 	reducedMotion, mouseEnabled bool
+	sidebarWidth                int
+	relatedPreview              bool
 	prefix, confirming          bool
 	picker                      *switcher
 	drag                        divider
 }
 
 type workspace struct {
+	preview                                                 previewRequest
+	demoCities                                              map[string]string
+	demoResults                                             bool
 	dsn                                                     string
 	pool                                                    db.Backend
 	session, selection                                      context.Context
@@ -77,10 +83,11 @@ func NewWithDSN(cfg *config.Config, dsn string) Model {
 	if conn := cfg.ActiveConnection(); dsn == "" && conn != nil {
 		dsn = conn.DSN()
 	}
-	m := Model{connmanager: connmanager.New(cfg),
-		spring:        harmonica.NewSpring(harmonica.FPS(60), 34, 1),
-		reducedMotion: os.Getenv("LAZYDB_REDUCE_MOTION") == "1",
-		mouseEnabled:  os.Getenv("LAZYDB_MOUSE") != "0"}
+	a := cfg.Appearance
+	m := Model{relatedPreview: a.RelatedPreview == nil || *a.RelatedPreview, manualTheme: theme.Configure(a), sidebarWidth: a.SidebarWidth, connmanager: connmanager.New(cfg),
+		spring:        harmonica.NewSpring(harmonica.FPS(60), 49, 1),
+		reducedMotion: a.ReducedMotion || os.Getenv("LAZYDB_REDUCE_MOTION") == "1",
+		mouseEnabled:  (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"}
 	m.connmanager.SetActive(dsn == "")
 	m.addWorkspace(dsn)
 	return m
@@ -147,15 +154,15 @@ func (m Model) queryTarget() float64 {
 }
 
 func (m Model) explorerTarget() float64 {
-	if m.zoomed || m.hideExplorer || m.width < 68 {
+	if m.zoomed || m.hideExplorer || m.width < 68 || (m.showQuery && m.activePanel == panelQuery && (m.fullQuery || m.height < 21)) {
 		return 0
 	}
 	if m.customWidth > 0 {
 		return float64(min(m.width-34, max(16, m.customWidth)))
 	}
-	w := min(36, max(23, m.width/4))
-	if m.activePanel == panelSidebar {
-		w += 3
+	w := min(36, max(18, m.width/4))
+	if m.sidebarWidth > 0 {
+		w = min(m.width-34, m.sidebarWidth)
 	}
 	return float64(w)
 }
@@ -186,6 +193,17 @@ func (m Model) panelHeights() (int, int) {
 	return h - q, q
 }
 
+func (m Model) inspectorHeight() int {
+	if m.width < 68 || m.leftWidth() < 16 || m.height < 18 || m.zoomed {
+		return 0
+	}
+	g, _ := m.tableview.Record()
+	if g.Data == nil || len(g.Data.Rows) == 0 {
+		return 0
+	}
+	return min(20, (m.height-2)*7/10)
+}
+
 func (m *Model) layout() {
 	top, q := m.panelHeights()
 	left := m.leftWidth()
@@ -193,10 +211,14 @@ func (m *Model) layout() {
 	if m.width < 68 || (m.zoomed && m.activePanel == panelSidebar) {
 		left, right = m.width, m.width
 	}
-	m.sidebar.SetSize(left, top)
+	sideHeight := top
+	if m.width >= 68 && !m.zoomed {
+		sideHeight = top + q - m.inspectorHeight()
+	}
+	m.sidebar.SetSize(left, sideHeight)
 	m.tableview.SetSize(right, top)
 	if q > 0 {
-		m.queryeditor.SetSize(m.width, q)
+		m.queryeditor.SetSize(right, q)
 	}
 }
 
@@ -222,6 +244,7 @@ func (m *Model) transition() tea.Cmd {
 		return nil
 	}
 	if m.animating || (m.queryTarget() == m.queryHeight && m.explorerTarget() == m.explorerWidth) {
+		m.layout()
 		return nil
 	}
 	m.animating = true
@@ -249,8 +272,9 @@ func (m *Model) loadTable(schema, table string, page int, recount bool) tea.Cmd 
 	ctx, cancel := context.WithCancel(m.selection)
 	m.cancelPage = cancel
 	m.tableview.SetLoading(schema, table)
+	m.layout()
 	m.statusbar.SetStatus(fmt.Sprintf("loading %s.%s…", schema, table))
-	return tea.Batch(loadTableCmd(ctx, m.pool, schema, table, page), metadata, count, m.tableview.Init())
+	return tea.Batch(loadTableCmd(ctx, m.pool, schema, table, page, m.dsn == db.DemoDSN), metadata, count, m.tableview.Init())
 }
 
 func (m *Model) process(msg tea.Msg) tea.Cmd {
@@ -308,6 +332,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	case connectionMsg:
 		if msg.err != nil {
 			m.tableview.SetError(msg.err.Error())
+			m.layout()
 			m.statusbar.SetStatus("connection failed · c to retry")
 			return nil
 		}
@@ -316,15 +341,19 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.statusbar.SetConnection(driver+"  ·  "+m.pool.Database(), m.pool.Host(), msg.latency)
 		target := m.statusbar.Connection()
 		if m.dsn == db.DemoDSN {
-			target = "SQLite  ·  demo  ·  read only"
+			target = "demo / main"
 		}
 		m.queryeditor.SetTarget(target)
 		m.statusbar.SetStatus("loading schema…")
 		cmd = tea.Batch(loadSchemasCmd(m.session, m.pool), m.sidebar.StartLoading())
 	case schemasMsg:
+		if m.picker != nil {
+			m.picker.entries, m.picker.source, m.picker.labels = nil, nil, nil
+		}
 		m.sidebar.SetSchemas(msg.entries)
 		if msg.err != nil {
 			m.tableview.SetError(msg.err.Error())
+			m.layout()
 			m.statusbar.SetStatus("schema error")
 		} else {
 			m.statusbar.SetStatus("ready")
@@ -345,16 +374,21 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.statusbar.SetStatus("copied to clipboard")
 	case tableview.CopyErrMsg:
 		m.statusbar.SetStatus("copy failed: " + msg.Err.Error())
+	case relatedMsg:
+		m.tableview.SetRelated(msg.result)
 	case tableMsg:
+		m.demoCities = msg.cities
 		if msg.err != nil {
 			m.tableview.SetError(msg.err.Error())
+			m.layout()
 			m.statusbar.SetStatus("table error")
 			return nil
 		}
 		m.tableview.SetData(msg.result)
 		m.tableview.SetStructure(msg.columns)
 		m.tableview.SetPage(msg.page)
-		m.statusbar.SetStatus(m.tableview.Schema() + "." + m.tableview.TableName())
+		m.layout()
+		m.statusbar.SetStatus("")
 	case metadataMsg:
 		m.tableview.SetIndexes(msg.indexes)
 		if msg.indexErr != nil {
@@ -366,6 +400,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			m.tableview.SetTotalRows(msg.total)
 		}
 	case queryeditor.ExecuteQueryMsg:
+		m.demoResults = false
+		m.tableview.ClearFilter()
 		if m.pool == nil {
 			m.statusbar.SetStatus("not connected")
 			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Not connected. Press Esc, then c to connect.")})
@@ -376,6 +412,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.statusbar.SetStatus("running · ctrl+x cancel")
 		cmd = tea.Batch(executeUserQueryCmd(ctx, m.pool, msg.Query), m.queryeditor.Init())
 	case queryMsg:
+		m.demoResults = m.dsn == db.DemoDSN && msg.err == nil && msg.query == db.DemoQuery
 		if m.cancelQuery != nil {
 			m.cancelQuery()
 			m.cancelQuery = nil
@@ -387,7 +424,11 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			m.statusbar.SetStatus(msg.result.Summary())
 			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryResultMsg{Result: msg.result, Query: msg.query})
 		}
-		m.statusbar.SetExecDuration(msg.duration)
+		if m.demoResults {
+			m.statusbar.SetStatus("")
+		} else {
+			m.statusbar.SetExecDuration(msg.duration)
+		}
 	default:
 		cmd = m.input(msg)
 	}
@@ -443,6 +484,10 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 		m.showHelp, m.helpOffset = true, 0
 		return nil
 	}
+	if isKey && k == "f" && m.activePanel == panelQuery && m.queryeditor.Browsing() && m.filterDemoCity() {
+		m.focus(panelMain)
+		return m.transition()
+	}
 	if isKey && !m.sidebar.Filtering() {
 		switch k {
 		case "tab", "shift+tab":
@@ -461,6 +506,10 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 				return m.toggleQuery()
 			}
 			if m.activePanel == panelMain {
+				if m.tableview.ClearFilter() {
+					m.layout()
+					return nil
+				}
 				m.focus(panelSidebar)
 				return m.transition()
 			}
@@ -475,9 +524,7 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 			case "q":
 				return tea.Quit
 			case "t":
-				m.manualTheme = true
-				theme.Toggle()
-				m.restyle()
+				m.toggleTheme()
 				return nil
 			case "b":
 				return m.toggleExplorer()
@@ -533,28 +580,54 @@ func (m Model) View() tea.View {
 			v.MouseMode = tea.MouseModeCellMotion
 		}
 		bar, _ := m.workspaceBar()
-		parts := []string{bar}
 		top, q := m.panelHeights()
+		var body string
 		if top > 0 {
-			switch {
-			case m.zoomed && m.activePanel == panelSidebar:
-				parts = append(parts, m.sidebar.View())
-			case m.width >= 68 && m.leftWidth() > 0:
-				parts = append(parts, lipgloss.JoinHorizontal(lipgloss.Top, m.sidebar.View(), m.tableview.View()))
-			case m.width >= 68 || m.activePanel == panelMain:
-				parts = append(parts, m.tableview.View())
-			default:
-				parts = append(parts, m.sidebar.View())
+			if (m.zoomed && m.activePanel == panelSidebar) || (m.width < 68 && m.activePanel == panelSidebar) {
+				body = m.sidebar.View()
+			} else {
+				body = m.tableview.View()
 			}
 		}
 		if q > 0 {
-			parts = append(parts, m.queryeditor.View())
+			if body != "" {
+				body += "\n"
+			}
+			hint := ""
+			if m.demoResults && m.demoCities != nil && top > 0 {
+				if m.queryeditor.Browsing() && m.activePanel == panelQuery {
+					hint = "f filter orders"
+				} else if m.mouseEnabled {
+					hint = "click city to filter"
+				}
+			}
+			body += m.queryeditor.ViewWithHint(hint)
 		}
-		parts = append(parts, m.shortHelp())
-		v.Content = strings.Join(parts, "\n")
+		if m.width >= 68 && m.leftWidth() > 0 && !(m.zoomed && m.activePanel == panelSidebar) {
+			side := m.sidebar.View()
+			if n := m.inspectorHeight(); n > 0 {
+				side += "\n" + m.tableview.Inspector(m.leftWidth(), n)
+			}
+			body = lipgloss.JoinHorizontal(lipgloss.Top, side, body)
+		}
+		v.Content = strings.Join([]string{bar, body, components.Surface(m.width, 1, theme.Active.Bar, m.shortHelp())}, "\n")
 		if m.picker != nil {
 			v.Content = m.switcherView(v.Content)
 		}
 	}
 	return v
+}
+
+func (m *Model) toggleTheme() {
+	m.manualTheme = true
+	theme.Toggle()
+	m.restyle()
+}
+
+func (m *Model) filterDemoCity() bool {
+	if !m.demoResults || m.demoCities == nil {
+		return false
+	}
+	data, row := m.queryeditor.SelectedResult()
+	return data != nil && row < len(data.Rows) && m.tableview.FilterOrders(m.demoCities, data.Rows[row][0])
 }

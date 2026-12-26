@@ -68,9 +68,9 @@ type querier interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 }
 
-func query(ctx context.Context, q querier, sql string, limit int, stop context.CancelFunc) (*QueryResult, error) {
+func query(ctx context.Context, q querier, sql string, limit int, stop context.CancelFunc, args ...any) (*QueryResult, error) {
 	// Extended protocol accepts one statement and requests text for every type.
-	rows, err := q.Query(ctx, sql, pgx.QueryExecModeExec)
+	rows, err := q.Query(ctx, sql, append([]any{pgx.QueryExecModeExec}, args...)...)
 	if err != nil {
 		return nil, err
 	}

@@ -7,15 +7,21 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/sahilm/fuzzy"
 
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
+	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
 )
 
 type switcher struct {
-	filter string
-	row    int
+	filter  string
+	row     int
+	matched string
+	entries []paletteEntry
+	source  []paletteEntry
+	labels  []string
 }
 
 func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
@@ -97,43 +103,110 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	return nil, true
 }
 
-const (
-	newTabEntry  = -1
-	connectEntry = -2
-)
-
-func (m *Model) chooseEntry(id int) tea.Cmd {
-	m.picker = nil
-	switch id {
-	case newTabEntry:
-		return m.openConnection(m.dsn)
-	case connectEntry:
-		return m.connections()
-	default:
-		m.activate(id)
-		return nil
-	}
+type paletteEntry struct {
+	title, detail string
+	action        string
+	tab           int
+	table         sidebar.TableSelectedMsg
 }
 
-func (m Model) matches() []int {
-	var entries []int
-	q := strings.ToLower(m.picker.filter)
-	for i, tab := range m.tabs {
-		name := fmt.Sprintf("%d %s %s %s", i+1, tab.title(), tab.statusbar.Connection(), tab.tableview.Schema())
-		if strings.Contains(strings.ToLower(name), q) {
-			entries = append(entries, i)
+func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
+	m.picker = nil
+	switch e.action {
+	case "tab":
+		m.activate(e.tab)
+	case "table":
+		return m.openTable(e.table, true)
+	case "new":
+		return m.openConnection(m.dsn)
+	case "connect":
+		return m.connections()
+	case "sql":
+		return m.move("j")
+	case "theme":
+		m.toggleTheme()
+	case "explorer":
+		return m.toggleExplorer()
+	case "zoom":
+		return m.toggleZoom()
+	case "reset":
+		m.customWidth, m.customHeight = 0, 0
+		return m.transition()
+	case "help":
+		m.showHelp, m.helpOffset = true, 0
+	case "view":
+		m.tableview.SelectTab(e.tab)
+		return m.move("right")
+	case "refresh":
+		return m.loadTable(m.tableview.Schema(), m.tableview.TableName(), m.tableview.CurrentPage(), true)
+	}
+	return nil
+}
+
+func (m Model) paletteSource() ([]paletteEntry, []string) {
+	entries := make([]paletteEntry, 0, len(m.tabs)+12)
+	for i, w := range m.tabs {
+		entries = append(entries, paletteEntry{title: fmt.Sprintf("%d  %s", i+1, w.title()), detail: w.statusbar.Connection(), action: "tab", tab: i})
+	}
+	entries = append(entries,
+		paletteEntry{title: "Open SQL editor", detail: ":", action: "sql"},
+		paletteEntry{title: "New tab", detail: "ctrl+b c", action: "new"},
+		paletteEntry{title: "Connect to database", detail: "c", action: "connect"},
+		paletteEntry{title: "Toggle Explorer", detail: "ctrl+b b", action: "explorer"},
+		paletteEntry{title: "Zoom pane", detail: "ctrl+b z", action: "zoom"},
+		paletteEntry{title: "Reset splits", detail: "ctrl+b r", action: "reset"},
+		paletteEntry{title: "Toggle color theme", detail: "t", action: "theme"},
+		paletteEntry{title: "Keyboard shortcuts", detail: "F1", action: "help"},
+	)
+	if m.tableview.TableName() != "" {
+		entries = append(entries, paletteEntry{title: "Refresh table", detail: "r", action: "refresh"})
+		for i, name := range []string{"Data", "Columns", "Indexes", "Foreign key links"} {
+			entries = append(entries, paletteEntry{title: name, detail: fmt.Sprint(i + 1), action: "view", tab: i})
 		}
 	}
-	if strings.Contains("new tab", q) {
-		entries = append(entries, newTabEntry)
+	for _, s := range m.sidebar.Schemas() {
+		for _, t := range s.Tables {
+			kind := "table"
+			if t.IsView {
+				kind = "view"
+			}
+			entries = append(entries, paletteEntry{title: render.Cell(s.Name + "." + t.Name), detail: kind, action: "table", table: sidebar.TableSelectedMsg{Schema: s.Name, Table: t.Name}})
+		}
 	}
-	if strings.Contains("connect to database", q) {
-		entries = append(entries, connectEntry)
+	labels := make([]string, len(entries))
+	for i, e := range entries {
+		labels[i] = e.title
+		if e.action == "tab" {
+			labels[i] += " " + e.detail
+		}
 	}
-	return entries
+	return entries, labels
 }
 
-func (m Model) switcherSize() (w, h, first int, entries []int) {
+func (m Model) matches() []paletteEntry {
+	// Cache the ranked list while the cursor moves or a spinner redraws.
+	p := m.picker
+	if p.entries != nil && p.matched == p.filter {
+		return p.entries
+	}
+	if p.source == nil {
+		p.source, p.labels = m.paletteSource()
+	}
+	entries := p.source
+	p.matched = p.filter
+	if p.filter == "" {
+		p.entries = entries
+		return entries
+	}
+	matches := fuzzy.Find(p.filter, p.labels)
+	p.entries = make([]paletteEntry, len(matches))
+	for i, hit := range matches {
+		p.entries[i] = entries[hit.Index]
+	}
+	return p.entries
+}
+
+func (m Model) switcherSize() (w, h, first int, entries []paletteEntry) {
 	entries = m.matches()
 	w = min(68, m.width-2)
 	h = min(m.height-2, min(9, max(3, len(entries)))+5)
@@ -144,42 +217,41 @@ func (m Model) switcherSize() (w, h, first int, entries []int) {
 func (m Model) switcherView(background string) string {
 	w, h, start, entries := m.switcherSize()
 	t := theme.Active
-	query := m.picker.filter + components.Title("▏")
+	query := m.picker.filter + components.Title(theme.Symbol("▏", "_"))
 	if m.picker.filter == "" {
-		query += components.Muted("Filter by database, host or table")
+		query += components.Muted("Search tabs, tables and commands")
 	}
-	lines := []string{components.Title("Jump to workspace"), components.Title("/ ") + query}
+	lines := []string{components.Title("Command palette"), components.Title("/ ") + query}
 	for j := start; j < min(start+h-5, len(entries)); j++ {
-		id := entries[j]
-		title, detail, icon := "New tab", "ctrl+b c", components.Title("+")
-		switch id {
-		case connectEntry:
-			title, detail, icon = "Connect to database", "c", components.Title("→")
-		case newTabEntry:
-		default:
-			tab := m.tabs[id]
-			title, detail, icon = fmt.Sprintf("%d  %s", id+1, tab.title()), tab.statusbar.Connection(), tab.indicator()
-			if id == m.current {
-				title += "  •"
+		e := entries[j]
+		title, detail := e.title, e.detail
+		icon := components.Muted(theme.Symbol("›", ">"))
+		switch e.action {
+		case "tab":
+			icon = m.tabs[e.tab].indicator()
+			if e.tab == m.current {
+				title += theme.Symbol("  •", "  *")
 			}
+		case "table":
+			icon = components.Muted(theme.Symbol("▦", "#"))
 		}
 		line := components.Across(w-9, title, detail)
 		style := lipgloss.NewStyle().Width(w - 7).Foreground(t.Fg)
 		if j == m.picker.row {
-			style = style.Bold(true).Background(t.Selected)
-			line = "› " + line
+			style = style.Bold(theme.Bold).Background(t.Selected)
+			line = theme.Symbol("› ", "> ") + line
 		} else {
 			line = "  " + line
 		}
 		lines = append(lines, icon+" "+style.Render(line))
 	}
 	if len(entries) == 0 {
-		lines = append(lines, components.Muted("No matching workspace"))
+		lines = append(lines, components.Muted("No matches"))
 	}
 	for len(lines) < h-3 {
 		lines = append(lines, "")
 	}
-	lines = append(lines, components.Muted(ansi.Truncate("↑↓ move   enter switch   esc close", w-4, "…")))
+	lines = append(lines, components.Muted(ansi.Truncate("↑↓ move   enter select   esc close", w-4, "…")))
 	dialog := components.Panel(w, h, true, strings.Join(lines, "\n"))
 	background = lipgloss.NewStyle().Foreground(t.Border).Render(ansi.Strip(background))
 	return lipgloss.NewCompositor(lipgloss.NewLayer(background), lipgloss.NewLayer(dialog).X((m.width-w)/2).Y((m.height-h)/2).Z(1)).Render()

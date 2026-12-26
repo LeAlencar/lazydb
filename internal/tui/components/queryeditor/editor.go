@@ -53,9 +53,9 @@ func New() Model {
 }
 
 func (m Model) editorHeight() int {
-	available := max(1, m.height-4)
+	available := max(1, m.height-2)
 	if m.browsing {
-		return min(3, max(1, available/4))
+		return min(4, max(1, available*2/5))
 	}
 	if m.results.Data == nil && m.err == "" && !m.loading {
 		return max(1, available-2)
@@ -65,7 +65,7 @@ func (m Model) editorHeight() int {
 
 func (m *Model) SetSize(w, h int) {
 	m.width, m.height = w, h
-	m.textarea.SetWidth(max(8, w-4))
+	m.textarea.SetWidth(max(8, w-1))
 	m.textarea.SetHeight(m.editorHeight())
 }
 
@@ -157,7 +157,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				m.browsing = false
 				return m, nil
 			}
-			cmd := m.results.Key(key, m.width-4, m.height-m.editorHeight()-4)
+			cmd := m.results.Key(key, m.width-1, m.height-m.editorHeight()-2)
 			return m, cmd
 		}
 		switch key {
@@ -213,7 +213,7 @@ func (m Model) cursorLine() int {
 func (m Model) sqlWindow() ([]string, int) {
 	h := m.editorHeight()
 	src := m.textarea.Value()
-	lines, caret := render.SQL(src, max(1, m.width-4), true, m.cursorLine(), m.textarea.Column())
+	lines, caret := render.EditorSQL(src, max(1, m.width-1), m.cursorLine(), m.textarea.Column())
 	if src == "" {
 		lines[0] += components.Muted("SELECT …")
 	}
@@ -221,26 +221,30 @@ func (m Model) sqlWindow() ([]string, int) {
 	return lines[start:min(start+h, len(lines))], start
 }
 
-// Click takes coordinates relative to the panel border. Hit-test against
+// Click takes coordinates relative to the SQL header. Hit-test against
 // the original view before changing modes, since that resizes both panes.
-func (m *Model) Click(x, y int) {
-	if x < 2 || x >= m.width-2 || y < 1 || y >= m.height-1 {
-		return
+func (m *Model) Click(x, y int) bool {
+	if x < 0 || x >= m.width-1 || y < 1 || y >= m.height {
+		return false
 	}
 	h := m.editorHeight()
-	if y >= 3+h {
-		if m.results.Click(x-2, y-(3+h), m.width-4, m.height-h-4) {
+	if y >= 2+h {
+		if m.results.Click(x, y-(2+h), m.width-1, m.height-h-2) {
 			m.browsing = true
+			return true
 		}
-		return
+		return false
 	}
-	if y == 2+h { // Results heading
-		return
+	if y <= h {
+		m.clickSQL(x, y-1)
+		m.browsing = false
 	}
-	if y >= 2 {
-		m.clickSQL(x-2, y-2)
-	}
-	m.browsing = false
+	return false
+}
+
+func (m Model) SelectedResult() (*db.QueryResult, int) {
+	row, _ := m.results.Cursor()
+	return m.results.Data, row
 }
 
 func (m *Model) clickSQL(x, y int) {
@@ -250,7 +254,7 @@ func (m *Model) clickSQL(x, y int) {
 		m.textarea.MoveToEnd()
 		return
 	}
-	line, col := render.SQLPosition(m.textarea.Value(), m.width-4, m.cursorLine(), m.textarea.Column(), x, start+y)
+	line, col := render.SQLPosition(m.textarea.Value(), m.width-1, m.cursorLine(), m.textarea.Column(), x, start+y)
 	if line < m.textarea.Line()-line {
 		// An unfocused editor shows the top, even for a caret far below it.
 		m.textarea.MoveToBegin()
@@ -279,26 +283,31 @@ func (m *Model) Scroll(delta int) {
 		key, delta = "up", -delta
 	}
 	for range delta {
-		m.results.Key(key, m.width-4, m.height-m.editorHeight()-4)
+		m.results.Key(key, m.width-1, m.height-m.editorHeight()-2)
 	}
 }
 
-func (m Model) View() string {
-	w := max(1, m.width-4)
-	h := m.editorHeight()
+func (m Model) View() string { return m.ViewWithHint("") }
+
+func (m Model) ViewWithHint(resultHint string) string {
+	w, h := max(1, m.width-1), m.editorHeight()
 	t := theme.Active
-	line, col := m.textarea.Line(), m.textarea.Column()
-	header := components.Title("Query Editor")
-	if m.target != "" {
-		header += "  " + lipgloss.NewStyle().Foreground(t.Secondary).Render(ansi.Truncate(m.target, max(1, w-14), "…"))
-	} else {
-		header += "  " + components.Muted("SQL")
+	title := func(label string, active bool) string {
+		if m.focused && active {
+			return components.Title(label)
+		}
+		return lipgloss.NewStyle().Bold(theme.Bold).Render(label)
 	}
-	header = components.Across(w, header, components.Muted(fmt.Sprintf("Ln %d   Col %d", line+1, col+1)))
+	right := m.target
+	if m.focused && !m.browsing {
+		pos := fmt.Sprintf("Ln %d  Col %d", m.textarea.Line()+1, m.textarea.Column()+1)
+		right = components.Across(max(1, w-7), right, pos)
+	}
+	header := components.Bar(m.width, title("SQL", !m.browsing), components.Muted(ansi.Truncate(right, max(1, w-6), "…")))
 	lines, _ := m.sqlWindow()
-	editor := strings.Join(lines, "\n") + strings.Repeat("\n", h-len(lines))
-	heading := components.Title("Results")
-	var body string
+	editor := components.Surface(m.width, h, t.Bg, strings.Join(lines, "\n"))
+	label := title("Results", m.browsing)
+	var body, hint string
 	switch {
 	case m.loading:
 		body = m.spinner.View() + " Executing query…"
@@ -306,22 +315,25 @@ func (m Model) View() string {
 		body = lipgloss.NewStyle().Foreground(t.Error).Render(ansi.Hardwrap(m.err, w, true))
 	case m.results.Data != nil:
 		result := m.results.Data
-		heading += "  " + lipgloss.NewStyle().Foreground(t.Success).Render(result.Summary())
-		if m.browsing {
-			heading += "  " + components.Muted(m.results.Position())
+		label += "  " + components.Muted("·  "+result.Summary())
+		if resultHint != "" {
+			hint = resultHint
+		} else if m.browsing {
+			hint = m.results.Position()
 		} else if len(result.Rows) > 0 {
-			heading += "  " + components.Muted("ctrl+o browse")
+			hint = "ctrl+o browse"
 		}
 		if m.browsing && m.focused {
-			body = m.results.View(w, max(1, m.height-h-4))
+			body = m.results.View(w, max(1, m.height-h-2))
 		} else {
-			body = m.results.UnfocusedView(w, max(1, m.height-h-4))
+			body = m.results.UnfocusedView(w, max(1, m.height-h-2))
 		}
 	default:
-		body = components.Muted("F5 or ctrl+enter to run")
+		body = components.Muted("  F5 or ctrl+enter to run")
 	}
-	if n := w - ansi.StringWidth(heading) - 2; n > 0 {
-		heading += "  " + lipgloss.NewStyle().Foreground(t.Border).Render(strings.Repeat("─", n))
+	heading := components.Bar(m.width, label, components.Muted(hint))
+	if m.height <= h+2 {
+		return components.Surface(m.width, m.height, t.Bg, strings.Join([]string{header, editor, heading}, "\n"))
 	}
-	return components.Panel(m.width, m.height, m.focused, strings.Join([]string{header, editor, heading, body}, "\n"))
+	return strings.Join([]string{header, editor, heading, components.Surface(m.width, m.height-h-2, t.Bg, body)}, "\n")
 }

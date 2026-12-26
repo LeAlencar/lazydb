@@ -69,14 +69,14 @@ func TestClickVisibleCells(t *testing.T) {
 
 func TestClickNarrowGrid(t *testing.T) {
 	g := New(&db.QueryResult{Columns: []string{"city", "n"}, Rows: [][]string{{"東京", "1"}, {"大阪", "2"}}})
-	if !g.Click(7, 3, 8, 4) || g.row != 1 || g.col != 1 {
+	if !g.Click(7, 2, 8, 4) || g.row != 1 || g.col != 1 {
 		t.Fatal("missed second column with no gutter")
 	}
-	if !g.Click(0, 2, 8, 4) || g.row != 0 || g.col != 0 {
+	if !g.Click(0, 1, 8, 4) || g.row != 0 || g.col != 0 {
 		t.Fatal("leftmost cell should start at zero")
 	}
 	g.Key("right", 1, 3)
-	if !g.Click(0, 2, 1, 3) || g.col != 1 {
+	if !g.Click(0, 1, 1, 3) || g.col != 1 {
 		t.Fatal("clipped to one terminal cell")
 	}
 }
@@ -85,17 +85,17 @@ func TestClickMissLeavesSelectionUntouched(t *testing.T) {
 	g := New(&db.QueryResult{Columns: []string{"a", "b"}, Rows: [][]string{{"1", "2"}}})
 	const w, h = 40, 6
 	g.Key("right", w, h)
-	// Two gutter cells, six cells per padded column and three for the divider.
-	for _, p := range [][2]int{{-1, 2}, {2, -1}, {2, 0}, {2, 1}, {0, 2}, {1, 2}, {8, 2}, {9, 2}, {10, 2}, {17, 2}, {w, 2}, {2, 3}, {2, h}} {
+	// Two gutter cells, thirteen cells per padded column and three for the divider.
+	for _, p := range [][2]int{{-1, 2}, {2, -1}, {2, 0}, {0, 1}, {1, 1}, {15, 1}, {16, 1}, {17, 1}, {31, 1}, {w, 1}, {2, 3}, {2, h}} {
 		if g.Click(p[0], p[1], w, h) || g.row != 0 || g.col != 1 {
 			t.Errorf("miss changed selection at %v", p)
 		}
 	}
-	if !g.Click(7, 2, w, h) || g.col != 0 {
+	if !g.Click(14, 1, w, h) || g.col != 0 {
 		t.Error("padding should belong to the cell")
 	}
 	g.Key("enter", w, h)
-	if g.Click(11, 2, w, h) || g.col != 0 {
+	if g.Click(18, 1, w, h) || g.col != 0 {
 		t.Error("record detail accepted a cell click")
 	}
 	for _, empty := range []Model{New(nil), New(&db.QueryResult{Columns: []string{"id"}})} {

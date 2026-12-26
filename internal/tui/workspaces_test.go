@@ -82,7 +82,7 @@ func TestMouseAndZoom(t *testing.T) {
 	if m.View().MouseMode != tea.MouseModeCellMotion {
 		t.Fatal("mouse disabled")
 	}
-	cmd := click(8, 4)
+	cmd := click(8, 3)
 	if cmd == nil {
 		t.Fatal("explorer click ignored")
 	}
@@ -97,9 +97,9 @@ func TestMouseAndZoom(t *testing.T) {
 	}
 	m.tableview.SetLoading("public", "customers")
 	m.tableview.SetData(&db.QueryResult{Columns: []string{"id"}, Rows: [][]string{{"10"}, {"20"}}})
-	click(35, 6)
+	click(33, 4)
 	if m.activePanel != panelMain || !strings.Contains(ansi.Strip(m.View().Content), "row 2/2") {
-		t.Fatal("grid click lost")
+		t.Fatal("grid click lost", m.activePanel, ansi.Strip(m.View().Content))
 	}
 	step(&m, tea.MouseWheelMsg{X: 38, Y: 6, Button: tea.MouseWheelUp})
 	if !strings.Contains(ansi.Strip(m.View().Content), "row 1/2") {
@@ -140,5 +140,53 @@ func TestSwitcherAndTabsFit(t *testing.T) {
 	step(&m, tea.MouseClickMsg{X: hits[0].start, Y: 0, Button: tea.MouseLeft})
 	if m.current != hits[0].index {
 		t.Fatal("wrong visible tab")
+	}
+}
+
+func TestPaletteTargetsTablesAndCommands(t *testing.T) {
+	t.Setenv("LAZYDB_REDUCE_MOTION", "1")
+	m := testApp(t)
+	step(&m, controlKey('k'))
+	typeText(&m, "cstm")
+	matches := m.matches()
+	if len(matches) != 1 || matches[0].table.Table != "customers" || matches[0].table.Schema != "public" {
+		t.Fatalf("unexpected matches %v", matches)
+	}
+	step(&m, controlKey('u'))
+	typeText(&m, "sql")
+	step(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.picker != nil || m.activePanel != panelQuery {
+		t.Fatal("failed to focus editor")
+	}
+	typeText(&m, "select 1")
+	step(&m, controlKey('k'))
+	step(&m, tea.PasteMsg{Content: "no such command"})
+	if len(m.matches()) != 0 {
+		t.Fatal("unexpected match")
+	}
+	step(&m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	cmd := step(&m, tea.KeyPressMsg{Code: tea.KeyF5})
+	if cmd == nil || !strings.Contains(ansi.Strip(m.queryeditor.View()), "select 1") {
+		t.Fatal("palette changed SQL draft")
+	}
+}
+
+func TestWorkspaceAppearance(t *testing.T) {
+	off := false
+	cfg := config.Config{Appearance: config.Appearance{Theme: "terminal", RelatedPreview: &off, Mouse: &off, Icons: &off, SidebarWidth: 28, ReducedMotion: true}}
+	m := NewWithDSN(&cfg, db.DemoDSN)
+	defer m.Close()
+	step(&m, tea.WindowSizeMsg{Width: 100, Height: 28})
+	if m.leftWidth() != 28 || m.View().MouseMode != tea.MouseModeNone || !m.manualTheme || m.relatedPreview || strings.Contains(m.View().Content, "▞") {
+		t.Fatal("preferences ignored")
+	}
+	typeText(&m, "b")
+	if m.leftWidth() != 0 || m.animating {
+		t.Fatal("motion preferences ignored")
+	}
+	typeText(&m, "b")
+	step(&m, tea.WindowSizeMsg{Width: 65, Height: 20})
+	if m.leftWidth() != 0 {
+		t.Fatal("custom width broke compact mode")
 	}
 }

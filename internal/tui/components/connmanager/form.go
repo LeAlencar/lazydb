@@ -118,11 +118,11 @@ func formTheme() huh.Theme {
 		field.Description = field.Description.Foreground(palette.Muted)
 		field.TextInput.Placeholder = field.TextInput.Placeholder.Foreground(palette.Muted)
 		field.ErrorMessage = field.ErrorMessage.Foreground(palette.Error)
-		field.SelectedOption = field.SelectedOption.Foreground(palette.Secondary)
-		field.SelectSelector = field.SelectSelector.Foreground(palette.Secondary)
+		field.SelectedOption = field.SelectedOption.Foreground(palette.Primary)
+		field.SelectSelector = field.SelectSelector.Foreground(palette.Primary)
 	}
-	styles.Focused.Base = styles.Focused.Base.BorderForeground(palette.Secondary)
-	styles.Focused.Title = styles.Focused.Title.Foreground(palette.Secondary).Bold(true)
+	styles.Focused.Base = styles.Focused.Base.BorderForeground(palette.Primary)
+	styles.Focused.Title = styles.Focused.Title.Foreground(palette.Primary).Bold(theme.Bold)
 	return huh.ThemeFunc(func(bool) *huh.Styles { return styles })
 }
 

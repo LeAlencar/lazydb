@@ -3,6 +3,7 @@
 ## Candidate
 
 - [x] Interactive workspaces, keyboard and mouse navigation, SQL history and cancellation
+- [x] Command palette, record inspector, related row previews and configurable terminal themes
 - [x] JSON discovery, metadata, read-only query mode and CSV export
 - [x] PostgreSQL, SQLite, MySQL, MariaDB, SQL Server and Oracle adapters
 - [x] Local integration tests, isolated CI services and native CLI smoke jobs

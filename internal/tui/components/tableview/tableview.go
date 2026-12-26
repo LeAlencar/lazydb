@@ -45,6 +45,10 @@ type CopyErrMsg = grid.CopyErrMsg
 type Model struct {
 	grids           [3]grid.Model
 	links           *tree.Model
+	keys            []db.ForeignKey
+	related         *db.QueryResult
+	source          *db.QueryResult
+	filter          string
 	linkError       string
 	indexError      string
 	metadataLoading bool
@@ -80,11 +84,19 @@ func (m *Model) SetSize(w, h int) {
 	}
 	m.width, m.height = w, h
 	if m.links != nil {
-		m.links.SetSize(max(1, w-4), max(1, h-4))
+		m.links.SetSize(max(1, w-1), max(1, h-2))
 		m.links.SetYOffset(m.links.YOffset())
 	}
 }
 
+func (m Model) Record() (grid.Model, []db.ForeignKey) {
+	if m.loading || m.err != "" {
+		return grid.Model{}, nil
+	}
+	return m.grids[TabData], m.keys
+}
+
+func (m *Model) SelectTab(tab int) { m.activeTab = tab }
 func (m Model) ShowingLinks() bool { return m.activeTab == TabLinks }
 
 // SetFocused sets whether the tableview has focus.
@@ -107,6 +119,8 @@ func (m *Model) SetLoading(schema, tableName string) {
 
 func (m *Model) SetData(result *db.QueryResult) {
 	m.loading = false
+	m.source = result
+	m.filter = ""
 	m.grids[TabData] = grid.New(result)
 }
 
@@ -118,6 +132,7 @@ func (m *Model) StartMetadata() {
 	m.metadataLoading = true
 	m.indexError = ""
 	m.links = nil
+	m.keys = nil
 }
 
 func (m *Model) SetIndexError(err error) {
@@ -199,7 +214,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "1", "2", "3", "4":
-			m.activeTab = int(msg.String()[0] - '1')
+			m.SelectTab(int(msg.String()[0] - '1'))
 			return m, nil
 		case "n":
 			if m.activeTab != TabData {
@@ -246,7 +261,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			if m.ShowingLinks() {
 				return m, m.linkKey(msg)
 			}
-			cmd := m.grids[m.activeTab].Key(msg.String(), m.width-4, m.height-4)
+			cmd := m.grids[m.activeTab].Key(msg.String(), m.width-1, m.height-2)
 			return m, cmd
 		}
 
@@ -262,84 +277,90 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) tabs(w int) ([]string, string) {
+func (m Model) tabs() []string {
 	t := theme.Active
-	name := render.Cell(m.schema + "." + m.tableName)
-	if m.copyMsg != "" {
-		name = m.copyMsg
-	}
-	labels := []string{"1 Data", "2 Structure", "3 Indexes", "4 Links"}
-	space := w - min(18, ansi.StringWidth(name)) - 2
-	if space < 41 {
+	labels := []string{"1 Data", "2 Columns", "3 Indexes", "4 Links"}
+	if m.width < 52 {
 		labels = []string{"1 Data", "2 Cols", "3 Idx", "4 Links"}
 	}
-	if space < 32 {
-		for i := range labels {
-			if i != m.activeTab {
-				labels[i] = labels[i][:1]
+	for i, label := range labels {
+		if m.width < 40 && i != m.activeTab {
+			label = label[:1]
+		}
+		style := lipgloss.NewStyle().Foreground(t.Muted)
+		if i == m.activeTab {
+			style = style.Bold(theme.Bold).Foreground(t.Primary)
+			if m.focused {
+				style = style.Reverse(true)
 			}
 		}
+		labels[i] = style.Render(" " + label + " ")
 	}
-	for i, label := range labels {
-		if i == m.activeTab {
-			labels[i] = lipgloss.NewStyle().Bold(true).Background(t.Primary).Foreground(t.Bg).Render(" " + label + " ")
-		} else {
-			labels[i] = components.Muted(label)
-		}
-	}
-	return labels, name
+	return labels
 }
 
 func (m *Model) Click(x, y int) {
 	if m.tableName == "" {
 		return
 	}
-	if y == 1 {
-		labels, _ := m.tabs(m.width - 4)
-		left := 2
-		for i, label := range labels {
+	if y == 0 {
+		left := 0
+		for i, label := range m.tabs() {
 			right := left + ansi.StringWidth(label)
 			if x >= left && x < right {
-				m.activeTab = i
+				m.SelectTab(i)
 				return
 			}
-			left = right + 2
+			left = right + 1
 		}
 		return
 	}
-	if m.loading || m.err != "" {
+	if m.loading || m.err != "" || y < 1 || y >= m.height-1 {
 		return
 	}
 	if m.ShowingLinks() {
-		if m.links != nil && y >= 2 && y < m.height-2 {
-			m.links.SetYOffset(m.links.ViewportYOffset() + y - 2)
+		if m.links != nil {
+			m.links.SetYOffset(m.links.ViewportYOffset() + y - 1)
 		}
 		return
 	}
-	m.grids[m.activeTab].Click(x-2, y-2, m.width-4, m.height-4)
+	m.grids[m.activeTab].Click(x, y-1, m.width-1, m.height-2)
 }
 
-func (m Model) header(w int) string {
-	t := theme.Active
-	labels, name := m.tabs(w)
-	tabs := strings.Join(labels, "  ")
-	name = ansi.Truncate(name, max(1, w-ansi.StringWidth(tabs)-2), "…")
-	return components.Across(w, tabs, lipgloss.NewStyle().Bold(true).Foreground(t.Secondary).Render(name))
+func (m Model) header() string {
+	tabs := strings.Join(m.tabs(), " ")
+	right := render.Cell(m.schema + "." + m.tableName)
+	if d := m.grids[TabData].Data; d != nil && !m.loading && m.err == "" && m.activeTab == TabData {
+		count := d.Summary()
+		if m.totalRows > 0 {
+			count = fmt.Sprintf("%d rows", m.totalRows)
+		}
+		if m.filter != "" {
+			count = fmt.Sprintf("%d / %d rows", len(d.Rows), len(m.source.Rows))
+		}
+		if m.width >= ansi.StringWidth(tabs+right+count)+8 {
+			right += "   " + count
+		} else {
+			right = count
+		}
+	}
+	if m.copyMsg != "" {
+		right = m.copyMsg
+	}
+	return components.Surface(m.width, 1, theme.Active.Bar, components.Across(m.width-1, tabs, components.Muted(right)))
 }
 
 func (m Model) View() string {
-	w, h := max(1, m.width-4), max(1, m.height-4)
+	w, h := max(1, m.width-1), max(1, m.height-2)
 	t := theme.Active
 	if m.schema == "" && m.err == "" && !m.loading {
 		content := components.Title("Browse tables") + "\n\n" +
 			components.Title("   /   ") + "Find a table or view\n" +
 			components.Title(" enter ") + "Open the selection\n" +
 			components.Title("   :   ") + "Write a query\n" +
-			components.Title("   ?   ") + "Keyboard shortcuts"
-		content = lipgloss.Place(w, max(1, m.height-2), lipgloss.Center, lipgloss.Center, content)
-		return components.Panel(m.width, m.height, m.focused, content)
+			components.Title("ctrl+k ") + "Command palette"
+		return components.Surface(m.width, m.height, t.Bg, lipgloss.Place(w, m.height, lipgloss.Center, lipgloss.Center, content))
 	}
-	header := m.header(w)
 	var body, footer string
 	switch {
 	case m.loading:
@@ -359,20 +380,62 @@ func (m Model) View() string {
 		} else {
 			body = g.UnfocusedView(w, h)
 		}
-		footer = g.Position()
 		if g.Data != nil && len(g.Data.Rows) == 0 {
 			footer = "0 rows"
 		}
-		if m.activeTab == TabData && m.totalRows > 0 && g.Data != nil {
+		if g.Data != nil && (len(g.Data.Rows) > h-1 || g.Position() != "" && m.height > 12) {
+			footer = g.Position()
+		}
+		if m.activeTab == TabData && m.totalRows > 0 && g.Data != nil && (m.totalRows > PageSize || m.currentPage > 0) {
 			first := m.currentPage*PageSize + 1
 			end := min(first+len(g.Data.Rows)-1, m.totalRows)
 			page := fmt.Sprintf("Showing %d–%d of %d rows", first, end, m.totalRows)
-			if ansi.StringWidth(page+"  ·  "+footer) > w {
+			if ansi.StringWidth(page) > w-1 {
 				page = fmt.Sprintf("%d–%d/%d", first, end, m.totalRows)
 			}
-			footer = page + "  ·  " + footer
+			footer = components.Across(w-1, page, g.Position())
+		}
+		if m.filter != "" {
+			footer = theme.Symbol("× ", "x ") + render.Cell(m.filter) + "   esc clear"
 		}
 	}
-	body += strings.Repeat("\n", max(0, h-1-strings.Count(body, "\n")))
-	return components.Panel(m.width, m.height, m.focused, header+"\n"+body+"\n"+components.Muted(footer))
+	return m.header() + "\n" + components.Surface(m.width, h, t.Bg, body) + "\n" + components.Surface(m.width, 1, t.Bg, " "+components.Muted(footer))
+}
+
+// FilterOrders links the two fixed datasets in the read-only demo. Never infer
+// a join from arbitrary editor output or run SQL when clicking a result.
+func (m *Model) FilterOrders(cities map[string]string, city string) bool {
+	if m.loading || m.err != "" || m.source == nil || m.tableName != "orders" {
+		return false
+	}
+	m.activeTab = TabData
+	if city == m.filter {
+		return m.ClearFilter()
+	}
+	view := *m.source
+	view.Rows, view.Nulls = nil, nil
+	for i, row := range m.source.Rows {
+		if cities[row[0]] != city {
+			continue
+		}
+		view.Rows = append(view.Rows, row)
+		if i < len(m.source.Nulls) {
+			view.Nulls = append(view.Nulls, m.source.Nulls[i])
+		}
+	}
+	if len(view.Rows) == 0 {
+		return false
+	}
+	m.filter = city
+	m.grids[TabData] = grid.New(&view)
+	return true
+}
+
+func (m *Model) ClearFilter() bool {
+	if m.filter == "" {
+		return false
+	}
+	m.filter = ""
+	m.grids[TabData] = grid.New(m.source)
+	return true
 }

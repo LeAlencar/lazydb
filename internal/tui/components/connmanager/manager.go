@@ -90,8 +90,8 @@ func (m *Model) buildList() list.Model {
 		items[i] = connItem{conn: c}
 	}
 
-	delegate := list.NewDefaultDelegate()
-	l := list.New(items, delegate, m.innerWidth(), m.innerHeight())
+	l := list.New(items, list.NewDefaultDelegate(), m.innerWidth(), m.innerHeight())
+	styleList(&l)
 	l.Title = "Connections"
 	l.SetShowStatusBar(false)
 	l.AdditionalShortHelpKeys = func() []key.Binding {
@@ -105,6 +105,25 @@ func (m *Model) buildList() list.Model {
 
 	return l
 }
+
+func styleList(l *list.Model) {
+	t := theme.Active
+	d := list.NewDefaultDelegate()
+	d.Styles.NormalTitle = d.Styles.NormalTitle.Foreground(t.Fg)
+	d.Styles.NormalDesc = d.Styles.NormalDesc.Foreground(t.Muted)
+	d.Styles.SelectedTitle = d.Styles.SelectedTitle.BorderForeground(t.Primary).Foreground(t.Primary).Bold(theme.Bold)
+	d.Styles.SelectedDesc = d.Styles.SelectedDesc.BorderForeground(t.Primary).Foreground(t.Fg)
+	d.Styles.DimmedTitle = d.Styles.NormalDesc
+	d.Styles.DimmedDesc = d.Styles.NormalDesc
+	l.SetDelegate(d)
+	l.Styles.Title = lipgloss.NewStyle().Foreground(t.Primary).Bold(theme.Bold)
+	l.Styles.NoItems = l.Styles.NoItems.Foreground(t.Muted)
+	l.Help.Styles.ShortKey = lipgloss.NewStyle().Foreground(t.Primary).Bold(theme.Bold)
+	l.Help.Styles.ShortDesc = lipgloss.NewStyle().Foreground(t.Muted)
+	components.StyleFilter(&l.FilterInput)
+}
+
+func (m *Model) Restyle() { styleList(&m.list) }
 
 func (m Model) innerWidth() int {
 	if m.width == 0 {
@@ -260,7 +279,7 @@ func (m Model) updateList(msg tea.Msg) (Model, tea.Cmd) {
 }
 
 func (m Model) landing(width int) string {
-	keyStyle := lipgloss.NewStyle().Bold(true).Foreground(theme.Active.Secondary).Width(5)
+	keyStyle := lipgloss.NewStyle().Bold(theme.Bold).Foreground(theme.Active.Primary).Width(5)
 	row := func(key, label string) string { return keyStyle.Render(key) + label }
 	lines := []string{components.Title("lazydb") + components.Muted("   SQL workspace"), ""}
 	if width >= 46 && (m.height == 0 || m.height >= 16) {
@@ -308,5 +327,6 @@ func (m Model) View() string {
 		h = min(h, m.height)
 	}
 	panel := components.Panel(w+4, h, true, content)
-	return lipgloss.Place(max(w+4, m.width), max(h, m.height), lipgloss.Center, lipgloss.Center, panel)
+	width, height := max(w+4, m.width), max(h, m.height)
+	return components.Surface(width, height, theme.Active.Bg, lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, panel))
 }

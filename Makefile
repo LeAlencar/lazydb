@@ -38,12 +38,12 @@ dist: $(TARGETS)
 	@cd dist && { if command -v sha256sum >/dev/null; then \
 		sha256sum $(ARCHIVES); else shasum -a 256 $(ARCHIVES); fi; } > sha256sums.txt
 
-$(TARGETS): README.md LICENSE
+$(TARGETS): README.md LICENSE config.example.json
 	@mkdir -p dist "bin/$@"
 	CGO_ENABLED=0 GOOS=$(word 1,$(subst -, ,$@)) GOARCH=$(word 2,$(subst -, ,$@)) \
 		go build $(BUILD_FLAGS) -o bin/$@/lazydb$(if $(filter windows-%,$@),.exe) ./cmd/lazydb
 	@if [ "$(filter windows-%,$@)" ]; then \
-		zip -qj - bin/$@/lazydb.exe LICENSE README.md > "dist/$(call archive,$@)"; \
+		zip -qj - bin/$@/lazydb.exe LICENSE README.md config.example.json > "dist/$(call archive,$@)"; \
 	else \
-		tar -czf "dist/$(call archive,$@)" LICENSE README.md -C bin/$@ lazydb; \
+		tar -czf "dist/$(call archive,$@)" LICENSE README.md config.example.json -C bin/$@ lazydb; \
 	fi

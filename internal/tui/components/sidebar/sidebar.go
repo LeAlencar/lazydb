@@ -40,15 +40,18 @@ type Model struct {
 
 func New() Model {
 	input := textinput.New()
+	components.StyleFilter(&input)
 	input.Prompt = "/ "
 	input.Placeholder = "Filter tables"
 	return Model{collapsed: make(map[string]bool), filter: input, spinner: spinner.New(spinner.WithSpinner(spinner.Dot))}
 }
 
+func (m *Model) Restyle() { components.StyleFilter(&m.filter) }
+
 func (m *Model) SetFocused(v bool) { m.focused = v }
 func (m *Model) SetSize(w, h int) {
 	m.width, m.height = w, h
-	m.filter.SetWidth(max(1, w-7))
+	m.filter.SetWidth(max(1, w-4))
 }
 
 func (m *Model) StartLoading() tea.Cmd {
@@ -112,16 +115,16 @@ func (m *Model) StopFilter() {
 }
 
 func (m Model) start() int {
-	h := max(1, m.height-4)
+	h := max(1, m.height-1)
 	return max(0, min(m.cursor-h/2, len(m.items)-h))
 }
 
 func (m *Model) Click(y int) tea.Cmd {
-	if y == 1 {
+	if y == 0 {
 		return m.filter.Focus()
 	}
-	i := m.start() + y - 2
-	if y < 2 || y >= m.height-2 || i >= len(m.items) {
+	i := m.start() + y - 1
+	if y < 1 || y >= m.height || i >= len(m.items) {
 		return nil
 	}
 	m.cursor = i
@@ -185,9 +188,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	case "down", "j":
 		m.cursor = max(0, min(len(m.items)-1, m.cursor+1))
 	case "pgdown":
-		m.cursor = max(0, min(len(m.items)-1, m.cursor+max(1, m.height-4)))
+		m.cursor = max(0, min(len(m.items)-1, m.cursor+max(1, m.height-1)))
 	case "pgup":
-		m.cursor = max(0, m.cursor-max(1, m.height-4))
+		m.cursor = max(0, m.cursor-max(1, m.height-1))
 	case "g", "home":
 		m.cursor = 0
 	case "G", "end":
@@ -220,78 +223,63 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	return m, nil
 }
 
+// Catalog names retain their original case for palette navigation.
+func (m Model) Schemas() []SchemaEntry { return m.schemas }
+
 // Only style the visible slice, even for catalogs with thousands of tables.
 func (m Model) View() string {
 	t := theme.Active
-	w := max(1, m.width-4)
-	title := components.Title("Explorer")
+	w := max(1, m.width-2)
+	title := components.Muted("EXPLORER")
+	if m.focused {
+		title = components.Title("EXPLORER")
+	}
+	hint := components.Muted("/")
 	if m.Filtering() {
 		title = m.filter.View()
-	} else {
-		title = components.Across(w, title, components.Muted("/ find"))
+		hint = ""
+	} else if m.filter.Value() != "" {
+		hint = components.Muted(fmt.Sprintf("%d", len(m.items)))
 	}
-	lines := []string{title}
+	lines := []string{components.Bar(m.width, title, hint)}
 	switch {
 	case m.loading:
-		lines = append(lines, m.spinner.View()+" Loading…")
+		lines = append(lines, " "+m.spinner.View()+" Loading…")
 	case len(m.items) == 0:
 		label := "No tables"
 		if m.filter.Value() != "" {
 			label = "No matches"
 		}
-		lines = append(lines, components.Muted(label))
+		lines = append(lines, " "+components.Muted(label))
 	default:
-		h := max(1, m.height-4)
 		start := m.start()
-		for i := start; i < min(start+h, len(m.items)); i++ {
-			e := m.items[i]
+		for _, e := range m.items[start:min(start+max(0, m.height-1), len(m.items))] {
+			icon := theme.Symbol("▾ ", "- ")
 			name := e.schema
-			icon := "▾ "
-			style := lipgloss.NewStyle().Foreground(t.Secondary).Bold(true)
 			if e.name != "" {
 				name = e.name
-				icon = "  ├ "
-				if i+1 == len(m.items) || m.items[i+1].name == "" {
-					icon = "  ╰ "
-				}
+				icon = "  "
 				if e.view {
-					icon = "  ◇ "
+					icon = theme.Symbol("◇ ", "* ")
 				}
 				if m.filter.Value() != "" {
 					name = e.schema + "." + e.name
-					icon = "  "
 				}
-				style = lipgloss.NewStyle().Foreground(t.Fg)
 			} else if m.collapsed[e.schema] {
-				icon = "▸ "
+				icon = theme.Symbol("▸ ", "+ ")
 			}
 			name = render.Cell(name)
-			if i == m.cursor {
+			if start == m.cursor {
 				if e.name != "" {
-					icon = "› "
-					if e.view {
-						icon += "◇ "
-					}
+					icon = theme.Symbol("› ", "> ")
 				}
-				style = style.Bold(true).Foreground(t.Fg).Background(t.Selected)
-				label := ansi.Truncate(icon+name, w, "…")
-				lines = append(lines, style.Width(w).Render(label))
+				label := " " + ansi.Truncate(icon+name, w, "…")
+				lines = append(lines, lipgloss.NewStyle().Width(m.width).Foreground(t.Primary).Bold(theme.Bold).Background(t.Selected).Render(label))
 			} else {
-				lines = append(lines, components.Muted(icon)+style.Render(name))
+				lines = append(lines, " "+components.Muted(ansi.Truncate(icon+name, w, "…")))
 			}
-		}
-		for len(lines) < m.height-3 {
-			lines = append(lines, "")
-		}
-		if m.filter.Value() != "" {
-			lines = append(lines, components.Muted(fmt.Sprintf("%d matches", len(m.items))))
-		} else {
-			n := 0
-			for _, s := range m.schemas {
-				n += len(s.Tables)
-			}
-			lines = append(lines, components.Muted(fmt.Sprintf("%d objects", n)))
+			start++
 		}
 	}
-	return components.Panel(m.width, m.height, m.focused, strings.Join(lines, "\n"))
+	return components.Surface(m.width, m.height, t.Sidebar, strings.Join(lines, "\n"))
 }

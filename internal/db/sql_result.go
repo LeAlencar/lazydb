@@ -15,8 +15,8 @@ type SQLQuerier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-func sqlResult(ctx context.Context, q SQLQuerier, statement string, limit int) (*QueryResult, error) {
-	rows, err := q.QueryContext(ctx, statement)
+func sqlResult(ctx context.Context, q SQLQuerier, statement string, limit int, args ...any) (*QueryResult, error) {
+	rows, err := q.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, err
 	}

@@ -17,13 +17,14 @@ When interacting with Cloudflare, use the cf CLI unless the project has a Wrangl
 | Binary, version, interrupts | `cmd/lazydb/main.go` |
 | Commands, flags, connection selection | `internal/cli/cli.go` |
 | JSON, CSV, table output | `internal/cli/output.go` |
-| Saved profiles, file permissions | `internal/config/` |
+| Appearance settings, saved profiles, file permissions | `internal/config/` |
 | Driver dispatch and metadata | `internal/db/backend.go`, `internal/db/connection.go`, `internal/db/schema.go` and per-engine files |
 | Query execution, NULLs, paging | `internal/db/query.go`, `internal/db/sql_result.go` |
 | SQL lexer, Unicode widths, result display | `internal/render/` |
 | Bubble Tea state, layout and events | `internal/tui/app.go` |
 | Async requests, cancellation and tab routing | `internal/tui/commands.go`, `internal/tui/workspaces.go` |
-| Workspace picker and mouse events | `internal/tui/switcher.go`, `internal/tui/mouse.go` |
+| Command palette and mouse events | `internal/tui/switcher.go`, `internal/tui/mouse.go` |
+| Foreign key previews | `internal/db/related.go`, `internal/tui/commands.go`, `internal/tui/components/tableview/inspector.go` |
 | Help, colors and individual panels | `internal/tui/keys.go`, `internal/theme/`, `internal/tui/components/` |
 
 ## Verifying changes

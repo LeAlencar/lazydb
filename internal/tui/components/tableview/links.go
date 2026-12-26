@@ -24,6 +24,7 @@ func (l link) String() string { return render.Cell(l.label) }
 
 func (m *Model) SetForeignKeys(keys []db.ForeignKey, err error) {
 	m.links = nil
+	m.keys = nil
 	m.linkError = ""
 	if err != nil {
 		m.linkError = render.Cell(err.Error())
@@ -32,6 +33,7 @@ func (m *Model) SetForeignKeys(keys []db.ForeignKey, err error) {
 	if len(keys) == 0 {
 		return
 	}
+	m.keys = keys
 	root := tree.Root(render.Cell(m.schema + "." + m.tableName))
 	for _, fk := range keys {
 		target := FollowMsg{fk.Schema, fk.Table}
@@ -41,15 +43,15 @@ func (m *Model) SetForeignKeys(keys []db.ForeignKey, err error) {
 			if i < len(fk.References) {
 				dest = fk.References[i]
 			}
-			node.Child(link{target, source + " → " + dest})
+			node.Child(link{target, source + theme.Symbol(" → ", " -> ") + dest})
 		}
 		root.Child(node)
 	}
-	links := tree.New(root, max(1, m.width-4), max(1, m.height-4))
+	links := tree.New(root, max(1, m.width-1), max(1, m.height-2))
 	links.SetShowHelp(false)
-	links.SetOpenCharacter("▾")
-	links.SetClosedCharacter("▸")
-	links.SetCursorCharacter("›")
+	links.SetOpenCharacter(theme.Symbol("▾", "-"))
+	links.SetClosedCharacter(theme.Symbol("▸", "+"))
+	links.SetCursorCharacter(theme.Symbol("›", ">"))
 	links.SetScrollOff(1)
 	m.links = &links
 	m.Restyle()
@@ -62,10 +64,10 @@ func (m *Model) Restyle() {
 	}
 	t := theme.Active
 	s := tree.DefaultStyles(t.Name == theme.Dark)
-	s.RootNodeStyle = lipgloss.NewStyle().Bold(true).Foreground(t.Secondary)
-	s.ParentNodeStyle = lipgloss.NewStyle().Foreground(t.Fg).Bold(true)
+	s.RootNodeStyle = lipgloss.NewStyle().Bold(theme.Bold).Foreground(t.Secondary)
+	s.ParentNodeStyle = lipgloss.NewStyle().Foreground(t.Fg).Bold(theme.Bold)
 	s.NodeStyle = lipgloss.NewStyle().Foreground(t.Muted)
-	s.SelectedNodeStyle = lipgloss.NewStyle().Bold(true).Foreground(t.Fg).Background(t.Selected)
+	s.SelectedNodeStyle = lipgloss.NewStyle().Bold(theme.Bold).Foreground(t.Fg).Background(t.Selected)
 	s.CursorStyle = s.CursorStyle.Foreground(t.Primary)
 	s.EnumeratorStyle = lipgloss.NewStyle().Foreground(t.Border)
 	s.SelectedEnumeratorStyle = lipgloss.NewStyle().Foreground(t.Primary)

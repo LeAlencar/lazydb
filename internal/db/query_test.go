@@ -98,9 +98,9 @@ func TestCatalogAndPaging(t *testing.T) {
 	}
 	defer pool.Close()
 	_, err = pool.Exec(ctx, `
-		CREATE TEMP TABLE "Odd""Parent" ("id""x" int, seq int, PRIMARY KEY ("id""x",seq));
+		CREATE TEMP TABLE "Odd""Parent" ("id""x" int, seq int, label text, PRIMARY KEY ("id""x",seq));
 		CREATE TEMP TABLE child (b int, a int, FOREIGN KEY (a,b) REFERENCES "Odd""Parent");
-		INSERT INTO "Odd""Parent" VALUES (2,4),(1,3),(1,2)`)
+		INSERT INTO "Odd""Parent" VALUES (2,4,'last'),(1,3,'next'),(1,2,'first')`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestCatalogAndPaging(t *testing.T) {
 	const name = `Odd"Parent`
 	expected := []string{`id"x`, "seq"}
 	cols, err := pool.DescribeTable(ctx, schema, name)
-	if err != nil || len(cols) != 2 || !cols[0].IsPrimary || !cols[1].IsPrimary {
+	if err != nil || len(cols) != 3 || !cols[0].IsPrimary || !cols[1].IsPrimary {
 		t.Fatalf("columns: %+v %v", cols, err)
 	}
 	idx, err := pool.ListIndexes(ctx, schema, name)
@@ -125,8 +125,12 @@ func TestCatalogAndPaging(t *testing.T) {
 	if n, err := pool.CountRows(ctx, schema, name); err != nil || n != 3 {
 		t.Fatalf("count %d %v", n, err)
 	}
+	preview, err := RelatedRow(ctx, pool, fks[0], []string{"1", "2"})
+	if err != nil || preview == nil || len(preview.Rows) != 1 || !slices.Equal(preview.Rows[0], []string{"first"}) {
+		t.Fatalf("related row: %+v %v", preview, err)
+	}
 	page, err := pool.TablePage(ctx, schema, name, cols, 1, 1)
-	if err != nil || len(page.Rows) != 1 || !slices.Equal(page.Rows[0], []string{"1", "3"}) {
+	if err != nil || len(page.Rows) != 1 || !slices.Equal(page.Rows[0], []string{"1", "3", "next"}) {
 		t.Fatalf("page: %+v %v", page, err)
 	}
 }

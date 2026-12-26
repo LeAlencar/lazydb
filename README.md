@@ -13,7 +13,9 @@ lazydb --demo
 
 The default install directory is `~/.local/bin`. To run without installing, use `go run ./cmd/lazydb --demo`. On Windows, build with `go build -o lazydb.exe ./cmd/lazydb`.
 
-The demo opens a read-only SQLite database in memory, selects **orders** and runs a join. Press **4** followed by **Enter** to follow the customer relationship. **Backspace** returns to orders. Press **:** to edit the query and **F5** to run it.
+The demo opens an in-memory, read-only SQLite database. Move down to order 102 to see João and Belém in the inspector. Click **Belém** in the query results to see both orders from that city. Click again or press **Esc** to clear the filter. With the keyboard, press **:** then **Ctrl+O**, choose a city and press **f**. This shortcut only links the built-in join to the demo orders.
+
+Press **4** followed by **Enter** to open the customers table. **Backspace** returns to orders. Press **:** to focus SQL and **F5** to run a query.
 
 ```sql
 SELECT city, COUNT(*) AS orders, SUM(total) AS revenue
@@ -60,7 +62,7 @@ Percent-encode credentials in URLs. MySQL and MariaDB accept `tls=false` for iso
 
 ## Workspaces and controls
 
-Each tab has its own connection, SQL draft, results, history and pending operations. Tabs live for the current process. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens a searchable workspace picker. A hollow circle marks an inactive tab, a diamond signals background activity that finished, and an exclamation mark signals a failure.
+Each tab has its own connection, SQL draft, results, history and pending operations. Tabs live for the current process. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens a command palette that searches tabs, tables, views and actions. Type `cstm` to find `main.customers` in the demo, then press **Enter**. **Esc** returns to your draft. A hollow circle marks an inactive tab, a diamond signals background activity that finished, and an exclamation mark signals a failure.
 
 Press **Ctrl+B**, release it, then press the next key. The footer shows the available actions.
 
@@ -76,11 +78,12 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Focus | Keys | Action |
 | --- | --- | --- |
 | Browser | `?` or `F1` | Show shortcuts. F1 works while typing SQL |
+| Browser | `Ctrl+K` | Search tabs, tables and commands from any pane |
 | Browser | `Tab` / `Shift+Tab` | Next / previous pane |
 | Browser | `c` / `t` / `q` | Connect in a new tab / change theme / quit |
 | Browser | `/` then type | Find tables across schemas. Arrows select, Enter opens, Esc clears |
 | Explorer | `j k` / `h l` / `r` | Move / fold or open / reload catalog |
-| Table | `1 2 3 4` | Data / structure / indexes / foreign keys |
+| Table | `1 2 3 4` | Data / columns / indexes / foreign keys |
 | Links | `Enter` / `Backspace` | Follow a foreign key / return to the previous table |
 | Table | `n p` / `r` | Page forward or back by 200 rows / refresh |
 | Table and results | `h j k l` or arrows | Select a cell, including columns outside the viewport |
@@ -96,6 +99,41 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 The editor allows writes with the connected role's privileges. It displays up to 1,000 rows with a two-minute deadline. A statement may affect more rows than are displayed. Each execution can use a different pooled connection. Keep transactions within one execution. Table pages use primary key order when available. Other tables and views have no guaranteed order.
 
 The UI adapts down to 32×12. Below 68 columns it shows one upper pane at a time. Set `LAZYDB_REDUCE_MOTION=1` for instant transitions or `LAZYDB_MOUSE=0` to leave mouse selection to your terminal. Clipboard copying may require a clipboard utility on Linux.
+
+### Record inspector
+
+The sidebar follows the selected data row. Move across a wide table to bring the selected field into view. **Related** shows the foreign key under the cursor, or the first relationship when another column is selected. Click the target to open its table.
+
+After the cursor rests for 120 ms, the visible inspector reads the target column metadata and up to two non-key fields from one matching row. It binds each value of a composite key separately. A NULL key skips the lookup. If a preview is unavailable, the inspector keeps the key mapping. Set `related_preview` to `false` to avoid these extra reads.
+
+## Appearance
+
+Run `lazydb config path` to locate your user configuration. Add the optional `appearance` object alongside any existing `connections` and `active_conn_index` fields. Run `lazydb config check` to validate the JSON and appearance settings offline, then restart lazydb. Both commands support `--json` and omit connection details. For a purple accent and plain navigation markers, use the [custom theme example](config.example.json).
+
+```json
+{
+  "appearance": {
+    "theme": "dark",
+    "colors": {
+      "accent": "#81E6C3",
+      "secondary": "111",
+      "selection": "#1D3937"
+    },
+    "bold": true,
+    "italic": true,
+    "icons": true,
+    "sidebar_width": 0,
+    "reduced_motion": false,
+    "mouse": true,
+    "related_preview": true
+  }
+}
+```
+
+- Choose `auto` (default), `dark`, `light` or `terminal`. Auto detects the terminal background when supported. Terminal uses ANSI colors and leaves the main background transparent. **t** toggles dark and light for this session and keeps your color overrides.
+- Supply colors as `"#RRGGBB"` or quoted ANSI palette indexes from `"0"` to `"255"`. Available keys are `accent`, `secondary`, `background`, `foreground`, `sidebar`, `bar`, `selection`, `muted`, `border`, `error`, `warning` and `success`.
+- Use `sidebar_width` from 16 to 80 terminal cells or `0` for automatic sizing. Dragging a divider changes the current tab. **Ctrl+B** then **r** restores your configured layout.
+- Choose the font family, size and ligatures in your terminal emulator. The app controls bold and italic styling. Set `icons` to `false` for plain navigation markers. The environment switches for mouse and motion take precedence over the configuration.
 
 ## CLI for scripts and AI agents
 

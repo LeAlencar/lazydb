@@ -7,7 +7,8 @@ import (
 	"path/filepath"
 )
 
-func configPath() (string, error) {
+// Path returns the config location without reading or creating it.
+func Path() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
@@ -62,7 +63,7 @@ func SaveToPath(path string, cfg *Config) error {
 
 // Load reads the config from the default path (~/.config/lazydb/config.json).
 func Load() (*Config, error) {
-	path, err := configPath()
+	path, err := Path()
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +72,7 @@ func Load() (*Config, error) {
 
 // Save writes the config to the default path (~/.config/lazydb/config.json).
 func Save(cfg *Config) error {
-	path, err := configPath()
+	path, err := Path()
 	if err != nil {
 		return err
 	}

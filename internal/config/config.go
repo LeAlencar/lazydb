@@ -125,6 +125,7 @@ func (c Connection) Validate() error {
 
 // Config is the top-level application configuration.
 type Config struct {
+	Appearance      Appearance   `json:"appearance,omitzero"`
 	Connections     []Connection `json:"connections"`
 	ActiveConnIndex int          `json:"active_conn_index"`
 }

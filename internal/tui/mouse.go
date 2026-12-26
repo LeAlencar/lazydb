@@ -1,6 +1,9 @@
 package tui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	tea "charm.land/bubbletea/v2"
+	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
+)
 
 type divider int
 
@@ -84,18 +87,32 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	if y >= top+q {
 		return nil
 	}
-	if click && top > 0 && q > 0 && (y == top-1 || y == top) {
+	if click && x >= left && top > 0 && q > 0 && y == top {
 		m.drag = horizontal
 		return nil
 	}
-	if click && y < top && left > 0 && (x == left-1 || x == left) {
+	if click && left > 0 && (x == left-1 || x == left && y > 0) {
 		m.drag = vertical
 		return nil
 	}
 	target := panelMain
-	if y >= top {
+	if x < left {
+		n := m.inspectorHeight()
+		if y < top+q-n {
+			target = panelSidebar
+		} else if click {
+			if y >= top+q-m.tableview.RelatedHeight(n) {
+				key, _ := m.tableview.Relation()
+				if key.Table != "" {
+					return m.openTable(sidebar.TableSelectedMsg{Schema: key.Schema, Table: key.Table}, true)
+				}
+			}
+			m.focus(panelMain)
+			return m.transition()
+		}
+	} else if y >= top {
 		target = panelQuery
-	} else if x < left || (m.activePanel == panelSidebar && (m.width < 68 || m.zoomed)) {
+	} else if m.activePanel == panelSidebar && (m.width < 68 || m.zoomed) {
 		target = panelSidebar
 	}
 	if wheel {
@@ -124,7 +141,9 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	case panelMain:
 		m.tableview.Click(x-left, y)
 	case panelQuery:
-		m.queryeditor.Click(x, y-top)
+		if m.queryeditor.Click(x-left, y-top) && top > 0 && m.filterDemoCity() {
+			target = panelMain
+		}
 	}
 	m.focus(target)
 	return tea.Batch(cmd, m.transition())

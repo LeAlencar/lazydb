@@ -24,12 +24,12 @@ func sqliteFixture(t *testing.T) string {
 	}
 	defer conn.Close()
 	for _, stmt := range []string{
-		`CREATE TABLE "p""arent" (a INTEGER, b INTEGER, PRIMARY KEY(b,a)) WITHOUT ROWID`,
+		`CREATE TABLE "p""arent" (a INTEGER, b INTEGER, label TEXT, PRIMARY KEY(b,a)) WITHOUT ROWID`,
 		`CREATE TABLE child ("id""x" INTEGER PRIMARY KEY, x INTEGER, y INTEGER, note TEXT NOT NULL DEFAULT 'ok', note_size INTEGER AS (length(note)), FOREIGN KEY(y,x) REFERENCES "p""arent")`,
 		`CREATE UNIQUE INDEX idx ON child(y,x)`,
 		`CREATE INDEX idx_expr ON child(lower(note))`,
 		`CREATE VIEW v AS SELECT x, y FROM child`,
-		`INSERT INTO "p""arent" VALUES (1,2),(3,4),(5,6)`,
+		`INSERT INTO "p""arent" VALUES (1,2,'first'),(3,4,'next'),(5,6,'last')`,
 		`INSERT INTO child("id""x",x,y) VALUES (3,1,2),(1,5,6),(2,3,4)`,
 	} {
 		if _, err := conn.ExecuteQuery(t.Context(), stmt); err != nil {
@@ -110,6 +110,10 @@ func TestSQLiteCatalog(t *testing.T) {
 	}
 	if n, err := db.CountRows(ctx, "main", `p"arent`); err != nil || n != 3 {
 		t.Fatalf("count %d %v", n, err)
+	}
+	preview, err := RelatedRow(ctx, db, fks[0], []string{"2", "1"})
+	if err != nil || preview == nil || len(preview.Rows) != 1 || !slices.Equal(preview.Rows[0], []string{"first"}) {
+		t.Fatalf("related row: %+v %v", preview, err)
 	}
 	page, err := db.TablePage(ctx, "main", "child", cols, 1, 1)
 	if err != nil || len(page.Rows) != 1 || page.Rows[0][0] != "2" || page.Truncated {

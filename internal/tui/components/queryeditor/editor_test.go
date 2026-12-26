@@ -233,8 +233,8 @@ func TestViewRendering(t *testing.T) {
 
 	// Default view should show placeholder text
 	view := m.View()
-	if !strings.Contains(view, "Query Editor") {
-		t.Error("view should contain 'Query Editor' title")
+	if !strings.Contains(view, "SQL") {
+		t.Error("view should contain 'SQL' title")
 	}
 	if !strings.Contains(view, "Results") {
 		t.Error("view should contain 'Results' section")

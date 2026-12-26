@@ -112,13 +112,13 @@ func TestMouseIgnoresEmptyResultsAndBorder(t *testing.T) {
 	m.SetQuery("SELECT 1")
 	m.Scroll(1)
 	m.Click(5, m.height-2)
-	m.Click(0, 2)
+	m.Click(-1, 2)
 	m.Click(3, 0)
 	if m.Browsing() || m.textarea.Column() != 8 {
 		t.Error("unexpected mouse interaction")
 	}
 	m, _ = m.Update(QueryResultMsg{Result: sampleResult()})
-	m.Click(4, 3+m.editorHeight())
+	m.Click(4, 2+m.editorHeight())
 	m.Scroll(0)
 	if m.Browsing() {
 		t.Error("heading click must not select a result")

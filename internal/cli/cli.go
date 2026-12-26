@@ -29,6 +29,8 @@ type command struct {
 
 var commands = []command{
 	{"drivers", "", "List database engines and URL examples"},
+	{"config path", "", "Locate config.json without opening it"},
+	{"config check", "", "Check JSON and appearance settings offline"},
 	{"connections", "[list]", "List names without credentials"},
 	{"connections add", "NAME", "Save an --env variable reference or --sqlite path"},
 	{"connections remove", "NAME --yes", "Remove only the saved profile"},
@@ -152,6 +154,10 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if o.format != "" || !interactive {
 			return errors.New("specify a command, or use --help")
 		}
+	case "config":
+		if targets > 0 || f.NArg() != 2 || (f.Arg(1) != "path" && f.Arg(1) != "check") {
+			return errors.New("usage: lazydb config path|check")
+		}
 	case "connections":
 	case "drivers", "ping", "databases", "schemas":
 		if f.NArg() != 1 {
@@ -214,6 +220,31 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	p := printer{out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
+	if cmd == "config" {
+		path, err := config.Path()
+		if err != nil {
+			return fail(1, err)
+		}
+		if f.Arg(1) == "path" {
+			if machine {
+				return output(out, stderr, map[string]string{"path": path})
+			}
+			fmt.Fprintln(out, render.Cell(path))
+			return 0
+		}
+		cfg, err := config.LoadFromPath(path)
+		if err != nil {
+			return fail(1, err)
+		}
+		if err = cfg.Appearance.Validate(); err != nil {
+			return fail(2, err)
+		}
+		if machine {
+			return output(out, stderr, map[string]bool{"valid": true})
+		}
+		fmt.Fprintln(out, "OK")
+		return 0
+	}
 	if cmd == "drivers" {
 		return p.drivers()
 	}
@@ -263,6 +294,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		o.dsn = os.Getenv("LAZYDB_DSN")
 	}
 	if cmd == "" {
+		if err := cfg.Appearance.Validate(); err != nil {
+			return fail(2, err)
+		}
 		m := tui.NewWithDSN(cfg, o.dsn)
 		final, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
 		if model, ok := final.(tui.Model); ok {

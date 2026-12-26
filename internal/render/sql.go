@@ -52,9 +52,9 @@ func nextToken(s string) (string, lipgloss.Style) {
 				i++
 			}
 		}
-		return s[:i], style.Foreground(t.Muted).Italic(true)
+		return s[:i], style.Foreground(t.Muted).Italic(theme.Italic)
 	case strings.HasPrefix(v, "--"):
-		style = style.Foreground(t.Muted).Italic(true)
+		style = style.Foreground(t.Muted).Italic(theme.Italic)
 	case strings.HasSuffix(v, "'") || v == "\"":
 		quote := v[len(v)-1]
 		i := len(v)
@@ -82,7 +82,7 @@ func nextToken(s string) (string, lipgloss.Style) {
 		}
 		return s[:end], style.Foreground(t.Success)
 	case keywords[strings.ToUpper(v)]:
-		style = style.Foreground(t.Primary).Bold(true)
+		style = style.Foreground(t.Primary).Bold(theme.Bold)
 	case v[0] == '$' || (v[0] >= '0' && v[0] <= '9'):
 		style = style.Foreground(t.Warning)
 	case strings.HasPrefix(s[len(v):], "("):
@@ -97,7 +97,7 @@ func nextToken(s string) (string, lipgloss.Style) {
 // SQL wraps at grapheme boundaries and returns the visual row of the cursor.
 // Pass -1 as cursorLine for a read-only listing.
 func SQL(src string, width int, colors bool, cursorLine, cursorCol int) ([]string, int) {
-	return drawSQL(src, width, colors, cursorLine, cursorCol, nil)
+	return drawSQL(src, width, colors, cursorLine, cursorCol, nil, false)
 }
 
 type sqlHit struct {
@@ -110,11 +110,17 @@ type sqlHit struct {
 // matters because an end-of-line caret can occupy a continuation row.
 func SQLPosition(src string, width, cursorLine, cursorCol, x, y int) (int, int) {
 	hit := sqlHit{x: x, y: y}
-	drawSQL(src, width, false, cursorLine, cursorCol, &hit)
+	drawSQL(src, width, false, cursorLine, cursorCol, &hit, true)
 	return hit.line, hit.col
 }
 
-func drawSQL(src string, width int, colors bool, cursorLine, cursorCol int, hit *sqlHit) ([]string, int) {
+// EditorSQL uses spaces instead of rules in the gutter. Its width is
+// identical to the CLI listing so both paths share caret hit testing.
+func EditorSQL(src string, width, cursorLine, cursorCol int) ([]string, int) {
+	return drawSQL(src, width, true, cursorLine, cursorCol, nil, true)
+}
+
+func drawSQL(src string, width int, colors bool, cursorLine, cursorCol int, hit *sqlHit, flat bool) ([]string, int) {
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	digits := len(strconv.Itoa(strings.Count(src, "\n") + 1))
 	gutterWidth := digits + 3
@@ -126,9 +132,13 @@ func drawSQL(src string, width int, colors bool, cursorLine, cursorCol int, hit 
 		if hit != nil && hit.y == len(lines) {
 			hit.line, hit.col = row, col
 		}
-		label := fmt.Sprintf("%*d │ ", digits, row+1)
+		number := fmt.Sprintf("%*d", digits, row+1)
 		if continued {
-			label = strings.Repeat(" ", digits) + " │ "
+			number = strings.Repeat(" ", digits)
+		}
+		label := number + " │ "
+		if flat {
+			label = " " + number + "  "
 		}
 		fg := theme.Active.Muted
 		if row == cursorLine {

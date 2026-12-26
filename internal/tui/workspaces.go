@@ -10,6 +10,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/lealencar/lazydb/internal/config"
+	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
@@ -47,6 +49,11 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	cmd := m.dispatch(msg)
+	return m, tea.Batch(cmd, bind(m.workspace, m.syncPreview()))
+}
+
+func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	if event, ok := msg.(tabMsg); ok {
 		if event.tab.session.Err() != nil {
 			if r, ok := event.msg.(response); ok {
@@ -54,36 +61,38 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					c.pool.Close()
 				}
 			}
-			return m, nil
+			return nil
 		}
-		owner := m
+		owner := *m
 		owner.workspace = event.tab
 		if r, ok := event.msg.(response); ok && event.tab != m.workspace && r.owner.Err() == nil {
-			event.tab.unread = true
+			if _, preview := r.msg.(relatedMsg); !preview {
+				event.tab.unread = true
+			}
 		}
-		return m, bind(event.tab, owner.process(event.msg))
+		return bind(event.tab, owner.process(event.msg))
 	}
 	if paste, ok := msg.(tea.PasteMsg); ok && (m.picker != nil || m.confirming || m.prefix) {
 		if m.picker != nil {
 			m.picker.filter += render.Cell(paste.Content)
 			m.picker.row = 0
 		}
-		return m, nil
+		return nil
 	}
 	if key, ok := msg.(tea.KeyPressMsg); ok && !m.connmanager.Active() && !m.showHelp {
 		if key.String() == "ctrl+c" {
-			return m, tea.Quit
+			return tea.Quit
 		}
 		if cmd, handled := m.workspaceKey(key); handled {
-			return m, bind(m.workspace, cmd)
+			return bind(m.workspace, cmd)
 		}
 	}
 	if mouse, ok := msg.(tea.MouseMsg); ok && m.mouseEnabled && !m.showHelp && !m.connmanager.Active() {
 		cmd := m.mouse(mouse)
-		return m, bind(m.workspace, cmd)
+		return bind(m.workspace, cmd)
 	}
 	cmd := m.process(msg)
-	return m, bind(m.workspace, cmd)
+	return bind(m.workspace, cmd)
 }
 
 func (m *Model) addWorkspace(dsn string) {
@@ -135,7 +144,9 @@ func (m *Model) closeCurrent() {
 }
 
 func (m *Model) restyle() {
+	m.connmanager.Restyle()
 	for _, w := range m.tabs {
+		w.sidebar.Restyle()
 		w.tableview.Restyle()
 	}
 }
@@ -146,7 +157,7 @@ func (w *workspace) title() string {
 	}
 	label := w.pool.Database()
 	if name := w.tableview.TableName(); name != "" {
-		label += " / " + name
+		label += " / " + w.tableview.Schema() + "." + name
 	}
 	return render.Cell(label)
 }
@@ -164,17 +175,37 @@ func (w *workspace) indicator() string {
 	case w.unread:
 		dot, c = "◆", t.Secondary
 	}
-	return lipgloss.NewStyle().Foreground(c).Render(dot)
+	return lipgloss.NewStyle().Foreground(c).Render(theme.Symbol(dot, "*"))
 }
 
 type tabHit struct{ start, end, index int }
 
 func (m Model) workspaceBar() (string, []tabHit) {
 	t := theme.Active
-	left := lipgloss.NewStyle().Background(t.Primary).Foreground(t.Bg).Bold(true).Render(" lazydb ") + " "
+	left := components.Title(theme.Symbol(" ▞ lazydb  ", " lazydb  "))
+	if len(m.tabs) == 1 {
+		left += m.indicator() + "  "
+		room := m.width - ansi.StringWidth(left) - 5
+		left += ansi.Truncate(m.title(), room, "…")
+		x := ansi.StringWidth(left) + 1
+		left += " " + components.Title(" + ")
+		right := m.statusbar.View()
+		if m.pool != nil {
+			engine := config.Connection{Driver: m.pool.Driver()}.Engine().Name
+			if m.dsn == db.DemoDSN {
+				engine += "   READ ONLY"
+			}
+			if right == "" {
+				right = components.Muted(engine)
+			} else if ansi.StringWidth(left+right+engine)+6 <= m.width {
+				right += "   " + components.Muted(engine)
+			}
+		}
+		return components.Surface(m.width, 1, t.Bar, components.Across(m.width-1, left, right)), []tabHit{{x, x + 3, -1}}
+	}
 	var hits []tabHit
 	// Keep the active tab in view and leave room for the switcher shortcut.
-	space := max(9, m.width-24)
+	space := max(9, m.width-ansi.StringWidth(left)-16)
 	count := min(len(m.tabs), max(1, space/17))
 	start := min(max(0, m.current-count/2), len(m.tabs)-count)
 	for i := start; i < start+count; i++ {
@@ -182,13 +213,13 @@ func (m Model) workspaceBar() (string, []tabHit) {
 		x := ansi.StringWidth(left)
 		label := fmt.Sprintf(" %d %s ", i+1, ansi.Truncate(w.title(), min(22, max(3, space/count-6)), "…"))
 		if i == m.current {
-			label = lipgloss.NewStyle().Background(t.Selected).Foreground(t.Fg).Bold(true).Render(label)
+			label = lipgloss.NewStyle().Background(t.Selected).Foreground(t.Fg).Bold(theme.Bold).Render(label)
 		} else {
 			label = components.Muted(label)
 		}
 		indicator := w.indicator()
 		if i != m.current && !w.unread && w.pool != nil && !w.statusbar.Failed() && w.cancelQuery == nil {
-			indicator = components.Muted("○")
+			indicator = components.Muted(theme.Symbol("○", "-"))
 		}
 		left += indicator + label
 		hits = append(hits, tabHit{x, ansi.StringWidth(left), i})
@@ -197,7 +228,7 @@ func (m Model) workspaceBar() (string, []tabHit) {
 	x := ansi.StringWidth(left)
 	left += components.Title(" + ")
 	hits = append(hits, tabHit{x, x + 3, -1})
-	right := components.Title("^K") + " Jump "
+	right := components.Title("^K") + " Palette "
 	status := m.statusbar.View()
 	if ansi.StringWidth(left+status+right)+5 <= m.width {
 		right = status + "   " + right
@@ -205,7 +236,7 @@ func (m Model) workspaceBar() (string, []tabHit) {
 	if detail := m.statusbar.Connection(); detail != "" && ansi.StringWidth(left+detail+right)+5 <= m.width {
 		right = components.Muted(detail) + "   " + right
 	}
-	return components.Across(m.width, left, right), hits
+	return components.Surface(m.width, 1, t.Bar, components.Across(m.width, left, right)), hits
 }
 
 func (m *Model) move(direction string) tea.Cmd {

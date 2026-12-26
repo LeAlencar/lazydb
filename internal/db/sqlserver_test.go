@@ -136,6 +136,10 @@ func TestSQLServerIntegration(t *testing.T) {
 	if err != nil || len(keys) != 1 || keys[0].Table != parent || !slices.Equal(keys[0].Columns, []string{"a", "b"}) || !slices.Equal(keys[0].References, []string{"k]ey", "seq"}) {
 		t.Fatalf("keys: %+v %v", keys, err)
 	}
+	preview, err := RelatedRow(ctx, b, keys[0], []string{"1", "2"})
+	if err != nil || preview == nil || len(preview.Rows) != 1 || !slices.Equal(preview.Rows[0], []string{"9007199254740993.0100"}) {
+		t.Fatalf("related row: %+v %v", preview, err)
+	}
 	page, err := b.TablePage(ctx, schema, parent, cols, 1, 1)
 	if err != nil || len(page.Rows) != 1 || !slices.Equal(page.Rows[0], []string{"1", "2", "9007199254740993.0100"}) || !page.Numeric[2] {
 		t.Fatalf("page: %+v %v", page, err)

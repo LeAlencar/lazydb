@@ -132,3 +132,40 @@ func TestCLIWithPostgres(t *testing.T) {
 		}
 	}
 }
+
+func TestConfigCommands(t *testing.T) {
+	for _, env := range []string{"HOME", "APPDATA", "XDG_CONFIG_HOME"} {
+		t.Setenv(env, t.TempDir())
+	}
+	t.Setenv("LAZYDB_DSN", "invalid")
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := run(t, "", 0, "config", "path", "--format", "table")
+	if strings.TrimSpace(out) != path {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("config path created a file")
+	}
+	cfg := &config.Config{Appearance: config.Appearance{Theme: "terminal"}, Connections: []config.Connection{{Password: "secret"}}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = run(t, "", 0, "config", "check", "--json")
+	if out != "{\"valid\":true}\n" {
+		t.Fatal(out)
+	}
+	cfg.Appearance.Colors = map[string]string{"accent": "secret"}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	_, msg := run(t, "", 2, "config", "check", "--json")
+	if strings.Contains(msg, "secret") || !strings.Contains(msg, "appearance.colors.accent") {
+		t.Fatal(msg)
+	}
+	run(t, "", 0, "--demo", "query", "SELECT 1", "--json")
+	run(t, "", 2, "config", "check", "--demo")
+	run(t, "", 2, "config", "edit")
+}

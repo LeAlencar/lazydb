@@ -25,6 +25,8 @@ func New(data *db.QueryResult) Model {
 	return Model{Grid: render.NewGrid(data)}
 }
 
+func (m Model) Cursor() (int, int) { return m.row, m.col }
+
 func (m Model) Selected() (string, bool) {
 	if m.Data == nil || len(m.Data.Rows) == 0 || len(m.Data.Columns) == 0 {
 		return "", false
@@ -90,9 +92,9 @@ func (m *Model) Key(key string, w, h int) tea.Cmd {
 	case "G", "end":
 		*line = last
 	case "pgup":
-		*line -= max(1, h-2)
+		*line -= max(1, h-1)
 	case "pgdown":
-		*line += max(1, h-2)
+		*line += max(1, h-1)
 	case "left", "h":
 		m.col = max(0, m.col-1)
 	case "right", "l":

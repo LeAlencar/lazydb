@@ -117,6 +117,10 @@ func TestMySQLIntegration(t *testing.T) {
 			if count, err := b.CountRows(ctx, schema, parent); err != nil || count != 3 {
 				t.Fatalf("count: %d %v", count, err)
 			}
+			preview, err := RelatedRow(ctx, b, keys[0], []string{"1", "2"})
+			if err != nil || preview == nil || len(preview.Rows) != 1 || !slices.Equal(preview.Rows[0], []string{"9007199254740993.0100"}) {
+				t.Fatalf("related row: %+v %v", preview, err)
+			}
 			page, err := b.TablePage(ctx, schema, parent, cols, 1, 1)
 			if err != nil || len(page.Rows) != 1 || !slices.Equal(page.Rows[0], []string{"1", "2", "9007199254740993.0100"}) || page.Truncated || !page.Numeric[2] {
 				t.Fatalf("page: %+v %v", page, err)
