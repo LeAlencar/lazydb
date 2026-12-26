@@ -37,7 +37,15 @@ for system in linux darwin windows; do
       grep -Fq "vcs.modified=false" "$scratch/build"
     fi
     if [[ $system-$arch == "$(go env GOHOSTOS)-$(go env GOHOSTARCH)" ]]; then
-      "$dir/$binary" --version | grep -Fx "lazydb $version"
+      expected=$version
+      # main.go uses Go's module version for development builds in a tagged checkout.
+      if [[ $version == dev ]]; then
+        module=$(awk '$1 == "mod" {print $3; exit}' "$scratch/build")
+        if [[ -n $module && $module != "(devel)" ]]; then expected=$module; fi
+      fi
+      actual=$("$dir/$binary" --version)
+      [[ $actual == "lazydb $expected" ]] || { echo "Expected lazydb $expected, got $actual" >&2; exit 1; }
+      echo "$actual"
       "$dir/$binary" --help --json | jq -e '.commands | length>0' >/dev/null
       "$dir/$binary" --demo query 'SELECT id, total FROM orders WHERE id = 102' --json | jq -e '.rows == [["102","154.25"]] and .truncated == false' >/dev/null
     fi
