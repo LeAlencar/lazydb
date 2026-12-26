@@ -55,10 +55,12 @@ type Grid struct {
 	Data   *db.QueryResult
 	widths []int
 	pinned int
+	sorted int
+	desc   bool
 }
 
 func NewGrid(data *db.QueryResult) Grid {
-	g := Grid{Data: data, pinned: -1}
+	g := Grid{Data: data, pinned: -1, sorted: -1}
 	if data == nil {
 		return g
 	}
@@ -194,6 +196,19 @@ func (g *Grid) Pin(col int) {
 	g.pinned = col
 }
 
+// SetSort marks an order already applied by the database.
+func (g *Grid) SetSort(col int, desc bool) {
+	g.sorted, g.desc = col, desc
+}
+
+func (g Grid) columnWidth(col int) int {
+	w := g.widths[col]
+	if col == g.sorted {
+		w += 2
+	}
+	return w
+}
+
 func (g Grid) visiblePin(width int) int {
 	if width < 18 || len(g.widths) < 2 {
 		return -1
@@ -235,20 +250,20 @@ func (g Grid) viewport(width, height, row, col int) gridViewport {
 		width -= 2
 	}
 	if pin >= 0 {
-		w := min(g.widths[pin]+2, width/3)
+		w := min(g.columnWidth(pin)+2, width/3)
 		v.columns = append(v.columns, pin)
 		v.widths = append(v.widths, w)
 		width -= w + gridGap
 	}
 	var columns, widths []int
 	used := 0
-	for i, w := range g.widths {
+	for i := range g.widths {
 		if i == pin {
 			continue
 		}
-		w = min(w, width, max(16, width/2))
+		w := min(g.columnWidth(i), width, max(16, width/2))
 		if len(g.widths) == 1 {
-			w = min(g.widths[i], width)
+			w = min(g.columnWidth(i), width)
 		}
 		for used+w > width && len(widths) > 0 && i <= col && col != pin {
 			used -= widths[0] + gridGap
@@ -343,6 +358,17 @@ func (g Grid) window(width, height, row, col int, active bool) string {
 			style := lipgloss.NewStyle()
 			if r < 0 {
 				style = style.Foreground(t.Muted)
+				if c == g.sorted {
+					arrow := theme.Symbol("↑ ", "^ ")
+					if g.desc {
+						arrow = theme.Symbol("↓ ", "v ")
+					}
+					value = arrow + value
+					style = style.Foreground(t.Primary).Bold(theme.Bold)
+				}
+				if active && len(g.Data.Rows) == 0 && c == col {
+					style = style.Foreground(t.Primary).Reverse(true)
+				}
 				if c == g.visiblePin(width) {
 					value = theme.Symbol("◆ ", "* ") + value
 					style = style.Foreground(t.Primary)

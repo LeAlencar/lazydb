@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sahilm/fuzzy"
 
+	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
@@ -116,7 +117,7 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 	case "tab":
 		m.activate(e.tab)
 	case "table":
-		return m.openTable(e.table, true)
+		return m.openTable(e.table)
 	case "new":
 		return m.openConnection(m.dsn)
 	case "connect":
@@ -127,6 +128,16 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		m.toggleTheme()
 	case "explorer":
 		return m.toggleExplorer()
+	case "sort":
+		return m.sortColumn()
+	case "filter":
+		return m.startFilter()
+	case "match":
+		return m.filterSelected()
+	case "follow":
+		return m.followRecord()
+	case "clear":
+		return m.applyQuery(db.TableQuery{})
 	case "pin":
 		m.tableview.TogglePin()
 		return m.move("right")
@@ -162,7 +173,17 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Keyboard shortcuts", detail: "F1", action: "help"},
 	)
 	if m.tableview.DataActive() {
-		entries = append(entries, paletteEntry{title: "Pin or unpin column", detail: "P", action: "pin"})
+		entries = append(entries,
+			paletteEntry{title: "Pin or unpin column", detail: "P", action: "pin"},
+			paletteEntry{title: "Sort column", detail: "s", action: "sort"},
+			paletteEntry{title: "Filter column", detail: "f", action: "filter"},
+			paletteEntry{title: "Filter by selected cell", detail: "=", action: "match"})
+		if _, keys := m.tableview.Record(); len(keys) > 0 {
+			entries = append(entries, paletteEntry{title: "Open parent record", detail: "o", action: "follow"})
+		}
+	}
+	if m.tableview.Bookmark().Query.Active() {
+		entries = append(entries, paletteEntry{title: "Clear filters and sorting", detail: "esc", action: "clear"})
 	}
 	if m.tableview.TableName() != "" {
 		entries = append(entries, paletteEntry{title: "Refresh table", detail: "r", action: "refresh"})

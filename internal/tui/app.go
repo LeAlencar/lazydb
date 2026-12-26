@@ -56,6 +56,7 @@ type Model struct {
 
 type workspace struct {
 	preview                                                 previewRequest
+	filter                                                  *columnFilter
 	demoCities                                              map[string]string
 	demoResults                                             bool
 	dsn                                                     string
@@ -69,7 +70,7 @@ type workspace struct {
 	tableview                                               tableview.Model
 	queryeditor                                             queryeditor.Model
 	statusbar                                               statusbar.Model
-	back                                                    []sidebar.TableSelectedMsg
+	back                                                    []location
 	customWidth, customHeight                               int
 	explorerWidth, explorerVelocity                         float64
 	queryHeight, queryVelocity                              float64
@@ -252,6 +253,15 @@ func (m *Model) transition() tea.Cmd {
 }
 
 func (m *Model) loadTable(schema, table string, page int, recount bool) tea.Cmd {
+	view := m.tableview.Bookmark()
+	if page != view.Page {
+		view.Row = 0
+	}
+	view.Page = page
+	return m.loadView(schema, table, view, recount)
+}
+
+func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount bool) tea.Cmd {
 	if m.pool == nil {
 		m.statusbar.SetStatus("not connected")
 		return nil
@@ -264,7 +274,7 @@ func (m *Model) loadTable(schema, table string, page int, recount bool) tea.Cmd 
 		m.selection, m.cancelSelection = context.WithCancel(m.session)
 		m.tableview.StartMetadata()
 		metadata = loadMetadataCmd(m.selection, m.pool, schema, table)
-		count = countRowsCmd(m.selection, m.pool, schema, table)
+		count = countRowsCmd(m.selection, m.pool, schema, table, view.Query)
 	}
 	if m.cancelPage != nil {
 		m.cancelPage()
@@ -272,9 +282,10 @@ func (m *Model) loadTable(schema, table string, page int, recount bool) tea.Cmd 
 	ctx, cancel := context.WithCancel(m.selection)
 	m.cancelPage = cancel
 	m.tableview.SetLoading(schema, table)
+	m.tableview.Begin(view, recount)
 	m.layout()
 	m.statusbar.SetStatus(fmt.Sprintf("loading %s.%s…", schema, table))
-	return tea.Batch(loadTableCmd(ctx, m.pool, schema, table, page, m.dsn == db.DemoDSN), metadata, count, m.tableview.Init())
+	return tea.Batch(loadTableCmd(ctx, m.pool, schema, table, view, m.dsn == db.DemoDSN), metadata, count, m.tableview.Init())
 }
 
 func (m *Model) process(msg tea.Msg) tea.Cmd {
@@ -363,9 +374,9 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			}
 		}
 	case sidebar.TableSelectedMsg:
-		cmd = m.openTable(msg, true)
+		cmd = m.openTable(msg)
 	case tableview.FollowMsg:
-		cmd = m.openTable(sidebar.TableSelectedMsg(msg), true)
+		cmd = m.openTable(sidebar.TableSelectedMsg(msg))
 	case tableview.RequestPageMsg:
 		cmd = m.loadTable(msg.Schema, msg.Table, msg.Page, false)
 	case tableview.RefreshMsg:
@@ -386,7 +397,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 		m.tableview.SetData(msg.result)
 		m.tableview.SetStructure(msg.columns)
-		m.tableview.SetPage(msg.page)
+		m.tableview.Restore(msg.view, msg.cities)
 		m.layout()
 		m.statusbar.SetStatus("")
 	case metadataMsg:
@@ -433,19 +444,6 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		cmd = m.input(msg)
 	}
 	return cmd
-}
-
-func (m *Model) openTable(dest sidebar.TableSelectedMsg, remember bool) tea.Cmd {
-	prev := sidebar.TableSelectedMsg{Schema: m.tableview.Schema(), Table: m.tableview.TableName()}
-	if remember && prev.Table != "" && prev != dest {
-		m.back = append(m.back, prev)
-		if len(m.back) > 100 {
-			m.back = m.back[1:]
-		}
-	}
-	m.sidebar.SelectTable(dest.Schema, dest.Table)
-	m.focus(panelMain)
-	return tea.Batch(m.loadTable(dest.Schema, dest.Table, 0, true), m.transition())
 }
 
 func (m *Model) input(msg tea.Msg) tea.Cmd {
@@ -510,6 +508,9 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 					m.layout()
 					return nil
 				}
+				if m.tableview.Bookmark().Query.Active() {
+					return m.applyQuery(db.TableQuery{})
+				}
 				m.focus(panelSidebar)
 				return m.transition()
 			}
@@ -520,6 +521,18 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 			}
 		}
 		if !typing {
+			if m.activePanel == panelMain && m.tableview.DataActive() {
+				switch k {
+				case "o":
+					return m.followRecord()
+				case "s":
+					return m.sortColumn()
+				case "f":
+					return m.startFilter()
+				case "=":
+					return m.filterSelected()
+				}
+			}
 			switch k {
 			case "q":
 				return tea.Quit
@@ -536,7 +549,7 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 				if n := len(m.back); n > 0 {
 					prev := m.back[n-1]
 					m.back = m.back[:n-1]
-					return m.openTable(prev, false)
+					return m.navigate(prev, false)
 				}
 			case "c":
 				return m.connections()

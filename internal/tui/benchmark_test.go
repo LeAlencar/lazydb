@@ -1,14 +1,15 @@
 package tui
 
 import (
-	tea "charm.land/bubbletea/v2"
 	"fmt"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
 	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
-	"strings"
-	"testing"
 )
 
 func benchRows(n int) *db.QueryResult {

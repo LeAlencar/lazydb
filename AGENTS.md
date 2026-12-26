@@ -19,7 +19,8 @@ When interacting with Cloudflare, use the cf CLI unless the project has a Wrangl
 | JSON, CSV, table output | `internal/cli/output.go` |
 | Appearance settings, saved profiles, file permissions | `internal/config/` |
 | Driver dispatch and metadata | `internal/db/backend.go`, `internal/db/connection.go`, `internal/db/schema.go` and per-engine files |
-| Query execution, NULLs, paging | `internal/db/query.go`, `internal/db/sql_result.go` |
+| Query execution and NULLs | `internal/db/query.go`, `internal/db/sql_result.go` |
+| Table filters, sorting, paging and navigation history | `internal/db/browse.go`, `internal/tui/browse.go`, `internal/tui/components/tableview/browse.go` |
 | SQL lexer, Unicode widths, result display | `internal/render/` |
 | Bubble Tea state, layout and events | `internal/tui/app.go` |
 | Async requests, cancellation and tab routing | `internal/tui/commands.go`, `internal/tui/workspaces.go` |

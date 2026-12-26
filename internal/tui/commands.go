@@ -71,20 +71,20 @@ type tableMsg struct {
 	cities  map[string]string
 	result  *db.QueryResult
 	columns []db.ColumnInfo
-	page    int
+	view    tableview.Bookmark
 	err     error
 }
 
-func loadTableCmd(owner context.Context, pool db.Backend, schema, table string, page int, demo bool) tea.Cmd {
+func loadTableCmd(owner context.Context, pool db.Backend, schema, table string, view tableview.Bookmark, demo bool) tea.Cmd {
 	return request(owner, 30*time.Second, func(ctx context.Context) tea.Msg {
 		var msg tableMsg
-		msg.page = page
+		msg.view = view
 		msg.columns, msg.err = pool.DescribeTable(ctx, schema, table)
 		if msg.err != nil {
 			return msg
 		}
-		msg.result, msg.err = pool.TablePage(ctx, schema, table, msg.columns, tableview.PageSize, page)
-		if demo && table == "orders" && msg.err == nil {
+		msg.result, msg.err = view.Query.Page(ctx, pool, schema, table, msg.columns, tableview.PageSize, view.Page)
+		if demo && table == "orders" && msg.err == nil && len(view.Query.Filters) == 0 {
 			rows, err := pool.ReadQuery(ctx, "SELECT id, city FROM orders JOIN customers USING (customer_id)", tableview.PageSize)
 			if err == nil {
 				msg.cities = make(map[string]string, len(rows.Rows))
@@ -118,9 +118,9 @@ type totalRowsMsg struct {
 	err   error
 }
 
-func countRowsCmd(owner context.Context, pool db.Backend, schema, table string) tea.Cmd {
+func countRowsCmd(owner context.Context, pool db.Backend, schema, table string, view db.TableQuery) tea.Cmd {
 	return request(owner, 30*time.Second, func(ctx context.Context) tea.Msg {
-		count, err := pool.CountRows(ctx, schema, table)
+		count, err := view.Count(ctx, pool, schema, table)
 		return totalRowsMsg{count, err}
 	})
 }

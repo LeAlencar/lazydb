@@ -51,6 +51,8 @@ type Model struct {
 	source          *db.QueryResult
 	filter          string
 	pinned          string
+	query           db.TableQuery
+	pending         *Bookmark
 	linkError       string
 	indexError      string
 	metadataLoading bool
@@ -108,9 +110,12 @@ func (m *Model) SetFocused(focused bool) {
 
 // SetLoading marks the view as loading new data.
 func (m *Model) SetLoading(schema, tableName string) {
+	m.pending = nil
 	if m.schema != schema || m.tableName != tableName {
 		m.totalRows, m.currentPage = 0, 0
+		m.filter = ""
 		m.pinned = ""
+		m.query = db.TableQuery{}
 		m.activeTab = TabData
 	}
 	m.schema = schema
@@ -122,6 +127,7 @@ func (m *Model) SetLoading(schema, tableName string) {
 
 func (m *Model) SetData(result *db.QueryResult) {
 	m.loading = false
+	m.pending = nil
 	m.source = result
 	m.filter = ""
 	m.replaceRows(result)
@@ -338,7 +344,7 @@ func (m Model) header() string {
 	right := render.Cell(m.schema + "." + m.tableName)
 	if d := m.grids[TabData].Data; d != nil && !m.loading && m.err == "" && m.activeTab == TabData {
 		count := d.Summary()
-		if m.totalRows > 0 {
+		if m.totalRows > 1 {
 			count = fmt.Sprintf("%d rows", m.totalRows)
 		}
 		if m.filter != "" {
@@ -396,14 +402,21 @@ func (m Model) View() string {
 			first := m.currentPage*PageSize + 1
 			end := min(first+len(g.Data.Rows)-1, m.totalRows)
 			page := fmt.Sprintf("Showing %d–%d of %d rows", first, end, m.totalRows)
-			if ansi.StringWidth(page) > w-1 {
+			if m.query.Active() || ansi.StringWidth(page) > w-1 {
 				page = fmt.Sprintf("%d–%d/%d", first, end, m.totalRows)
 			}
-			footer = components.Across(w-1, page, g.Position())
+			if m.query.Active() {
+				footer = page
+			} else {
+				footer = components.Across(w-1, page, g.Position())
+			}
 		}
 		if m.filter != "" {
 			footer = theme.Symbol("× ", "x ") + render.Cell(m.filter) + "   esc clear"
 		}
+	}
+	if m.query.Active() && m.activeTab == TabData {
+		footer = m.criteriaFooter(w-1, footer)
 	}
 	return m.header() + "\n" + components.Surface(m.width, h, t.Bg, body) + "\n" + components.Surface(m.width, 1, t.Bg, " "+components.Muted(footer))
 }
@@ -438,7 +451,7 @@ func (m *Model) FilterOrders(cities map[string]string, city string) bool {
 }
 
 func (m *Model) ClearFilter() bool {
-	if m.filter == "" {
+	if m.loading || m.err != "" || m.filter == "" {
 		return false
 	}
 	m.filter = ""
@@ -448,6 +461,9 @@ func (m *Model) ClearFilter() bool {
 
 func (m *Model) replaceRows(data *db.QueryResult) {
 	g := grid.New(data)
+	if data != nil && m.query.Sort != "" {
+		g.SetSort(slices.Index(data.Columns, m.query.Sort), m.query.Desc)
+	}
 	if data != nil && m.pinned != "" {
 		g.Pin(slices.Index(data.Columns, m.pinned))
 	}

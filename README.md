@@ -15,7 +15,7 @@ The default install directory is `~/.local/bin`. To run without installing, use 
 
 The demo opens an in-memory, read-only SQLite database. Move down to order 102 to see João and Belém in the inspector. Click **Belém** in the query results to see both orders from that city. Click again or press **Esc** to clear the filter. With the keyboard, press **:** then **Ctrl+O**, choose a city and press **f**. This shortcut only links the built-in join to the demo orders.
 
-Press **4** followed by **Enter** to open the customers table. **Backspace** returns to orders. Press **:** to focus SQL and **F5** to run a query.
+On order 102, press **o** or click **Related** to open João's customer record. **Backspace** returns to the same order and column. To browse all customers, use **4** followed by **Enter**. Press **:** to focus SQL and **F5** to run a query.
 
 ```sql
 SELECT city, COUNT(*) AS orders, SUM(total) AS revenue
@@ -84,9 +84,13 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Browser | `/` then type | Find tables across schemas. Arrows select, Enter opens, Esc clears |
 | Explorer | `j k` / `h l` / `r` | Move / fold or open / reload catalog |
 | Table | `1 2 3 4` | Data / columns / indexes / foreign keys |
-| Links | `Enter` / `Backspace` | Follow a foreign key / return to the previous table |
+| Links | `Enter` | Browse the full referenced table |
+| Table | `o` / `Backspace` | Open the matching parent row / return to the previous cell |
 | Table | `n p` / `r` | Page forward or back by 200 rows / refresh |
 | Table | `P` | Pin the selected column on the left or unpin it. Also available in Ctrl+K |
+| Table | `s` or click a header | Cycle through ascending, descending and default order |
+| Table | `f` or Shift+click a header | Filter by equality. Enter applies the value, Ctrl+N matches SQL NULL and Esc cancels |
+| Table | `=` / `Esc` | Match the selected cell / clear filters and sorting |
 | Table and results | `h j k l` or arrows | Select a cell, including columns outside the viewport |
 | Table and results | `Enter` / `y` | Toggle full record / copy cell |
 | Table and results | `g G` / `PgUp PgDn` | First or last row / scroll |
@@ -97,13 +101,19 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | SQL | `Ctrl+X` / `Esc` | Cancel running query / leave results or close editor |
 | Anywhere | `Ctrl+C` | Quit all tabs |
 
-The editor allows writes with the connected role's privileges. It displays up to 1,000 rows with a two-minute deadline. A statement may affect more rows than are displayed. Each execution can use a different pooled connection. Keep transactions within one execution. Table pages use primary key order when available. Other tables and views have no guaranteed order.
+The editor allows writes with the connected role's privileges. It displays up to 1,000 rows with a two-minute deadline. A statement may affect more rows than are displayed. Each execution can use a different pooled connection. Keep transactions within one execution.
 
 The UI adapts down to 32×12. Below 68 columns it shows one upper pane at a time. Set `LAZYDB_REDUCE_MOTION=1` for instant transitions or `LAZYDB_MOUSE=0` to leave mouse selection to your terminal. Clipboard copying may require a clipboard utility on Linux.
 
+### Filtering and sorting tables
+
+In **Data**, select `status` and press **f**, type `paid` and press **Enter**. Select `total` and press **s** twice to see the largest paid orders first. The demo shows four matches, with order 102 at the top. The SQL draft stays untouched.
+
+The database applies the criteria before pagination. Filters on different columns use `AND`. Filtering the same column replaces its previous value. Type `NULL` for the literal text or use **Ctrl+N** for a missing value. Each engine uses its own comparison rules. The footer shows the criteria, and the header shows the matching count once available. Tables use primary key order by default and to break ties when sorting. Without a primary key, tied rows can change order between pages.
+
 ### Record inspector
 
-The sidebar follows the selected data row. Move across a wide table to bring the selected field into view. **Related** shows the foreign key under the cursor, or the first relationship when another column is selected. Click the target to open its table.
+The sidebar follows the selected data row. Move across a wide table to bring the selected field into view. **Related** shows the foreign key under the cursor, or the first relationship when another column is selected. Click the target or press **o** to match all columns of the key. Press **Esc** to remove the filter and browse the full table. **Backspace** reloads the previous page with its filters, order, pin and cursor position. Changes made by other clients may move rows between visits.
 
 After the cursor rests for 120 ms, the visible inspector reads the target column metadata and up to two non-key fields from one matching row. It binds each value of a composite key separately. A NULL key skips the lookup. If a preview is unavailable, the inspector keeps the key mapping. Set `related_preview` to `false` to avoid these extra reads.
 
