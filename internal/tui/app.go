@@ -2,84 +2,29 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"math"
+	"os"
+	"strings"
 	"time"
 
-	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/harmonica"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/theme"
+	"github.com/lealencar/lazydb/internal/tui/components"
 	"github.com/lealencar/lazydb/internal/tui/components/connmanager"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
 	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
 	"github.com/lealencar/lazydb/internal/tui/components/statusbar"
 	"github.com/lealencar/lazydb/internal/tui/components/tableview"
-	"github.com/lealencar/lazydb/internal/tui/theme"
 )
 
-// Internal messages for async operations.
-type connectedMsg struct {
-	pool *pgxpool.Pool
-	conn config.Connection
-}
-
-type connectErrMsg struct {
-	err error
-}
-
-type schemasLoadedMsg struct {
-	schemas []sidebar.SchemaEntry
-}
-
-type schemasErrMsg struct {
-	err error
-}
-
-type tableDataLoadedMsg struct {
-	result    *db.QueryResult
-	columns   []db.ColumnInfo
-	indexes   []db.IndexInfo
-	schema    string
-	tableName string
-	page      int
-}
-
-type totalRowsMsg struct {
-	total int
-}
-
-type tableDataErrMsg struct {
-	err error
-}
-
-// animTickMsg drives spring animations at 60fps.
-type animTickMsg struct{}
-
-// queryTimedResultMsg wraps a query result with execution duration.
-type queryTimedResultMsg struct {
-	result   *db.QueryResult
-	query    string
-	duration time.Duration
-}
-
-// queryTimedErrMsg wraps a query error with execution duration.
-type queryTimedErrMsg struct {
-	err      error
-	query    string
-	duration time.Duration
-}
-
-// connTimedMsg wraps a successful connection with latency.
-type connTimedMsg struct {
-	pool    *pgxpool.Pool
-	conn    config.Connection
-	latency time.Duration
-}
-
-// panel represents which panel currently has focus.
 type panel int
 
 const (
@@ -88,476 +33,526 @@ const (
 	panelQuery
 )
 
-// Model is the root Bubble Tea model for lazydb.
+type animTickMsg struct{}
+
+// Model owns the terminal. Each workspace owns a separate connection, editor,
+// outstanding database requests and navigation history.
 type Model struct {
-	cfg         *config.Config
-	pool        *pgxpool.Pool
-	keys        KeyMap
-	help        help.Model
-	activePanel panel
-	showHelp    bool
-	showQuery   bool
-
-	// Sub-models
-	sidebar     sidebar.Model
-	tableview   tableview.Model
-	queryeditor queryeditor.Model
-	connmanager connmanager.Model
-	statusbar   statusbar.Model
-
-	width  int
-	height int
-
-	// Animation state for query editor expand/collapse
-	querySpring   harmonica.Spring
-	queryHeight   float64 // current animated height
-	queryVelocity float64 // spring velocity
-	queryTargetH  float64 // target height
-	animating     bool
+	*workspace
+	tabs                        []*workspace
+	current                     int
+	connmanager                 connmanager.Model
+	width, height               int
+	showHelp, manualTheme       bool
+	helpOffset                  int
+	spring                      harmonica.Spring
+	reducedMotion, mouseEnabled bool
+	sidebarWidth                int
+	relatedPreview              bool
+	prefix, confirming          bool
+	picker                      *switcher
+	drag                        divider
 }
 
-// New creates the root application model.
-func New(cfg *config.Config) Model {
-	keys := DefaultKeyMap()
-	cm := connmanager.New(cfg)
-	// Show connection manager on startup if no connections exist
-	if len(cfg.Connections) == 0 {
-		cm.SetActive(true)
+type workspace struct {
+	preview                                                 previewRequest
+	demoCities                                              map[string]string
+	demoResults                                             bool
+	dsn                                                     string
+	pool                                                    db.Backend
+	session, selection                                      context.Context
+	cancelSession, cancelSelection, cancelPage, cancelQuery context.CancelFunc
+	activePanel                                             panel
+	showQuery, fullQuery, hideExplorer                      bool
+	zoomed, unread                                          bool
+	sidebar                                                 sidebar.Model
+	tableview                                               tableview.Model
+	queryeditor                                             queryeditor.Model
+	statusbar                                               statusbar.Model
+	back                                                    []sidebar.TableSelectedMsg
+	customWidth, customHeight                               int
+	explorerWidth, explorerVelocity                         float64
+	queryHeight, queryVelocity                              float64
+	animating                                               bool
+}
+
+func New(cfg *config.Config) Model { return NewWithDSN(cfg, "") }
+
+// NewWithDSN opens an optional one-off connection without persisting it.
+func NewWithDSN(cfg *config.Config, dsn string) Model {
+	if conn := cfg.ActiveConnection(); dsn == "" && conn != nil {
+		dsn = conn.DSN()
 	}
+	a := cfg.Appearance
+	m := Model{relatedPreview: a.RelatedPreview == nil || *a.RelatedPreview, manualTheme: theme.Configure(a), sidebarWidth: a.SidebarWidth, connmanager: connmanager.New(cfg),
+		spring:        harmonica.NewSpring(harmonica.FPS(60), 49, 1),
+		reducedMotion: a.ReducedMotion || os.Getenv("LAZYDB_REDUCE_MOTION") == "1",
+		mouseEnabled:  (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"}
+	m.connmanager.SetActive(dsn == "")
+	m.addWorkspace(dsn)
+	return m
+}
 
-	sb := sidebar.New()
-	sb.SetFocused(true)
-
-	return Model{
-		cfg:         cfg,
-		keys:        keys,
-		help:        help.New(),
-		activePanel: panelSidebar,
-		sidebar:     sb,
-		tableview:   tableview.New(),
-		queryeditor: queryeditor.New(),
-		connmanager: cm,
-		statusbar:   statusbar.New(cfg),
-		querySpring: harmonica.NewSpring(harmonica.FPS(60), 6.0, 0.4),
+func (m Model) Close() {
+	for _, tab := range m.tabs {
+		tab.close()
 	}
 }
 
-// Init runs startup commands.
+func (w *workspace) close() {
+	w.cancelSession()
+	if w.pool != nil {
+		w.pool.Close()
+	}
+}
+
 func (m Model) Init() tea.Cmd {
-	// If there's already an active connection, connect to it on startup
-	if conn := m.cfg.ActiveConnection(); conn != nil && !m.connmanager.Active() {
-		return connectCmd(*conn)
+	if m.dsn != "" {
+		return tea.Batch(tea.RequestBackgroundColor, bind(m.workspace, connectCmd(m.session, m.dsn)))
 	}
-	if m.connmanager.Active() {
-		return m.connmanager.Init()
-	}
-	return nil
+	return tea.Batch(tea.RequestBackgroundColor, m.connmanager.Init())
 }
 
-// updateFocus syncs the focused state of sidebar, tableview, and queryeditor with the active panel.
-func (m *Model) updateFocus() {
-	m.sidebar.SetFocused(m.activePanel == panelSidebar)
-	m.tableview.SetFocused(m.activePanel == panelMain)
-	m.queryeditor.SetFocused(m.activePanel == panelQuery)
+func (m *Model) startBrowser() {
+	m.focus(panelSidebar)
+	if m.dsn == db.DemoDSN {
+		m.focus(panelMain)
+		m.showQuery = true
+		m.queryeditor.SetQuery(db.DemoQuery)
+	}
 }
 
-// queryTargetHeight returns the target height for the query editor panel.
-func (m *Model) queryTargetHeight() int {
-	if !m.showQuery {
+func (m *Model) focus(p panel) {
+	if p != m.activePanel {
+		m.zoomed = false
+	}
+	m.activePanel = p
+	if p == panelSidebar {
+		m.hideExplorer = false
+	} else {
+		m.sidebar.StopFilter()
+	}
+	m.sidebar.SetFocused(p == panelSidebar)
+	m.tableview.SetFocused(p == panelMain)
+	m.queryeditor.SetFocused(p == panelQuery)
+}
+
+func (m Model) queryTarget() float64 {
+	if !m.showQuery || m.zoomed {
 		return 0
 	}
-	h := m.height / 3
-	if h < 10 {
-		h = 10
+	if m.fullQuery || m.height < 21 {
+		if m.activePanel != panelQuery {
+			return 0
+		}
+		return float64(max(0, m.height-2))
 	}
-	return h
+	if m.customHeight > 0 {
+		return float64(min(m.height-8, max(9, m.customHeight)))
+	}
+	return float64(max(12, (m.height-2)*55/100))
 }
 
-// recalcLayout recalculates component sizes based on current animated height.
-func (m *Model) recalcLayout() {
-	if m.width == 0 {
-		return
+func (m Model) explorerTarget() float64 {
+	if m.zoomed || m.hideExplorer || m.width < 68 || (m.showQuery && m.activePanel == panelQuery && (m.fullQuery || m.height < 21)) {
+		return 0
 	}
-	sidebarWidth := m.width / 4
-	mainWidth := m.width - sidebarWidth - 1
-	queryH := int(m.queryHeight)
-	m.sidebar.SetSize(sidebarWidth, m.height-4-queryH)
-	m.tableview.SetSize(mainWidth, m.height-4-queryH)
-	if queryH > 0 {
-		m.queryeditor.SetSize(m.width, queryH)
+	if m.customWidth > 0 {
+		return float64(min(m.width-34, max(16, m.customWidth)))
+	}
+	w := min(36, max(18, m.width/4))
+	if m.sidebarWidth > 0 {
+		w = min(m.width-34, m.sidebarWidth)
+	}
+	return float64(w)
+}
+
+func (m Model) leftWidth() int {
+	w := int(math.Round(m.explorerWidth))
+	if w < 5 {
+		return 0
+	}
+	return w
+}
+
+func (m *Model) snapLayout() {
+	m.explorerWidth, m.explorerVelocity = m.explorerTarget(), 0
+	m.queryHeight, m.queryVelocity, m.animating = m.queryTarget(), 0, false
+	m.layout()
+}
+
+func (m Model) panelHeights() (int, int) {
+	h := max(0, m.height-2)
+	q := min(h, max(0, int(math.Round(m.queryHeight))))
+	if q < 3 {
+		q = 0
+	}
+	if h-q < 6 {
+		q = h
+	}
+	return h - q, q
+}
+
+func (m Model) inspectorHeight() int {
+	if m.width < 68 || m.leftWidth() < 16 || m.height < 18 || m.zoomed {
+		return 0
+	}
+	g, _ := m.tableview.Record()
+	if g.Data == nil || len(g.Data.Rows) == 0 {
+		return 0
+	}
+	return min(20, (m.height-2)*7/10)
+}
+
+func (m *Model) layout() {
+	top, q := m.panelHeights()
+	left := m.leftWidth()
+	right := m.width - left
+	if m.width < 68 || (m.zoomed && m.activePanel == panelSidebar) {
+		left, right = m.width, m.width
+	}
+	sideHeight := top
+	if m.width >= 68 && !m.zoomed {
+		sideHeight = top + q - m.inspectorHeight()
+	}
+	m.sidebar.SetSize(left, sideHeight)
+	m.tableview.SetSize(right, top)
+	if q > 0 {
+		m.queryeditor.SetSize(right, q)
 	}
 }
 
-// startQueryAnimation sets the target and starts the spring animation.
-func (m *Model) startQueryAnimation() tea.Cmd {
-	m.queryTargetH = float64(m.queryTargetHeight())
+func animTick() tea.Cmd {
+	return tea.Tick(time.Second/60, func(time.Time) tea.Msg { return animTickMsg{} })
+}
+
+func (m *Model) toggleQuery() tea.Cmd {
+	m.showQuery = !m.showQuery
+	if m.showQuery {
+		m.focus(panelQuery)
+	} else {
+		m.focus(panelSidebar)
+	}
+	return m.transition()
+}
+
+// A single clock drives both axes. Changing focus mid-flight redirects a
+// running spring without scheduling another tick loop.
+func (m *Model) transition() tea.Cmd {
+	if m.reducedMotion || m.height < 21 {
+		m.snapLayout()
+		return nil
+	}
+	if m.animating || (m.queryTarget() == m.queryHeight && m.explorerTarget() == m.explorerWidth) {
+		m.layout()
+		return nil
+	}
 	m.animating = true
-	return animTickCmd()
+	return animTick()
 }
 
-// animTickCmd returns a command that fires an animation tick at 60fps.
-func animTickCmd() tea.Cmd {
-	return tea.Tick(time.Second/60, func(time.Time) tea.Msg {
-		return animTickMsg{}
-	})
-}
-
-// connectCmd returns a command that connects to the database asynchronously and measures latency.
-func connectCmd(conn config.Connection) tea.Cmd {
-	return func() tea.Msg {
-		ctx := context.Background()
-		start := time.Now()
-		pool, err := db.Connect(ctx, conn.DSN())
-		latency := time.Since(start)
-		if err != nil {
-			return connectErrMsg{err: err}
-		}
-		return connTimedMsg{pool: pool, conn: conn, latency: latency}
+func (m *Model) loadTable(schema, table string, page int, recount bool) tea.Cmd {
+	if m.pool == nil {
+		m.statusbar.SetStatus("not connected")
+		return nil
 	}
+	var count, metadata tea.Cmd
+	if recount || m.selection == nil {
+		if m.cancelSelection != nil {
+			m.cancelSelection()
+		}
+		m.selection, m.cancelSelection = context.WithCancel(m.session)
+		m.tableview.StartMetadata()
+		metadata = loadMetadataCmd(m.selection, m.pool, schema, table)
+		count = countRowsCmd(m.selection, m.pool, schema, table)
+	}
+	if m.cancelPage != nil {
+		m.cancelPage()
+	}
+	ctx, cancel := context.WithCancel(m.selection)
+	m.cancelPage = cancel
+	m.tableview.SetLoading(schema, table)
+	m.layout()
+	m.statusbar.SetStatus(fmt.Sprintf("loading %s.%s…", schema, table))
+	return tea.Batch(loadTableCmd(ctx, m.pool, schema, table, page, m.dsn == db.DemoDSN), metadata, count, m.tableview.Init())
 }
 
-// loadSchemasCmd returns a command that loads schemas and tables.
-func loadSchemasCmd(pool *pgxpool.Pool) tea.Cmd {
-	return func() tea.Msg {
-		ctx := context.Background()
-		schemaNames, err := db.ListSchemas(ctx, pool)
-		if err != nil {
-			return schemasErrMsg{err: err}
-		}
-
-		var entries []sidebar.SchemaEntry
-		for _, s := range schemaNames {
-			tables, err := db.ListTables(ctx, pool, s)
-			if err != nil {
-				return schemasErrMsg{err: err}
+func (m *Model) process(msg tea.Msg) tea.Cmd {
+	if r, ok := msg.(response); ok {
+		if r.owner.Err() != nil {
+			if conn, ok := r.msg.(connectionMsg); ok && conn.pool != nil {
+				conn.pool.Close()
 			}
-			entries = append(entries, sidebar.SchemaEntry{
-				Name:   s,
-				Tables: tables,
-			})
+			return nil
 		}
-		return schemasLoadedMsg{schemas: entries}
+		msg = r.msg
 	}
-}
-
-// loadTableCmd fetches data, structure, and indexes for a table at a given page.
-func loadTableCmd(pool *pgxpool.Pool, schema, tableName string, page int) tea.Cmd {
-	return func() tea.Msg {
-		ctx := context.Background()
-
-		offset := page * tableview.PageSize
-		query := fmt.Sprintf(
-			`SELECT * FROM "%s"."%s" LIMIT %d OFFSET %d`,
-			schema, tableName, tableview.PageSize, offset,
-		)
-		result, err := db.ExecuteQuery(ctx, pool, query)
-		if err != nil {
-			return tableDataErrMsg{err: err}
-		}
-
-		columns, err := db.DescribeTable(ctx, pool, schema, tableName)
-		if err != nil {
-			return tableDataErrMsg{err: err}
-		}
-
-		indexes, err := db.ListIndexes(ctx, pool, schema, tableName)
-		if err != nil {
-			return tableDataErrMsg{err: err}
-		}
-
-		return tableDataLoadedMsg{
-			result:    result,
-			columns:   columns,
-			indexes:   indexes,
-			schema:    schema,
-			tableName: tableName,
-			page:      page,
-		}
-	}
-}
-
-// countRowsCmd returns the total row count for a table.
-func countRowsCmd(pool *pgxpool.Pool, schema, tableName string) tea.Cmd {
-	return func() tea.Msg {
-		ctx := context.Background()
-		count, err := db.CountRows(ctx, pool, schema, tableName)
-		if err != nil {
-			return tableDataErrMsg{err: err}
-		}
-		return totalRowsMsg{total: count}
-	}
-}
-
-// executeUserQueryCmd runs an arbitrary SQL query asynchronously and measures execution time.
-func executeUserQueryCmd(pool *pgxpool.Pool, query string) tea.Cmd {
-	return func() tea.Msg {
-		ctx := context.Background()
-		start := time.Now()
-		result, err := db.ExecuteQuery(ctx, pool, query)
-		duration := time.Since(start)
-		if err != nil {
-			return queryTimedErrMsg{err: err, query: query, duration: duration}
-		}
-		return queryTimedResultMsg{result: result, query: query, duration: duration}
-	}
-}
-
-// Update handles incoming messages and updates state.
-func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	var cmd tea.Cmd
 	switch msg := msg.(type) {
-	case tea.WindowSizeMsg:
-		m.width = msg.Width
-		m.height = msg.Height
-		m.connmanager.SetSize(msg.Width, msg.Height)
-		// Snap animated height to target on resize
-		if m.showQuery {
-			m.queryHeight = float64(m.queryTargetHeight())
+	case tea.BackgroundColorMsg:
+		if !m.manualTheme && msg.Color != nil && msg.IsDark() != (theme.Active.Name == theme.Dark) {
+			theme.Toggle()
+			m.restyle()
 		}
-		m.recalcLayout()
-		return m, nil
-
+	case tea.WindowSizeMsg:
+		m.drag = noDivider
+		m.width, m.height = msg.Width, msg.Height
+		m.connmanager.SetSize(m.width, m.height)
+		m.snapLayout()
 	case animTickMsg:
 		if !m.animating {
-			return m, nil
+			return nil
 		}
-		m.queryHeight, m.queryVelocity = m.querySpring.Update(
-			m.queryHeight, m.queryVelocity, m.queryTargetH,
-		)
-		// Stop animating when close enough to target
-		diff := m.queryHeight - m.queryTargetH
-		if diff < 0 {
-			diff = -diff
+		target, left := m.queryTarget(), m.explorerTarget()
+		w, h := m.leftWidth(), math.Round(m.queryHeight)
+		m.queryHeight, m.queryVelocity = m.spring.Update(m.queryHeight, m.queryVelocity, target)
+		m.explorerWidth, m.explorerVelocity = m.spring.Update(m.explorerWidth, m.explorerVelocity, left)
+		if math.Abs(m.queryHeight-target) < 0.2 && math.Abs(m.explorerWidth-left) < 0.2 {
+			m.snapLayout()
+		} else {
+			if w != m.leftWidth() || h != math.Round(m.queryHeight) {
+				m.layout()
+			}
+			cmd = animTick()
 		}
-		if diff < 0.5 && m.queryVelocity < 0.5 && m.queryVelocity > -0.5 {
-			m.queryHeight = m.queryTargetH
-			m.animating = false
-		}
-		m.recalcLayout()
-		if m.animating {
-			return m, animTickCmd()
-		}
-		return m, nil
-
+	case spinner.TickMsg:
+		var a, b tea.Cmd
+		m.sidebar, a = m.sidebar.Update(msg)
+		m.tableview, b = m.tableview.Update(msg)
+		m.queryeditor, cmd = m.queryeditor.Update(msg)
+		cmd = tea.Batch(a, b, cmd)
 	case connmanager.ConnectionSavedMsg:
-		m.statusbar.SetStatus("connecting...")
-		return m, connectCmd(msg.Conn)
-
+		cmd = m.openConnection(msg.Conn.DSN())
 	case connmanager.ConnectionSelectedMsg:
-		m.statusbar.SetStatus("connecting...")
-		return m, connectCmd(msg.Conn)
-
+		cmd = m.openConnection(msg.Conn.DSN())
+	case connmanager.DemoMsg:
+		cmd = m.openConnection(db.DemoDSN)
 	case connmanager.CancelledMsg:
-		return m, nil
-
-	case connTimedMsg:
-		if m.pool != nil {
-			m.pool.Close()
+		return nil
+	case connectionMsg:
+		if msg.err != nil {
+			m.tableview.SetError(msg.err.Error())
+			m.layout()
+			m.statusbar.SetStatus("connection failed · c to retry")
+			return nil
 		}
 		m.pool = msg.pool
-		m.statusbar.SetStatus(fmt.Sprintf("connected: %s @ %s", msg.conn.Database, msg.conn.Host))
-		m.statusbar.SetConnLatency(msg.latency)
-		return m, loadSchemasCmd(m.pool)
-
-	case connectedMsg:
-		if m.pool != nil {
-			m.pool.Close()
+		driver := config.Connection{Driver: m.pool.Driver()}.Engine().Name
+		m.statusbar.SetConnection(driver+"  ·  "+m.pool.Database(), m.pool.Host(), msg.latency)
+		target := m.statusbar.Connection()
+		if m.dsn == db.DemoDSN {
+			target = "demo / main"
 		}
-		m.pool = msg.pool
-		m.statusbar.SetStatus(fmt.Sprintf("connected: %s @ %s", msg.conn.Database, msg.conn.Host))
-		return m, loadSchemasCmd(m.pool)
-
-	case connectErrMsg:
-		m.statusbar.SetStatus("error: " + msg.err.Error())
-		return m, nil
-
-	case schemasLoadedMsg:
-		m.sidebar.SetSchemas(msg.schemas)
-		return m, nil
-
-	case schemasErrMsg:
-		m.statusbar.SetStatus("schema error: " + msg.err.Error())
-		return m, nil
-
+		m.queryeditor.SetTarget(target)
+		m.statusbar.SetStatus("loading schema…")
+		cmd = tea.Batch(loadSchemasCmd(m.session, m.pool), m.sidebar.StartLoading())
+	case schemasMsg:
+		if m.picker != nil {
+			m.picker.entries, m.picker.source, m.picker.labels = nil, nil, nil
+		}
+		m.sidebar.SetSchemas(msg.entries)
+		if msg.err != nil {
+			m.tableview.SetError(msg.err.Error())
+			m.layout()
+			m.statusbar.SetStatus("schema error")
+		} else {
+			m.statusbar.SetStatus("ready")
+			if m.dsn == db.DemoDSN && m.tableview.TableName() == "" {
+				m.sidebar.SelectTable("main", "orders")
+				cmd = tea.Batch(m.loadTable("main", "orders", 0, true), m.queryeditor.Run())
+			}
+		}
 	case sidebar.TableSelectedMsg:
-		if m.pool == nil {
-			m.statusbar.SetStatus("not connected")
-			return m, nil
-		}
-		m.tableview.SetLoading(msg.Schema, msg.Table)
-		m.statusbar.SetStatus(fmt.Sprintf("loading %s.%s...", msg.Schema, msg.Table))
-		return m, tea.Batch(
-			loadTableCmd(m.pool, msg.Schema, msg.Table, 0),
-			countRowsCmd(m.pool, msg.Schema, msg.Table),
-			m.tableview.Init(),
-		)
-
+		cmd = m.openTable(msg, true)
+	case tableview.FollowMsg:
+		cmd = m.openTable(sidebar.TableSelectedMsg(msg), true)
 	case tableview.RequestPageMsg:
-		if m.pool == nil {
-			return m, nil
-		}
-		m.tableview.SetLoading(msg.Schema, msg.Table)
-		m.statusbar.SetStatus(fmt.Sprintf("loading page %d...", msg.Page+1))
-		return m, tea.Batch(
-			loadTableCmd(m.pool, msg.Schema, msg.Table, msg.Page),
-			m.tableview.Init(),
-		)
-
+		cmd = m.loadTable(msg.Schema, msg.Table, msg.Page, false)
 	case tableview.RefreshMsg:
-		if m.pool == nil {
-			return m, nil
-		}
-		m.tableview.SetLoading(msg.Schema, msg.Table)
-		m.statusbar.SetStatus(fmt.Sprintf("refreshing %s.%s...", msg.Schema, msg.Table))
-		return m, tea.Batch(
-			loadTableCmd(m.pool, msg.Schema, msg.Table, m.tableview.CurrentPage()),
-			countRowsCmd(m.pool, msg.Schema, msg.Table),
-			m.tableview.Init(),
-		)
-
+		cmd = m.loadTable(msg.Schema, msg.Table, m.tableview.CurrentPage(), true)
 	case tableview.CopiedMsg:
 		m.statusbar.SetStatus("copied to clipboard")
-		return m, nil
-
 	case tableview.CopyErrMsg:
 		m.statusbar.SetStatus("copy failed: " + msg.Err.Error())
-		return m, nil
-
-	case tableDataLoadedMsg:
+	case relatedMsg:
+		m.tableview.SetRelated(msg.result)
+	case tableMsg:
+		m.demoCities = msg.cities
+		if msg.err != nil {
+			m.tableview.SetError(msg.err.Error())
+			m.layout()
+			m.statusbar.SetStatus("table error")
+			return nil
+		}
 		m.tableview.SetData(msg.result)
 		m.tableview.SetStructure(msg.columns)
-		m.tableview.SetIndexes(msg.indexes)
 		m.tableview.SetPage(msg.page)
-		m.statusbar.SetStatus(fmt.Sprintf("%s.%s  (%d rows)", msg.schema, msg.tableName, len(msg.result.Rows)))
-		return m, nil
-
+		m.layout()
+		m.statusbar.SetStatus("")
+	case metadataMsg:
+		m.tableview.SetIndexes(msg.indexes)
+		if msg.indexErr != nil {
+			m.tableview.SetIndexError(msg.indexErr)
+		}
+		m.tableview.SetForeignKeys(msg.keys, msg.linkErr)
 	case totalRowsMsg:
-		m.tableview.SetTotalRows(msg.total)
-		return m, nil
-
-	case tableDataErrMsg:
-		m.tableview.SetError(msg.err.Error())
-		m.statusbar.SetStatus("error: " + msg.err.Error())
-		return m, nil
-
+		if msg.err == nil {
+			m.tableview.SetTotalRows(msg.total)
+		}
 	case queryeditor.ExecuteQueryMsg:
+		m.demoResults = false
+		m.tableview.ClearFilter()
 		if m.pool == nil {
 			m.statusbar.SetStatus("not connected")
-			return m, nil
+			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Not connected. Press Esc, then c to connect.")})
+			return cmd
 		}
-		m.statusbar.SetStatus("executing query...")
-		m.statusbar.ClearExecDuration()
-		return m, executeUserQueryCmd(m.pool, msg.Query)
-
-	case queryTimedResultMsg:
-		m.statusbar.SetStatus(fmt.Sprintf("query OK — %d rows", len(msg.result.Rows)))
-		m.statusbar.SetExecDuration(msg.duration)
-		resultMsg := queryeditor.QueryResultMsg{Result: msg.result, Query: msg.query}
-		var cmd tea.Cmd
-		m.queryeditor, cmd = m.queryeditor.Update(resultMsg)
-		return m, cmd
-
-	case queryTimedErrMsg:
-		m.statusbar.SetStatus("query error: " + msg.err.Error())
-		m.statusbar.SetExecDuration(msg.duration)
-		errMsg := queryeditor.QueryErrMsg{Err: msg.err, Query: msg.query}
-		var cmd tea.Cmd
-		m.queryeditor, cmd = m.queryeditor.Update(errMsg)
-		return m, cmd
-
-	case queryeditor.QueryResultMsg:
-		m.statusbar.SetStatus(fmt.Sprintf("query OK — %d rows", len(msg.Result.Rows)))
-		var cmd tea.Cmd
-		m.queryeditor, cmd = m.queryeditor.Update(msg)
-		return m, cmd
-
-	case queryeditor.QueryErrMsg:
-		m.statusbar.SetStatus("query error: " + msg.Err.Error())
-		var cmd tea.Cmd
-		m.queryeditor, cmd = m.queryeditor.Update(msg)
-		return m, cmd
+		ctx, cancel := context.WithCancel(m.session)
+		m.cancelQuery = cancel
+		m.statusbar.SetStatus("running · ctrl+x cancel")
+		cmd = tea.Batch(executeUserQueryCmd(ctx, m.pool, msg.Query), m.queryeditor.Init())
+	case queryMsg:
+		m.demoResults = m.dsn == db.DemoDSN && msg.err == nil && msg.query == db.DemoQuery
+		if m.cancelQuery != nil {
+			m.cancelQuery()
+			m.cancelQuery = nil
+		}
+		if msg.err != nil {
+			m.statusbar.SetStatus("query failed")
+			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: msg.err, Query: msg.query})
+		} else {
+			m.statusbar.SetStatus(msg.result.Summary())
+			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryResultMsg{Result: msg.result, Query: msg.query})
+		}
+		if m.demoResults {
+			m.statusbar.SetStatus("")
+		} else {
+			m.statusbar.SetExecDuration(msg.duration)
+		}
+	default:
+		cmd = m.input(msg)
 	}
+	return cmd
+}
 
-	// If connection manager is active, delegate all input to it
-	if m.connmanager.Active() {
-		var cmd tea.Cmd
-		m.connmanager, cmd = m.connmanager.Update(msg)
-		return m, cmd
-	}
-
-	switch msg := msg.(type) {
-	case tea.KeyMsg:
-		switch {
-		case msg.String() == "ctrl+c":
-			return m, tea.Quit
-
-		case msg.String() == "q":
-			// Don't quit if the query editor is focused (user may be typing)
-			if m.activePanel == panelQuery {
-				break
-			}
-			return m, tea.Quit
-
-		case msg.String() == "esc":
-			if m.showQuery && m.activePanel == panelQuery {
-				m.showQuery = false
-				m.activePanel = panelSidebar
-				m.updateFocus()
-				return m, m.startQueryAnimation()
-			}
-
-		case msg.String() == "t":
-			// Don't toggle theme if typing in query editor
-			if m.activePanel == panelQuery {
-				break
-			}
-			theme.Toggle()
-			return m, nil
-
-		case msg.String() == "c":
-			m.connmanager.SetActive(true)
-			m.connmanager.SetSize(m.width, m.height)
-			return m, m.connmanager.Init()
-
-		case msg.String() == "tab":
-			panelCount := panel(2)
-			if m.showQuery {
-				panelCount = 3
-			}
-			m.activePanel = (m.activePanel + 1) % panelCount
-			m.updateFocus()
-			return m, nil
-
-		case msg.String() == "shift+tab":
-			panelCount := panel(2)
-			if m.showQuery {
-				panelCount = 3
-			}
-			m.activePanel = (m.activePanel - 1 + panelCount) % panelCount
-			m.updateFocus()
-			return m, nil
-
-		case msg.String() == "?":
-			m.showHelp = !m.showHelp
-			return m, nil
-
-		case msg.String() == ":":
-			m.showQuery = !m.showQuery
-			if m.showQuery {
-				m.activePanel = panelQuery
-			} else {
-				m.activePanel = panelSidebar
-			}
-			m.updateFocus()
-			animCmd := m.startQueryAnimation()
-			if m.showQuery {
-				return m, tea.Batch(m.queryeditor.Init(), animCmd)
-			}
-			return m, animCmd
+func (m *Model) openTable(dest sidebar.TableSelectedMsg, remember bool) tea.Cmd {
+	prev := sidebar.TableSelectedMsg{Schema: m.tableview.Schema(), Table: m.tableview.TableName()}
+	if remember && prev.Table != "" && prev != dest {
+		m.back = append(m.back, prev)
+		if len(m.back) > 100 {
+			m.back = m.back[1:]
 		}
 	}
+	m.sidebar.SelectTable(dest.Schema, dest.Table)
+	m.focus(panelMain)
+	return tea.Batch(m.loadTable(dest.Schema, dest.Table, 0, true), m.transition())
+}
 
-	// Delegate to the focused panel
+func (m *Model) input(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
+	press, isKey := msg.(tea.KeyPressMsg)
+	k := press.String()
+	if isKey && k == "ctrl+c" {
+		return tea.Quit
+	}
+	if m.connmanager.Active() {
+		m.connmanager, cmd = m.connmanager.Update(msg)
+		return cmd
+	}
+	if m.showHelp {
+		if isKey {
+			switch k {
+			case "?", "f1", "esc", "q":
+				m.showHelp = false
+			case "j", "down":
+				m.helpOffset = min(m.helpOffset+1, m.maxHelpOffset())
+			case "k", "up":
+				m.helpOffset = max(0, m.helpOffset-1)
+			}
+		}
+		return nil
+	}
+	if isKey && k == "ctrl+x" && m.cancelQuery != nil {
+		m.cancelQuery()
+		m.cancelQuery = nil
+		m.statusbar.SetStatus("query cancelled")
+		m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Query cancelled")})
+		return cmd
+	}
+	typing := m.activePanel == panelQuery || m.sidebar.Filtering()
+	if isKey && (k == "f1" || (k == "?" && !typing)) {
+		m.showHelp, m.helpOffset = true, 0
+		return nil
+	}
+	if isKey && k == "f" && m.activePanel == panelQuery && m.queryeditor.Browsing() && m.filterDemoCity() {
+		m.focus(panelMain)
+		return m.transition()
+	}
+	if isKey && !m.sidebar.Filtering() {
+		switch k {
+		case "tab", "shift+tab":
+			count := panel(2)
+			if m.showQuery {
+				count++
+			}
+			direction := panel(1)
+			if k == "shift+tab" {
+				direction = -1
+			}
+			m.focus((m.activePanel + count + direction) % count)
+			return m.transition()
+		case "esc":
+			if m.activePanel == panelQuery && !m.queryeditor.Browsing() {
+				return m.toggleQuery()
+			}
+			if m.activePanel == panelMain {
+				if m.tableview.ClearFilter() {
+					m.layout()
+					return nil
+				}
+				m.focus(panelSidebar)
+				return m.transition()
+			}
+		case "ctrl+f":
+			if m.activePanel == panelQuery {
+				m.fullQuery = !m.fullQuery
+				return m.transition()
+			}
+		}
+		if !typing {
+			switch k {
+			case "q":
+				return tea.Quit
+			case "t":
+				m.toggleTheme()
+				return nil
+			case "b":
+				return m.toggleExplorer()
+			case "/":
+				m.focus(panelSidebar)
+				m.sidebar, cmd = m.sidebar.Update(msg)
+				return tea.Batch(cmd, m.transition())
+			case "backspace":
+				if n := len(m.back); n > 0 {
+					prev := m.back[n-1]
+					m.back = m.back[:n-1]
+					return m.openTable(prev, false)
+				}
+			case "c":
+				return m.connections()
+			case ":":
+				if m.showQuery {
+					m.focus(panelQuery)
+					return m.transition()
+				}
+				return m.toggleQuery()
+			case "r":
+				if m.activePanel == panelSidebar && m.pool != nil {
+					return tea.Batch(loadSchemasCmd(m.session, m.pool), m.sidebar.StartLoading())
+				}
+			}
+		}
+	}
 	switch m.activePanel {
 	case panelSidebar:
 		m.sidebar, cmd = m.sidebar.Update(msg)
@@ -566,50 +561,73 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case panelQuery:
 		m.queryeditor, cmd = m.queryeditor.Update(msg)
 	}
-
-	return m, cmd
+	return cmd
 }
 
-// View renders the full terminal UI.
 func (m Model) View() tea.View {
 	v := tea.View{AltScreen: true}
-
-	if m.width == 0 {
-		v.Content = "Loading…"
+	switch {
+	case m.width <= 0 || m.height <= 0:
 		return v
-	}
-
-	// Show connection manager overlay when active
-	if m.connmanager.Active() {
+	case m.width < 32 || m.height < 12:
+		v.Content = ansi.Truncate("Resize to at least 32 × 12", m.width, "…")
+	case m.connmanager.Active():
 		v.Content = m.connmanager.View()
-		return v
+	case m.showHelp:
+		v.Content = m.helpView()
+	default:
+		if m.mouseEnabled {
+			v.MouseMode = tea.MouseModeCellMotion
+		}
+		bar, _ := m.workspaceBar()
+		top, q := m.panelHeights()
+		var body string
+		if top > 0 {
+			if (m.zoomed && m.activePanel == panelSidebar) || (m.width < 68 && m.activePanel == panelSidebar) {
+				body = m.sidebar.View()
+			} else {
+				body = m.tableview.View()
+			}
+		}
+		if q > 0 {
+			if body != "" {
+				body += "\n"
+			}
+			hint := ""
+			if m.demoResults && m.demoCities != nil && top > 0 {
+				if m.queryeditor.Browsing() && m.activePanel == panelQuery {
+					hint = "f filter orders"
+				} else if m.mouseEnabled {
+					hint = "click city to filter"
+				}
+			}
+			body += m.queryeditor.ViewWithHint(hint)
+		}
+		if m.width >= 68 && m.leftWidth() > 0 && !(m.zoomed && m.activePanel == panelSidebar) {
+			side := m.sidebar.View()
+			if n := m.inspectorHeight(); n > 0 {
+				side += "\n" + m.tableview.Inspector(m.leftWidth(), n)
+			}
+			body = lipgloss.JoinHorizontal(lipgloss.Top, side, body)
+		}
+		v.Content = strings.Join([]string{bar, body, components.Surface(m.width, 1, theme.Active.Bar, m.shortHelp())}, "\n")
+		if m.picker != nil {
+			v.Content = m.switcherView(v.Content)
+		}
 	}
-
-	sidebarView := m.sidebar.View()
-	mainView := m.tableview.View()
-
-	top := lipglossRow(sidebarView, mainView, m.width)
-
-	helpView := m.help.ShortHelpView(m.keys.ShortHelp())
-	status := m.statusbar.View(m.width)
-
-	sections := []string{top, status, helpView}
-	if int(m.queryHeight) > 0 {
-		sections = []string{top, m.queryeditor.View(), status, helpView}
-	}
-
-	v.Content = joinVertical(sections...)
 	return v
 }
 
-func lipglossRow(left, right string, totalWidth int) string {
-	return lipgloss.JoinHorizontal(lipgloss.Top, left, right)
+func (m *Model) toggleTheme() {
+	m.manualTheme = true
+	theme.Toggle()
+	m.restyle()
 }
 
-func joinVertical(parts ...string) string {
-	result := ""
-	for _, p := range parts {
-		result += p + "\n"
+func (m *Model) filterDemoCity() bool {
+	if !m.demoResults || m.demoCities == nil {
+		return false
 	}
-	return result
+	data, row := m.queryeditor.SelectedResult()
+	return data != nil && row < len(data.Rows) && m.tableview.FilterOrders(m.demoCities, data.Rows[row][0])
 }

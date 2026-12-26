@@ -124,10 +124,10 @@ func TestQueryResult(t *testing.T) {
 	if updated.err != "" {
 		t.Errorf("should not have error, got %q", updated.err)
 	}
-	if updated.rowCount != 2 {
-		t.Errorf("rowCount = %d, want 2", updated.rowCount)
+	if len(updated.results.Data.Rows) != 2 {
+		t.Errorf("rowCount = %d, want 2", len(updated.results.Data.Rows))
 	}
-	if updated.results == "" {
+	if updated.results.Data == nil {
 		t.Error("results should not be empty")
 	}
 }
@@ -233,8 +233,8 @@ func TestViewRendering(t *testing.T) {
 
 	// Default view should show placeholder text
 	view := m.View()
-	if !strings.Contains(view, "Query Editor") {
-		t.Error("view should contain 'Query Editor' title")
+	if !strings.Contains(view, "SQL") {
+		t.Error("view should contain 'SQL' title")
 	}
 	if !strings.Contains(view, "Results") {
 		t.Error("view should contain 'Results' section")
@@ -258,72 +258,6 @@ func TestViewWithResults(t *testing.T) {
 	view := m.View()
 	if !strings.Contains(view, "2 rows") {
 		t.Error("view should show row count")
-	}
-}
-
-func TestFormatResultTable(t *testing.T) {
-	result := sampleResult()
-	output := formatResultTable(result, 100)
-
-	// Should contain column headers
-	if !strings.Contains(output, "id") {
-		t.Error("output should contain 'id' column")
-	}
-	if !strings.Contains(output, "name") {
-		t.Error("output should contain 'name' column")
-	}
-	if !strings.Contains(output, "email") {
-		t.Error("output should contain 'email' column")
-	}
-
-	// Should contain data
-	if !strings.Contains(output, "Alice") {
-		t.Error("output should contain 'Alice'")
-	}
-	if !strings.Contains(output, "Bob") {
-		t.Error("output should contain 'Bob'")
-	}
-
-	// Should have separator line
-	if !strings.Contains(output, "---") {
-		t.Error("output should contain separator")
-	}
-}
-
-func TestFormatResultTableEmpty(t *testing.T) {
-	result := &db.QueryResult{Columns: []string{}, Rows: [][]string{}}
-	output := formatResultTable(result, 100)
-	if !strings.Contains(output, "No columns") {
-		t.Error("empty result should show 'No columns' message")
-	}
-}
-
-func TestFormatResultTableNil(t *testing.T) {
-	output := formatResultTable(nil, 100)
-	if !strings.Contains(output, "No columns") {
-		t.Error("nil result should show 'No columns' message")
-	}
-}
-
-func TestPadOrTruncate(t *testing.T) {
-	tests := []struct {
-		input string
-		width int
-		want  string
-	}{
-		{"hello", 10, "hello     "},
-		{"hello", 5, "hello"},
-		{"hello world", 8, "hello..."},
-		{"hi", 2, "hi"},
-		{"abc", 2, "ab"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.input, func(t *testing.T) {
-			got := padOrTruncate(tt.input, tt.width)
-			if got != tt.want {
-				t.Errorf("padOrTruncate(%q, %d) = %q, want %q", tt.input, tt.width, got, tt.want)
-			}
-		})
 	}
 }
 

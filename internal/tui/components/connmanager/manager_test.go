@@ -112,6 +112,9 @@ func TestPressAShowsForm(t *testing.T) {
 }
 
 func TestDeleteConnection(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("AppData", t.TempDir())
 	cfg := &config.Config{
 		Connections: []config.Connection{sampleConn()},
 	}
@@ -119,6 +122,10 @@ func TestDeleteConnection(t *testing.T) {
 	m.SetActive(true)
 
 	m, _ = m.Update(keyPress('d'))
+	if len(m.cfg.Connections) != 1 {
+		t.Fatal("d must wait for confirmation")
+	}
+	m, _ = m.Update(keyPress('y'))
 
 	if len(m.cfg.Connections) != 0 {
 		t.Errorf("expected 0 connections after delete, got %d", len(m.cfg.Connections))

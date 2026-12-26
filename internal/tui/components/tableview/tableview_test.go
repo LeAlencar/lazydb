@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/lealencar/lazydb/internal/db"
 )
 
@@ -64,9 +65,9 @@ func TestNew(t *testing.T) {
 
 func TestTotalPages(t *testing.T) {
 	tests := []struct {
-		name       string
-		totalRows  int
-		wantPages  int
+		name      string
+		totalRows int
+		wantPages int
 	}{
 		{"zero rows", 0, 1},
 		{"one row", 1, 1},
@@ -391,14 +392,14 @@ func TestViewTabLabels(t *testing.T) {
 	m.SetData(sampleResult())
 
 	view := m.View()
-	if !strings.Contains(view, "1:Data") {
-		t.Error("expected view to contain '1:Data'")
+	if !strings.Contains(view, "1 Data") {
+		t.Error("expected view to contain '1 Data'")
 	}
-	if !strings.Contains(view, "2:Structure") {
-		t.Error("expected view to contain '2:Structure'")
+	if !strings.Contains(view, "2 Columns") {
+		t.Error("expected view to contain '2 Columns'")
 	}
-	if !strings.Contains(view, "3:Indexes") {
-		t.Error("expected view to contain '3:Indexes'")
+	if !strings.Contains(view, "3 Indexes") {
+		t.Error("expected view to contain '3 Indexes'")
 	}
 }
 
@@ -473,5 +474,48 @@ func TestPaginationSecondPage(t *testing.T) {
 	view := m.View()
 	if !strings.Contains(view, "Showing 201") {
 		t.Errorf("expected page 2 to show 'Showing 201', got view:\n%s", view)
+	}
+}
+
+func TestLinkKeepsOriginalIdentifiers(t *testing.T) {
+	m := setupModel()
+	target := FollowMsg{"sales.archive", "customer\naccounts"}
+	m.SetForeignKeys([]db.ForeignKey{{Name: "fk\x1b[0m", Schema: target.Schema, Table: target.Table, Columns: []string{"one", "two"}, References: []string{"a", "b"}}}, nil)
+	m, _ = m.Update(keyPress('4'))
+	if view := m.View(); !strings.Contains(view, "two → b") || !strings.Contains(view, "customer↵accounts") {
+		t.Fatal(view)
+	}
+	m, _ = m.Update(keyPress('j'))
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil || cmd() != target {
+		t.Fatal("followed a formatted label")
+	}
+	m.SetForeignKeys(nil, nil)
+	_, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd != nil {
+		t.Fatal("stale link")
+	}
+}
+
+func TestInspectorFollowsCompositeKeyAndNulls(t *testing.T) {
+	m := New()
+	m.SetSize(60, 10)
+	m.SetLoading("sales", "orders")
+	m.SetData(&db.QueryResult{Columns: []string{"id", "customer", "site"}, Rows: [][]string{{"1", "a\nb", "3"}, {"2", "0", "4"}}, Nulls: [][]bool{nil, {false, true, false}}})
+	m.SetForeignKeys([]db.ForeignKey{
+		{Name: "order", Columns: []string{"id"}, Schema: "sales", Table: "receipt", References: []string{"order"}},
+		{Name: "customer", Columns: []string{"site", "customer"}, Schema: "app", Table: "clients", References: []string{"site_id", "id"}},
+	}, nil)
+	m.grids[TabData].Key("right", 59, 8)
+	key, values := m.Relation()
+	if key.Name != "customer" || len(values) != 2 || values[0] != "3" || values[1] != "a\nb" {
+		t.Fatal(key, values)
+	}
+	if s := ansi.Strip(m.Inspector(24, 15)); !strings.Contains(s, "app.clients") || !strings.Contains(s, "a↵b") {
+		t.Fatal(s)
+	}
+	m.grids[TabData].Key("down", 59, 8)
+	if _, values := m.Relation(); values != nil {
+		t.Fatal("NULL key should not trigger a lookup")
 	}
 }

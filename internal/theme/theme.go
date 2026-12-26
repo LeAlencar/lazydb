@@ -1,0 +1,135 @@
+package theme
+
+import (
+	"image/color"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/lealencar/lazydb/internal/config"
+)
+
+type Name int
+
+const (
+	Dark Name = iota
+	Light
+	Terminal
+)
+
+type Theme struct {
+	Name                                          Name
+	Primary, Secondary, Success, Warning, Error   color.Color
+	Muted, Bg, Fg, Border, Selected, Bar, Sidebar color.Color
+}
+
+var darkTheme = Theme{
+	Name:    Dark,
+	Primary: lipgloss.Color("#81E6C3"), Secondary: lipgloss.Color("#98B9F6"),
+	Success: lipgloss.Color("#81E6C3"), Warning: lipgloss.Color("#EECB91"),
+	Error: lipgloss.Color("#FF939C"), Muted: lipgloss.Color("#99ABB9"),
+	Bg: lipgloss.Color("#101418"), Fg: lipgloss.Color("#E2E8ED"),
+	Border: lipgloss.Color("#51606C"), Selected: lipgloss.Color("#1D3937"),
+	Bar: lipgloss.Color("#20272F"), Sidebar: lipgloss.Color("#161B21"),
+}
+
+var lightTheme = Theme{
+	Name:    Light,
+	Primary: lipgloss.Color("#006657"), Secondary: lipgloss.Color("#2852A5"),
+	Success: lipgloss.Color("#006657"), Warning: lipgloss.Color("#904D08"),
+	Error: lipgloss.Color("#BA193C"), Muted: lipgloss.Color("#485F6C"),
+	Bg: lipgloss.Color("#FCFDFE"), Fg: lipgloss.Color("#15232A"),
+	Border: lipgloss.Color("#9AABB4"), Selected: lipgloss.Color("#C6E9E2"),
+	Bar: lipgloss.Color("#E0E8ED"), Sidebar: lipgloss.Color("#F2F6F8"),
+}
+
+// Use the terminal's native foreground, background and ANSI palette. In
+// particular, leave the canvas unpainted for transparent terminal themes.
+var terminalTheme = Theme{
+	Name:    Terminal,
+	Primary: lipgloss.Color("6"), Secondary: lipgloss.Color("4"),
+	Success: lipgloss.Color("2"), Warning: lipgloss.Color("3"),
+	Error: lipgloss.Color("1"), Muted: lipgloss.Color("7"),
+	Border: lipgloss.Color("8"), Selected: lipgloss.Color("8"),
+	Bar: lipgloss.Color("0"),
+}
+
+var (
+	Active              = darkTheme
+	Bold, Italic, Icons = true, true, true
+	overrides           map[string]string
+)
+
+// Configure returns true when the user overrode background detection.
+func Configure(a config.Appearance) bool {
+	Bold = a.Bold == nil || *a.Bold
+	Italic = a.Italic == nil || *a.Italic
+	Icons = a.Icons == nil || *a.Icons
+	overrides = a.Colors
+	switch a.Theme {
+	case "dark":
+		Set(Dark)
+	case "light":
+		Set(Light)
+	case "terminal":
+		Set(Terminal)
+	default:
+		Set(Dark)
+		return false
+	}
+	return true
+}
+
+func Set(name Name) {
+	t := darkTheme
+	switch name {
+	case Light:
+		t = lightTheme
+	case Terminal:
+		t = terminalTheme
+	}
+	fields := map[string]*color.Color{
+		"accent": &t.Primary, "secondary": &t.Secondary, "background": &t.Bg, "foreground": &t.Fg,
+		"sidebar": &t.Sidebar, "bar": &t.Bar, "selection": &t.Selected, "muted": &t.Muted,
+		"error": &t.Error, "warning": &t.Warning, "success": &t.Success, "border": &t.Border,
+	}
+	for k, v := range overrides {
+		if f := fields[k]; f != nil {
+			*f = lipgloss.Color(v)
+		}
+	}
+	Active = t
+}
+
+func Symbol(icon, fallback string) string {
+	if Icons {
+		return icon
+	}
+	return fallback
+}
+
+func Toggle() Name {
+	if Active.Name == Dark {
+		Set(Light)
+	} else {
+		Set(Dark)
+	}
+	return Active.Name
+}
+
+// Fill restores the surface colors after each nested Lip Gloss style reset.
+// Each line remains self-contained for horizontal joins and overlays.
+func Fill(line string, bg color.Color) string {
+	var base ansi.Style
+	if Active.Fg != nil {
+		base = base.ForegroundColor(Active.Fg)
+	}
+	if bg != nil {
+		base = base.BackgroundColor(bg)
+	}
+	if len(base) == 0 {
+		return line
+	}
+	start := base.String()
+	return start + strings.ReplaceAll(line, ansi.ResetStyle, ansi.ResetStyle+start) + ansi.ResetStyle
+}

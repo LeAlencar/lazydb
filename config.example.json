@@ -1,0 +1,17 @@
+{
+  "appearance": {
+    "theme": "dark",
+    "colors": {
+      "accent": "#C3A5FF",
+      "selection": "#353052",
+      "secondary": "#8CDDD6",
+      "background": "#13121D",
+      "bar": "#29263D",
+      "sidebar": "#1D1A2B",
+      "warning": "#F1C691"
+    },
+    "icons": false,
+    "italic": false,
+    "sidebar_width": 21
+  }
+}

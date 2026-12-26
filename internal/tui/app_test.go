@@ -1,0 +1,287 @@
+package tui
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+	"github.com/lealencar/lazydb/internal/config"
+	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
+	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
+	"github.com/lealencar/lazydb/internal/tui/components/tableview"
+)
+
+func testApp(t *testing.T) Model {
+	m := NewWithDSN(&config.Config{}, "unused")
+	t.Cleanup(m.Close)
+	m.sidebar.SetSchemas([]sidebar.SchemaEntry{{Name: "public", Tables: []db.TableInfo{{Name: "customers"}, {Name: "orders"}}}})
+	step(&m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	return m
+}
+
+func step(m *Model, msg tea.Msg) tea.Cmd {
+	updated, cmd := m.Update(msg)
+	*m = updated.(Model)
+	return cmd
+}
+
+func typeText(m *Model, s string) {
+	for _, r := range s {
+		step(m, tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+}
+
+func TestEditorOwnsPrintableKeys(t *testing.T) {
+	m := testApp(t)
+	typeText(&m, ":")
+	sql := "select 'q?t:c'::text"
+	typeText(&m, sql)
+	cmd := step(&m, tea.KeyPressMsg{Code: tea.KeyF5})
+	if cmd == nil {
+		t.Fatal("F5 did not execute query")
+	}
+	exec, ok := cmd().(tabMsg).msg.(queryeditor.ExecuteQueryMsg)
+	if !ok || exec.Query != sql || m.showHelp || m.connmanager.Active() {
+		t.Fatalf("wrong query or focus: %#v", exec)
+	}
+	step(&m, exec)
+	m.snapLayout()
+	if !strings.Contains(ansi.Strip(m.View().Content), "Not connected") {
+		t.Fatal("missing connection error")
+	}
+	if step(&m, tea.KeyPressMsg{Code: tea.KeyF5}) == nil {
+		t.Fatal("editor stuck loading after error")
+	}
+}
+
+func TestFilterAndHelpOwnInput(t *testing.T) {
+	m := testApp(t)
+	typeText(&m, "/cust")
+	if !m.sidebar.Filtering() || m.connmanager.Active() {
+		t.Fatal("shortcut stole filter focus")
+	}
+	cmd := step(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil || cmd().(tabMsg).msg.(sidebar.TableSelectedMsg).Table != "customers" {
+		t.Fatal("wrong filtered table")
+	}
+	typeText(&m, "?c")
+	screen := ansi.Strip(m.View().Content)
+	for _, want := range []string{"Keyboard shortcuts", "ctrl+enter", "filter", "columns", "copy"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("help missing %s", want)
+		}
+	}
+	if m.connmanager.Active() {
+		t.Fatal("help forwarded a shortcut")
+	}
+}
+
+func TestStaleResponseIgnored(t *testing.T) {
+	m := testApp(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	m.tableview.SetLoading("public", "current")
+	step(&m, response{ctx, tableMsg{result: &db.QueryResult{Columns: []string{"obsolete"}}}})
+	if strings.Contains(ansi.Strip(m.View().Content), "obsolete") {
+		t.Fatal("cancelled request reached screen")
+	}
+	step(&m, response{ctx, schemasMsg{}})
+	typeText(&m, "j")
+	if item, ok := m.sidebar.SelectedTable(); !ok || item.Table != "customers" {
+		t.Fatal("stale catalog replaced current one")
+	}
+}
+
+func TestLayoutFitsWindow(t *testing.T) {
+	m := testApp(t)
+	m.tableview.SetLoading("public", "customers")
+	m.tableview.SetData(&db.QueryResult{Columns: []string{"name", "amount", "name"}, Rows: [][]string{{"東京", "500", strings.Repeat("界", 100)}}})
+	typeText(&m, ":SELECT 'São Paulo', count(*) FROM customers")
+	for _, size := range [][2]int{{32, 12}, {48, 18}, {67, 21}, {68, 22}, {80, 24}, {120, 40}} {
+		w, h := size[0], size[1]
+		for _, state := range []string{"split", "full", "help", "table", "explorer", "connections"} {
+			m.showQuery = state == "split" || state == "full"
+			m.fullQuery = state == "full"
+			m.showHelp = state == "help"
+			m.connmanager.SetActive(state == "connections")
+			switch {
+			case m.showQuery:
+				m.focus(panelQuery)
+			case state == "table":
+				m.focus(panelMain)
+			default:
+				m.focus(panelSidebar)
+			}
+			step(&m, tea.WindowSizeMsg{Width: w, Height: h})
+			screen := m.View().Content
+			lines := strings.Split(screen, "\n")
+			if len(lines) != h {
+				t.Errorf("%s %dx%d has %d lines", state, w, h, len(lines))
+			}
+			for _, line := range lines {
+				if ansi.StringWidth(line) > w {
+					t.Errorf("%s %dx%d overflow %q", state, w, h, ansi.Strip(line))
+				}
+			}
+		}
+	}
+}
+
+func TestDemoAndRelationshipNavigation(t *testing.T) {
+	t.Setenv("LAZYDB_MOUSE", "1")
+	t.Setenv("LAZYDB_REDUCE_MOTION", "1")
+	m := NewWithDSN(&config.Config{}, db.DemoDSN)
+	defer func() { m.Close() }()
+	step(&m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	// Drive real database requests synchronously. Ignore spinner ticks and
+	// terminal probes, which are owned by the Bubble Tea runtime.
+	var dispatch func(tea.Cmd)
+	dispatch = func(cmd tea.Cmd) {
+		if cmd == nil {
+			return
+		}
+		switch msg := cmd().(type) {
+		case tea.BatchMsg:
+			for _, c := range msg {
+				dispatch(c)
+			}
+		case tabMsg:
+			switch msg.msg.(type) {
+			case response, queryeditor.ExecuteQueryMsg, tableview.FollowMsg:
+				dispatch(step(&m, msg))
+			}
+		case response, queryeditor.ExecuteQueryMsg, tableview.FollowMsg:
+			dispatch(step(&m, msg))
+		}
+	}
+	dispatch(m.Init())
+	screen := ansi.Strip(m.View().Content)
+	for _, s := range []string{"main.orders", "São Paulo", "GROUP BY", "5 rows", "› orders", "Marina", "Porto", "7 rows", "click city to filter"} {
+		if !strings.Contains(screen, s) {
+			t.Fatalf("missing %s in demo:\n%s", s, screen)
+		}
+	}
+	// A delayed parent lookup cannot overwrite the next record.
+	down := tea.KeyPressMsg{Code: tea.KeyDown}
+	prior := step(&m, down)
+	if prior == nil {
+		t.Fatal("missing preview request")
+	}
+	late := prior()
+	dispatch(step(&m, down))
+	dispatch(step(&m, late))
+	screen = ansi.Strip(m.View().Content)
+	if !strings.Contains(screen, "Akira") || strings.Contains(screen, "João") {
+		t.Fatal(screen)
+	}
+	// City filters apply to the demo only. Locate the result in the real view.
+	click := func(label string, from int) {
+		t.Helper()
+		for y, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+			if y < from {
+				continue
+			}
+			if before, _, ok := strings.Cut(line, label); ok {
+				dispatch(step(&m, tea.MouseClickMsg{X: ansi.StringWidth(before), Y: y, Button: tea.MouseLeft}))
+				return
+			}
+		}
+		t.Fatalf("missing %q", label)
+	}
+	click("Belém", 17)
+	screen = ansi.Strip(m.View().Content)
+	if !strings.Contains(screen, "2 / 7 rows") || !strings.Contains(screen, "João") || !strings.Contains(screen, "107") || strings.Contains(screen, "101") {
+		t.Fatal(screen)
+	}
+	step(&m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if g, _ := m.tableview.Record(); len(g.Data.Rows) != 7 {
+		t.Fatal("escape must restore all orders")
+	}
+	typeText(&m, ":f")
+	if g, _ := m.tableview.Record(); len(g.Data.Rows) != 2 {
+		t.Fatal("keyboard demo filter")
+	}
+	click("Belém", 17)
+	if g, _ := m.tableview.Record(); len(g.Data.Rows) != 7 {
+		t.Fatal("second click must clear the city")
+	}
+	click("↳ customers", 16)
+	if m.tableview.TableName() != "customers" {
+		t.Fatal("inspector did not open table")
+	}
+	dispatch(step(&m, tea.KeyPressMsg{Code: tea.KeyBackspace}))
+	typeText(&m, "4")
+	screen = ansi.Strip(m.View().Content)
+	if !strings.Contains(screen, "main.customers") || !strings.Contains(screen, "customer_id → customer_id") {
+		t.Fatal(screen)
+	}
+	dispatch(step(&m, tea.KeyPressMsg{Code: tea.KeyEnter}))
+	if m.tableview.TableName() != "customers" || !strings.Contains(ansi.Strip(m.View().Content), "Marina") {
+		t.Fatal("did not follow foreign key")
+	}
+	dispatch(step(&m, tea.KeyPressMsg{Code: tea.KeyBackspace}))
+	sel, ok := m.sidebar.SelectedTable()
+	if !ok || sel.Table != "orders" || m.tableview.TableName() != "orders" {
+		t.Fatal("history and explorer diverged")
+	}
+	typeText(&m, "b")
+	if m.animating || m.leftWidth() != 0 {
+		t.Fatal("reduced motion should snap immediately")
+	}
+	typeText(&m, "/cust")
+	if !m.sidebar.Filtering() || m.leftWidth() == 0 || m.activePanel != panelSidebar {
+		t.Fatal("search did not reveal explorer")
+	}
+}
+
+func TestAnimationFramesFitAndCanReverse(t *testing.T) {
+	t.Setenv("LAZYDB_REDUCE_MOTION", "")
+	m := testApp(t)
+	m.tableview.SetLoading("main", "orders")
+	m.tableview.SetData(&db.QueryResult{Columns: []string{"id"}, Rows: [][]string{{"1"}}})
+	m.tableview.SetForeignKeys([]db.ForeignKey{{Schema: "main", Table: "customers", Columns: []string{"customer_id"}, References: []string{"id"}}}, nil)
+	settle := func() {
+		t.Helper()
+		frames := 0
+		for ; m.animating && frames < 32; frames++ {
+			step(&m, animTickMsg{})
+			lines := strings.Split(m.View().Content, "\n")
+			if len(lines) != m.height {
+				t.Fatalf("frame %d height %d", frames, len(lines))
+			}
+			for _, line := range lines {
+				if ansi.StringWidth(line) > m.width {
+					t.Fatalf("overflow frame %d %q", frames, ansi.Strip(line))
+				}
+			}
+		}
+		if frames < 2 || m.animating {
+			t.Fatalf("did not settle smoothly in %d frames", frames)
+		}
+	}
+	typeText(&m, "b4")
+	settle()
+	if m.leftWidth() != 0 {
+		t.Fatal("explorer still visible")
+	}
+	typeText(&m, "b")
+	settle()
+	typeText(&m, ":")
+	step(&m, animTickMsg{})
+	step(&m, animTickMsg{})
+	step(&m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	settle()
+	if m.queryHeight != 0 {
+		t.Fatal("closing mid-animation left query visible")
+	}
+	typeText(&m, ":")
+	settle()
+	step(&m, tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+	settle()
+	if top, _ := m.panelHeights(); top != 0 {
+		t.Fatal("editor did not expand")
+	}
+}

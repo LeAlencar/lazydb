@@ -2,81 +2,53 @@ package statusbar
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"charm.land/lipgloss/v2"
-	"github.com/lealencar/lazydb/internal/config"
-	"github.com/lealencar/lazydb/internal/tui/theme"
+	"github.com/lealencar/lazydb/internal/render"
+	"github.com/lealencar/lazydb/internal/theme"
+	"github.com/lealencar/lazydb/internal/tui/components"
 )
 
-// Model is the status bar displayed at the bottom of the screen.
 type Model struct {
-	cfg           *config.Config
-	status        string
-	execDuration  time.Duration
-	showExecTime  bool
-	connLatency   time.Duration
-	showLatency   bool
+	connection, status string
+	elapsed, latency   time.Duration
 }
 
-// New creates a new status bar model.
-func New(cfg *config.Config) Model {
-	return Model{cfg: cfg, status: "ready"}
+func New() Model { return Model{connection: "offline", status: "ready"} }
+
+func (m *Model) SetConnection(database, host string, latency time.Duration) {
+	m.connection = database + " @ " + host
+	m.latency = latency
 }
 
-// SetStatus updates the status message.
 func (m *Model) SetStatus(s string) {
 	m.status = s
+	m.elapsed = 0
 }
 
-// SetExecDuration sets the query execution time to display.
-func (m *Model) SetExecDuration(d time.Duration) {
-	m.execDuration = d
-	m.showExecTime = true
+func (m *Model) SetExecDuration(d time.Duration) { m.elapsed = d }
+
+func (m Model) Connection() string { return render.Cell(m.connection) }
+func (m Model) Failed() bool {
+	return strings.Contains(m.status, "failed") || strings.HasSuffix(m.status, "error")
 }
 
-// ClearExecDuration hides the execution time.
-func (m *Model) ClearExecDuration() {
-	m.showExecTime = false
-}
-
-// SetConnLatency sets the connection latency to display.
-func (m *Model) SetConnLatency(d time.Duration) {
-	m.connLatency = d
-	m.showLatency = true
-}
-
-// View renders the status bar to fit the given width.
-func (m Model) View(width int) string {
-	t := theme.Active
-
-	style := lipgloss.NewStyle().
-		Background(t.Bg).
-		Foreground(t.Muted).
-		Width(width).
-		Padding(0, 1)
-
-	conn := "not connected"
-	if c := m.cfg.ActiveConnection(); c != nil {
-		conn = fmt.Sprintf("%s @ %s", c.Database, c.Host)
+func (m Model) View() string {
+	status := render.Cell(m.status)
+	if m.Failed() {
+		status = lipgloss.NewStyle().Foreground(theme.Active.Error).Render(status)
 	}
-
-	bar := fmt.Sprintf("lazydb  │  %s  │  %s", conn, m.status)
-
-	if m.showExecTime {
-		dur := formatDuration(m.execDuration)
-		bar += fmt.Sprintf("  │  %s", dur)
+	if m.elapsed > 0 {
+		status += "  " + components.Muted(formatDuration(m.elapsed))
 	}
-
-	if m.showLatency {
-		lat := formatDuration(m.connLatency)
-		bar += fmt.Sprintf("  │  latency: %s", lat)
+	if m.status == "ready" && m.latency > 0 {
+		status += "  " + components.Muted(formatDuration(m.latency))
 	}
-
-	return style.Render(bar)
+	return status
 }
 
-// formatDuration formats a duration in a human-friendly way.
 func formatDuration(d time.Duration) string {
 	if d < time.Millisecond {
 		return fmt.Sprintf("%dμs", d.Microseconds())

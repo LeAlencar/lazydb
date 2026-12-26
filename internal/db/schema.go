@@ -3,149 +3,114 @@ package db
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// TableInfo holds metadata about a table or view.
 type TableInfo struct {
-	Name    string
-	Schema  string
-	IsView  bool
+	Schema string `json:"schema"`
+	Name   string `json:"name"`
+	IsView bool   `json:"is_view"`
 }
 
-// ColumnInfo holds metadata about a single column.
 type ColumnInfo struct {
-	Name       string
-	DataType   string
-	IsNullable bool
-	Default    string
-	IsPrimary  bool
+	Name       string `json:"name"`
+	DataType   string `json:"type"`
+	IsNullable bool   `json:"nullable"`
+	Default    string `json:"default"`
+	IsPrimary  bool   `json:"primary_key"`
 }
 
-// IndexInfo holds metadata about a table index.
 type IndexInfo struct {
-	Name    string
-	Columns []string
-	IsUnique bool
+	Name     string   `json:"name"`
+	Columns  []string `json:"columns"`
+	IsUnique bool     `json:"unique"`
 }
 
-// ListSchemas returns all non-system schemas in the connected database.
-func ListSchemas(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
-	rows, err := pool.Query(ctx, `
-		SELECT schema_name
-		FROM information_schema.schemata
-		WHERE schema_name NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
-		ORDER BY schema_name
-	`)
+type ForeignKey struct {
+	Name       string   `json:"name"`
+	Columns    []string `json:"columns"`
+	Schema     string   `json:"target_schema"`
+	Table      string   `json:"target_table"`
+	References []string `json:"target_columns"`
+}
+
+func collect[T any](ctx context.Context, pool *pgxpool.Pool, sql string, scan pgx.RowToFunc[T], args ...any) ([]T, error) {
+	rows, err := pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	var schemas []string
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			return nil, err
-		}
-		schemas = append(schemas, s)
-	}
-	return schemas, rows.Err()
+	return pgx.CollectRows(rows, scan)
 }
 
-// ListTables returns tables and views for the given schema.
-func ListTables(ctx context.Context, pool *pgxpool.Pool, schema string) ([]TableInfo, error) {
-	rows, err := pool.Query(ctx, `
-		SELECT table_name, table_type
+func (pool *postgresBackend) ListDatabases(ctx context.Context) ([]string, error) {
+	return collect(ctx, pool.Pool, `
+		SELECT datname FROM pg_database
+		WHERE datallowconn AND NOT datistemplate AND has_database_privilege(datname, 'CONNECT')
+		ORDER BY datname`, pgx.RowTo[string])
+}
+
+func (pool *postgresBackend) ListSchemas(ctx context.Context) ([]string, error) {
+	return collect(ctx, pool.Pool, `
+		SELECT schema_name FROM information_schema.schemata
+		WHERE schema_name !~ '^pg_' AND schema_name <> 'information_schema'
+		ORDER BY schema_name`, pgx.RowTo[string])
+}
+
+// ListTables lists visible tables and views. An empty schema selects all user schemas.
+func (pool *postgresBackend) ListTables(ctx context.Context, schema string) ([]TableInfo, error) {
+	return collect(ctx, pool.Pool, `
+		SELECT table_schema, table_name, table_type = 'VIEW'
 		FROM information_schema.tables
-		WHERE table_schema = $1
-		ORDER BY table_name
-	`, schema)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var tables []TableInfo
-	for rows.Next() {
-		var t TableInfo
-		var tableType string
-		if err := rows.Scan(&t.Name, &tableType); err != nil {
-			return nil, err
-		}
-		t.Schema = schema
-		t.IsView = tableType == "VIEW"
-		tables = append(tables, t)
-	}
-	return tables, rows.Err()
+		WHERE ($1::text = '' OR table_schema = $1)
+		  AND table_schema !~ '^pg_' AND table_schema <> 'information_schema'
+		ORDER BY table_schema, table_name`, pgx.RowToStructByPos[TableInfo], schema)
 }
 
-// DescribeTable returns column metadata for the given table.
-func DescribeTable(ctx context.Context, pool *pgxpool.Pool, schema, table string) ([]ColumnInfo, error) {
-	rows, err := pool.Query(ctx, `
-		SELECT
-			c.column_name,
-			c.data_type,
-			c.is_nullable = 'YES',
-			COALESCE(c.column_default, ''),
-			EXISTS (
-				SELECT 1 FROM information_schema.table_constraints tc
-				JOIN information_schema.key_column_usage kcu
-					ON tc.constraint_name = kcu.constraint_name
-					AND tc.table_schema = kcu.table_schema
-				WHERE tc.constraint_type = 'PRIMARY KEY'
-					AND tc.table_schema = c.table_schema
-					AND tc.table_name = c.table_name
-					AND kcu.column_name = c.column_name
-			) AS is_primary
+func (pool *postgresBackend) DescribeTable(ctx context.Context, schema, table string) ([]ColumnInfo, error) {
+	return collect(ctx, pool.Pool, `
+		SELECT c.column_name, format_type(a.atttypid, a.atttypmod),
+		       c.is_nullable = 'YES', COALESCE(c.column_default, ''),
+		       EXISTS (SELECT 1 FROM pg_constraint pk WHERE pk.conrelid = t.oid
+		               AND pk.contype = 'p' AND a.attnum = ANY(pk.conkey))
 		FROM information_schema.columns c
+		JOIN pg_namespace n ON n.nspname = c.table_schema
+		JOIN pg_class t ON t.relnamespace = n.oid AND t.relname = c.table_name
+		JOIN pg_attribute a ON a.attrelid = t.oid AND a.attname = c.column_name
 		WHERE c.table_schema = $1 AND c.table_name = $2
-		ORDER BY c.ordinal_position
-	`, schema, table)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var cols []ColumnInfo
-	for rows.Next() {
-		var col ColumnInfo
-		if err := rows.Scan(&col.Name, &col.DataType, &col.IsNullable, &col.Default, &col.IsPrimary); err != nil {
-			return nil, err
-		}
-		cols = append(cols, col)
-	}
-	return cols, rows.Err()
+		ORDER BY c.ordinal_position`, pgx.RowToStructByPos[ColumnInfo], schema, table)
 }
 
-// ListIndexes returns index metadata for the given table.
-func ListIndexes(ctx context.Context, pool *pgxpool.Pool, schema, table string) ([]IndexInfo, error) {
-	rows, err := pool.Query(ctx, `
-		SELECT
-			i.relname AS index_name,
-			ix.indisunique AS is_unique,
-			array_agg(a.attname ORDER BY array_position(ix.indkey, a.attnum)) AS columns
+func (pool *postgresBackend) ListIndexes(ctx context.Context, schema, table string) ([]IndexInfo, error) {
+	return collect(ctx, pool.Pool, `
+		SELECT i.relname, ARRAY(
+			SELECT COALESCE(a.attname::text, pg_get_indexdef(i.oid, k, true))
+			FROM generate_series(1, ix.indnatts) k
+			LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ix.indkey[k-1]
+			ORDER BY k
+		), ix.indisunique
 		FROM pg_index ix
 		JOIN pg_class t ON t.oid = ix.indrelid
 		JOIN pg_class i ON i.oid = ix.indexrelid
 		JOIN pg_namespace n ON n.oid = t.relnamespace
-		JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY(ix.indkey)
 		WHERE n.nspname = $1 AND t.relname = $2
-		GROUP BY i.relname, ix.indisunique
-		ORDER BY i.relname
-	`, schema, table)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+		ORDER BY i.relname`, pgx.RowToStructByPos[IndexInfo], schema, table)
+}
 
-	var indexes []IndexInfo
-	for rows.Next() {
-		var idx IndexInfo
-		if err := rows.Scan(&idx.Name, &idx.IsUnique, &idx.Columns); err != nil {
-			return nil, err
-		}
-		indexes = append(indexes, idx)
-	}
-	return indexes, rows.Err()
+// ListForeignKeys keeps composite join columns paired in constraint order.
+func (pool *postgresBackend) ListForeignKeys(ctx context.Context, schema, table string) ([]ForeignKey, error) {
+	return collect(ctx, pool.Pool, `
+		SELECT fk.conname,
+		       ARRAY(SELECT a.attname::text FROM unnest(fk.conkey) WITH ORDINALITY k(num, pos)
+		             JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.num ORDER BY k.pos),
+		       rn.nspname, rt.relname,
+		       ARRAY(SELECT a.attname::text FROM unnest(fk.confkey) WITH ORDINALITY k(num, pos)
+		             JOIN pg_attribute a ON a.attrelid = rt.oid AND a.attnum = k.num ORDER BY k.pos)
+		FROM pg_constraint fk
+		JOIN pg_class t ON t.oid = fk.conrelid
+		JOIN pg_namespace n ON n.oid = t.relnamespace
+		JOIN pg_class rt ON rt.oid = fk.confrelid
+		JOIN pg_namespace rn ON rn.oid = rt.relnamespace
+		WHERE fk.contype = 'f' AND n.nspname = $1 AND t.relname = $2
+		ORDER BY fk.conname`, pgx.RowToStructByPos[ForeignKey], schema, table)
 }
