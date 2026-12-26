@@ -16,6 +16,12 @@ type SQLQuerier interface {
 }
 
 func sqlResult(ctx context.Context, q SQLQuerier, statement string, limit int, args ...any) (*QueryResult, error) {
+	return scanSQLResult(ctx, q, false, statement, limit, args...)
+}
+
+// The SQLite driver uses []byte exclusively for dynamic BLOB values.
+// Other drivers also use []byte to transport ordinary text and numbers.
+func scanSQLResult(ctx context.Context, q SQLQuerier, sqlite bool, statement string, limit int, args ...any) (*QueryResult, error) {
 	rows, err := q.QueryContext(ctx, statement, args...)
 	if err != nil {
 		return nil, err
@@ -57,6 +63,7 @@ func sqlResult(ctx context.Context, q SQLQuerier, statement string, limit int, a
 		}
 		row := make([]string, len(cols))
 		nulls := make([]bool, len(cols))
+		var opaque []bool
 		for i, v := range values {
 			switch v := v.(type) {
 			case nil:
@@ -64,9 +71,18 @@ func sqlResult(ctx context.Context, q SQLQuerier, statement string, limit int, a
 			case string:
 				row[i] = v
 			case []byte:
-				if len(v) == 16 && types[i].DatabaseTypeName() == "UNIQUEIDENTIFIER" {
+				if !sqlite && len(v) == 16 && types[i].DatabaseTypeName() == "UNIQUEIDENTIFIER" {
 					row[i] = fmt.Sprintf("%x-%x-%x-%x-%x", v[:4], v[4:6], v[6:8], v[8:10], v[10:])
-				} else if binary[i] || !utf8.Valid(v) || (len(v) == 8 && types[i].DatabaseTypeName() == "TIMESTAMP") {
+					continue
+				}
+				hexValue := binary[i] || !utf8.Valid(v) || (len(v) == 8 && types[i].DatabaseTypeName() == "TIMESTAMP")
+				if sqlite || hexValue {
+					if opaque == nil {
+						opaque = make([]bool, len(cols))
+					}
+					opaque[i] = true
+				}
+				if hexValue {
 					row[i] = "0x" + hex.EncodeToString(v)
 				} else {
 					row[i] = string(v)
@@ -80,6 +96,12 @@ func sqlResult(ctx context.Context, q SQLQuerier, statement string, limit int, a
 				}
 				row[i] = fmt.Sprint(v)
 			}
+		}
+		if opaque != nil && r.binary == nil {
+			r.binary = make([][]bool, len(r.Rows))
+		}
+		if r.binary != nil {
+			r.binary = append(r.binary, opaque)
 		}
 		r.Rows = append(r.Rows, row)
 		r.Nulls = append(r.Nulls, nulls)

@@ -17,6 +17,13 @@ type QueryResult struct {
 	Numeric   []bool
 	Truncated bool
 	Command   string
+	binary    [][]bool
+}
+
+// IsBinary reports cells whose formatted text cannot safely be bound back
+// to the database. SQLite permits BLOB values even in declared TEXT columns.
+func (r *QueryResult) IsBinary(row, col int) bool {
+	return row >= 0 && row < len(r.binary) && col >= 0 && col < len(r.binary[row]) && r.binary[row][col]
 }
 
 func (r *QueryResult) IsNull(row, col int) bool {

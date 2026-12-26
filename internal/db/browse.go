@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -61,7 +63,7 @@ func (d browser) read(ctx context.Context, statement string, args []any, limit i
 	if d.pg != nil {
 		return query(ctx, d.pg, statement, limit, nil, args...)
 	}
-	return sqlResult(ctx, d.pool, statement, limit, args...)
+	return scanSQLResult(ctx, d.pool, d.driver == "sqlite", statement, limit, args...)
 }
 
 func (d browser) from(schema, table string, filters []Filter) (string, []any) {
@@ -75,11 +77,7 @@ func (d browser) from(schema, table string, filters []Filter) (string, []any) {
 			continue
 		}
 		args = append(args, f.Value)
-		marker := d.marker
-		if marker != "?" {
-			marker = fmt.Sprintf(marker, len(args))
-		}
-		terms = append(terms, name+" = "+marker)
+		terms = append(terms, name+" = "+d.bind(len(args)))
 	}
 	if len(terms) > 0 {
 		from += " WHERE " + strings.Join(terms, " AND ")
@@ -113,39 +111,50 @@ func (v TableQuery) Count(ctx context.Context, b Backend, schema, table string) 
 // Page appends the primary key as a stable tiebreaker when sorting.
 // Only identifiers from the catalog and fixed SQL syntax enter the statement.
 func (v TableQuery) Page(ctx context.Context, b Backend, schema, table string, cols []ColumnInfo, size, page int) (*QueryResult, error) {
-	if size <= 0 || page < 0 {
+	return v.page(ctx, b, schema, table, cols, size, page, PageCursor{}, false)
+}
+
+// BrowsePage fetches one extra row to decide if another page is available,
+// independently of an exact count. The extra row is never returned.
+func (v TableQuery) BrowsePage(ctx context.Context, b Backend, schema, table string, cols []ColumnInfo, size, page int, cursor PageCursor) (*QueryResult, error) {
+	return v.page(ctx, b, schema, table, cols, size, page, cursor, true)
+}
+
+func (v TableQuery) page(ctx context.Context, b Backend, schema, table string, cols []ColumnInfo, size, page int, cursor PageCursor, lookahead bool) (*QueryResult, error) {
+	if size <= 0 || size == math.MaxInt || page < 0 || page > math.MaxInt/size {
 		return nil, errors.New("invalid page bounds")
 	}
 	d, err := browserFor(b)
 	if err != nil {
 		return nil, err
 	}
-	var order []string
-	if v.Active() {
-		known := make(map[string]bool, len(cols))
-		for _, c := range cols {
-			known[c.Name] = true
-		}
-		for _, f := range v.Filters {
-			if !known[f.Column] {
-				return nil, errors.New("filter column is unavailable")
-			}
-		}
-		if v.Sort != "" {
-			if !known[v.Sort] {
-				return nil, errors.New("sort column is unavailable")
-			}
-			term := d.quote(v.Sort)
-			if v.Desc {
-				term += " DESC"
-			}
-			order = append(order, term)
-		}
+	colsInOrder, err := v.ordering(cols)
+	if err != nil {
+		return nil, err
 	}
-	for _, c := range cols {
-		if c.IsPrimary && c.Name != v.Sort {
-			order = append(order, d.quote(c.Name))
+	from, args := d.from(schema, table, v.Filters)
+	offset, limit := size*page, size
+	if lookahead {
+		limit++
+	}
+	reverse := false
+	if cursor.matches(colsInOrder) {
+		condition, params := d.seek(cursor, args)
+		if len(v.Filters) == 0 {
+			from += " WHERE "
+		} else {
+			from += " AND "
 		}
+		from += "(" + condition + ")"
+		args, offset, reverse = params, 0, cursor.backward
+	}
+	var order []string
+	for _, c := range colsInOrder {
+		term := d.quote(c.info.Name)
+		if c.desc != reverse {
+			term += " DESC"
+		}
+		order = append(order, term)
 	}
 	if len(order) == 0 {
 		switch d.driver {
@@ -155,16 +164,15 @@ func (v TableQuery) Page(ctx context.Context, b Backend, schema, table string, c
 			order = []string{"ROWID"}
 		}
 	}
-	from, args := d.from(schema, table, v.Filters)
 	readPage := func(order []string) (*QueryResult, error) {
 		statement := "SELECT *" + from
 		if len(order) > 0 {
 			statement += " ORDER BY " + strings.Join(order, ", ")
 		}
 		if d.driver == "sqlserver" || d.driver == "oracle" {
-			statement += fmt.Sprintf(" OFFSET %d ROWS FETCH NEXT %d ROWS ONLY", size*page, size)
+			statement += fmt.Sprintf(" OFFSET %d ROWS FETCH NEXT %d ROWS ONLY", offset, limit)
 		} else {
-			statement += fmt.Sprintf(" LIMIT %d OFFSET %d", size, size*page)
+			statement += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)
 		}
 		return d.read(ctx, statement, args, size)
 	}
@@ -183,6 +191,14 @@ func (v TableQuery) Page(ctx context.Context, b Backend, schema, table string, c
 		if len(fallback) > 0 {
 			return readPage(fallback)
 		}
+	}
+	if err == nil && reverse {
+		slices.Reverse(result.Rows)
+		slices.Reverse(result.Nulls)
+		slices.Reverse(result.binary)
+		// The cursor was the first row of the following page. The extra
+		// row from this descending scan belongs to an earlier page.
+		result.Truncated = true
 	}
 	return result, err
 }
