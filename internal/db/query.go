@@ -51,6 +51,10 @@ func (pool *postgresBackend) CountRows(ctx context.Context, schema, table string
 
 // ReadQuery executes one statement in a server-enforced read-only transaction.
 func (pool *postgresBackend) ReadQuery(ctx context.Context, sql string, limit int) (*QueryResult, error) {
+	return pool.readQuery(ctx, sql, readOptions{limit: limit})
+}
+
+func (pool *postgresBackend) readQuery(ctx context.Context, sql string, out readOptions) (*QueryResult, error) {
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, err
@@ -59,7 +63,7 @@ func (pool *postgresBackend) ReadQuery(ctx context.Context, sql string, limit in
 	// Stop receiving rows at the limit instead of draining an unbounded SELECT.
 	queryCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	return query(queryCtx, tx, sql, limit, cancel)
+	return out.query(queryCtx, tx, sql, cancel)
 }
 
 // ExecuteQuery is used in the interactive editor, which also supports writes.
@@ -75,6 +79,10 @@ type querier interface {
 }
 
 func query(ctx context.Context, q querier, sql string, limit int, stop context.CancelFunc, args ...any) (*QueryResult, error) {
+	return readOptions{limit: limit}.query(ctx, q, sql, stop, args...)
+}
+
+func (out readOptions) query(ctx context.Context, q querier, sql string, stop context.CancelFunc, args ...any) (*QueryResult, error) {
 	// Extended protocol accepts one statement and requests text for every type.
 	rows, err := q.Query(ctx, sql, append([]any{pgx.QueryExecModeExec}, args...)...)
 	if err != nil {
@@ -93,16 +101,7 @@ func query(ctx context.Context, q querier, sql string, limit int, stop context.C
 		r.Numeric = append(r.Numeric, numeric)
 	}
 
-	for rows.Next() {
-		if len(r.Rows) == limit {
-			r.Truncated = true
-			if stop != nil {
-				stop()
-				return r, nil
-			}
-			// Let a write with RETURNING finish and propagate any server error.
-			break
-		}
+	r, err = out.scan(ctx, rows.Next, r, func(r *QueryResult) error {
 		values := rows.RawValues()
 		row := make([]string, len(values))
 		nulls := make([]bool, len(values))
@@ -112,7 +111,16 @@ func query(ctx context.Context, q querier, sql string, limit int, stop context.C
 		}
 		r.Rows = append(r.Rows, row)
 		r.Nulls = append(r.Nulls, nulls)
+		return nil
+	})
+	if stop != nil && (err != nil || r.Truncated) {
+		stop()
+		return r, err
 	}
+	if err != nil {
+		return nil, err
+	}
+	// Let a write with RETURNING finish and propagate any server error.
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err

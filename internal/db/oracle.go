@@ -52,6 +52,10 @@ func openOracle(ctx context.Context, dsn string, readOnly bool) (Backend, error)
 	if err != nil {
 		return nil, err
 	}
+	// With the default of 25, go-ora recalculates the fetch size after the
+	// first batch. Narrow projections with an untyped NULL can then fail
+	// with ORA-03146. Use a fixed fetch size, including for streamed reports.
+	u.RawQuery = "PREFETCH_ROWS=64"
 	b := &oracleBackend{
 		pool: sql.OpenDB(go_ora.NewConnector(u.String())),
 		host: u.Hostname(), service: strings.TrimPrefix(u.Path, "/"), readOnly: readOnly,
@@ -102,6 +106,10 @@ func (b *oracleBackend) TablePage(ctx context.Context, schema, table string, col
 }
 
 func (b *oracleBackend) ReadQuery(ctx context.Context, statement string, limit int) (*QueryResult, error) {
+	return b.readQuery(ctx, statement, readOptions{limit: limit})
+}
+
+func (b *oracleBackend) readQuery(ctx context.Context, statement string, out readOptions) (*QueryResult, error) {
 	statement, _, err := oracleStatement(statement, true)
 	if err != nil {
 		return nil, err
@@ -119,7 +127,7 @@ func (b *oracleBackend) ReadQuery(ctx context.Context, statement string, limit i
 	if _, err := tx.ExecContext(ctx, "SET TRANSACTION READ ONLY"); err != nil {
 		return nil, err
 	}
-	return sqlResult(ctx, tx, statement, limit)
+	return out.sqlResult(ctx, tx, false, statement)
 }
 
 func (b *oracleBackend) ExecuteQuery(ctx context.Context, statement string) (*QueryResult, error) {

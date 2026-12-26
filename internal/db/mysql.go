@@ -126,6 +126,10 @@ func mysqlReadStatement(statement string) bool {
 }
 
 func (b *mysqlBackend) ReadQuery(ctx context.Context, statement string, limit int) (*QueryResult, error) {
+	return b.readQuery(ctx, statement, readOptions{limit: limit})
+}
+
+func (b *mysqlBackend) readQuery(ctx context.Context, statement string, out readOptions) (*QueryResult, error) {
 	if !mysqlReadStatement(statement) {
 		return nil, errors.New("expected one read-only MySQL or MariaDB query without file exports or executable comments")
 	}
@@ -134,7 +138,7 @@ func (b *mysqlBackend) ReadQuery(ctx context.Context, statement string, limit in
 		return nil, err
 	}
 	defer tx.Rollback()
-	return sqlResult(ctx, tx, statement, limit)
+	return out.sqlResult(ctx, tx, false, statement)
 }
 
 func (b *mysqlBackend) ExecuteQuery(ctx context.Context, statement string) (*QueryResult, error) {

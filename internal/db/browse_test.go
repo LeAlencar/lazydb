@@ -17,6 +17,7 @@ func checkParentPage(t *testing.T, b Backend, key ForeignKey, values []string) {
 		t.Fatal(err)
 	}
 	checkKeysetPages(t, b, key.Schema, key.Table, columns)
+	checkAdvancedFilters(t, b, key, columns)
 	v.Sort, v.Desc = key.References[0], true
 	count, err := v.Count(ctx, b, key.Schema, key.Table)
 	if err != nil || count != 1 {
@@ -32,6 +33,7 @@ func checkParentPage(t *testing.T, b Backend, key ForeignKey, values []string) {
 			t.Fatal("missing or incorrect parent key")
 		}
 	}
+	checkIncomingPage(t, b, key, result, values)
 	next, err := v.Page(ctx, b, key.Schema, key.Table, columns, 1, 1)
 	if err != nil || len(next.Rows) != 0 {
 		t.Fatalf("filter applied after paging %v", err)

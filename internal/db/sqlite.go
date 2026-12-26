@@ -230,6 +230,10 @@ func (s *sqliteBackend) TablePage(ctx context.Context, schema, table string, col
 }
 
 func (s *sqliteBackend) ReadQuery(ctx context.Context, statement string, limit int) (*QueryResult, error) {
+	return s.readQuery(ctx, statement, readOptions{limit: limit})
+}
+
+func (s *sqliteBackend) readQuery(ctx context.Context, statement string, out readOptions) (*QueryResult, error) {
 	if err := checkSQLiteStatement(statement, true); err != nil {
 		return nil, err
 	}
@@ -249,7 +253,7 @@ func (s *sqliteBackend) ReadQuery(ctx context.Context, statement string, limit i
 	if _, err = sqlite.Limit(conn, sqlite3.SQLITE_LIMIT_ATTACHED, 0); err != nil {
 		return nil, err
 	}
-	return scanSQLResult(ctx, conn, true, statement, limit)
+	return out.sqlResult(ctx, conn, true, statement)
 }
 
 func (s *sqliteBackend) ExecuteQuery(ctx context.Context, statement string) (*QueryResult, error) {
