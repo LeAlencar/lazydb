@@ -28,9 +28,24 @@ type QueryErrMsg struct {
 	Query string
 }
 
+// Keep only the most recent layout per editor. The Bubble Tea update/view
+// loop owns it. Changing the visible height only changes the slice we show.
+type listingKey struct {
+	source              string
+	width, line, column int
+	theme               uint64
+}
+
+type listing struct {
+	key   listingKey
+	lines []string
+	caret int
+}
+
 // Model uses the textarea for editing and renders SQL independently. Highlight
 // escape sequences never enter the SQL sent to the server or its history.
 type Model struct {
+	listing                    *listing
 	textarea                   textarea.Model
 	spinner                    spinner.Model
 	focused, loading, browsing bool
@@ -49,7 +64,7 @@ func New() Model {
 	ta.Prompt = ""
 	ta.MaxHeight = 0
 	ta.MaxWidth = 0
-	return Model{textarea: ta, spinner: spinner.New(spinner.WithSpinner(spinner.Dot)), historyIdx: -1}
+	return Model{listing: &listing{}, textarea: ta, spinner: spinner.New(spinner.WithSpinner(spinner.Dot)), historyIdx: -1}
 }
 
 func (m Model) editorHeight() int {
@@ -212,11 +227,16 @@ func (m Model) cursorLine() int {
 // sqlWindow returns the lines on screen and their offset in the wrapped SQL.
 func (m Model) sqlWindow() ([]string, int) {
 	h := m.editorHeight()
-	src := m.textarea.Value()
-	lines, caret := render.EditorSQL(src, max(1, m.width-1), m.cursorLine(), m.textarea.Column())
-	if src == "" {
-		lines[0] += components.Muted("SELECT …")
+	key := listingKey{m.textarea.Value(), max(1, m.width-1), m.cursorLine(), m.textarea.Column(), theme.Revision()}
+	cache := m.listing
+	if cache.lines == nil || cache.key != key {
+		cache.key = key
+		cache.lines, cache.caret = render.EditorSQL(key.source, key.width, key.line, key.column)
+		if key.source == "" {
+			cache.lines[0] += components.Muted("SELECT …")
+		}
 	}
+	lines, caret := cache.lines, cache.caret
 	start := max(0, min(caret-h/2, len(lines)-h))
 	return lines[start:min(start+h, len(lines))], start
 }
