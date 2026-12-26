@@ -125,6 +125,7 @@ func TestCatalogAndPaging(t *testing.T) {
 	if n, err := pool.CountRows(ctx, schema, name); err != nil || n != 3 {
 		t.Fatalf("count %d %v", n, err)
 	}
+	checkParentPage(t, pool, fks[0], []string{"1", "2"})
 	preview, err := RelatedRow(ctx, pool, fks[0], []string{"1", "2"})
 	if err != nil || preview == nil || len(preview.Rows) != 1 || !slices.Equal(preview.Rows[0], []string{"first"}) {
 		t.Fatalf("related row: %+v %v", preview, err)

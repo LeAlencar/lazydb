@@ -181,6 +181,7 @@ func TestOracleIntegration(t *testing.T) {
 	if n, err := b.CountRows(ctx, schema, parent); err != nil || n != 3 {
 		t.Fatalf("count: %d %v", n, err)
 	}
+	checkParentPage(t, b, keys[0], []string{"1", "2"})
 	preview, err := RelatedRow(ctx, b, keys[0], []string{"1", "2"})
 	if err != nil || preview == nil || len(preview.Rows) != 1 || !slices.Equal(preview.Rows[0], []string{"9007199254740993.01"}) {
 		t.Fatalf("related row: %+v %v", preview, err)

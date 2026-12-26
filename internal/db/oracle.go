@@ -98,38 +98,7 @@ func (b *oracleBackend) CountRows(ctx context.Context, schema, table string) (in
 }
 
 func (b *oracleBackend) TablePage(ctx context.Context, schema, table string, columns []ColumnInfo, size, page int) (*QueryResult, error) {
-	var keys []string
-	for _, col := range columns {
-		if col.IsPrimary {
-			keys = append(keys, oracleQuote(col.Name))
-		}
-	}
-	if len(keys) == 0 {
-		keys = append(keys, "ROWID")
-	}
-	pageQuery := func(order []string) (*QueryResult, error) {
-		statement := fmt.Sprintf("SELECT * FROM %s ORDER BY %s OFFSET %d ROWS FETCH NEXT %d ROWS ONLY",
-			oracleTable(schema, table), strings.Join(order, ", "), page*size, size)
-		return sqlResult(ctx, b.pool, statement, size)
-	}
-	result, err := pageQuery(keys)
-	// A join or aggregate view need not expose a ROWID. In that case order
-	// by all comparable columns, omitting types Oracle cannot sort.
-	var ora *network.OracleError
-	if errors.As(err, &ora) && (ora.ErrCode == 1445 || ora.ErrCode == 1446) {
-		var order []string
-		for _, col := range columns {
-			switch col.DataType {
-			case "BLOB", "CLOB", "NCLOB", "BFILE", "LONG", "LONG RAW", "XMLTYPE", "JSON":
-				continue
-			}
-			order = append(order, oracleQuote(col.Name))
-		}
-		if len(order) > 0 {
-			return pageQuery(order)
-		}
-	}
-	return result, err
+	return TableQuery{}.Page(ctx, b, schema, table, columns, size, page)
 }
 
 func (b *oracleBackend) ReadQuery(ctx context.Context, statement string, limit int) (*QueryResult, error) {
