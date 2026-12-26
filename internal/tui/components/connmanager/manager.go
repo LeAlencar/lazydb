@@ -3,7 +3,7 @@ package connmanager
 import (
 	"fmt"
 	"slices"
-	"strconv"
+	"strings"
 
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/list"
@@ -34,6 +34,9 @@ type ConnectionSavedMsg struct {
 	Conn config.Connection
 }
 
+// DemoMsg opens the sample database without creating a saved profile.
+type DemoMsg struct{}
+
 // CancelledMsg is emitted when the user cancels out of the connection manager.
 type CancelledMsg struct{}
 
@@ -44,16 +47,17 @@ type connItem struct {
 
 func (i connItem) Title() string { return render.Cell(i.conn.Name) }
 func (i connItem) Description() string {
-	return render.Cell(fmt.Sprintf("%s@%s:%d/%s", i.conn.Username, i.conn.Host, i.conn.Port, i.conn.Database))
+	c := i.conn
+	if c.Env != "" {
+		return render.Cell("Environment  ·  $" + c.Env)
+	}
+	target := c.Database
+	if c.Driver != "sqlite" {
+		target = fmt.Sprintf("%s:%d/%s", c.Host, c.Port, c.Database)
+	}
+	return render.Cell(c.Engine().Name + "  ·  " + target)
 }
 func (i connItem) FilterValue() string { return render.Cell(i.conn.Name) }
-
-// formData holds heap-allocated values that huh form fields bind to.
-// This survives Bubble Tea's value-receiver copies of Model.
-type formData struct {
-	conn    config.Connection
-	portStr string
-}
 
 // Model is the connection manager component.
 type Model struct {
@@ -94,6 +98,7 @@ func (m *Model) buildList() list.Model {
 		return []key.Binding{
 			key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "add new")),
 			key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete")),
+			key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "demo")),
 			key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
 		}
 	}
@@ -115,65 +120,10 @@ func (m Model) innerHeight() int {
 	return min(26, max(1, m.height-5))
 }
 
-func (m *Model) buildForm() {
-	if m.data == nil {
-		m.data = &formData{
-			conn: config.Connection{
-				Host:    "localhost",
-				Port:    5432,
-				SSLMode: "disable",
-			},
-			portStr: "5432",
-		}
-	}
-
-	m.form = huh.NewForm(
-		huh.NewGroup(
-			huh.NewInput().
-				Title("Connection Name").
-				Value(&m.data.conn.Name).
-				Placeholder("my-local-db"),
-
-			huh.NewInput().
-				Title("Host").
-				Value(&m.data.conn.Host).
-				Placeholder("localhost"),
-
-			huh.NewInput().
-				Title("Port").
-				Value(&m.data.portStr).
-				Placeholder("5432"),
-
-			huh.NewInput().
-				Title("Database").
-				Value(&m.data.conn.Database).
-				Placeholder("postgres"),
-
-			huh.NewInput().
-				Title("Username").
-				Value(&m.data.conn.Username).
-				Placeholder("postgres"),
-
-			huh.NewInput().
-				Title("Password").
-				Value(&m.data.conn.Password).
-				EchoMode(huh.EchoModePassword),
-
-			huh.NewSelect[string]().
-				Title("SSL Mode").
-				Options(
-					huh.NewOption("Disable", "disable"),
-					huh.NewOption("Require", "require"),
-					huh.NewOption("Verify Full", "verify-full"),
-				).
-				Value(&m.data.conn.SSLMode),
-		),
-	).WithWidth(m.innerWidth()).WithHeight(m.innerHeight())
-}
-
 // SetActive shows or hides the connection manager.
 func (m *Model) SetActive(active bool) {
 	m.active = active
+	m.form, m.data = nil, nil
 	m.confirmDelete = false
 	if active {
 		m.view = viewList
@@ -196,7 +146,7 @@ func (m *Model) SetSize(w, h int) {
 	m.height = h
 	m.list.SetSize(m.innerWidth(), m.innerHeight())
 	if m.form != nil {
-		m.form.WithWidth(m.innerWidth()).WithHeight(m.innerHeight())
+		m.resizeForm()
 	}
 }
 
@@ -223,7 +173,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 // Commit only after the complete replacement has been saved.
 func (m *Model) save(cfg config.Config) bool {
 	if err := config.Save(&cfg); err != nil {
-		m.err = err.Error()
+		m.err = "Could not save connections. Check config permissions."
 		return false
 	}
 	*m.cfg = cfg
@@ -231,14 +181,23 @@ func (m *Model) save(cfg config.Config) bool {
 	return true
 }
 
+func (m *Model) canConnect(c config.Connection) bool {
+	if c.Env != "" && strings.TrimSpace(c.DSN()) == "" {
+		m.err = "Set this variable to connect"
+		return false
+	}
+	return true
+}
+
 func (m Model) updateList(msg tea.Msg) (Model, tea.Cmd) {
-	if m.list.SettingFilter() {
+	if len(m.cfg.Connections) > 0 && m.list.SettingFilter() {
 		var cmd tea.Cmd
 		m.list, cmd = m.list.Update(msg)
 		return m, cmd
 	}
 	switch msg := msg.(type) {
 	case tea.KeyPressMsg:
+		m.err = ""
 		if m.confirmDelete {
 			m.confirmDelete = false
 			if msg.String() == "y" {
@@ -259,8 +218,18 @@ func (m Model) updateList(msg tea.Msg) (Model, tea.Cmd) {
 			m.buildForm()
 			return m, m.form.Init()
 
+		case "s":
+			m.active = false
+			return m, func() tea.Msg { return DemoMsg{} }
+
+		case "q":
+			return m, tea.Quit
+
 		case "enter":
 			if item, ok := m.list.SelectedItem().(connItem); ok {
+				if !m.canConnect(item.conn) {
+					return m, nil
+				}
 				m.cfg.ActiveConnIndex = m.list.GlobalIndex()
 				m.active = false
 				return m, func() tea.Msg {
@@ -282,72 +251,32 @@ func (m Model) updateList(msg tea.Msg) (Model, tea.Cmd) {
 		}
 	}
 
+	if len(m.cfg.Connections) == 0 {
+		return m, nil
+	}
 	var cmd tea.Cmd
 	m.list, cmd = m.list.Update(msg)
 	return m, cmd
 }
 
-func (m Model) updateForm(msg tea.Msg) (Model, tea.Cmd) {
-	switch msg := msg.(type) {
-	case tea.KeyMsg:
-		if msg.String() == "esc" {
-			m.view = viewList
-			m.list = m.buildList()
-			return m, nil
-		}
+func (m Model) landing(width int) string {
+	keyStyle := lipgloss.NewStyle().Bold(true).Foreground(theme.Active.Secondary).Width(5)
+	row := func(key, label string) string { return keyStyle.Render(key) + label }
+	lines := []string{components.Title("lazydb") + components.Muted("   SQL workspace"), ""}
+	if width >= 46 && (m.height == 0 || m.height >= 16) {
+		lines = append(lines,
+			components.Muted("PostgreSQL  ·  SQLite  ·  MySQL"),
+			components.Muted("MariaDB  ·  SQL Server  ·  Oracle"), "")
 	}
-
-	form, cmd := m.form.Update(msg)
-	if f, ok := form.(*huh.Form); ok {
-		m.form = f
+	lines = append(lines, row("a", "Add a connection"), row("s", "Explore sample data"))
+	if m.canCancel {
+		lines = append(lines, row("esc", "Back to session"))
 	}
-
-	if m.form.State == huh.StateCompleted {
-		port, err := strconv.Atoi(m.data.portStr)
-		if err != nil {
-			m.err = "invalid port number"
-			m.view = viewForm
-			m.buildForm()
-			return m, m.form.Init()
-		}
-		m.data.conn.Port = port
-
-		if err := m.data.conn.Validate(); err != nil {
-			m.err = err.Error()
-			m.view = viewForm
-			m.buildForm()
-			return m, m.form.Init()
-		}
-
-		conn := m.data.conn
-		for _, c := range m.cfg.Connections {
-			if c.Name == conn.Name {
-				m.err = "connection name already exists"
-				m.buildForm()
-				return m, m.form.Init()
-			}
-		}
-		cfg := *m.cfg
-		cfg.Connections = slices.Clone(cfg.Connections)
-		cfg.AddConnection(conn)
-		if !m.save(cfg) {
-			m.buildForm()
-			return m, m.form.Init()
-		}
-		m.active = false
-
-		return m, func() tea.Msg {
-			return ConnectionSavedMsg{Conn: conn}
-		}
+	lines = append(lines, row("q", "Quit"))
+	if width >= 46 && (m.height == 0 || m.height >= 16) {
+		return lipgloss.NewStyle().Padding(1, 2).Render(strings.Join(lines, "\n"))
 	}
-
-	if m.form.State == huh.StateAborted {
-		m.view = viewList
-		m.list = m.buildList()
-		return m, nil
-	}
-
-	return m, cmd
+	return strings.Join(lines, "\n")
 }
 
 // View implements tea.Model.
@@ -361,19 +290,15 @@ func (m Model) View() string {
 	switch m.view {
 	case viewList:
 		if len(m.cfg.Connections) == 0 {
-			content = components.Title("lazydb") + "  " + components.Muted("PostgreSQL") + "\n\n" +
-				"No connections yet\n\n" + components.Title("a") + "  Add a connection\n" +
-				components.Title("q") + "  Quit"
-			if m.canCancel {
-				content += "\n" + components.Title("esc") + "  Back"
-			}
+			w = min(w, 46)
+			content = m.landing(w)
 		} else if m.confirmDelete {
 			content = components.Title("Delete saved connection?") + "\n\n" + m.list.SelectedItem().(connItem).Title() + "\n\n" + "y  delete   ·   any other key to cancel"
 		} else {
 			content = m.list.View()
 		}
 	case viewForm:
-		content = components.Title("New Connection") + "  " + components.Muted("esc back") + "\n" + m.form.View()
+		content = components.Title("New connection") + "  " + components.Muted("esc cancel") + "\n" + m.form.View()
 	}
 	if m.err != "" {
 		content += "\n" + lipgloss.NewStyle().Foreground(theme.Active.Error).Render(render.Cell(m.err))

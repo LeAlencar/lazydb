@@ -1,6 +1,7 @@
 # Binary
 /lazydb
 /bin/
+/dist/
 
 # Go
 *.exe

@@ -97,13 +97,35 @@ func nextToken(s string) (string, lipgloss.Style) {
 // SQL wraps at grapheme boundaries and returns the visual row of the cursor.
 // Pass -1 as cursorLine for a read-only listing.
 func SQL(src string, width int, colors bool, cursorLine, cursorCol int) ([]string, int) {
+	return drawSQL(src, width, colors, cursorLine, cursorCol, nil)
+}
+
+type sqlHit struct {
+	x, y      int
+	line, col int
+}
+
+// SQLPosition maps a cell in the full, wrapped SQL listing (including its
+// gutter) to a zero-based logical line and rune column. The current cursor
+// matters because an end-of-line caret can occupy a continuation row.
+func SQLPosition(src string, width, cursorLine, cursorCol, x, y int) (int, int) {
+	hit := sqlHit{x: x, y: y}
+	drawSQL(src, width, false, cursorLine, cursorCol, &hit)
+	return hit.line, hit.col
+}
+
+func drawSQL(src string, width int, colors bool, cursorLine, cursorCol int, hit *sqlHit) ([]string, int) {
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	digits := len(strconv.Itoa(strings.Count(src, "\n") + 1))
-	available := max(2, width-digits-3)
+	gutterWidth := digits + 3
+	available := max(2, width-gutterWidth)
 	var lines []string
 	var line strings.Builder
 	var row, col, used, caret int
 	gutter := func(continued bool) {
+		if hit != nil && hit.y == len(lines) {
+			hit.line, hit.col = row, col
+		}
 		label := fmt.Sprintf("%*d │ ", digits, row+1)
 		if continued {
 			label = strings.Repeat(" ", digits) + " │ "
@@ -161,6 +183,11 @@ func SQL(src string, width int, colors bool, cursorLine, cursorCol int) ([]strin
 				write()
 				flush()
 				gutter(true)
+			}
+			// Advance only after a complete grapheme. Either cell of a wide
+			// character places the cursor at the same insertion point.
+			if hit != nil && hit.y == len(lines) && s != "\n" && gutterWidth+used+w <= hit.x {
+				hit.col = col + n
 			}
 			if active {
 				write()

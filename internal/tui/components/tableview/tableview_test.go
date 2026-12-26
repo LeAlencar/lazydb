@@ -391,14 +391,14 @@ func TestViewTabLabels(t *testing.T) {
 	m.SetData(sampleResult())
 
 	view := m.View()
-	if !strings.Contains(view, "1:Data") {
-		t.Error("expected view to contain '1:Data'")
+	if !strings.Contains(view, "1 Data") {
+		t.Error("expected view to contain '1 Data'")
 	}
-	if !strings.Contains(view, "2:Structure") {
-		t.Error("expected view to contain '2:Structure'")
+	if !strings.Contains(view, "2 Structure") {
+		t.Error("expected view to contain '2 Structure'")
 	}
-	if !strings.Contains(view, "3:Indexes") {
-		t.Error("expected view to contain '3:Indexes'")
+	if !strings.Contains(view, "3 Indexes") {
+		t.Error("expected view to contain '3 Indexes'")
 	}
 }
 
@@ -473,5 +473,25 @@ func TestPaginationSecondPage(t *testing.T) {
 	view := m.View()
 	if !strings.Contains(view, "Showing 201") {
 		t.Errorf("expected page 2 to show 'Showing 201', got view:\n%s", view)
+	}
+}
+
+func TestLinkKeepsOriginalIdentifiers(t *testing.T) {
+	m := setupModel()
+	target := FollowMsg{"sales.archive", "customer\naccounts"}
+	m.SetForeignKeys([]db.ForeignKey{{Name: "fk\x1b[0m", Schema: target.Schema, Table: target.Table, Columns: []string{"one", "two"}, References: []string{"a", "b"}}}, nil)
+	m, _ = m.Update(keyPress('4'))
+	if view := m.View(); !strings.Contains(view, "two → b") || !strings.Contains(view, "customer↵accounts") {
+		t.Fatal(view)
+	}
+	m, _ = m.Update(keyPress('j'))
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil || cmd() != target {
+		t.Fatal("followed a formatted label")
+	}
+	m.SetForeignKeys(nil, nil)
+	_, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd != nil {
+		t.Fatal("stale link")
 	}
 }

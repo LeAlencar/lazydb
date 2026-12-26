@@ -28,11 +28,15 @@ type command struct {
 }
 
 var commands = []command{
-	{"connections", "", "List saved connection names without credentials"},
+	{"drivers", "", "List database engines and URL examples"},
+	{"connections", "[list]", "List names without credentials"},
+	{"connections add", "NAME", "Save an --env variable reference or --sqlite path"},
+	{"connections remove", "NAME --yes", "Remove only the saved profile"},
+	{"ping", "", "Verify the target and show its default schema"},
 	{"databases", "", "List databases accessible to the current role"},
 	{"schemas", "", "List user schemas"},
 	{"tables", "[schema]", "List tables and views, optionally limited to one schema"},
-	{"describe", "[schema] table", "Inspect columns, indexes and foreign keys (default schema: public)"},
+	{"describe", "[schema] table", "Inspect columns, indexes and foreign keys"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"sql", "[SQL]", "Read SQL with highlighting and line numbers, without connecting"},
 }
@@ -47,25 +51,32 @@ func guide(f *pflag.FlagSet, version string) any {
 		flags[flag.Name] = map[string]string{"type": flag.Value.Type(), "default": flag.DefValue, "description": flag.Usage}
 	})
 	return map[string]any{
-		"version": version, "commands": commands, "flags": flags,
+		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
 		"query_read_only": true, "default_limit": defaultLimit,
-		"query_result": map[string]string{"columns": "ordered names", "rows": "arrays of PostgreSQL text or null", "row_count": "returned rows", "truncated": "more rows exist"},
+		"workflow":     []string{"ping", "schemas", "tables SCHEMA", "describe SCHEMA TABLE", "query --limit 20"},
+		"foreign_keys": "Pair columns with target_columns by index. Preserve object names and case from the catalog.",
+		"query_result": map[string]string{"columns": "ordered names", "rows": "arrays of text or null", "row_count": "returned rows", "truncated": "more rows exist"},
 		"exit_codes":   map[string]string{"0": "success", "1": "runtime error", "2": "usage error"},
 	}
 }
 
 type options struct {
-	name, dsn, file, format string
-	limit                   int
-	timeout                 time.Duration
-	json, help, version     bool
+	name, dsn, file, format, sqlite, env string
+	demo, yes                            bool
+	limit                                int
+	timeout                              time.Duration
+	json, help, version                  bool
 }
 
 func (o *options) flags() *pflag.FlagSet {
 	f := pflag.NewFlagSet("lazydb", pflag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	f.StringVar(&o.name, "conn", "", "Saved connection name")
-	f.StringVar(&o.dsn, "dsn", "", "PostgreSQL connection string (or set LAZYDB_DSN)")
+	f.StringVar(&o.dsn, "dsn", "", "Database URL (or set LAZYDB_DSN)")
+	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
+	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
+	f.StringVar(&o.env, "env", "", "Variable name for connections add")
+	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal")
 	f.StringVarP(&o.file, "file", "f", "", "SQL file, or - for stdin")
 	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
@@ -78,12 +89,12 @@ func (o *options) flags() *pflag.FlagSet {
 
 func usage(f *pflag.FlagSet) string {
 	var b strings.Builder
-	b.WriteString("lazydb  ·  PostgreSQL for terminals and agents\n\n  lazydb [--conn NAME | --dsn DSN]\n  lazydb COMMAND [arguments] [flags]\n\n")
+	b.WriteString("lazydb  ·  SQL for terminals and agents\n\n  lazydb [--demo | --conn NAME | --dsn URL | --sqlite FILE]\n  lazydb COMMAND [arguments] [flags]\n\n")
 	for _, cmd := range commands {
 		fmt.Fprintf(&b, "  %-27s %s\n", cmd.Name+" "+cmd.Args, cmd.Description)
 	}
 	b.WriteString("\n" + f.FlagUsages() + "\n")
-	b.WriteString("Use LAZYDB_DSN or --conn for database commands. Pipes default to JSON.\n\n  lazydb tables public --json\n  lazydb describe public orders\n  lazydb query 'SELECT current_database()'\n  lazydb sql -f report.sql\n")
+	b.WriteString("Use lazydb drivers for URLs. Piped database results default to JSON.\n\n  lazydb --demo\n  lazydb --demo describe orders --json\n  lazydb --demo query 'SELECT * FROM orders' --limit 3\n  lazydb connections add dev --env DATABASE_URL\n  lazydb --conn dev tables --json\n  lazydb sql -f report.sql\n")
 	return b.String()
 }
 
@@ -109,8 +120,29 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.timeout <= 0 || o.limit < 1 || o.limit > 10000 || (f.Changed("limit") && cmd != "query") {
 		return errors.New("use a positive --timeout and a query --limit between 1 and 10000")
 	}
-	if o.name != "" && o.dsn != "" {
-		return errors.New("choose either --conn or --dsn")
+	targets := 0
+	for _, flag := range []string{"conn", "dsn", "sqlite"} {
+		if f.Changed(flag) {
+			if f.Lookup(flag).Value.String() == "" {
+				return fmt.Errorf("--%s cannot be empty", flag)
+			}
+			targets++
+		}
+	}
+	if o.demo {
+		targets++
+	}
+	if targets > 1 {
+		return errors.New("choose one target from --conn, --dsn, --sqlite or --demo")
+	}
+	if cmd == "connections" && targets > 0 && !(o.sqlite != "" && f.Arg(1) == "add") {
+		return errors.New("profiles store --env VARIABLE or --sqlite FILE only")
+	}
+	if f.Changed("env") && !(cmd == "connections" && f.Arg(1) == "add") {
+		return errors.New("--env requires connections add")
+	}
+	if o.yes && !(cmd == "connections" && f.Arg(1) == "remove") {
+		return errors.New("--yes requires connections remove")
 	}
 	if o.file != "" && cmd != "sql" && cmd != "query" {
 		return errors.New("--file requires sql or query")
@@ -120,7 +152,8 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if o.format != "" || !interactive {
 			return errors.New("specify a command, or use --help")
 		}
-	case "connections", "databases", "schemas":
+	case "connections":
+	case "drivers", "ping", "databases", "schemas":
 		if f.NArg() != 1 {
 			return fmt.Errorf("%s takes no arguments", cmd)
 		}
@@ -181,6 +214,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	p := printer{out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
+	if cmd == "drivers" {
+		return p.drivers()
+	}
 	var sql string
 	if cmd == "query" || cmd == "sql" {
 		sql, err = readSQL(f.Arg(1), o.file, in)
@@ -205,31 +241,25 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	if cmd == "connections" {
-		names := make([]string, len(cfg.Connections))
-		for i, c := range cfg.Connections {
-			names[i] = c.Name
-		}
-		if err := p.names(cmd, names); err != nil {
-			return fail(1, err)
-		}
-		return 0
+		return p.profiles(cfg, f.Args()[1:], o)
 	}
-	if o.name != "" {
-		index := -1
-		for i, c := range cfg.Connections {
-			if c.Name != o.name {
-				continue
-			}
-			if index >= 0 {
-				return fail(2, fmt.Errorf("ambiguous connection %q", o.name))
-			}
-			index = i
-		}
-		if index < 0 {
-			return fail(2, fmt.Errorf("unknown connection %q, see lazydb connections", o.name))
+	switch {
+	case o.name != "":
+		index, err := cfg.Find(o.name)
+		if err != nil {
+			return fail(2, err)
 		}
 		cfg.ActiveConnIndex = index
-	} else if o.dsn == "" {
+		c := cfg.ActiveConnection()
+		o.dsn = c.DSN()
+		if o.dsn == "" {
+			return fail(2, fmt.Errorf("set %s to use this connection", c.Env))
+		}
+	case o.demo:
+		o.dsn = db.DemoDSN
+	case o.sqlite != "":
+		o.dsn = config.SQLiteDSN(o.sqlite)
+	case o.dsn == "":
 		o.dsn = os.Getenv("LAZYDB_DSN")
 	}
 	if cmd == "" {
@@ -243,15 +273,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		return 0
 	}
-	if o.name != "" {
-		o.dsn = cfg.ActiveConnection().DSN()
-	}
 	if o.dsn == "" {
-		return fail(2, errors.New("set LAZYDB_DSN or supply --conn or --dsn"))
+		return fail(2, errors.New("set LAZYDB_DSN or supply --conn, --dsn, --sqlite or --demo"))
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
-	pool, err := db.Connect(ctx, o.dsn)
+	pool, err := db.Open(ctx, o.dsn, true)
 	if err != nil {
 		return fail(1, err)
 	}

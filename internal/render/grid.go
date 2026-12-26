@@ -99,7 +99,9 @@ func (g Grid) line(row, first int, widths []int, selected int, colors bool) stri
 		s := pad(value, w, numeric)
 		switch {
 		case c == selected && colors:
-			s = lipgloss.NewStyle().Background(t.Selected).Foreground(t.Fg).Bold(true).Render(s)
+			s = lipgloss.NewStyle().Background(t.Secondary).Foreground(t.Bg).Bold(true).Render(s)
+		case selected >= 0 && colors:
+			s = lipgloss.NewStyle().Background(t.Selected).Foreground(t.Fg).Render(s)
 		case row < 0:
 			s = paint(s, t.Secondary, true, colors)
 		case g.Data.IsNull(row, c):
@@ -108,6 +110,9 @@ func (g Grid) line(row, first int, widths []int, selected int, colors bool) stri
 			s = paint(s, t.Warning, false, colors)
 		}
 		parts[i] = s
+	}
+	if colors && selected >= 0 {
+		return strings.Join(parts, lipgloss.NewStyle().Foreground(t.Muted).Background(t.Selected).Render(" │ "))
 	}
 	return strings.Join(parts, paint(" │ ", t.Border, false, colors))
 }
@@ -171,8 +176,35 @@ func (g Grid) Record(row, width int, colors bool) string {
 
 // Window keeps the header and selected cell on screen in both directions.
 func (g Grid) Window(width, height, row, col int) string {
+	return g.window(width, height, row, col, true)
+}
+
+// PassiveWindow retains the viewport when focus moves to a different panel.
+func (g Grid) PassiveWindow(width, height, row, col int) string {
+	return g.window(width, height, row, col, false)
+}
+
+const (
+	gridHeadingRows = 2
+	gridGap         = 3 // " │ "
+)
+
+// Both the renderer and mouse selection use these terminal-cell coordinates.
+type gridViewport struct {
+	first, start, end int
+	gutter            int
+	widths            []int
+}
+
+func (g Grid) viewport(width, height, row, col int) gridViewport {
 	if len(g.widths) == 0 || width < 1 || height < 1 {
-		return ""
+		return gridViewport{}
+	}
+	// The gutter keeps selection visible on monochrome terminals.
+	gutter := 0
+	if width >= 18 {
+		gutter = 2
+		width -= gutter
 	}
 	widths := make([]int, 0, len(g.widths))
 	first, used := 0, 0
@@ -182,7 +214,7 @@ func (g Grid) Window(width, height, row, col int) string {
 			w = min(g.widths[i], width)
 		}
 		for used+w > width && len(widths) > 0 && i <= col {
-			used -= widths[0] + 3
+			used -= widths[0] + gridGap
 			widths = widths[1:]
 			first++
 		}
@@ -190,9 +222,67 @@ func (g Grid) Window(width, height, row, col int) string {
 			break
 		}
 		widths = append(widths, w)
-		used += w + 3
+		used += w + gridGap
 	}
-	n := max(0, height-2)
+	// Give short columns some breathing room without splitting a compact
+	// table across a very wide terminal or hiding another column.
+	if len(widths) > 1 {
+		extra := min(5, (width-used+gridGap)/len(widths))
+		for i := range widths {
+			widths[i] += extra
+		}
+	}
+	n := max(0, height-gridHeadingRows)
 	start := max(0, min(row-n/2, len(g.Data.Rows)-n))
-	return g.draw(first, widths, start, min(start+n, len(g.Data.Rows)), row, col, true)
+	return gridViewport{first: first, start: start, end: min(start+n, len(g.Data.Rows)), gutter: gutter, widths: widths}
+}
+
+// CellAt resolves a click in the same viewport as Window and PassiveWindow.
+// Column padding belongs to the cell, but dividers and the gutter do not.
+func (g Grid) CellAt(x, y, width, height, row, col int) (int, int, bool) {
+	if x < 0 || x >= width || y < gridHeadingRows || y >= height {
+		return 0, 0, false
+	}
+	v := g.viewport(width, height, row, col)
+	target := v.start + y - gridHeadingRows
+	if target >= v.end || x < v.gutter {
+		return 0, 0, false
+	}
+	x -= v.gutter
+	for i, w := range v.widths {
+		if x < w {
+			return target, v.first + i, true
+		}
+		x -= w + gridGap
+		if x < 0 {
+			break
+		}
+	}
+	return 0, 0, false
+}
+
+func (g Grid) window(width, height, row, col int, active bool) string {
+	v := g.viewport(width, height, row, col)
+	if len(v.widths) == 0 {
+		return ""
+	}
+	if !active {
+		row = -1
+	}
+	body := g.draw(v.first, v.widths, v.start, v.end, row, col, true)
+	if v.gutter == 0 {
+		return body
+	}
+	lines := strings.Split(body, "\n")
+	for i := range lines {
+		prefix := "  "
+		if i >= gridHeadingRows && row == v.start+i-gridHeadingRows {
+			prefix = paint("› ", theme.Active.Secondary, true, true)
+		}
+		if i == 0 && v.first > 0 {
+			prefix = paint("‹ ", theme.Active.Muted, true, true)
+		}
+		lines[i] = prefix + lines[i]
+	}
+	return strings.Join(lines, "\n")
 }

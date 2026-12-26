@@ -1,14 +1,24 @@
 VERSION ?= dev
-GOFLAGS := -trimpath -ldflags="-s -w -X main.version=$(VERSION)"
-TARGETS := linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
+PREFIX ?= $(HOME)/.local
+BINDIR ?= $(PREFIX)/bin
 
-.PHONY: build run test lint check dist
+BINARY := lazydb$(shell go env GOEXE)
+BUILD_FLAGS := -trimpath -ldflags="-s -w -X main.version=$(VERSION)"
+TARGETS := linux-amd64 linux-arm64 darwin-amd64 darwin-arm64 windows-amd64 windows-arm64
+archive = lazydb_$(VERSION)_$(subst -,_,$(1)).$(if $(filter windows-%,$(1)),zip,tar.gz)
+ARCHIVES := $(foreach target,$(TARGETS),$(call archive,$(target)))
+
+.PHONY: build run install test lint check dist $(TARGETS)
 
 build:
-	go build $(GOFLAGS) -o bin/lazydb ./cmd/lazydb
+	go build $(BUILD_FLAGS) -o bin/$(BINARY) ./cmd/lazydb
 
 run: build
-	./bin/lazydb $(ARGS)
+	./bin/$(BINARY) $(ARGS)
+
+install: build
+	install -d "$(DESTDIR)$(BINDIR)"
+	install -m 0755 "bin/$(BINARY)" "$(DESTDIR)$(BINDIR)/$(BINARY)"
 
 test:
 	go test ./...
@@ -19,13 +29,21 @@ lint:
 
 check: lint build
 	go test -race ./...
-	./bin/lazydb --help --json > /dev/null
+	./bin/$(BINARY) --help --json > /dev/null
+	./bin/$(BINARY) --demo query 'SELECT 1' --json > /dev/null
 
-dist:
-	@set -e; for target in $(TARGETS); do \
-		os=$${target%/*}; arch=$${target#*/}; ext=""; \
-		if [ "$$os" = windows ]; then ext=".exe"; fi; \
-		echo "Building $$target"; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build $(GOFLAGS) \
-			-o "bin/$$os-$$arch/lazydb$$ext" ./cmd/lazydb; \
-	done
+# Each architecture has independent inputs and outputs, so make -j can build
+# several at once. Hash exactly this version's archives after all six succeed.
+dist: $(TARGETS)
+	@cd dist && { if command -v sha256sum >/dev/null; then \
+		sha256sum $(ARCHIVES); else shasum -a 256 $(ARCHIVES); fi; } > sha256sums.txt
+
+$(TARGETS): README.md LICENSE
+	@mkdir -p dist "bin/$@"
+	CGO_ENABLED=0 GOOS=$(word 1,$(subst -, ,$@)) GOARCH=$(word 2,$(subst -, ,$@)) \
+		go build $(BUILD_FLAGS) -o bin/$@/lazydb$(if $(filter windows-%,$@),.exe) ./cmd/lazydb
+	@if [ "$(filter windows-%,$@)" ]; then \
+		zip -qj - bin/$@/lazydb.exe LICENSE README.md > "dist/$(call archive,$@)"; \
+	else \
+		tar -czf "dist/$(call archive,$@)" LICENSE README.md -C bin/$@ lazydb; \
+	fi

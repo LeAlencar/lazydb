@@ -1,0 +1,94 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+	"encoding/hex"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+// SQLQuerier is implemented by a database/sql pool, connection and transaction.
+type SQLQuerier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func sqlResult(ctx context.Context, q SQLQuerier, statement string, limit int) (*QueryResult, error) {
+	rows, err := q.QueryContext(ctx, statement)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
+	types, err := rows.ColumnTypes()
+	if err != nil {
+		return nil, err
+	}
+	r := &QueryResult{Columns: cols, Numeric: make([]bool, len(cols))}
+	if len(cols) == 0 {
+		r.Command = "Statement completed"
+	}
+	values := make([]any, len(cols))
+	dest := make([]any, len(cols))
+	binary := make([]bool, len(cols))
+	for i, t := range types {
+		dest[i] = &values[i]
+		name := strings.TrimPrefix(strings.ToUpper(t.DatabaseTypeName()), "UNSIGNED ")
+		name, _, _ = strings.Cut(name, "(")
+		switch name {
+		case "INT", "INTEGER", "INT2", "INT4", "INT8", "BIGINT", "MEDIUMINT", "SMALLINT", "TINYINT", "NUMBER", "NUMERIC", "DECIMAL", "REAL", "DOUBLE", "DOUBLE PRECISION", "FLOAT", "MONEY", "SMALLMONEY":
+			r.Numeric[i] = true
+		case "ROWVERSION", "BINARY", "VARBINARY", "IMAGE", "RAW", "LONG RAW", "LONGRAW", "OCIBLOBLOCATOR", "BLOB", "TINYBLOB", "MEDIUMBLOB", "LONGBLOB":
+			binary[i] = true
+		}
+	}
+	for rows.Next() {
+		if len(r.Rows) >= limit {
+			r.Truncated = true
+			break
+		}
+		if err := rows.Scan(dest...); err != nil {
+			return nil, err
+		}
+		row := make([]string, len(cols))
+		nulls := make([]bool, len(cols))
+		for i, v := range values {
+			switch v := v.(type) {
+			case nil:
+				nulls[i] = true
+			case string:
+				row[i] = v
+			case []byte:
+				if len(v) == 16 && types[i].DatabaseTypeName() == "UNIQUEIDENTIFIER" {
+					row[i] = fmt.Sprintf("%x-%x-%x-%x-%x", v[:4], v[4:6], v[6:8], v[8:10], v[10:])
+				} else if binary[i] || !utf8.Valid(v) || (len(v) == 8 && types[i].DatabaseTypeName() == "TIMESTAMP") {
+					row[i] = "0x" + hex.EncodeToString(v)
+				} else {
+					row[i] = string(v)
+				}
+			case time.Time:
+				row[i] = v.Format(time.RFC3339Nano)
+			default:
+				switch v.(type) {
+				case int64, float64:
+					r.Numeric[i] = true
+				}
+				row[i] = fmt.Sprint(v)
+			}
+		}
+		r.Rows = append(r.Rows, row)
+		r.Nulls = append(r.Nulls, nulls)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return r, nil
+}

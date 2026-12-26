@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -20,7 +19,7 @@ func TestReadQuery(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	pool, err := Connect(ctx, dsn)
+	pool, err := Open(ctx, dsn, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,18 +29,18 @@ func TestReadQuery(t *testing.T) {
 		{"SELECT 1; SELECT 2", "42601"},
 		{"SELECT 1/0", "22012"},
 	} {
-		_, err := ReadQuery(ctx, pool, tc.sql, 5)
+		_, err := pool.ReadQuery(ctx, tc.sql, 5)
 		var pgErr *pgconn.PgError
 		if !errors.As(err, &pgErr) || pgErr.Code != tc.code {
 			t.Errorf("%s: got %v, want SQLSTATE %s", tc.sql, err, tc.code)
 		}
 	}
-	r, err := ReadQuery(ctx, pool, "SELECT generate_series(1, 10000000)", 2)
+	r, err := pool.ReadQuery(ctx, "SELECT generate_series(1, 10000000)", 2)
 	if err != nil || !r.Truncated || len(r.Rows) != 2 {
 		t.Fatalf("truncation: %+v %v", r, err)
 	}
 
-	r, err = ReadQuery(ctx, pool, "SELECT NULL, 'NULL', '', 9007199254740993.0100, '東京', true, ARRAY[1,2]", 1)
+	r, err = pool.ReadQuery(ctx, "SELECT NULL, 'NULL', '', 9007199254740993.0100, '東京', true, ARRAY[1,2]", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,28 +52,28 @@ func TestReadQuery(t *testing.T) {
 			t.Errorf("field %d = %q, want %q", i, r.Rows[0][i], want)
 		}
 	}
-	r, err = ReadQuery(ctx, pool, "SELECT 1 AS id WHERE false", 1)
+	r, err = pool.ReadQuery(ctx, "SELECT 1 AS id WHERE false", 1)
 	if err != nil || len(r.Rows) != 0 || len(r.Columns) != 1 {
 		t.Fatalf("empty: %+v %v", r, err)
 	}
 
 	// Only read catalog objects that already exist, even on a shared test DB.
-	if _, err := ListDatabases(ctx, pool); err != nil {
+	if _, err := pool.ListDatabases(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ListSchemas(ctx, pool); err != nil {
+	if _, err := pool.ListSchemas(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ListTables(ctx, pool, ""); err != nil {
+	if _, err := pool.ListTables(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
-	if cols, err := DescribeTable(ctx, pool, "pg_catalog", "pg_class"); err != nil || len(cols) == 0 {
+	if cols, err := pool.DescribeTable(ctx, "pg_catalog", "pg_class"); err != nil || len(cols) == 0 {
 		t.Fatalf("columns: %v, %v", cols, err)
 	}
-	if idx, err := ListIndexes(ctx, pool, "pg_catalog", "pg_class"); err != nil || len(idx) == 0 {
+	if idx, err := pool.ListIndexes(ctx, "pg_catalog", "pg_class"); err != nil || len(idx) == 0 {
 		t.Fatalf("indexes: %v, %v", idx, err)
 	}
-	if _, err := ListForeignKeys(ctx, pool, "pg_catalog", "pg_class"); err != nil {
+	if _, err := pool.ListForeignKeys(ctx, "pg_catalog", "pg_class"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -92,7 +91,8 @@ func TestCatalogAndPaging(t *testing.T) {
 	}
 	// Keep these temporary objects on a single session. Closing it removes them.
 	cfg.MaxConns = 1
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	pg, err := pgxpool.NewWithConfig(ctx, cfg)
+	pool := &postgresBackend{Pool: pg}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,22 +110,22 @@ func TestCatalogAndPaging(t *testing.T) {
 	}
 	const name = `Odd"Parent`
 	expected := []string{`id"x`, "seq"}
-	cols, err := DescribeTable(ctx, pool, schema, name)
+	cols, err := pool.DescribeTable(ctx, schema, name)
 	if err != nil || len(cols) != 2 || !cols[0].IsPrimary || !cols[1].IsPrimary {
 		t.Fatalf("columns: %+v %v", cols, err)
 	}
-	idx, err := ListIndexes(ctx, pool, schema, name)
+	idx, err := pool.ListIndexes(ctx, schema, name)
 	if err != nil || len(idx) != 1 || !slices.Equal(idx[0].Columns, expected) {
 		t.Fatalf("indexes: %+v %v", idx, err)
 	}
-	fks, err := ListForeignKeys(ctx, pool, schema, "child")
+	fks, err := pool.ListForeignKeys(ctx, schema, "child")
 	if err != nil || len(fks) != 1 || !slices.Equal(fks[0].Columns, []string{"a", "b"}) || !slices.Equal(fks[0].References, expected) {
 		t.Fatalf("keys: %+v %v", fks, err)
 	}
-	if n, err := CountRows(ctx, pool, schema, name); err != nil || n != 3 {
+	if n, err := pool.CountRows(ctx, schema, name); err != nil || n != 3 {
 		t.Fatalf("count %d %v", n, err)
 	}
-	page, err := TablePage(ctx, pool, pgx.Identifier{schema, name}, cols, 1, 1)
+	page, err := pool.TablePage(ctx, schema, name, cols, 1, 1)
 	if err != nil || len(page.Rows) != 1 || !slices.Equal(page.Rows[0], []string{"1", "3"}) {
 		t.Fatalf("page: %+v %v", page, err)
 	}

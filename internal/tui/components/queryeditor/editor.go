@@ -29,7 +29,7 @@ type QueryErrMsg struct {
 }
 
 // Model uses the textarea for editing and renders SQL independently. Highlight
-// escape sequences never enter the SQL sent to PostgreSQL or its history.
+// escape sequences never enter the SQL sent to the server or its history.
 type Model struct {
 	textarea                   textarea.Model
 	spinner                    spinner.Model
@@ -40,6 +40,7 @@ type Model struct {
 	history                    []string
 	historyIdx                 int
 	draft                      string
+	target                     string
 }
 
 func New() Model {
@@ -52,7 +53,14 @@ func New() Model {
 }
 
 func (m Model) editorHeight() int {
-	return min(14, max(1, (m.height-4)*2/5))
+	available := max(1, m.height-4)
+	if m.browsing {
+		return min(3, max(1, available/4))
+	}
+	if m.results.Data == nil && m.err == "" && !m.loading {
+		return max(1, available-2)
+	}
+	return min(14, max(1, available*2/5))
 }
 
 func (m *Model) SetSize(w, h int) {
@@ -69,6 +77,10 @@ func (m *Model) SetFocused(focused bool) {
 		m.textarea.Blur()
 	}
 }
+
+func (m *Model) SetTarget(target string) { m.target = render.Cell(target) }
+
+func (m *Model) SetQuery(sql string) { m.textarea.SetValue(sql) }
 
 func (m Model) Browsing() bool { return m.browsing }
 func (m Model) Init() tea.Cmd  { return m.spinner.Tick }
@@ -98,6 +110,21 @@ func queryError(msg QueryErrMsg) string {
 		s += "\nHint: " + render.Cell(pg.Hint)
 	}
 	return s
+}
+
+func (m *Model) Run() tea.Cmd {
+	query := strings.TrimSpace(m.textarea.Value())
+	if query == "" || m.loading {
+		return nil
+	}
+	m.loading = true
+	m.err = ""
+	m.results = grid.Model{}
+	if len(m.history) == 0 || m.history[len(m.history)-1] != query {
+		m.history = append(m.history, query)
+	}
+	m.historyIdx, m.draft = -1, ""
+	return func() tea.Msg { return ExecuteQueryMsg{Query: query} }
 }
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
@@ -135,18 +162,8 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		switch key {
 		case "ctrl+enter", "f5":
-			query := strings.TrimSpace(m.textarea.Value())
-			if query == "" || m.loading {
-				return m, nil
-			}
-			m.loading = true
-			m.err = ""
-			m.results = grid.Model{}
-			if len(m.history) == 0 || m.history[len(m.history)-1] != query {
-				m.history = append(m.history, query)
-			}
-			m.historyIdx, m.draft = -1, ""
-			return m, func() tea.Msg { return ExecuteQueryMsg{Query: query} }
+			cmd := m.Run()
+			return m, cmd
 		case "ctrl+r":
 			m.textarea.Reset()
 			m.historyIdx, m.draft = -1, ""
@@ -185,21 +202,100 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	return m, cmd
 }
 
+func (m Model) cursorLine() int {
+	if !m.focused || m.browsing {
+		return -1
+	}
+	return m.textarea.Line()
+}
+
+// sqlWindow returns the lines on screen and their offset in the wrapped SQL.
+func (m Model) sqlWindow() ([]string, int) {
+	h := m.editorHeight()
+	src := m.textarea.Value()
+	lines, caret := render.SQL(src, max(1, m.width-4), true, m.cursorLine(), m.textarea.Column())
+	if src == "" {
+		lines[0] += components.Muted("SELECT …")
+	}
+	start := max(0, min(caret-h/2, len(lines)-h))
+	return lines[start:min(start+h, len(lines))], start
+}
+
+// Click takes coordinates relative to the panel border. Hit-test against
+// the original view before changing modes, since that resizes both panes.
+func (m *Model) Click(x, y int) {
+	if x < 2 || x >= m.width-2 || y < 1 || y >= m.height-1 {
+		return
+	}
+	h := m.editorHeight()
+	if y >= 3+h {
+		if m.results.Click(x-2, y-(3+h), m.width-4, m.height-h-4) {
+			m.browsing = true
+		}
+		return
+	}
+	if y == 2+h { // Results heading
+		return
+	}
+	if y >= 2 {
+		m.clickSQL(x-2, y-2)
+	}
+	m.browsing = false
+}
+
+func (m *Model) clickSQL(x, y int) {
+	lines, start := m.sqlWindow()
+	m.textarea.ClearSelection()
+	if y >= len(lines) {
+		m.textarea.MoveToEnd()
+		return
+	}
+	line, col := render.SQLPosition(m.textarea.Value(), m.width-4, m.cursorLine(), m.textarea.Column(), x, start+y)
+	if line < m.textarea.Line()-line {
+		// An unfocused editor shows the top, even for a caret far below it.
+		m.textarea.MoveToBegin()
+	}
+	// Bubbles moves one visual row at a time. Start each step at
+	// the edge of the logical line to skip its soft wraps.
+	for range m.textarea.Line() - line {
+		m.textarea.CursorStart()
+		m.textarea.CursorUp()
+	}
+	for range line - m.textarea.Line() {
+		m.textarea.CursorEnd()
+		m.textarea.CursorDown()
+	}
+	m.textarea.SetCursorColumn(col)
+}
+
+// Scroll moves the result selection or record viewport without editing SQL.
+func (m *Model) Scroll(delta int) {
+	if delta == 0 || m.results.Data == nil || len(m.results.Data.Rows) == 0 {
+		return
+	}
+	m.browsing = true
+	key := "down"
+	if delta < 0 {
+		key, delta = "up", -delta
+	}
+	for range delta {
+		m.results.Key(key, m.width-4, m.height-m.editorHeight()-4)
+	}
+}
+
 func (m Model) View() string {
 	w := max(1, m.width-4)
 	h := m.editorHeight()
 	t := theme.Active
 	line, col := m.textarea.Line(), m.textarea.Column()
-	header := components.Title("Query Editor") + "  " + components.Muted(fmt.Sprintf("SQL  ·  %d:%d", line+1, col+1))
-	if !m.focused || m.browsing {
-		line = -1
+	header := components.Title("Query Editor")
+	if m.target != "" {
+		header += "  " + lipgloss.NewStyle().Foreground(t.Secondary).Render(ansi.Truncate(m.target, max(1, w-14), "…"))
+	} else {
+		header += "  " + components.Muted("SQL")
 	}
-	lines, caret := render.SQL(m.textarea.Value(), w, true, line, col)
-	if m.textarea.Value() == "" {
-		lines[0] += components.Muted("SELECT …")
-	}
-	start := max(0, min(caret-h/2, len(lines)-h))
-	lines = lines[start:min(start+h, len(lines))]
+	header = components.Across(w, header, components.Muted(fmt.Sprintf("Ln %d   Col %d", line+1, col+1)))
+	lines, _ := m.sqlWindow()
 	editor := strings.Join(lines, "\n") + strings.Repeat("\n", h-len(lines))
 	heading := components.Title("Results")
 	var body string
@@ -216,9 +312,16 @@ func (m Model) View() string {
 		} else if len(result.Rows) > 0 {
 			heading += "  " + components.Muted("ctrl+o browse")
 		}
-		body = m.results.View(w, max(1, m.height-h-4))
+		if m.browsing && m.focused {
+			body = m.results.View(w, max(1, m.height-h-4))
+		} else {
+			body = m.results.UnfocusedView(w, max(1, m.height-h-4))
+		}
 	default:
 		body = components.Muted("F5 or ctrl+enter to run")
+	}
+	if n := w - ansi.StringWidth(heading) - 2; n > 0 {
+		heading += "  " + lipgloss.NewStyle().Foreground(t.Border).Render(strings.Repeat("─", n))
 	}
 	return components.Panel(m.width, m.height, m.focused, strings.Join([]string{header, editor, heading, body}, "\n"))
 }

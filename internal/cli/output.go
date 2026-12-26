@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/render"
 )
@@ -36,14 +35,19 @@ func (p printer) names(key string, names []string) error {
 	return p.table(r)
 }
 
-func (p printer) database(ctx context.Context, pool *pgxpool.Pool, cmd string, args []string, sql string, limit int) error {
+func (p printer) database(ctx context.Context, pool db.Backend, cmd string, args []string, sql string, limit int) error {
 	switch cmd {
-	case "databases", "schemas":
-		list := db.ListSchemas
-		if cmd == "databases" {
-			list = db.ListDatabases
+	case "ping":
+		if p.machine {
+			return json.NewEncoder(p.out).Encode(map[string]any{"ok": true, "driver": pool.Driver(), "database": pool.Database(), "schema": pool.DefaultSchema()})
 		}
-		names, err := list(ctx, pool)
+		return p.table(&db.QueryResult{Columns: []string{"Status", "Driver", "Database", "Schema"}, Rows: [][]string{{"Connected", pool.Driver(), pool.Database(), pool.DefaultSchema()}}})
+	case "databases", "schemas":
+		list := pool.ListSchemas
+		if cmd == "databases" {
+			list = pool.ListDatabases
+		}
+		names, err := list(ctx)
 		if err != nil {
 			return err
 		}
@@ -53,7 +57,7 @@ func (p printer) database(ctx context.Context, pool *pgxpool.Pool, cmd string, a
 		if len(args) > 0 {
 			schema = args[0]
 		}
-		tables, err := db.ListTables(ctx, pool, schema)
+		tables, err := pool.ListTables(ctx, schema)
 		if err != nil {
 			return err
 		}
@@ -70,24 +74,24 @@ func (p printer) database(ctx context.Context, pool *pgxpool.Pool, cmd string, a
 		}
 		return p.table(r)
 	case "describe":
-		schema, table := "public", args[0]
+		schema, table := pool.DefaultSchema(), args[0]
 		if len(args) == 2 {
 			schema, table = args[0], args[1]
 		} else if s, t, ok := strings.Cut(table, "."); ok {
 			schema, table = s, t
 		}
-		cols, err := db.DescribeTable(ctx, pool, schema, table)
+		cols, err := pool.DescribeTable(ctx, schema, table)
 		if err != nil {
 			return err
 		}
 		if len(cols) == 0 {
 			return fmt.Errorf("no visible columns for %s.%s", schema, table)
 		}
-		indexes, err := db.ListIndexes(ctx, pool, schema, table)
+		indexes, err := pool.ListIndexes(ctx, schema, table)
 		if err != nil {
 			return err
 		}
-		keys, err := db.ListForeignKeys(ctx, pool, schema, table)
+		keys, err := pool.ListForeignKeys(ctx, schema, table)
 		if err != nil {
 			return err
 		}
@@ -106,7 +110,7 @@ func (p printer) database(ctx context.Context, pool *pgxpool.Pool, cmd string, a
 		return nil
 	case "query":
 		start := time.Now()
-		result, err := db.ReadQuery(ctx, pool, sql, limit)
+		result, err := pool.ReadQuery(ctx, sql, limit)
 		if err != nil {
 			return err
 		}

@@ -1,14 +1,20 @@
 name: Verify lazydb
 
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
   check:
+    name: Go checks and PostgreSQL ${{ matrix.postgres }}
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         postgres: [16, 17, 18]
     services:
@@ -30,4 +36,95 @@ jobs:
           go-version-file: go.mod
       - run: make check
         env:
-          LAZYDB_TEST_DSN: postgres://postgres:lazydb_test@localhost:5432/postgres?sslmode=disable
+          LAZYDB_TEST_DSN: postgres://postgres:lazydb_test@127.0.0.1:5432/postgres?sslmode=disable
+
+  drivers:
+    name: ${{ matrix.name }} integration
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: MySQL 8.4
+            image: mysql:8.4
+            port: 3306
+            database:
+              MYSQL_ROOT_PASSWORD: Lazydb_Root42
+              MYSQL_DATABASE: lazydb
+              MYSQL_USER: lazydb
+              MYSQL_PASSWORD: isolated
+            health: mysql -h 127.0.0.1 -u lazydb -pisolated lazydb -e 'SELECT 1'
+            connection:
+              LAZYDB_TEST_MYSQL_DSN: mysql://lazydb:isolated@127.0.0.1:3306/lazydb?tls=false
+          - name: MariaDB 11.4
+            image: mariadb:11.4
+            port: 3306
+            database:
+              MARIADB_ROOT_PASSWORD: Lazydb_Root42
+              MARIADB_DATABASE: lazydb
+              MARIADB_USER: lazydb
+              MARIADB_PASSWORD: isolated
+            health: mariadb -h 127.0.0.1 -u lazydb -pisolated lazydb -e 'SELECT 1'
+            connection:
+              LAZYDB_TEST_MARIADB_DSN: mariadb://lazydb:isolated@127.0.0.1:3306/lazydb?tls=false
+          - name: SQL Server 2022 Developer
+            image: mcr.microsoft.com/mssql/server:2022-latest
+            port: 1433
+            database:
+              ACCEPT_EULA: 'Y'
+              MSSQL_PID: Developer
+              MSSQL_SA_PASSWORD: Lazydb_Test42
+            health: /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P Lazydb_Test42 -C -b -Q 'SELECT 1'
+            connection:
+              LAZYDB_TEST_SQLSERVER_DSN: sqlserver://sa:Lazydb_Test42@127.0.0.1:1433?database=master&TrustServerCertificate=true
+          - name: Oracle Free 23
+            image: gvenzl/oracle-free:23-slim-faststart
+            port: 1521
+            database:
+              ORACLE_PASSWORD: Lazydb_Oracle42
+              APP_USER: lazydb
+              APP_USER_PASSWORD: Lazydb_Test42
+            health: healthcheck.sh
+            connection:
+              LAZYDB_TEST_ORACLE_DSN: oracle://lazydb:Lazydb_Test42@127.0.0.1:1521/FREEPDB1
+    services:
+      database:
+        image: ${{ matrix.image }}
+        env: ${{ matrix.database }}
+        ports:
+          - ${{ matrix.port }}:${{ matrix.port }}
+        options: >-
+          --health-cmd "${{ matrix.health }}"
+          --health-interval 10s
+          --health-timeout 10s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -race -count=1 -v -run 'Integration$' ./internal/db ./internal/cli
+        env: ${{ matrix.connection }}
+
+  smoke:
+    name: Native CLI on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build and run without external services
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          binary="./lazydb$(go env GOEXE)"
+          go build -trimpath -o "$binary" ./cmd/lazydb
+          "$binary" --version
+          "$binary" --help --json | jq -e '.commands | length > 0'
+          "$binary" --demo query 'SELECT 1' --json | jq -e '.rows == [["1"]] and .row_count == 1 and .truncated == false'

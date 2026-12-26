@@ -11,6 +11,7 @@ import (
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
 	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
+	"github.com/lealencar/lazydb/internal/tui/components/tableview"
 )
 
 func testApp(t *testing.T) Model {
@@ -42,7 +43,7 @@ func TestEditorOwnsPrintableKeys(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("F5 did not execute query")
 	}
-	exec, ok := cmd().(queryeditor.ExecuteQueryMsg)
+	exec, ok := cmd().(tabMsg).msg.(queryeditor.ExecuteQueryMsg)
 	if !ok || exec.Query != sql || m.showHelp || m.connmanager.Active() {
 		t.Fatalf("wrong query or focus: %#v", exec)
 	}
@@ -63,7 +64,7 @@ func TestFilterAndHelpOwnInput(t *testing.T) {
 		t.Fatal("shortcut stole filter focus")
 	}
 	cmd := step(&m, tea.KeyPressMsg{Code: tea.KeyEnter})
-	if cmd == nil || cmd().(sidebar.TableSelectedMsg).Table != "customers" {
+	if cmd == nil || cmd().(tabMsg).msg.(sidebar.TableSelectedMsg).Table != "customers" {
 		t.Fatal("wrong filtered table")
 	}
 	typeText(&m, "?c")
@@ -126,5 +127,111 @@ func TestLayoutFitsWindow(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestDemoAndRelationshipNavigation(t *testing.T) {
+	t.Setenv("LAZYDB_REDUCE_MOTION", "1")
+	m := NewWithDSN(&config.Config{}, db.DemoDSN)
+	defer func() { m.Close() }()
+	step(&m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	// Drive real database requests synchronously. Ignore spinner ticks and
+	// terminal probes, which are owned by the Bubble Tea runtime.
+	var dispatch func(tea.Cmd)
+	dispatch = func(cmd tea.Cmd) {
+		if cmd == nil {
+			return
+		}
+		switch msg := cmd().(type) {
+		case tea.BatchMsg:
+			for _, c := range msg {
+				dispatch(c)
+			}
+		case tabMsg:
+			switch msg.msg.(type) {
+			case response, queryeditor.ExecuteQueryMsg, tableview.FollowMsg:
+				dispatch(step(&m, msg))
+			}
+		case response, queryeditor.ExecuteQueryMsg, tableview.FollowMsg:
+			dispatch(step(&m, msg))
+		}
+	}
+	dispatch(m.Init())
+	screen := ansi.Strip(m.View().Content)
+	for _, s := range []string{"main.orders", "São Paulo", "GROUP BY", "5 rows", "› orders"} {
+		if !strings.Contains(screen, s) {
+			t.Fatalf("missing %s in demo:\n%s", s, screen)
+		}
+	}
+	typeText(&m, "4")
+	screen = ansi.Strip(m.View().Content)
+	if !strings.Contains(screen, "main.customers") || !strings.Contains(screen, "customer_id → customer_id") {
+		t.Fatal(screen)
+	}
+	dispatch(step(&m, tea.KeyPressMsg{Code: tea.KeyEnter}))
+	if m.tableview.TableName() != "customers" || !strings.Contains(ansi.Strip(m.View().Content), "Marina") {
+		t.Fatal("did not follow foreign key")
+	}
+	dispatch(step(&m, tea.KeyPressMsg{Code: tea.KeyBackspace}))
+	sel, ok := m.sidebar.SelectedTable()
+	if !ok || sel.Table != "orders" || m.tableview.TableName() != "orders" {
+		t.Fatal("history and explorer diverged")
+	}
+	typeText(&m, "b")
+	if m.animating || m.leftWidth() != 0 {
+		t.Fatal("reduced motion should snap immediately")
+	}
+	typeText(&m, "/cust")
+	if !m.sidebar.Filtering() || m.leftWidth() == 0 || m.activePanel != panelSidebar {
+		t.Fatal("search did not reveal explorer")
+	}
+}
+
+func TestAnimationFramesFitAndCanReverse(t *testing.T) {
+	t.Setenv("LAZYDB_REDUCE_MOTION", "")
+	m := testApp(t)
+	m.tableview.SetLoading("main", "orders")
+	m.tableview.SetData(&db.QueryResult{Columns: []string{"id"}, Rows: [][]string{{"1"}}})
+	m.tableview.SetForeignKeys([]db.ForeignKey{{Schema: "main", Table: "customers", Columns: []string{"customer_id"}, References: []string{"id"}}}, nil)
+	settle := func() {
+		t.Helper()
+		frames := 0
+		for ; m.animating && frames < 32; frames++ {
+			step(&m, animTickMsg{})
+			lines := strings.Split(m.View().Content, "\n")
+			if len(lines) != m.height {
+				t.Fatalf("frame %d height %d", frames, len(lines))
+			}
+			for _, line := range lines {
+				if ansi.StringWidth(line) > m.width {
+					t.Fatalf("overflow frame %d %q", frames, ansi.Strip(line))
+				}
+			}
+		}
+		if frames < 2 || m.animating {
+			t.Fatalf("did not settle smoothly in %d frames", frames)
+		}
+	}
+	typeText(&m, "b4")
+	settle()
+	if m.leftWidth() != 0 {
+		t.Fatal("explorer still visible")
+	}
+	typeText(&m, "b")
+	settle()
+	typeText(&m, ":")
+	step(&m, animTickMsg{})
+	step(&m, animTickMsg{})
+	step(&m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	settle()
+	if m.queryHeight != 0 {
+		t.Fatal("closing mid-animation left query visible")
+	}
+	typeText(&m, ":")
+	settle()
+	step(&m, tea.KeyPressMsg{Code: 'f', Mod: tea.ModCtrl})
+	settle()
+	if top, _ := m.panelHeights(); top != 0 {
+		t.Fatal("editor did not expand")
 	}
 }

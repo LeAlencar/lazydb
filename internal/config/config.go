@@ -5,38 +5,104 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strconv"
+	"strings"
 )
 
-// Connection holds the details for a single PostgreSQL connection.
-type Connection struct {
-	Name     string `json:"name"`
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
-	Database string `json:"database"`
-	Username string `json:"username"`
-	Password string `json:"password"`
-	SSLMode  string `json:"ssl_mode"`
+type Engine struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Port      int    `json:"port,omitempty"`
+	Example   string `json:"example"`
+	ReadQuery string `json:"read_query"`
 }
 
-// DSN builds a PostgreSQL connection string from the Connection fields.
+var Engines = []Engine{
+	{"postgres", "PostgreSQL", 5432, "postgres://user@host/db", "One statement in a read-only transaction"},
+	{"sqlite", "SQLite", 0, "sqlite:///path/data.db", "SELECT, WITH, VALUES or EXPLAIN on a read-only file"},
+	{"mysql", "MySQL", 3306, "mysql://user@host/db", "SELECT, WITH, SHOW, DESCRIBE, EXPLAIN, VALUES or TABLE in a read-only transaction"},
+	{"mariadb", "MariaDB", 3306, "mariadb://user@host/db", "SELECT, WITH, SHOW, DESCRIBE, EXPLAIN, VALUES or TABLE in a read-only transaction"},
+	{"sqlserver", "SQL Server", 1433, "sqlserver://user@host/db", "SELECT only, no leading WITH. Use a restricted login"},
+	{"oracle", "Oracle", 1521, "oracle://user:password@host/service", "SELECT only, no WITH, FOR UPDATE, NEXTVAL or SYS"},
+}
+
+var envKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// Connection preserves legacy PostgreSQL profiles when Driver is empty.
+type Connection struct {
+	Name     string `json:"name"`
+	Driver   string `json:"driver,omitempty"`
+	Env      string `json:"env,omitempty"`
+	Host     string `json:"host,omitempty"`
+	Port     int    `json:"port,omitempty"`
+	Database string `json:"database,omitempty"`
+	Username string `json:"username,omitempty"`
+	Password string `json:"password,omitempty"`
+	SSLMode  string `json:"ssl_mode,omitempty"`
+}
+
+func (c Connection) Engine() Engine {
+	for _, e := range Engines {
+		if e.ID == c.Driver || (c.Driver == "" && e.ID == "postgres") {
+			return e
+		}
+	}
+	return Engine{}
+}
+
+func SQLiteDSN(path string) string {
+	return "sqlite:" + (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath()
+}
+
+// DSN resolves environment profiles at use time. The value is never saved.
 func (c Connection) DSN() string {
+	if c.Env != "" {
+		return os.Getenv(c.Env)
+	}
+	if c.Driver == "sqlite" {
+		return SQLiteDSN(c.Database)
+	}
 	u := url.URL{
-		Scheme: "postgres",
+		Scheme: c.Engine().ID,
 		User:   url.UserPassword(c.Username, c.Password),
 		Host:   net.JoinHostPort(c.Host, strconv.Itoa(c.Port)),
 		Path:   "/" + c.Database,
 	}
-	if c.SSLMode != "" {
-		u.RawQuery = url.Values{"sslmode": {c.SSLMode}}.Encode()
+	switch u.Scheme {
+	case "postgres":
+		if c.SSLMode != "" {
+			u.RawQuery = url.Values{"sslmode": {c.SSLMode}}.Encode()
+		}
+	case "mysql", "mariadb":
+		u.RawQuery = "tls=" + strconv.FormatBool(c.SSLMode != "disable")
+	case "sqlserver":
+		u.RawQuery = "encrypt=" + strconv.FormatBool(c.SSLMode != "disable")
 	}
 	return u.String()
 }
 
 // Validate checks that the Connection has all required fields populated.
 func (c Connection) Validate() error {
-	if c.Name == "" {
+	if strings.TrimSpace(c.Name) == "" {
 		return errors.New("connection name is required")
+	}
+	if c.Env != "" {
+		if !envKey.MatchString(c.Env) {
+			return errors.New("expected an environment variable name")
+		}
+		return nil
+	}
+	if c.Engine().ID == "" {
+		return errors.New("unknown database driver")
+	}
+	if c.Database == "" {
+		return errors.New("database is required")
+	}
+	if c.Driver == "sqlite" {
+		return nil
 	}
 	if c.Host == "" {
 		return errors.New("host is required")
@@ -44,9 +110,7 @@ func (c Connection) Validate() error {
 	if c.Port < 1 || c.Port > 65535 {
 		return fmt.Errorf("port must be between 1 and 65535, got %d", c.Port)
 	}
-	if c.Database == "" {
-		return errors.New("database is required")
-	}
+
 	if c.Username == "" {
 		return errors.New("username is required")
 	}
@@ -63,6 +127,24 @@ func (c Connection) Validate() error {
 type Config struct {
 	Connections     []Connection `json:"connections"`
 	ActiveConnIndex int          `json:"active_conn_index"`
+}
+
+// Find refuses ambiguous legacy profiles instead of picking an arbitrary target.
+func (c *Config) Find(name string) (int, error) {
+	index := -1
+	for i, conn := range c.Connections {
+		if conn.Name != name {
+			continue
+		}
+		if index >= 0 {
+			return -1, fmt.Errorf("ambiguous connection %q", name)
+		}
+		index = i
+	}
+	if index < 0 {
+		return -1, fmt.Errorf("unknown connection %q, see lazydb connections", name)
+	}
+	return index, nil
 }
 
 // ActiveConnection returns the currently selected connection, or nil if none.

@@ -45,6 +45,18 @@ func (m Model) Position() string {
 	return fmt.Sprintf("row %d/%d  ·  col %d/%d", m.row+1, len(m.Data.Rows), m.col+1, len(m.Data.Columns))
 }
 
+// Click selects a visible data cell using zero-based grid coordinates.
+func (m *Model) Click(x, y, w, h int) bool {
+	if m.detail {
+		return false
+	}
+	row, col, ok := m.CellAt(x, y, w, h, m.row, m.col)
+	if ok {
+		m.row, m.col = row, col
+	}
+	return ok
+}
+
 func (m *Model) Key(key string, w, h int) tea.Cmd {
 	if m.Data == nil || len(m.Data.Rows) == 0 || len(m.Data.Columns) == 0 {
 		return nil
@@ -97,4 +109,11 @@ func (m Model) View(w, h int) string {
 		return strings.Join(lines[start:min(len(lines), start+h)], "\n")
 	}
 	return m.Window(w, h, m.row, m.col)
+}
+
+func (m Model) UnfocusedView(w, h int) string {
+	if m.detail {
+		return m.View(w, h)
+	}
+	return m.PassiveWindow(w, h, m.row, m.col)
 }

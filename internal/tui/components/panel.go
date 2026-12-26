@@ -33,3 +33,12 @@ func Muted(s string) string {
 func Title(s string) string {
 	return lipgloss.NewStyle().Bold(true).Foreground(theme.Active.Primary).Render(s)
 }
+
+// Across keeps a secondary label aligned to the right if it fits.
+func Across(width int, left, right string) string {
+	gap := width - ansi.StringWidth(left) - ansi.StringWidth(right)
+	if gap < 2 || right == "" {
+		return ansi.Truncate(left, max(1, width), "…")
+	}
+	return left + strings.Repeat(" ", gap) + right
+}

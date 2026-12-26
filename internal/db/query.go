@@ -7,7 +7,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // QueryResult keeps PostgreSQL's text representation, including exact decimals.
@@ -38,14 +37,14 @@ func (r *QueryResult) Summary() string {
 	return fmt.Sprintf("%d rows", len(r.Rows))
 }
 
-func CountRows(ctx context.Context, pool *pgxpool.Pool, schema, table string) (int, error) {
+func (pool *postgresBackend) CountRows(ctx context.Context, schema, table string) (int, error) {
 	var count int
 	err := pool.QueryRow(ctx, "SELECT COUNT(*) FROM "+pgx.Identifier{schema, table}.Sanitize()).Scan(&count)
 	return count, err
 }
 
 // ReadQuery executes one statement in a server-enforced read-only transaction.
-func ReadQuery(ctx context.Context, pool *pgxpool.Pool, sql string, limit int) (*QueryResult, error) {
+func (pool *postgresBackend) ReadQuery(ctx context.Context, sql string, limit int) (*QueryResult, error) {
 	tx, err := pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return nil, err
@@ -58,7 +57,10 @@ func ReadQuery(ctx context.Context, pool *pgxpool.Pool, sql string, limit int) (
 }
 
 // ExecuteQuery is used in the interactive editor, which also supports writes.
-func ExecuteQuery(ctx context.Context, pool *pgxpool.Pool, sql string) (*QueryResult, error) {
+func (pool *postgresBackend) ExecuteQuery(ctx context.Context, sql string) (*QueryResult, error) {
+	if pool.readOnly {
+		return pool.ReadQuery(ctx, sql, 1000)
+	}
 	return query(ctx, pool, sql, 1000, nil)
 }
 
@@ -115,8 +117,8 @@ func query(ctx context.Context, q querier, sql string, limit int, stop context.C
 
 // TablePage quotes every identifier, including embedded quotes. Use all primary
 // key columns for stable pages when PostgreSQL exposes a primary key.
-func TablePage(ctx context.Context, pool *pgxpool.Pool, table pgx.Identifier, columns []ColumnInfo, size, page int) (*QueryResult, error) {
-	sql := "SELECT * FROM " + table.Sanitize()
+func (pool *postgresBackend) TablePage(ctx context.Context, schema, table string, columns []ColumnInfo, size, page int) (*QueryResult, error) {
+	sql := "SELECT * FROM " + pgx.Identifier{schema, table}.Sanitize()
 	var keys []string
 	for _, column := range columns {
 		if column.IsPrimary {
@@ -127,5 +129,5 @@ func TablePage(ctx context.Context, pool *pgxpool.Pool, table pgx.Identifier, co
 		sql += " ORDER BY " + strings.Join(keys, ", ")
 	}
 	sql += fmt.Sprintf(" LIMIT %d OFFSET %d", size, page*size)
-	return ExecuteQuery(ctx, pool, sql)
+	return pool.ExecuteQuery(ctx, sql)
 }

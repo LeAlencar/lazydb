@@ -43,23 +43,23 @@ func collect[T any](ctx context.Context, pool *pgxpool.Pool, sql string, scan pg
 	return pgx.CollectRows(rows, scan)
 }
 
-func ListDatabases(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
-	return collect(ctx, pool, `
+func (pool *postgresBackend) ListDatabases(ctx context.Context) ([]string, error) {
+	return collect(ctx, pool.Pool, `
 		SELECT datname FROM pg_database
 		WHERE datallowconn AND NOT datistemplate AND has_database_privilege(datname, 'CONNECT')
 		ORDER BY datname`, pgx.RowTo[string])
 }
 
-func ListSchemas(ctx context.Context, pool *pgxpool.Pool) ([]string, error) {
-	return collect(ctx, pool, `
+func (pool *postgresBackend) ListSchemas(ctx context.Context) ([]string, error) {
+	return collect(ctx, pool.Pool, `
 		SELECT schema_name FROM information_schema.schemata
 		WHERE schema_name !~ '^pg_' AND schema_name <> 'information_schema'
 		ORDER BY schema_name`, pgx.RowTo[string])
 }
 
 // ListTables lists visible tables and views. An empty schema selects all user schemas.
-func ListTables(ctx context.Context, pool *pgxpool.Pool, schema string) ([]TableInfo, error) {
-	return collect(ctx, pool, `
+func (pool *postgresBackend) ListTables(ctx context.Context, schema string) ([]TableInfo, error) {
+	return collect(ctx, pool.Pool, `
 		SELECT table_schema, table_name, table_type = 'VIEW'
 		FROM information_schema.tables
 		WHERE ($1::text = '' OR table_schema = $1)
@@ -67,8 +67,8 @@ func ListTables(ctx context.Context, pool *pgxpool.Pool, schema string) ([]Table
 		ORDER BY table_schema, table_name`, pgx.RowToStructByPos[TableInfo], schema)
 }
 
-func DescribeTable(ctx context.Context, pool *pgxpool.Pool, schema, table string) ([]ColumnInfo, error) {
-	return collect(ctx, pool, `
+func (pool *postgresBackend) DescribeTable(ctx context.Context, schema, table string) ([]ColumnInfo, error) {
+	return collect(ctx, pool.Pool, `
 		SELECT c.column_name, format_type(a.atttypid, a.atttypmod),
 		       c.is_nullable = 'YES', COALESCE(c.column_default, ''),
 		       EXISTS (SELECT 1 FROM pg_constraint pk WHERE pk.conrelid = t.oid
@@ -81,8 +81,8 @@ func DescribeTable(ctx context.Context, pool *pgxpool.Pool, schema, table string
 		ORDER BY c.ordinal_position`, pgx.RowToStructByPos[ColumnInfo], schema, table)
 }
 
-func ListIndexes(ctx context.Context, pool *pgxpool.Pool, schema, table string) ([]IndexInfo, error) {
-	return collect(ctx, pool, `
+func (pool *postgresBackend) ListIndexes(ctx context.Context, schema, table string) ([]IndexInfo, error) {
+	return collect(ctx, pool.Pool, `
 		SELECT i.relname, ARRAY(
 			SELECT COALESCE(a.attname::text, pg_get_indexdef(i.oid, k, true))
 			FROM generate_series(1, ix.indnatts) k
@@ -98,8 +98,8 @@ func ListIndexes(ctx context.Context, pool *pgxpool.Pool, schema, table string) 
 }
 
 // ListForeignKeys keeps composite join columns paired in constraint order.
-func ListForeignKeys(ctx context.Context, pool *pgxpool.Pool, schema, table string) ([]ForeignKey, error) {
-	return collect(ctx, pool, `
+func (pool *postgresBackend) ListForeignKeys(ctx context.Context, schema, table string) ([]ForeignKey, error) {
+	return collect(ctx, pool.Pool, `
 		SELECT fk.conname,
 		       ARRAY(SELECT a.attname::text FROM unnest(fk.conkey) WITH ORDINALITY k(num, pos)
 		             JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = k.num ORDER BY k.pos),

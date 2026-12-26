@@ -5,8 +5,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
 	"github.com/lealencar/lazydb/internal/tui/components/tableview"
@@ -28,7 +27,7 @@ func request(owner context.Context, timeout time.Duration, fn func(context.Conte
 }
 
 type connectionMsg struct {
-	pool    *pgxpool.Pool
+	pool    db.Backend
 	latency time.Duration
 	err     error
 }
@@ -36,7 +35,7 @@ type connectionMsg struct {
 func connectCmd(owner context.Context, dsn string) tea.Cmd {
 	return request(owner, 15*time.Second, func(ctx context.Context) tea.Msg {
 		start := time.Now()
-		pool, err := db.Connect(ctx, dsn)
+		pool, err := db.Open(ctx, dsn, false)
 		return connectionMsg{pool, time.Since(start), err}
 	})
 }
@@ -46,13 +45,13 @@ type schemasMsg struct {
 	err     error
 }
 
-func loadSchemasCmd(owner context.Context, pool *pgxpool.Pool) tea.Cmd {
+func loadSchemasCmd(owner context.Context, pool db.Backend) tea.Cmd {
 	return request(owner, 30*time.Second, func(ctx context.Context) tea.Msg {
-		names, err := db.ListSchemas(ctx, pool)
+		names, err := pool.ListSchemas(ctx)
 		if err != nil {
 			return schemasMsg{err: err}
 		}
-		tables, err := db.ListTables(ctx, pool, "")
+		tables, err := pool.ListTables(ctx, "")
 		if err != nil {
 			return schemasMsg{err: err}
 		}
@@ -71,25 +70,36 @@ func loadSchemasCmd(owner context.Context, pool *pgxpool.Pool) tea.Cmd {
 type tableMsg struct {
 	result  *db.QueryResult
 	columns []db.ColumnInfo
-	indexes []db.IndexInfo
 	page    int
 	err     error
 }
 
-func loadTableCmd(owner context.Context, pool *pgxpool.Pool, schema, table string, page int) tea.Cmd {
+func loadTableCmd(owner context.Context, pool db.Backend, schema, table string, page int) tea.Cmd {
 	return request(owner, 30*time.Second, func(ctx context.Context) tea.Msg {
 		var msg tableMsg
 		msg.page = page
-		msg.columns, msg.err = db.DescribeTable(ctx, pool, schema, table)
+		msg.columns, msg.err = pool.DescribeTable(ctx, schema, table)
 		if msg.err != nil {
 			return msg
 		}
-		msg.indexes, msg.err = db.ListIndexes(ctx, pool, schema, table)
-		if msg.err != nil {
-			return msg
-		}
-		msg.result, msg.err = db.TablePage(ctx, pool, pgx.Identifier{schema, table}, msg.columns, tableview.PageSize, page)
+		msg.result, msg.err = pool.TablePage(ctx, schema, table, msg.columns, tableview.PageSize, page)
 		return msg
+	})
+}
+
+// Index and relationship lookups must not hold up the first page. They
+// belong to the selection and remain valid across changes of page.
+type metadataMsg struct {
+	indexes           []db.IndexInfo
+	keys              []db.ForeignKey
+	indexErr, linkErr error
+}
+
+func loadMetadataCmd(owner context.Context, pool db.Backend, schema, table string) tea.Cmd {
+	return request(owner, 30*time.Second, func(ctx context.Context) tea.Msg {
+		indexes, indexErr := pool.ListIndexes(ctx, schema, table)
+		keys, linkErr := pool.ListForeignKeys(ctx, schema, table)
+		return metadataMsg{indexes, keys, indexErr, linkErr}
 	})
 }
 
@@ -98,9 +108,9 @@ type totalRowsMsg struct {
 	err   error
 }
 
-func countRowsCmd(owner context.Context, pool *pgxpool.Pool, schema, table string) tea.Cmd {
+func countRowsCmd(owner context.Context, pool db.Backend, schema, table string) tea.Cmd {
 	return request(owner, 30*time.Second, func(ctx context.Context) tea.Msg {
-		count, err := db.CountRows(ctx, pool, schema, table)
+		count, err := pool.CountRows(ctx, schema, table)
 		return totalRowsMsg{count, err}
 	})
 }
@@ -112,10 +122,10 @@ type queryMsg struct {
 	err      error
 }
 
-func executeUserQueryCmd(owner context.Context, pool *pgxpool.Pool, query string) tea.Cmd {
+func executeUserQueryCmd(owner context.Context, pool db.Backend, query string) tea.Cmd {
 	return request(owner, 2*time.Minute, func(ctx context.Context) tea.Msg {
 		start := time.Now()
-		result, err := db.ExecuteQuery(ctx, pool, query)
+		result, err := pool.ExecuteQuery(ctx, query)
 		return queryMsg{result, query, time.Since(start), err}
 	})
 }

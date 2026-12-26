@@ -1,26 +1,22 @@
-# lazydb release checklist
+# lazydb v0.1.0 release checklist
 
-## Implemented
+## Candidate
 
-- [x] Runnable Go binary with CLI help, machine-readable discovery and version flag
-- [x] Saved connections and temporary DSNs, connection switching and deletion confirmation
-- [x] Schema filtering, collapsible tree, paginated tables, structure and indexes
-- [x] SQL highlighting, history, cancellation, error locations and expandable result records
-- [x] Keyboard guide, context hints, dark and light palettes, responsive layouts
-- [x] Read-only CLI queries, JSON metadata including foreign keys, CSV export
-- [x] Local build and verification targets, PostgreSQL integration tests and CI workflow
-- [x] PostgreSQL 16, 17 and 18 integration checks
-- [x] Cross-compilation for Linux, macOS and Windows on amd64 and arm64
+- [x] Interactive workspaces, keyboard and mouse navigation, SQL history and cancellation
+- [x] JSON discovery, metadata, read-only query mode and CSV export
+- [x] PostgreSQL, SQLite, MySQL, MariaDB, SQL Server and Oracle adapters
+- [x] Local integration tests, isolated CI services and native CLI smoke jobs
+- [x] Six cross-platform archives, checksums, README and MIT license
 
-## Before publishing a release
+## Publication
 
 - [ ] Confirm hosted CI passes on the release commit.
-- [ ] Smoke-test the native binaries on macOS and Windows. Check clipboard, keyboard and terminal colors.
-- [ ] Confirm license text, choose a version, and publish tagged binaries with checksums.
+- [ ] Check terminal colors, clipboard and key handling on native macOS and Windows machines.
+- [ ] Review the candidate and merge the PR.
+- [ ] After release approval, push the version tag, verify the draft and publish.
 
-## Later improvements
+## Follow-ups
 
 - [ ] Add shell completions and reusable SQL snippets.
 - [ ] Support optional OS credential storage.
-- [ ] Add keyset pagination for large tables and an alternative to exact counts.
-- [ ] Add a short terminal demonstration to the README.
+- [ ] Add keyset pagination and an alternative to exact counts for large tables.

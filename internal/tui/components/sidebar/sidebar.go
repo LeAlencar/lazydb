@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
@@ -56,10 +57,31 @@ func (m *Model) StartLoading() tea.Cmd {
 }
 
 func (m *Model) SetSchemas(schemas []SchemaEntry) {
+	was, selected := m.SelectedTable()
 	m.schemas = schemas
 	m.loading = false
 	m.cursor = 0
 	m.rebuild()
+	if selected {
+		m.SelectTable(was.Schema, was.Table)
+	}
+}
+
+// SelectTable synchronizes the explorer when following a foreign key. Restore
+// the unfiltered catalog so that adjacent tables are immediately reachable.
+func (m *Model) SelectTable(schema, table string) {
+	if m.filter.Value() != "" || m.collapsed[schema] {
+		m.filter.Reset()
+		m.filter.Blur()
+		delete(m.collapsed, schema)
+		m.rebuild()
+	}
+	for i, e := range m.items {
+		if e.schema == schema && e.name == table {
+			m.cursor = i
+			return
+		}
+	}
 }
 
 func (m *Model) rebuild() {
@@ -79,6 +101,33 @@ func (m *Model) rebuild() {
 		}
 	}
 	m.cursor = max(0, min(len(m.items)-1, m.cursor))
+}
+
+func (m *Model) StopFilter() {
+	if m.Filtering() {
+		m.filter.Blur()
+		m.filter.Reset()
+		m.rebuild()
+	}
+}
+
+func (m Model) start() int {
+	h := max(1, m.height-4)
+	return max(0, min(m.cursor-h/2, len(m.items)-h))
+}
+
+func (m *Model) Click(y int) tea.Cmd {
+	if y == 1 {
+		return m.filter.Focus()
+	}
+	i := m.start() + y - 2
+	if y < 2 || y >= m.height-2 || i >= len(m.items) {
+		return nil
+	}
+	m.cursor = i
+	var cmd tea.Cmd
+	*m, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	return cmd
 }
 
 func (m Model) Filtering() bool { return m.filter.Focused() }
@@ -135,6 +184,10 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.cursor = max(0, m.cursor-1)
 	case "down", "j":
 		m.cursor = max(0, min(len(m.items)-1, m.cursor+1))
+	case "pgdown":
+		m.cursor = max(0, min(len(m.items)-1, m.cursor+max(1, m.height-4)))
+	case "pgup":
+		m.cursor = max(0, m.cursor-max(1, m.height-4))
 	case "g", "home":
 		m.cursor = 0
 	case "G", "end":
@@ -167,45 +220,77 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	return m, nil
 }
 
+// Only style the visible slice, even for catalogs with thousands of tables.
 func (m Model) View() string {
 	t := theme.Active
+	w := max(1, m.width-4)
 	title := components.Title("Explorer")
 	if m.Filtering() {
 		title = m.filter.View()
-	} else if m.filter.Value() != "" {
-		title = "/ " + m.filter.Value()
+	} else {
+		title = components.Across(w, title, components.Muted("/ find"))
 	}
 	lines := []string{title}
 	switch {
 	case m.loading:
 		lines = append(lines, m.spinner.View()+" Loading…")
 	case len(m.items) == 0:
-		lines = append(lines, components.Muted("No matches"))
+		label := "No tables"
+		if m.filter.Value() != "" {
+			label = "No matches"
+		}
+		lines = append(lines, components.Muted(label))
 	default:
-		h := max(1, m.height-3)
-		start := max(0, min(m.cursor-h/2, len(m.items)-h))
+		h := max(1, m.height-4)
+		start := m.start()
 		for i := start; i < min(start+h, len(m.items)); i++ {
 			e := m.items[i]
-			label := "▾ " + e.schema
+			name := e.schema
+			icon := "▾ "
 			style := lipgloss.NewStyle().Foreground(t.Secondary).Bold(true)
 			if e.name != "" {
-				icon := "·"
+				name = e.name
+				icon = "  ├ "
+				if i+1 == len(m.items) || m.items[i+1].name == "" {
+					icon = "  ╰ "
+				}
 				if e.view {
-					icon = "◇"
+					icon = "  ◇ "
 				}
-				label = fmt.Sprintf("  %s %s", icon, e.name)
 				if m.filter.Value() != "" {
-					label = "  " + e.schema + "." + e.name
+					name = e.schema + "." + e.name
+					icon = "  "
 				}
-				style = lipgloss.NewStyle()
+				style = lipgloss.NewStyle().Foreground(t.Fg)
 			} else if m.collapsed[e.schema] {
-				label = "▸ " + e.schema
+				icon = "▸ "
 			}
+			name = render.Cell(name)
 			if i == m.cursor {
-				style = style.Background(t.Selected).Foreground(t.Fg).Bold(true)
-				label = "› " + strings.TrimPrefix(label, "  ")
+				if e.name != "" {
+					icon = "› "
+					if e.view {
+						icon += "◇ "
+					}
+				}
+				style = style.Bold(true).Foreground(t.Fg).Background(t.Selected)
+				label := ansi.Truncate(icon+name, w, "…")
+				lines = append(lines, style.Width(w).Render(label))
+			} else {
+				lines = append(lines, components.Muted(icon)+style.Render(name))
 			}
-			lines = append(lines, style.Render(render.Cell(label)))
+		}
+		for len(lines) < m.height-3 {
+			lines = append(lines, "")
+		}
+		if m.filter.Value() != "" {
+			lines = append(lines, components.Muted(fmt.Sprintf("%d matches", len(m.items))))
+		} else {
+			n := 0
+			for _, s := range m.schemas {
+				n += len(s.Tables)
+			}
+			lines = append(lines, components.Muted(fmt.Sprintf("%d objects", n)))
 		}
 	}
 	return components.Panel(m.width, m.height, m.focused, strings.Join(lines, "\n"))

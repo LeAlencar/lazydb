@@ -2,12 +2,13 @@ package statusbar
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
+	"github.com/lealencar/lazydb/internal/tui/components"
 )
 
 type Model struct {
@@ -29,20 +30,23 @@ func (m *Model) SetStatus(s string) {
 
 func (m *Model) SetExecDuration(d time.Duration) { m.elapsed = d }
 
-func (m Model) View(width int) string {
-	t := theme.Active
-	style := lipgloss.NewStyle().Background(t.Bg).Foreground(t.Fg).Width(width).Padding(0, 1)
-	left := "lazydb  │  " + render.Cell(m.connection)
-	left = ansi.Truncate(left, max(1, width/2), "…")
-	bar := left + "  │  " + render.Cell(m.status)
+func (m Model) Connection() string { return render.Cell(m.connection) }
+func (m Model) Failed() bool {
+	return strings.Contains(m.status, "failed") || strings.HasSuffix(m.status, "error")
+}
+
+func (m Model) View() string {
+	status := render.Cell(m.status)
+	if m.Failed() {
+		status = lipgloss.NewStyle().Foreground(theme.Active.Error).Render(status)
+	}
 	if m.elapsed > 0 {
-		bar += "  ·  " + formatDuration(m.elapsed)
+		status += "  " + components.Muted(formatDuration(m.elapsed))
 	}
-	latency := "  │  connect " + formatDuration(m.latency)
-	if m.latency > 0 && ansi.StringWidth(bar+latency) <= width-2 {
-		bar += latency
+	if m.status == "ready" && m.latency > 0 {
+		status += "  " + components.Muted(formatDuration(m.latency))
 	}
-	return style.Render(ansi.Truncate(bar, max(1, width-2), "…"))
+	return status
 }
 
 func formatDuration(d time.Duration) string {
