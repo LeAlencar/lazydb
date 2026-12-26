@@ -1,0 +1,169 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/spf13/pflag"
+)
+
+// Generate static candidates from the same registries as --help. No completion
+// needs to invoke lazydb, resolve a profile or inspect a database.
+func completion(shell string) (string, error) {
+	var names, flags, values []string
+	subs := make(map[string][]string)
+	for _, cmd := range commands {
+		name, sub, _ := strings.Cut(cmd.Name, " ")
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+		switch {
+		case sub != "":
+			subs[name] = append(subs[name], sub)
+		case name == "connections":
+			subs[name] = append(subs[name], "list")
+		case name == "completion":
+			subs[name] = strings.Split(cmd.Args, "|")
+		}
+	}
+
+	var fishFlags strings.Builder
+	new(options).flags().VisitAll(func(f *pflag.Flag) {
+		if f.Hidden {
+			return
+		}
+		opts := []string{"--" + f.Name}
+		fmt.Fprintf(&fishFlags, "complete -c lazydb -l %s", f.Name)
+		if f.Shorthand != "" {
+			opts = append(opts, "-"+f.Shorthand)
+			fmt.Fprintf(&fishFlags, " -s %s", f.Shorthand)
+		}
+		flags = append(flags, opts...)
+		if f.NoOptDefVal == "" {
+			values = append(values, opts...)
+			switch f.Name {
+			case "file", "sqlite":
+				fishFlags.WriteString(" -r -F")
+			case "format":
+				fishFlags.WriteString(" -x -a 'table json csv'")
+			default:
+				fishFlags.WriteString(" -x")
+			}
+		}
+		fishFlags.WriteByte('\n')
+	})
+
+	var cases strings.Builder
+	for _, name := range names {
+		if choices := subs[name]; len(choices) != 0 {
+			if shell == "fish" {
+				fmt.Fprintf(&cases, "        case %s\n            printf '%%s\\n' %s\n", name, strings.Join(choices, " "))
+			} else {
+				fmt.Fprintf(&cases, "            %s) candidates=(%s) ;;\n", name, strings.Join(choices, " "))
+			}
+		}
+	}
+
+	switch shell {
+	case "fish":
+		return fmt.Sprintf(fishCompletion, strings.Join(values, " "), strings.Join(names, " "), cases.String(), fishFlags.String()), nil
+	case "bash", "zsh":
+		start, files, end := bashStart, bashFiles, bashEnd
+		if shell == "zsh" {
+			start, files, end = zshStart, "_files", zshEnd
+		}
+		return start + fmt.Sprintf(completionBody, strings.Join(values, "|"), files,
+			strings.Join(flags, " "), strings.Join(names, " "), cases.String()) + end, nil
+	default:
+		return "", errors.New("usage: lazydb completion bash|zsh|fish")
+	}
+}
+
+const bashStart = `_lazydb() {
+    local cur="${COMP_WORDS[COMP_CWORD]}"
+    COMPREPLY=()
+    set -- "${COMP_WORDS[@]:1:COMP_CWORD-1}"
+`
+const bashFiles = `if type compopt >/dev/null 2>&1; then compopt -o filenames 2>/dev/null || :; fi
+        while IFS= read -r word; do COMPREPLY+=("$word"); done < <(compgen -f -- "$cur")`
+const bashEnd = `    for word in "${candidates[@]}"; do
+        if [[ $word == "$cur"* ]]; then COMPREPLY+=("$word"); fi
+    done
+}
+complete -F _lazydb lazydb
+`
+
+// Zsh loads this file as the body of the _lazydb completion function.
+const zshStart = `#compdef lazydb
+    local cur="$PREFIX"
+    set -- "${(@)words[2,CURRENT-1]}"
+`
+const zshEnd = `    compadd -- "${candidates[@]}"
+`
+
+// Both shells expose the words before the cursor as positional parameters.
+// Skip flag values even when they happen to look like commands.
+const completionBody = `    local word cmd='' pending=''
+    local -a candidates
+    for word in "$@"; do
+        if [[ -n $pending ]]; then
+            if [[ $word != '=' ]]; then pending=''; fi
+            continue
+        fi
+        case "$word" in
+            --) return 0 ;;
+            %s) pending=$word ;;
+            -*) ;;
+            *) if [[ -z $cmd ]]; then cmd=$word; else cmd=done; fi ;;
+        esac
+    done
+    if [[ $pending == --format ]]; then
+        candidates=(table json)
+        if [[ $cmd == query || -z $cmd ]]; then candidates+=(csv); fi
+    elif [[ $pending == --file || $pending == -f || $pending == --sqlite ]]; then
+        %s
+        return 0
+    elif [[ -n $pending ]]; then
+        return 0
+    elif [[ $cur == -* ]]; then
+        candidates=(%s)
+    else
+        case "$cmd" in
+            '') candidates=(%s) ;;
+%s            *) return 0 ;;
+        esac
+    fi
+`
+
+const fishCompletion = `function __lazydb_commands
+    set -l words (commandline -opc)
+    set -e words[1]
+    set -l cmd ''
+    set -l pending 0
+    for word in $words
+        if test $pending = 1
+            set pending 0
+            continue
+        end
+        switch "$word"
+            case '--'
+                return
+            case %s
+                set pending 1
+            case '-*'
+                continue
+            case '*'
+                test -z "$cmd"; or return
+                set cmd "$word"
+        end
+    end
+    test $pending = 0; or return
+    switch "$cmd"
+        case ''
+            printf '%%s\n' %s
+%s    end
+end
+complete -c lazydb -f -a '(__lazydb_commands)'
+%s`

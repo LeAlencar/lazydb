@@ -169,3 +169,66 @@ func TestConfigCommands(t *testing.T) {
 	run(t, "", 2, "config", "check", "--demo")
 	run(t, "", 2, "config", "edit")
 }
+
+func TestAgentEntrypoints(t *testing.T) {
+	t.Setenv("LAZYDB_DSN", "")
+	out, _ := run(t, "", 0, "context", "main", "--demo", "--limit", "1")
+	var view struct {
+		Tables    []struct{ Table string }
+		Total     int `json:"total_tables"`
+		Truncated bool
+	}
+	if err := json.Unmarshal([]byte(out), &view); err != nil || len(view.Tables) != 1 || view.Total != 3 || !view.Truncated || strings.Contains(out, "Marina") {
+		t.Fatal(out, err)
+	}
+	out, _ = run(t, "", 0, "join", "orders", "customers", "--demo", "--json")
+	var joins struct{ Paths []struct{ SQL string } }
+	if err := json.Unmarshal([]byte(out), &joins); err != nil || len(joins.Paths) != 1 {
+		t.Fatal(out, err)
+	}
+	out, _ = run(t, joins.Paths[0].SQL, 0, "--demo", "query", "--limit", "1")
+	if !strings.Contains(out, `"row_count":1`) || !strings.Contains(out, `"truncated":true`) {
+		t.Fatal(out)
+	}
+	out, _ = run(t, "", 0, "--demo", "join", "main", "orders", "customers", "--format", "table")
+	if !strings.Contains(out, `JOIN "main"."customers"`) {
+		t.Fatal(out)
+	}
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		out, _ := run(t, "", 0, "completion", shell)
+		if !strings.Contains(out, "lazydb") || !strings.Contains(out, "--") || json.Valid([]byte(out)) {
+			t.Fatalf("invalid completion for %s", shell)
+		}
+	}
+	if out, _ := run(t, "", 0, "mcp", "--demo"); out != "" {
+		t.Fatal("unexpected protocol output")
+	}
+	_, msg := run(t, "", 1, "mcp", "--dsn", "postgres://fake:do_not_emit@invalid:badport/db")
+	if strings.Contains(msg, "do_not_emit") || !strings.Contains(msg, "cannot open MCP database target") {
+		t.Fatal(msg)
+	}
+	for _, args := range [][]string{{"mcp"}, {"--demo", "mcp", "--json"}, {"--demo", "completion", "bash"}, {"completion", "elvish"}, {"completion", "fish", "--json"}, {"join", "orders"}, {"context", "foo", "bar"}, {"context", "--limit", "0"}, {"join", "orders", "customers", "--limit", "1"}, {"query", "--demo", "--production", "SELECT 1"}} {
+		run(t, "", 2, args...)
+	}
+}
+
+func TestProductionProfileFlag(t *testing.T) {
+	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "APPDATA"} {
+		t.Setenv(name, t.TempDir())
+	}
+	t.Setenv("LAZYDB_FIXTURE_URL", db.DemoDSN)
+	run(t, "", 0, "connections", "add", "customer-db", "--production", "--env", "LAZYDB_FIXTURE_URL")
+	cfg, err := config.Load()
+	if err != nil || len(cfg.Connections) != 1 || !cfg.Connections[0].Production {
+		t.Fatalf("missing production flag: %v", err)
+	}
+	run(t, "", 1, "--conn", "customer-db", "query", "DELETE FROM orders")
+	cfg.Keybindings = map[string]string{"sort": "f"}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	_, msg := run(t, "", 2, "config", "check", "--json")
+	if !strings.Contains(msg, "conflicts") {
+		t.Fatal(msg)
+	}
+}

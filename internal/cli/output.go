@@ -37,6 +37,8 @@ func (p printer) names(key string, names []string) error {
 
 func (p printer) database(ctx context.Context, pool db.Backend, cmd string, args []string, sql string, limit int) error {
 	switch cmd {
+	case "context", "join":
+		return p.catalog(ctx, pool, cmd, args, limit)
 	case "ping":
 		if p.machine {
 			return json.NewEncoder(p.out).Encode(map[string]any{"ok": true, "driver": pool.Driver(), "database": pool.Database(), "schema": pool.DefaultSchema()})
