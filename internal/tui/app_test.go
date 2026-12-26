@@ -137,9 +137,14 @@ func demoApp(t *testing.T) (*Model, func(tea.Cmd)) {
 
 func connectedApp(t *testing.T, dsn string) (*Model, func(tea.Cmd)) {
 	t.Helper()
+	return configuredApp(t, &config.Config{}, dsn)
+}
+
+func configuredApp(t *testing.T, cfg *config.Config, dsn string) (*Model, func(tea.Cmd)) {
+	t.Helper()
 	t.Setenv("LAZYDB_MOUSE", "1")
 	t.Setenv("LAZYDB_REDUCE_MOTION", "1")
-	m := NewWithDSN(&config.Config{}, dsn)
+	m := NewWithDSN(cfg, dsn)
 	t.Cleanup(func() { m.Close() })
 	step(&m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	// Drive real database requests synchronously. Ignore spinner ticks and

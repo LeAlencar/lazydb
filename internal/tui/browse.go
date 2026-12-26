@@ -58,7 +58,7 @@ func (m *Model) followRecord() tea.Cmd {
 func (m *Model) applyQuery(q db.TableQuery) tea.Cmd {
 	dest := m.currentTable()
 	view := m.tableview.Bookmark()
-	view.Page, view.Row, view.Query = 0, 0, q
+	view.Page, view.Row, view.Query, view.Cursor = 0, 0, q, db.PageCursor{}
 	if len(q.Filters) > 0 {
 		view.City = ""
 	}

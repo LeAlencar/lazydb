@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/mcpserver"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/tui"
 	"github.com/spf13/pflag"
@@ -39,6 +40,10 @@ var commands = []command{
 	{"schemas", "", "List user schemas"},
 	{"tables", "[schema]", "List tables and views, optionally limited to one schema"},
 	{"describe", "[schema] table", "Inspect columns, indexes and foreign keys"},
+	{"context", "[schema]", "List tables, columns and keys up to --limit tables"},
+	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
+	{"mcp", "", "Serve read-only database tools over MCP stdio"},
+	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"sql", "[SQL]", "Read SQL with highlighting and line numbers, without connecting"},
 }
@@ -64,7 +69,7 @@ func guide(f *pflag.FlagSet, version string) any {
 
 type options struct {
 	name, dsn, file, format, sqlite, env string
-	demo, yes                            bool
+	demo, yes, production                bool
 	limit                                int
 	timeout                              time.Duration
 	json, help, version                  bool
@@ -78,11 +83,12 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
 	f.StringVar(&o.env, "env", "", "Variable name for connections add")
+	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
 	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal")
 	f.StringVarP(&o.file, "file", "f", "", "SQL file, or - for stdin")
 	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
-	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum query rows (1–10000)")
+	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum query rows or context tables (1–10000)")
 	f.DurationVar(&o.timeout, "timeout", 15*time.Second, "CLI connection and query deadline")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
@@ -119,8 +125,8 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	default:
 		return errors.New("expected --format table, json or csv")
 	}
-	if o.timeout <= 0 || o.limit < 1 || o.limit > 10000 || (f.Changed("limit") && cmd != "query") {
-		return errors.New("use a positive --timeout and a query --limit between 1 and 10000")
+	if o.timeout <= 0 || o.limit < 1 || o.limit > 10000 || (f.Changed("limit") && cmd != "query" && cmd != "context") {
+		return errors.New("use a positive --timeout and a query or context --limit between 1 and 10000")
 	}
 	targets := 0
 	for _, flag := range []string{"conn", "dsn", "sqlite"} {
@@ -139,6 +145,9 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	}
 	if cmd == "connections" && targets > 0 && !(o.sqlite != "" && f.Arg(1) == "add") {
 		return errors.New("profiles store --env VARIABLE or --sqlite FILE only")
+	}
+	if f.Changed("production") && !(cmd == "connections" && f.Arg(1) == "add") {
+		return errors.New("--production requires connections add")
 	}
 	if f.Changed("env") && !(cmd == "connections" && f.Arg(1) == "add") {
 		return errors.New("--env requires connections add")
@@ -163,9 +172,21 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if f.NArg() != 1 {
 			return fmt.Errorf("%s takes no arguments", cmd)
 		}
-	case "tables":
+	case "completion":
+		if f.NArg() != 2 || targets != 0 || o.json || o.format != "" {
+			return errors.New("usage: lazydb completion bash|zsh|fish")
+		}
+	case "mcp":
+		if f.NArg() != 1 || o.json || o.format != "" {
+			return errors.New("usage: lazydb mcp with a database target and no output format")
+		}
+	case "join":
+		if f.NArg() != 3 && f.NArg() != 4 {
+			return errors.New("usage: lazydb join [schema] FROM TO")
+		}
+	case "tables", "context":
 		if f.NArg() > 2 {
-			return errors.New("usage: lazydb tables [schema]")
+			return fmt.Errorf("usage: lazydb %s [schema]", cmd)
 		}
 	case "describe":
 		if f.NArg() < 2 || f.NArg() > 3 {
@@ -236,13 +257,23 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if err != nil {
 			return fail(1, err)
 		}
-		if err = cfg.Appearance.Validate(); err != nil {
+		if err = cfg.ValidatePreferences(); err != nil {
 			return fail(2, err)
 		}
 		if machine {
 			return output(out, stderr, map[string]bool{"valid": true})
 		}
 		fmt.Fprintln(out, "OK")
+		return 0
+	}
+	if cmd == "completion" {
+		script, err := completion(f.Arg(1))
+		if err != nil {
+			return fail(2, err)
+		}
+		if _, err = io.WriteString(out, script); err != nil {
+			return fail(1, err)
+		}
 		return 0
 	}
 	if cmd == "drivers" {
@@ -294,7 +325,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		o.dsn = os.Getenv("LAZYDB_DSN")
 	}
 	if cmd == "" {
-		if err := cfg.Appearance.Validate(); err != nil {
+		if err := cfg.ValidatePreferences(); err != nil {
 			return fail(2, err)
 		}
 		m := tui.NewWithDSN(cfg, o.dsn)
@@ -310,13 +341,25 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if o.dsn == "" {
 		return fail(2, errors.New("set LAZYDB_DSN or supply --conn, --dsn, --sqlite or --demo"))
 	}
-	ctx, cancel := context.WithTimeout(ctx, o.timeout)
+	// For MCP the deadline bounds connection setup and each tool call separately.
+	session := ctx
+	ctx, cancel := context.WithTimeout(session, o.timeout)
 	defer cancel()
 	pool, err := db.Open(ctx, o.dsn, true)
 	if err != nil {
+		if cmd == "mcp" {
+			return fail(1, errors.New("cannot open MCP database target"))
+		}
 		return fail(1, err)
 	}
 	defer pool.Close()
+	if cmd == "mcp" {
+		cancel()
+		if err := mcpserver.Serve(session, pool, version, o.timeout, in, out); err != nil && session.Err() == nil {
+			return fail(1, err)
+		}
+		return 0
+	}
 	if err := p.database(ctx, pool, cmd, f.Args()[1:], sql, o.limit); err != nil {
 		return fail(1, err)
 	}

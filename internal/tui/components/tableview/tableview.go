@@ -66,6 +66,8 @@ type Model struct {
 	err             string
 
 	// Pagination
+	columns     []db.ColumnInfo
+	cursor      db.PageCursor
 	currentPage int
 	totalRows   int
 
@@ -113,6 +115,7 @@ func (m *Model) SetLoading(schema, tableName string) {
 	m.pending = nil
 	if m.schema != schema || m.tableName != tableName {
 		m.totalRows, m.currentPage = 0, 0
+		m.columns, m.cursor = nil, db.PageCursor{}
 		m.filter = ""
 		m.pinned = ""
 		m.query = db.TableQuery{}
@@ -134,6 +137,7 @@ func (m *Model) SetData(result *db.QueryResult) {
 }
 
 func (m *Model) SetStructure(columns []db.ColumnInfo) {
+	m.columns = columns
 	m.grids[TabStructure] = grid.New(render.Columns(columns))
 }
 
@@ -196,11 +200,13 @@ func (m Model) TotalPages() int {
 	return pages
 }
 
-// Exact counts can be slow or unavailable on views. A full page remains
-// navigable while the background count is pending.
+// A one-row lookahead distinguishes a full last page from a real next page
+// even when an exact count is disabled, unavailable or stale.
 func (m Model) canAdvance() bool {
-	d := m.grids[TabData].Data
-	return m.currentPage < m.TotalPages()-1 || (m.totalRows == 0 && d != nil && len(d.Rows) == PageSize)
+	if m.source != nil {
+		return m.source.Truncated
+	}
+	return m.currentPage < m.TotalPages()-1
 }
 
 // Init implements tea.Model.
@@ -229,7 +235,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			m.TogglePin()
 			return m, nil
 		case "n":
-			if m.activeTab != TabData {
+			if m.activeTab != TabData || m.loading || m.err != "" {
 				return m, nil
 			}
 			if m.schema != "" && m.tableName != "" && m.canAdvance() {
@@ -243,7 +249,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			}
 			return m, nil
 		case "p":
-			if m.activeTab != TabData {
+			if m.activeTab != TabData || m.loading {
 				return m, nil
 			}
 			if m.schema != "" && m.tableName != "" && m.currentPage > 0 {
@@ -346,6 +352,11 @@ func (m Model) header() string {
 		count := d.Summary()
 		if m.totalRows > 1 {
 			count = fmt.Sprintf("%d rows", m.totalRows)
+		} else if d.Truncated || m.currentPage > 0 {
+			count = fmt.Sprintf("page %d", m.currentPage+1)
+			if d.Truncated {
+				count += " +"
+			}
 		}
 		if m.filter != "" {
 			count = fmt.Sprintf("%d / %d rows", len(d.Rows), len(m.source.Rows))
@@ -398,11 +409,16 @@ func (m Model) View() string {
 		if g.Data != nil && (len(g.Data.Rows) > h-1 || g.Position() != "" && m.height > 12) {
 			footer = g.Position()
 		}
-		if m.activeTab == TabData && m.totalRows > 0 && g.Data != nil && (m.totalRows > PageSize || m.currentPage > 0) {
+		if m.activeTab == TabData && g.Data != nil && len(g.Data.Rows) > 0 && (m.totalRows > PageSize || m.currentPage > 0 || g.Data.Truncated) {
 			first := m.currentPage*PageSize + 1
-			end := min(first+len(g.Data.Rows)-1, m.totalRows)
+			end := first + len(g.Data.Rows) - 1
 			page := fmt.Sprintf("Showing %d–%d of %d rows", first, end, m.totalRows)
-			if m.query.Active() || ansi.StringWidth(page) > w-1 {
+			if m.totalRows < end {
+				page = fmt.Sprintf("%d–%d", first, end)
+				if g.Data.Truncated {
+					page += "  n next"
+				}
+			} else if m.query.Active() || ansi.StringWidth(page) > w-1 {
 				page = fmt.Sprintf("%d–%d/%d", first, end, m.totalRows)
 			}
 			if m.query.Active() {

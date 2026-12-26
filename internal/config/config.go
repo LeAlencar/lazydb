@@ -33,15 +33,16 @@ var envKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // Connection preserves legacy PostgreSQL profiles when Driver is empty.
 type Connection struct {
-	Name     string `json:"name"`
-	Driver   string `json:"driver,omitempty"`
-	Env      string `json:"env,omitempty"`
-	Host     string `json:"host,omitempty"`
-	Port     int    `json:"port,omitempty"`
-	Database string `json:"database,omitempty"`
-	Username string `json:"username,omitempty"`
-	Password string `json:"password,omitempty"`
-	SSLMode  string `json:"ssl_mode,omitempty"`
+	Production bool   `json:"production,omitempty"`
+	Name       string `json:"name"`
+	Driver     string `json:"driver,omitempty"`
+	Env        string `json:"env,omitempty"`
+	Host       string `json:"host,omitempty"`
+	Port       int    `json:"port,omitempty"`
+	Database   string `json:"database,omitempty"`
+	Username   string `json:"username,omitempty"`
+	Password   string `json:"password,omitempty"`
+	SSLMode    string `json:"ssl_mode,omitempty"`
 }
 
 func (c Connection) Engine() Engine {
@@ -125,9 +126,15 @@ func (c Connection) Validate() error {
 
 // Config is the top-level application configuration.
 type Config struct {
-	Appearance      Appearance   `json:"appearance,omitzero"`
-	Connections     []Connection `json:"connections"`
-	ActiveConnIndex int          `json:"active_conn_index"`
+	History            bool                  `json:"history,omitempty"`
+	SkipCount          bool                  `json:"skip_count,omitempty"`
+	Snippets           map[string]string     `json:"snippets,omitempty"`
+	Keybindings        map[string]string     `json:"keybindings,omitempty"`
+	AppearanceProfile  string                `json:"appearance_profile,omitempty"`
+	AppearanceProfiles map[string]Appearance `json:"appearance_profiles,omitempty"`
+	Appearance         Appearance            `json:"appearance,omitzero"`
+	Connections        []Connection          `json:"connections"`
+	ActiveConnIndex    int                   `json:"active_conn_index"`
 }
 
 // Find refuses ambiguous legacy profiles instead of picking an arbitrary target.

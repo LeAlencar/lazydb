@@ -83,7 +83,7 @@ func loadTableCmd(owner context.Context, pool db.Backend, schema, table string, 
 		if msg.err != nil {
 			return msg
 		}
-		msg.result, msg.err = view.Query.Page(ctx, pool, schema, table, msg.columns, tableview.PageSize, view.Page)
+		msg.result, msg.err = view.Query.BrowsePage(ctx, pool, schema, table, msg.columns, tableview.PageSize, view.Page, view.Cursor)
 		if demo && table == "orders" && msg.err == nil && len(view.Query.Filters) == 0 {
 			rows, err := pool.ReadQuery(ctx, "SELECT id, city FROM orders JOIN customers USING (customer_id)", tableview.PageSize)
 			if err == nil {

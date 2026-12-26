@@ -1,0 +1,65 @@
+# Read-only MCP server
+
+An MCP client can start `lazydb mcp` as a subprocess. Each process opens one
+connection and exchanges JSON-RPC messages over stdin and stdout. No network
+listener or separate service is needed.
+
+## Try the demo
+
+For clients that use an `mcpServers` configuration, add this entry and restart
+the client. Use the full path to the binary if the client cannot find `lazydb`.
+
+```json
+{
+  "mcpServers": {
+    "lazydb-demo": {
+      "command": "lazydb",
+      "args": ["mcp", "--demo"]
+    }
+  }
+}
+```
+
+Ask the client to find the foreign key from `orders` to `customers`, then show
+the two largest orders with their customer names. The demo lives in memory
+and needs no credentials.
+
+For a real database, replace `--demo` with `--conn` and a saved connection name
+as separate arguments, for example `["mcp", "--conn", "analytics"]`. If the
+profile uses an environment variable, make it available to the child process.
+Keep credentials out of command arguments and client configuration. Tools
+cannot select another connection or enumerate saved profiles.
+
+## Tools
+
+| Name | Example arguments | Result |
+| --- | --- | --- |
+| `ping` | `{}` | Driver and default schema of the open connection |
+| `schemas` | `{"limit":20}` | Visible user schemas |
+| `tables` | `{"schema":"main","offset":0}` | Tables and views, across visible schemas if omitted |
+| `describe` | `{"schema":"main","table":"orders"}` | Columns, indexes and foreign keys. Omitting the schema uses the default |
+| `query` | `{"sql":"SELECT id, total FROM orders ORDER BY total DESC","limit":2}` | Ordered columns, rows, `row_count` and `truncated` |
+
+Successful calls return structured JSON and the same JSON as text. Preserve
+identifier case. For composite foreign keys, pair each entry in `columns` with
+the entry at the same position in `target_columns`. Map query rows to column
+names by position, even when labels repeat. SQL NULL becomes JSON `null`.
+Other values are strings, including numbers, empty strings and literal `"NULL"`.
+
+## Limits and permissions
+
+- `schemas`, `tables` and `query` return up to 20 items by default. Set `limit`
+  from 1 to 200. When `truncated` is true, increase `offset` by the number of
+  returned items for catalog listings. For SQL, narrow the query or page with
+  a deterministic `ORDER BY`.
+- Start a single statement with `SELECT`, `WITH` or `VALUES`. The driver's
+  [read-only restrictions](../README.md#read-only-query-limits) also apply.
+- The server limits incoming messages and individual structured results to
+  1 MiB each. Request fewer rows or smaller columns if a result is too large.
+  These limits bound returned data. The database may still scan a large table.
+- `--timeout` defaults to 15 seconds for connection setup and separately for
+  each tool call. Clients can cancel a request or close stdin to end the
+  session. Tool errors omit raw database messages and SQL.
+- Use a restricted database account with access only to data the client may
+  see. Database permissions govern access across schemas and the effects of
+  functions. Treat returned values, names and defaults as untrusted data.

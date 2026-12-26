@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/history"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
 	"github.com/lealencar/lazydb/internal/tui/components/connmanager"
@@ -38,6 +39,8 @@ type animTickMsg struct{}
 // Model owns the terminal. Each workspace owns a separate connection, editor,
 // outstanding database requests and navigation history.
 type Model struct {
+	cfg                 *config.Config
+	keyLabel, keyAction map[string]string
 	*workspace
 	tabs                        []*workspace
 	current                     int
@@ -55,6 +58,9 @@ type Model struct {
 }
 
 type workspace struct {
+	production, skipCount                                   bool
+	queries                                                 history.Store
+	dialog                                                  *dialog
 	preview                                                 previewRequest
 	filter                                                  *columnFilter
 	demoCities                                              map[string]string
@@ -84,11 +90,12 @@ func NewWithDSN(cfg *config.Config, dsn string) Model {
 	if conn := cfg.ActiveConnection(); dsn == "" && conn != nil {
 		dsn = conn.DSN()
 	}
-	a := cfg.Appearance
-	m := Model{relatedPreview: a.RelatedPreview == nil || *a.RelatedPreview, manualTheme: theme.Configure(a), sidebarWidth: a.SidebarWidth, connmanager: connmanager.New(cfg),
+	a := cfg.SelectedAppearance()
+	m := Model{cfg: cfg, relatedPreview: a.RelatedPreview == nil || *a.RelatedPreview, manualTheme: theme.Configure(a), sidebarWidth: a.SidebarWidth, connmanager: connmanager.New(cfg),
 		spring:        harmonica.NewSpring(harmonica.FPS(60), 49, 1),
 		reducedMotion: a.ReducedMotion || os.Getenv("LAZYDB_REDUCE_MOTION") == "1",
 		mouseEnabled:  (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"}
+	m.configureKeys()
 	m.connmanager.SetActive(dsn == "")
 	m.addWorkspace(dsn)
 	return m
@@ -253,12 +260,7 @@ func (m *Model) transition() tea.Cmd {
 }
 
 func (m *Model) loadTable(schema, table string, page int, recount bool) tea.Cmd {
-	view := m.tableview.Bookmark()
-	if page != view.Page {
-		view.Row = 0
-	}
-	view.Page = page
-	return m.loadView(schema, table, view, recount)
+	return m.loadView(schema, table, m.tableview.PageBookmark(page), recount)
 }
 
 func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount bool) tea.Cmd {
@@ -274,7 +276,9 @@ func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount 
 		m.selection, m.cancelSelection = context.WithCancel(m.session)
 		m.tableview.StartMetadata()
 		metadata = loadMetadataCmd(m.selection, m.pool, schema, table)
-		count = countRowsCmd(m.selection, m.pool, schema, table, view.Query)
+		if !m.skipCount {
+			count = countRowsCmd(m.selection, m.pool, schema, table, view.Query)
+		}
 	}
 	if m.cancelPage != nil {
 		m.cancelPage()
@@ -358,7 +362,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.statusbar.SetStatus("loading schema…")
 		cmd = tea.Batch(loadSchemasCmd(m.session, m.pool), m.sidebar.StartLoading())
 	case schemasMsg:
-		if m.picker != nil {
+		if m.picker != nil && !m.picker.history {
 			m.picker.entries, m.picker.source, m.picker.labels = nil, nil, nil
 		}
 		m.sidebar.SetSchemas(msg.entries)
@@ -378,9 +382,13 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	case tableview.FollowMsg:
 		cmd = m.openTable(sidebar.TableSelectedMsg(msg))
 	case tableview.RequestPageMsg:
-		cmd = m.loadTable(msg.Schema, msg.Table, msg.Page, false)
+		if msg.Schema == m.tableview.Schema() && msg.Table == m.tableview.TableName() && m.tableview.DataActive() {
+			cmd = m.loadTable(msg.Schema, msg.Table, msg.Page, false)
+		}
 	case tableview.RefreshMsg:
-		cmd = m.loadTable(msg.Schema, msg.Table, m.tableview.CurrentPage(), true)
+		if msg.Schema == m.tableview.Schema() && msg.Table == m.tableview.TableName() {
+			cmd = m.loadTable(msg.Schema, msg.Table, m.tableview.CurrentPage(), true)
+		}
 	case tableview.CopiedMsg:
 		m.statusbar.SetStatus("copied to clipboard")
 	case tableview.CopyErrMsg:
@@ -410,18 +418,28 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		if msg.err == nil {
 			m.tableview.SetTotalRows(msg.total)
 		}
+	case queryeditor.CompletionMsg:
+		m.queryeditor, cmd = m.queryeditor.Update(msg)
+	case dialogResult:
+		return m.finishDialog(msg)
+	case historyResult:
+		return m.finishHistory(msg)
 	case queryeditor.ExecuteQueryMsg:
-		m.demoResults = false
-		m.tableview.ClearFilter()
 		if m.pool == nil {
 			m.statusbar.SetStatus("not connected")
 			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Not connected. Press Esc, then c to connect.")})
 			return cmd
 		}
-		ctx, cancel := context.WithCancel(m.session)
-		m.cancelQuery = cancel
-		m.statusbar.SetStatus("running · ctrl+x cancel")
-		cmd = tea.Batch(executeUserQueryCmd(ctx, m.pool, msg.Query), m.queryeditor.Init())
+		if m.production {
+			if m.dialog != nil {
+				m.queryeditor.CancelRun()
+				m.statusbar.SetStatus("busy · query cancelled")
+				return nil
+			}
+			m.confirmSQL(msg.Query)
+			return nil
+		}
+		return m.executeSQL(msg.Query)
 	case queryMsg:
 		m.demoResults = m.dsn == db.DemoDSN && msg.err == nil && msg.query == db.DemoQuery
 		if m.cancelQuery != nil {
@@ -477,7 +495,25 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 		m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Query cancelled")})
 		return cmd
 	}
+	if cmd, handled := m.completionInput(msg); handled {
+		return cmd
+	}
 	typing := m.activePanel == panelQuery || m.sidebar.Filtering()
+	if isKey && !typing {
+		if canonical, ok := m.keyAction[k]; ok {
+			k = canonical
+			if k == "" {
+				return nil
+			}
+			msg = tea.KeyPressMsg{Code: rune(k[0]), Text: k}
+		}
+	}
+	if isKey && k == "f3" {
+		return m.openHistory()
+	}
+	if isKey && k == "f4" {
+		return m.showPlan()
+	}
 	if isKey && (k == "f1" || (k == "?" && !typing)) {
 		m.showHelp, m.helpOffset = true, 0
 		return nil
@@ -523,6 +559,8 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 		if !typing {
 			if m.activePanel == panelMain && m.tableview.DataActive() {
 				switch k {
+				case "e":
+					return m.startEdit()
 				case "o":
 					return m.followRecord()
 				case "s":
@@ -626,6 +664,9 @@ func (m Model) View() tea.View {
 		v.Content = strings.Join([]string{bar, body, components.Surface(m.width, 1, theme.Active.Bar, m.shortHelp())}, "\n")
 		if m.picker != nil {
 			v.Content = m.switcherView(v.Content)
+		}
+		if m.dialog != nil {
+			v.Content = m.dialogView(v.Content)
 		}
 	}
 	return v

@@ -249,7 +249,7 @@ func (s *sqliteBackend) ReadQuery(ctx context.Context, statement string, limit i
 	if _, err = sqlite.Limit(conn, sqlite3.SQLITE_LIMIT_ATTACHED, 0); err != nil {
 		return nil, err
 	}
-	return sqlResult(ctx, conn, statement, limit)
+	return scanSQLResult(ctx, conn, true, statement, limit)
 }
 
 func (s *sqliteBackend) ExecuteQuery(ctx context.Context, statement string) (*QueryResult, error) {
@@ -259,5 +259,5 @@ func (s *sqliteBackend) ExecuteQuery(ctx context.Context, statement string) (*Qu
 	if err := checkSQLiteStatement(statement, false); err != nil {
 		return nil, err
 	}
-	return sqlResult(ctx, s.db, statement, 1000)
+	return scanSQLResult(ctx, s.db, true, statement, 1000)
 }

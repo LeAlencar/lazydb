@@ -38,7 +38,7 @@ func (p printer) profiles(cfg *config.Config, args []string, o options) int {
 				return fail(2, fmt.Errorf("connection %q already exists", name))
 			}
 		}
-		c := config.Connection{Name: name, Env: o.env}
+		c := config.Connection{Name: name, Env: o.env, Production: o.production}
 		if o.sqlite != "" {
 			path, err := filepath.Abs(o.sqlite)
 			if err != nil {

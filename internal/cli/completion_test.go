@@ -1,0 +1,115 @@
+package cli
+
+import (
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/spf13/pflag"
+)
+
+func TestCompletionRegistry(t *testing.T) {
+	t.Setenv("LAZYDB_DSN", "offline-only-secret")
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		script, err := completion(shell)
+		if err != nil || strings.Contains(script, "offline-only-secret") || strings.Contains(script, "%!") {
+			t.Fatalf("%s: invalid completion script, %v", shell, err)
+		}
+		again, err := completion(shell)
+		if err != nil || script != again {
+			t.Errorf("%s: unstable output", shell)
+		}
+		for _, cmd := range commands {
+			for _, word := range strings.Fields(cmd.Name) {
+				if !strings.Contains(script, word) {
+					t.Errorf("%s: missing command %s", shell, cmd.Name)
+				}
+			}
+		}
+		new(options).flags().VisitAll(func(f *pflag.Flag) {
+			long, short := "--", "-"
+			if shell == "fish" {
+				long, short = "-l ", "-s "
+			}
+			if !f.Hidden && (!strings.Contains(script, long+f.Name) || f.Shorthand != "" && !strings.Contains(script, short+f.Shorthand)) {
+				t.Errorf("%s: missing flag %s", shell, f.Name)
+			}
+		})
+	}
+	if script, err := completion("unknown"); script != "" || err == nil {
+		t.Fatal("accepted unsupported shell")
+	}
+}
+
+func TestCompletionShells(t *testing.T) {
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		t.Run(shell, func(t *testing.T) {
+			bin, err := exec.LookPath(shell)
+			if err != nil {
+				t.Logf("%s is unavailable, checked the generated script only", shell)
+				return
+			}
+			script, err := completion(shell)
+			if err != nil {
+				t.Fatal(err)
+			}
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("XDG_CONFIG_HOME", home)
+			t.Setenv("XDG_DATA_HOME", home)
+			t.Setenv("BASH_ENV", "")
+			t.Setenv("ZDOTDIR", home)
+			var args []string
+			switch shell {
+			case "bash":
+				args = []string{"--noprofile", "--norc", "-c", script + `
+COMP_WORDS=("$@")
+COMP_CWORD=$(($#-1))
+_lazydb
+printf '%s\n' "${COMPREPLY[@]}"
+`, "bash"}
+			case "zsh":
+				// Mimic autoload and capture the candidates sent to the line editor.
+				args = []string{"-f", "-c", `compadd() { shift; print -rl -- "$@"; }
+_lazydb() {
+` + script + `
+}
+words=("$@")
+CURRENT=$#
+PREFIX=$words[CURRENT]
+_lazydb
+`, "zsh"}
+			case "fish":
+				args = []string{"--no-config", "-c", script + `complete -C "$argv[1]"`}
+			}
+			for _, tc := range []struct{ line, want string }{
+				{"lazydb --demo qu", "query"},
+				{"lazydb --conn config con", "context"},
+				{"lazydb --timeout 2s jo", "join"},
+				{"lazydb config ", "check"},
+				{"lazydb connections ", "list"},
+				{"lazydb connections r", "remove"},
+				{"lazydb completion ", "fish"},
+				{"lazydb query --li", "--limit"},
+				{"lazydb query --format ", "csv"},
+				{"lazydb --dsn ", ""},
+				{"lazydb connections remove ", ""},
+			} {
+				words := strings.Split(tc.line, " ")
+				if shell == "fish" {
+					words = []string{tc.line}
+				}
+				out, err := exec.Command(bin, append(args, words...)...).CombinedOutput()
+				matches := strings.Fields(string(out))
+				found := slices.Contains(matches, tc.want)
+				if tc.want == "" {
+					found = len(matches) == 0
+				}
+				if err != nil || !found {
+					t.Errorf("%q: wanted %q, got %q, %v", tc.line, tc.want, out, err)
+				}
+			}
+		})
+	}
+}

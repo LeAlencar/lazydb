@@ -2,6 +2,8 @@ package tui
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -17,12 +19,13 @@ import (
 )
 
 type switcher struct {
-	filter  string
-	row     int
-	matched string
-	entries []paletteEntry
-	source  []paletteEntry
-	labels  []string
+	history, loading bool
+	filter           string
+	row              int
+	matched          string
+	entries          []paletteEntry
+	source           []paletteEntry
+	labels           []string
 }
 
 func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
@@ -35,6 +38,12 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		return nil, true
 	}
 	if m.picker != nil {
+		if m.picker.history && (key == "ctrl+s" || key == "ctrl+d") {
+			if rows := m.matches(); !m.picker.loading && m.picker.row < len(rows) {
+				return m.updateHistory(key, rows[m.picker.row].value), true
+			}
+			return nil, true
+		}
 		switch key {
 		case "esc", "ctrl+k":
 			m.picker = nil
@@ -105,15 +114,39 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 }
 
 type paletteEntry struct {
-	title, detail string
-	action        string
-	tab           int
-	table         sidebar.TableSelectedMsg
+	title, detail, value string
+	action               string
+	tab                  int
+	table                sidebar.TableSelectedMsg
 }
 
 func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 	m.picker = nil
 	switch e.action {
+	case "snippet", "restore":
+		cmd := m.move("j")
+		if e.action == "snippet" {
+			m.queryeditor.InsertSQL(e.value)
+		} else {
+			m.queryeditor.SetQuery(e.value)
+		}
+		return cmd
+	case "appearance":
+		if e.value == "" {
+			return m.useAppearance(m.cfg.Appearance)
+		}
+		return m.useAppearance(m.cfg.AppearanceProfiles[e.value])
+	case "history":
+		return m.openHistory()
+	case "plan":
+		return m.showPlan()
+	case "complete":
+		cmd := m.move("j")
+		return tea.Batch(cmd, m.completeSQL())
+	case "edit":
+		return m.startEdit()
+	case "page", "results":
+		return m.startExport(e.action, e.value)
 	case "tab":
 		m.activate(e.tab)
 	case "table":
@@ -172,7 +205,35 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Toggle color theme", detail: "t", action: "theme"},
 		paletteEntry{title: "Keyboard shortcuts", detail: "F1", action: "help"},
 	)
+	entries = append(entries,
+		paletteEntry{title: "Complete SQL", detail: "F2", action: "complete"},
+		paletteEntry{title: "Search SQL history", detail: "F3", action: "history"},
+		paletteEntry{title: "Explain query plan", detail: "F4", action: "plan"})
+	for _, name := range slices.Sorted(maps.Keys(m.cfg.Snippets)) {
+		entries = append(entries, paletteEntry{title: "Snippet  " + name, action: "snippet", value: m.cfg.Snippets[name]})
+	}
+	if len(m.cfg.AppearanceProfiles) > 0 {
+		entries = append(entries, paletteEntry{title: "Restore base appearance", action: "appearance"})
+		for _, name := range slices.Sorted(maps.Keys(m.cfg.AppearanceProfiles)) {
+			entries = append(entries, paletteEntry{title: "Appearance  " + name, action: "appearance", value: name})
+		}
+	}
+	for _, format := range []string{"csv", "json", "markdown"} {
+		label := strings.ToUpper(format)
+		if format == "markdown" {
+			label = "Markdown"
+		}
+		if m.tableview.DataActive() {
+			entries = append(entries, paletteEntry{title: "Export table page as " + label, action: "page", value: format})
+		}
+		if data := m.queryeditor.Results(); data != nil && len(data.Columns) > 0 {
+			entries = append(entries, paletteEntry{title: "Export SQL results as " + label, action: "results", value: format})
+		}
+	}
 	if m.tableview.DataActive() {
+		if g, _ := m.tableview.Record(); m.dsn != db.DemoDSN && g.Data != nil && len(g.Data.Rows) > 0 {
+			entries = append(entries, paletteEntry{title: "Edit selected cell", detail: "e", action: "edit"})
+		}
 		entries = append(entries,
 			paletteEntry{title: "Pin or unpin column", detail: "P", action: "pin"},
 			paletteEntry{title: "Sort column", detail: "s", action: "sort"},
@@ -202,6 +263,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	}
 	labels := make([]string, len(entries))
 	for i, e := range entries {
+		if k, ok := m.keyLabel[e.detail]; ok && e.action != "tab" {
+			entries[i].detail = k
+		}
 		labels[i] = e.title
 		if e.action == "tab" {
 			labels[i] += " " + e.detail
@@ -244,21 +308,30 @@ func (m Model) switcherSize() (w, h, first int, entries []paletteEntry) {
 func (m Model) switcherView(background string) string {
 	w, h, start, entries := m.switcherSize()
 	t := theme.Active
+	title, placeholder, hint := "Command palette", "Search tabs, tables and commands", "↑↓ move   enter select   esc close"
+	if m.picker.history {
+		title, placeholder, hint = "SQL history", "Search this connection", "enter open   ctrl+s star   ctrl+d delete   esc close"
+		if w < 58 {
+			hint = "enter open  ^S star  ^D del"
+		}
+	}
 	query := m.picker.filter + components.Title(theme.Symbol("▏", "_"))
 	if m.picker.filter == "" {
-		query += components.Muted("Search tabs, tables and commands")
+		query += components.Muted(placeholder)
 	}
-	lines := []string{components.Title("Command palette"), components.Title("/ ") + query}
+	lines := []string{components.Title(title), components.Title("/ ") + query}
 	for j := start; j < min(start+h-5, len(entries)); j++ {
 		e := entries[j]
 		title, detail := e.title, e.detail
-		icon := components.Muted(theme.Symbol("›", ">"))
+		icon := components.Muted(theme.Symbol("·", "."))
 		switch e.action {
 		case "tab":
 			icon = m.tabs[e.tab].indicator()
 			if e.tab == m.current {
 				title += theme.Symbol("  •", "  *")
 			}
+		case "restore":
+			icon = " "
 		case "table":
 			icon = components.Muted(theme.Symbol("▦", "#"))
 		}
@@ -272,14 +345,20 @@ func (m Model) switcherView(background string) string {
 		}
 		lines = append(lines, icon+" "+style.Render(line))
 	}
-	if len(entries) == 0 {
+	if m.picker.loading {
+		lines = append(lines, components.Muted("Loading…"))
+	} else if len(entries) == 0 {
 		lines = append(lines, components.Muted("No matches"))
 	}
 	for len(lines) < h-3 {
 		lines = append(lines, "")
 	}
-	lines = append(lines, components.Muted(ansi.Truncate("↑↓ move   enter select   esc close", w-4, "…")))
+	lines = append(lines, components.Muted(ansi.Truncate(hint, w-4, "…")))
 	dialog := components.Panel(w, h, true, strings.Join(lines, "\n"))
-	background = lipgloss.NewStyle().Foreground(t.Border).Render(ansi.Strip(background))
-	return lipgloss.NewCompositor(lipgloss.NewLayer(background), lipgloss.NewLayer(dialog).X((m.width-w)/2).Y((m.height-h)/2).Z(1)).Render()
+	return overlay(background, dialog, m.width, m.height, w, h)
+}
+
+func overlay(background, dialog string, width, height, w, h int) string {
+	background = lipgloss.NewStyle().Foreground(theme.Active.Border).Render(ansi.Strip(background))
+	return lipgloss.NewCompositor(lipgloss.NewLayer(background), lipgloss.NewLayer(dialog).X((width-w)/2).Y((height-h)/2).Z(1)).Render()
 }
