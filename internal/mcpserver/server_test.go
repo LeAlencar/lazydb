@@ -107,7 +107,7 @@ func TestInitializeAndListTools(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	if !slices.Equal(names, []string{"describe", "ping", "query", "schemas", "tables"}) {
+	if !slices.Equal(names, []string{"context", "describe", "join", "ping", "query", "schemas", "tables"}) {
 		t.Fatalf("tools: %v", names)
 	}
 }
@@ -195,19 +195,37 @@ type waitingBackend struct {
 }
 
 func (b *waitingBackend) ReadQuery(ctx context.Context, _ string, _ int) (*db.QueryResult, error) {
+	return nil, b.wait(ctx)
+}
+
+func (b *waitingBackend) ListForeignKeys(ctx context.Context, _, _ string) ([]db.ForeignKey, error) {
+	return nil, b.wait(ctx)
+}
+
+func (b *waitingBackend) wait(ctx context.Context) error {
 	close(b.started)
 	<-ctx.Done()
 	b.stopped <- ctx.Err()
-	return nil, ctx.Err()
+	return ctx.Err()
 }
 
 func TestCancellation(t *testing.T) {
+	for name, in := range map[string]args{
+		"query":   {"sql": "SELECT 1"},
+		"context": {"table": "orders"},
+		"join":    {"from": "customers", "to": "orders"},
+	} {
+		t.Run(name, func(t *testing.T) { testCancellation(t, name, in) })
+	}
+}
+
+func testCancellation(t *testing.T, name string, in args) {
 	for _, mode := range []string{"timeout", "request", "shutdown"} {
 		t.Run(mode, func(t *testing.T) {
 			b := &waitingBackend{demo(t), make(chan struct{}), make(chan error, 1)}
 			timeout := time.Minute
 			if mode == "timeout" {
-				timeout = 50 * time.Millisecond
+				timeout = 100 * time.Millisecond
 			}
 			s, stop := connect(t, b, timeout)
 			ctx, cancel := context.WithCancel(t.Context())
@@ -215,7 +233,7 @@ func TestCancellation(t *testing.T) {
 			done := make(chan struct{})
 			go func() {
 				defer close(done)
-				r, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "query", Arguments: args{"sql": "SELECT 1"}})
+				r, err := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: in})
 				if mode == "timeout" && (err != nil || !r.IsError || !strings.Contains(r.Content[0].(*mcp.TextContent).Text, "timed out")) {
 					t.Errorf("timeout: %+v, %v", r, err)
 				}
@@ -223,7 +241,7 @@ func TestCancellation(t *testing.T) {
 			select {
 			case <-b.started:
 			case <-time.After(2 * time.Second):
-				t.Fatal("query never started")
+				t.Fatal("database operation never started")
 			}
 			want := context.Canceled
 			switch mode {
@@ -240,7 +258,7 @@ func TestCancellation(t *testing.T) {
 					t.Fatalf("backend got %v, want %v", err, want)
 				}
 			case <-time.After(2 * time.Second):
-				t.Fatal("query was not cancelled")
+				t.Fatal("database operation was not cancelled")
 			}
 			<-done
 			if mode != "shutdown" {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lealencar/lazydb/internal/catalog"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 )
@@ -22,10 +23,10 @@ func TestCatalogSnapshot(t *testing.T) {
 	defer b.Close()
 	var out bytes.Buffer
 	p := printer{out: &out, machine: true, width: 80}
-	if err := p.catalog(t.Context(), b, "context", nil, 2); err != nil {
+	if err := p.catalog(t.Context(), b, "context", nil, 2, "", 1); err != nil {
 		t.Fatal(err)
 	}
-	var snap catalogSnapshot
+	var snap catalog.Snapshot
 	if err := json.Unmarshal(out.Bytes(), &snap); err != nil {
 		t.Fatal(err)
 	}
@@ -41,39 +42,18 @@ func TestCatalogSnapshot(t *testing.T) {
 	}
 	out.Reset()
 	p.machine = false
-	if err := p.catalog(t.Context(), b, "context", []string{"main"}, 2); err != nil || !strings.Contains(out.String(), "main.orders") || !strings.Contains(out.String(), "truncated") {
+	if err := p.catalog(t.Context(), b, "context", []string{"main"}, 2, "", 1); err != nil || !strings.Contains(out.String(), "main.orders") || !strings.Contains(out.String(), "truncated") {
 		t.Fatal(out.String(), err)
 	}
 	out.Reset()
-	if err := p.catalog(t.Context(), b, "join", []string{"customers", "orders"}, 200); err != nil || !strings.Contains(out.String(), `JOIN "main"."orders" t1`) || !strings.Contains(out.String(), `t0."customer_id" = t1."customer_id"`) {
+	if err := p.catalog(t.Context(), b, "join", []string{"customers", "orders"}, 200, "", 1); err != nil || !strings.Contains(out.String(), `JOIN "main"."orders" t1`) || !strings.Contains(out.String(), `t0."customer_id" = t1."customer_id"`) {
 		t.Fatal(out.String(), err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	out.Reset()
-	if err := p.catalog(ctx, b, "context", nil, 2); err == nil || out.Len() > 0 {
+	if err := p.catalog(ctx, b, "context", nil, 2, "", 1); err == nil || out.Len() > 0 {
 		t.Fatal("canceled snapshot must not produce partial results")
-	}
-}
-
-func TestJoinNameParser(t *testing.T) {
-	for _, tc := range []struct {
-		args     []string
-		from, to catalogName
-	}{
-		{[]string{"Customers", "orders"}, catalogName{"main", "Customers"}, catalogName{"main", "orders"}},
-		{[]string{"sales.Items", "public.v.whole"}, catalogName{"sales", "Items"}, catalogName{"public", "v.whole"}},
-		{[]string{"Sales.Q", "O.Line", "p.ID"}, catalogName{"Sales.Q", "O.Line"}, catalogName{"Sales.Q", "p.ID"}},
-	} {
-		from, to, err := joinNames("main", tc.args)
-		if err != nil || from != tc.from || to != tc.to {
-			t.Errorf("%v got %v → %v, %v", tc.args, from, to, err)
-		}
-	}
-	for _, args := range [][]string{nil, {"t"}, {".t", "v"}, {"t", "schema."}, {"t", ""}, {"", "t", "v"}} {
-		if _, _, err := joinNames("main", args); err == nil {
-			t.Errorf("accepted %v", args)
-		}
 	}
 }
 
@@ -103,10 +83,10 @@ func TestCatalogCompositePath(t *testing.T) {
 	}
 	var out bytes.Buffer
 	p := printer{out: &out, machine: true}
-	if err := p.catalog(t.Context(), b, "join", []string{"main", `Sto"re`, "lines"}, 200); err != nil {
+	if err := p.catalog(t.Context(), b, "join", []string{"main", `Sto"re`, "lines"}, 200, "", 1); err != nil {
 		t.Fatal(err)
 	}
-	var got joinResult
+	var got catalog.JoinResult
 	if err := json.Unmarshal(out.Bytes(), &got); err != nil || len(got.Paths) != 1 || got.Ambiguous || got.Truncated {
 		t.Fatal(out.String(), err)
 	}
@@ -118,57 +98,47 @@ func TestCatalogCompositePath(t *testing.T) {
 	if err != nil || len(rows.Rows) != 1 || rows.Rows[0][0] != "7" {
 		t.Fatal(path.SQL, err)
 	}
-	sale, refund := catalogName{"main", "Sale.order"}, catalogName{"main", "refund"}
-	paths, err := discoverJoins(t.Context(), b, sale, refund)
+	sale, refund := catalog.Name{Schema: "main", Table: "Sale.order"}, catalog.Name{Schema: "main", Table: "refund"}
+	paths, err := catalog.FindJoins(t.Context(), b, sale, refund)
 	if err != nil || !paths.Ambiguous || len(paths.Paths) != 2 || paths.Paths[0].SQL == paths.Paths[1].SQL {
 		t.Fatal(paths, err)
 	}
 	for name, want := range map[string]string{"standalone": "no foreign key path", "missing": "missing or not visible"} {
-		if _, err := discoverJoins(t.Context(), b, sale, catalogName{"main", name}); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := catalog.FindJoins(t.Context(), b, sale, catalog.Name{Schema: "main", Table: name}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatal(err)
 		}
 	}
 }
 
-func TestShortestJoinPaths(t *testing.T) {
-	a, b, c, d := catalogName{"s", "a"}, catalogName{"s", "b"}, catalogName{"s", "c"}, catalogName{"s", "d"}
-	g := joinGraph{}
-	link := func(x, y catalogName) {
-		g[x] = append(g[x], joinStep{From: x, To: y})
-		g[y] = append(g[y], joinStep{From: y, To: x})
+func TestScopedContextCLI(t *testing.T) {
+	t.Setenv("LAZYDB_DSN", "")
+	out, _ := run(t, "", 0, "--demo", "context", "--table", "customers", "--json")
+	var got catalog.Snapshot
+	if err := json.Unmarshal([]byte(out), &got); err != nil || got.Scope == nil ||
+		got.Scope.Table != "customers" || got.Scope.Depth != 1 || got.Truncated || got.Partial ||
+		len(got.Tables) != 2 || got.Tables[0].Table != "customers" || got.Tables[1].Table != "orders" {
+		t.Fatalf("incoming relationship missing from context: %s, %v", out, err)
 	}
-	link(a, b)
-	link(a, c)
-	link(b, c)
-	link(c, d)
-	link(b, d)
-	paths, truncated := g.shortest(a, d)
-	if truncated || len(paths) != 2 || len(paths[0]) != 2 || len(paths[1]) != 2 || paths[0][0].To == paths[1][0].To {
-		t.Fatal(paths)
+	out, _ = run(t, "", 0, "--demo", "context", "main", "--table", "orders", "--depth", "0", "--format", "table")
+	if !strings.Contains(out, "main.orders") || strings.Contains(out, "pending_orders") || strings.Contains(out, "truncated") {
+		t.Fatal(out)
 	}
-	if paths, _ := g.shortest(a, a); len(paths) != 0 {
-		t.Fatal("cycle passed for self reference")
+	out, _ = run(t, "", 0, "--demo", "context", "main", "--table", "orders", "--depth", "3", "--limit", "1", "--format", "table")
+	if !strings.Contains(out, "Partial") || !strings.Contains(out, "truncated") {
+		t.Fatal(out)
 	}
-	g[a] = append(g[a], joinStep{From: a, To: a})
-	if paths, _ := g.shortest(a, a); len(paths) != 1 || len(paths[0]) != 1 {
-		t.Fatal(paths)
+	_, stderr := run(t, "", 1, "--demo", "context", "--table", "missing", "--json")
+	if !json.Valid([]byte(stderr)) || !strings.Contains(stderr, "missing or not visible") {
+		t.Fatal(stderr)
 	}
-	for range 10 {
-		link(a, d)
-	}
-	if paths, truncated := g.shortest(a, d); len(paths) != 8 || !truncated || len(paths[0]) != 1 {
-		t.Fatal(paths, truncated)
-	}
-}
-
-func TestJoinQuoting(t *testing.T) {
-	s := joinStep{From: catalogName{"schema", `"A`}, To: catalogName{"other", "b"}, Columns: []string{"x]y"}, Targets: []string{"i`d"}}
-	for driver, want := range map[string]string{
-		"oracle": `"schema"."""A"`, "postgres": `"schema"."""A"`, "sqlite": `"schema"."""A"`,
-		"mysql": "t1.`i``d`", "mariadb": "t1.`i``d`", "sqlserver": "t0.[x]]y]",
+	for _, args := range [][]string{
+		{"context", "--table", ""}, {"context", "--depth", "1"},
+		{"context", "--table", "orders", "--depth", "-1"}, {"context", "--table", "orders", "--depth", "4"},
+		{"tables", "--table", "orders"}, {"join", "orders", "customers", "--depth", "1"},
 	} {
-		if got := joinSQL(driver, []joinStep{s}); !strings.Contains(got, want) {
-			t.Errorf("%s: %s", driver, got)
+		_, stderr := run(t, "", 2, append([]string{"--demo", "--json"}, args...)...)
+		if !json.Valid([]byte(stderr)) {
+			t.Errorf("%v: %s", args, stderr)
 		}
 	}
 }

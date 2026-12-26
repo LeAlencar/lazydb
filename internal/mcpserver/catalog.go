@@ -1,0 +1,52 @@
+package mcpserver
+
+import (
+	"context"
+	"errors"
+
+	"github.com/lealencar/lazydb/internal/catalog"
+)
+
+type contextArgs struct {
+	Schema string `json:"schema,omitempty" jsonschema:"Exact schema name, or omit for the default schema."`
+	Table  string `json:"table,omitempty" jsonschema:"Exact root table or view name, or omit for the entire schema."`
+	Depth  *int   `json:"depth,omitempty" jsonschema:"Number of foreign key hops within the schema. Requires table. Defaults to 1. Use 0 for the root alone."`
+	Limit  int    `json:"limit,omitempty" jsonschema:"Maximum tables and views to return."`
+}
+
+func (t tools) snapshot(ctx context.Context, args contextArgs) (catalog.Snapshot, error) {
+	depth := 1
+	if args.Depth != nil {
+		depth = *args.Depth
+	}
+	result, err := catalog.Inspect(ctx, t.pool, args.Schema, args.Table, depth, args.Limit)
+	if err != nil {
+		return catalog.Snapshot{}, errCatalog
+	}
+	return result, nil
+}
+
+type joinArgs struct {
+	Schema string `json:"schema,omitempty" jsonschema:"Optional common schema. If set, both table names are literal, including dots."`
+	From   string `json:"from" jsonschema:"Starting table. Use schema.table to override the default schema."`
+	To     string `json:"to" jsonschema:"Destination table. Use schema.table to override the default schema."`
+}
+
+func (t tools) join(ctx context.Context, args joinArgs) (catalog.JoinResult, error) {
+	names := []string{args.From, args.To}
+	if args.Schema != "" {
+		names = []string{args.Schema, args.From, args.To}
+	}
+	from, to, err := catalog.JoinNames(t.pool.DefaultSchema(), names)
+	if err != nil {
+		return catalog.JoinResult{}, toolError("provide two valid JOIN endpoints")
+	}
+	result, err := catalog.FindJoins(ctx, t.pool, from, to)
+	if errors.Is(err, catalog.ErrNoPath) {
+		return catalog.JoinResult{}, toolError("no declared foreign key path between these tables")
+	}
+	if err != nil {
+		return catalog.JoinResult{}, errCatalog
+	}
+	return result, nil
+}
