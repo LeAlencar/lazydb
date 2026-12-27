@@ -218,7 +218,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			entries = append(entries, paletteEntry{title: "Appearance  " + name, action: "appearance", value: name})
 		}
 	}
-	for _, format := range []string{"csv", "json", "markdown"} {
+	for _, format := range []string{"csv", "json", "markdown", "html"} {
 		label := strings.ToUpper(format)
 		if format == "markdown" {
 			label = "Markdown"

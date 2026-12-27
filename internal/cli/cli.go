@@ -46,6 +46,7 @@ var commands = []command{
 	{"mcp", "", "Serve read-only database tools over MCP stdio"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
+	{"report", "[SQL]", "Stream all rows to --csv and/or --html, optional positive --limit"},
 	{"sql", "[SQL]", "Read SQL with highlighting and line numbers, without connecting"},
 }
 
@@ -61,6 +62,7 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
 		"query_read_only": true, "default_limit": defaultLimit,
+		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--html"}, "result": []string{"row_count", "truncated", "files"}},
 		"workflow":     []string{"ping", "schemas", "tables SCHEMA", "describe SCHEMA TABLE", "query --limit 20"},
 		"foreign_keys": "Pair columns with target_columns by index. Preserve object names and case from the catalog.",
 		"query_result": map[string]string{"columns": "ordered names", "rows": "arrays of text or null", "row_count": "returned rows", "truncated": "more rows exist"},
@@ -71,6 +73,7 @@ func guide(f *pflag.FlagSet, version string) any {
 type options struct {
 	keyring                              bool
 	name, dsn, file, format, sqlite, env string
+	csvPath, htmlPath, title             string
 	demo, yes, production                bool
 	limit                                int
 	timeout                              time.Duration
@@ -89,9 +92,12 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
 	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal or migration")
 	f.StringVarP(&o.file, "file", "f", "", "SQL file, or - for stdin")
+	f.StringVar(&o.csvPath, "csv", "", "New CSV file for report")
+	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report")
+	f.StringVar(&o.title, "title", "", "Title for report --html")
 	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
-	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum query rows or context tables (1–10000)")
+	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows or catalog results (1–10000 unless otherwise specified)")
 	f.DurationVar(&o.timeout, "timeout", 15*time.Second, "CLI connection and query deadline")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
@@ -119,6 +125,20 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.json && o.format != "" && o.format != "json" {
 		return errors.New("--json conflicts with --format")
 	}
+	if cmd != "report" && (f.Changed("csv") || f.Changed("html") || f.Changed("title")) {
+		return errors.New("--csv, --html and --title require report")
+	}
+	if cmd == "report" {
+		if o.csvPath == "" && o.htmlPath == "" || f.Changed("csv") && o.csvPath == "" || f.Changed("html") && o.htmlPath == "" {
+			return errors.New("report requires --csv FILE and/or --html FILE")
+		}
+		if f.Changed("title") && o.htmlPath == "" {
+			return errors.New("--title requires --html")
+		}
+		if o.csvPath == o.htmlPath || o.csvPath == "-" || o.htmlPath == "-" {
+			return errors.New("choose distinct, new report files on disk")
+		}
+	}
 	switch o.format {
 	case "", "table", "json":
 	case "csv":
@@ -128,8 +148,11 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	default:
 		return errors.New("expected --format table, json or csv")
 	}
-	if o.timeout <= 0 || o.limit < 1 || o.limit > 10000 || (f.Changed("limit") && cmd != "query" && cmd != "context") {
-		return errors.New("use a positive --timeout and a query or context --limit between 1 and 10000")
+	if o.timeout <= 0 || o.limit < 1 {
+		return errors.New("--timeout and --limit must be positive")
+	}
+	if cmd != "report" && f.Changed("limit") && (o.limit > 10000 || cmd != "query" && cmd != "context" && cmd != "search") {
+		return errors.New("use --limit between 1 and 10000 on supported commands")
 	}
 	targets := 0
 	for _, flag := range []string{"conn", "dsn", "sqlite"} {
@@ -161,8 +184,8 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.yes && !(cmd == "connections" && (f.Arg(1) == "remove" || f.Arg(1) == "migrate")) {
 		return errors.New("--yes requires connections remove or migrate")
 	}
-	if o.file != "" && cmd != "sql" && cmd != "query" {
-		return errors.New("--file requires sql or query")
+	if o.file != "" && cmd != "sql" && cmd != "query" && cmd != "report" {
+		return errors.New("--file requires sql, query or report")
 	}
 	switch cmd {
 	case "":
@@ -198,7 +221,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if f.NArg() < 2 || f.NArg() > 3 {
 			return errors.New("usage: lazydb describe [schema] table")
 		}
-	case "query", "sql":
+	case "query", "sql", "report":
 		if f.NArg() > 2 || (o.file != "" && f.NArg() == 2) {
 			return errors.New("supply one SQL argument or --file, not both")
 		}
@@ -292,7 +315,10 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return p.drivers()
 	}
 	var sql string
-	if cmd == "query" || cmd == "sql" {
+	if cmd == "query" || cmd == "sql" || cmd == "report" {
+		if cmd == "report" && !f.Changed("limit") {
+			o.limit = 0
+		}
 		sql, err = readSQL(f.Arg(1), o.file, in)
 		if err != nil {
 			return fail(2, err)
@@ -375,6 +401,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return fail(1, err)
 	}
 	defer pool.Close()
+	if cmd == "report" {
+		if err := p.reportFiles(ctx, pool, sql, o); err != nil {
+			return fail(1, err)
+		}
+		return 0
+	}
 	if cmd == "mcp" {
 		cancel()
 		if err := mcpserver.Serve(session, pool, version, o.timeout, in, out); err != nil && session.Err() == nil {

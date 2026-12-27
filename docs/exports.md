@@ -3,10 +3,10 @@
 Run `lazydb --demo`, press **Ctrl+K** and type `export`. Choose the source
 and format, then press **Enter**.
 
-- **Export table page as CSV**, **JSON** or **Markdown** saves the current
+- **Export table page as CSV**, **HTML**, **JSON** or **Markdown** saves the current
   Data page in its loaded order, including filters and sorting. A page
   contains up to 200 rows. Earlier and later pages stay out of the file.
-- **Export SQL results as CSV**, **JSON** or **Markdown** saves the last
+- **Export SQL results as CSV**, **HTML**, **JSON** or **Markdown** saves the last
   result with columns, up to the editor's 1,000-row limit. Editing the SQL
   draft does not rerun it.
 
@@ -22,7 +22,11 @@ Exports include all loaded columns, even those beyond the edge of the pane.
 Scrolling, pinning and terminal width do not affect the stored values.
 The export leaves the draft and selection in place. It makes no new query.
 
+For a full result, use [`lazydb report`](reports.md) to stream rows directly to CSV or HTML.
+
 ## Choosing a format
+
+**HTML** produces a printable, offline table with row and column counts. A partial result includes a warning.
 
 **JSON** uses the same structure as `lazydb query --json`. Match each row
 to `columns` by index, including repeated labels. SQL NULL becomes `null`.

@@ -74,13 +74,34 @@ func TestMarkdownEscaping(t *testing.T) {
 	}
 }
 
+func TestHTMLSnapshot(t *testing.T) {
+	result := &db.QueryResult{
+		Columns: []string{"</th><script>", "n", "n", "n"},
+		Rows:    [][]string{{"a<&\"'\nβ", "ignored", "NULL", ""}},
+		Nulls:   [][]bool{{false, true}}, Truncated: true,
+	}
+	got := exported(t, "html", result)
+	for _, want := range []string{
+		"<title>Query results</title>", `scope="col"`, "&lt;/th&gt;&lt;script&gt;",
+		"a&lt;&amp;&#34;&#39;\nβ", `class="null">SQL NULL</span>`, ">NULL</td>", "></td>",
+		"1 row</span>", "4 columns", "Truncated", "</html>",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("HTML missing %q", want)
+		}
+	}
+	if strings.Contains(got, "<script>") || strings.Contains(got, "ignored") {
+		t.Error("HTML included markup or a masked value")
+	}
+}
+
 type failedWriter struct{}
 
 func (failedWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 func TestWriteFailures(t *testing.T) {
 	result := &db.QueryResult{Columns: []string{"a"}, Rows: [][]string{{"1"}}}
-	for _, format := range []string{"csv", "json", "markdown"} {
+	for _, format := range []string{"csv", "json", "markdown", "html"} {
 		if err := writeResult(failedWriter{}, format, result); !errors.Is(err, io.ErrClosedPipe) {
 			t.Errorf("%s: expected write failure, got %v", format, err)
 		}
@@ -111,7 +132,7 @@ func TestProtectExistingFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := &db.QueryResult{Columns: []string{"a"}}
-	for _, format := range []string{"csv", "json", "markdown"} {
+	for _, format := range []string{"csv", "json", "markdown", "html"} {
 		if err := Write(path, format, result); !errors.Is(err, fs.ErrExist) {
 			t.Errorf("%s: expected file exists, got %v", format, err)
 		}
@@ -142,6 +163,8 @@ func TestFailedExportLeavesNoFile(t *testing.T) {
 		{"pdf", &db.QueryResult{Columns: []string{"a"}}},
 		{"csv", &db.QueryResult{Columns: []string{"a"}, Rows: [][]string{{"a", "b"}}}},
 		{"json", &db.QueryResult{Columns: []string{"a"}, Rows: [][]string{{"\xff"}}}},
+		{"html", &db.QueryResult{Columns: []string{"\xff"}}},
+		{"html", &db.QueryResult{Columns: []string{"a"}, Rows: [][]string{{"\xff"}}}},
 	} {
 		if err := Write(path, tc.format, tc.result); err == nil {
 			t.Errorf("accepted invalid %s export", tc.format)

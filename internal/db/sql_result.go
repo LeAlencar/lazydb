@@ -22,7 +22,17 @@ func sqlResult(ctx context.Context, q SQLQuerier, statement string, limit int, a
 // The SQLite driver uses []byte exclusively for dynamic BLOB values.
 // Other drivers also use []byte to transport ordinary text and numbers.
 func scanSQLResult(ctx context.Context, q SQLQuerier, sqlite bool, statement string, limit int, args ...any) (*QueryResult, error) {
-	rows, err := q.QueryContext(ctx, statement, args...)
+	return readOptions{limit: limit}.sqlResult(ctx, q, sqlite, statement, args...)
+}
+
+func (out readOptions) sqlResult(ctx context.Context, q SQLQuerier, sqlite bool, statement string, args ...any) (*QueryResult, error) {
+	queryCtx := ctx
+	var stop context.CancelFunc
+	if out.consume != nil {
+		queryCtx, stop = context.WithCancel(ctx)
+		defer stop()
+	}
+	rows, err := q.QueryContext(queryCtx, statement, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -30,6 +40,12 @@ func scanSQLResult(ctx context.Context, q SQLQuerier, sqlite bool, statement str
 	cols, err := rows.Columns()
 	if err != nil {
 		return nil, err
+	}
+	if out.labels != nil {
+		if len(out.labels) != len(cols) {
+			return nil, fmt.Errorf("SQL Server returned %d columns, expected %d", len(cols), len(out.labels))
+		}
+		cols = out.labels
 	}
 	types, err := rows.ColumnTypes()
 	if err != nil {
@@ -53,13 +69,9 @@ func scanSQLResult(ctx context.Context, q SQLQuerier, sqlite bool, statement str
 			binary[i] = true
 		}
 	}
-	for rows.Next() {
-		if len(r.Rows) >= limit {
-			r.Truncated = true
-			break
-		}
+	r, err = out.scan(ctx, rows.Next, r, func(r *QueryResult) error {
 		if err := rows.Scan(dest...); err != nil {
-			return nil, err
+			return err
 		}
 		row := make([]string, len(cols))
 		nulls := make([]bool, len(cols))
@@ -105,6 +117,15 @@ func scanSQLResult(ctx context.Context, q SQLQuerier, sqlite bool, statement str
 		}
 		r.Rows = append(r.Rows, row)
 		r.Nulls = append(r.Nulls, nulls)
+		return nil
+	})
+	if stop != nil && (err != nil || r.Truncated) {
+		// Cancel before Close so the driver needn't drain the remaining rows.
+		stop()
+		return r, err
+	}
+	if err != nil {
+		return nil, err
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
