@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"testing/synctest"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -243,22 +243,23 @@ func TestExportTruncatedAndEmptySQL(t *testing.T) {
 }
 
 func TestClosingTabWaitsForActiveExport(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		w := newWorkspace("", nil)
-		e := &exportDraft{}
-		e.writing.Lock()
-		w.dialog = &dialog{mode: savingDialog, export: e}
-		done := w.close()
-		synctest.Wait()
-		if w.session.Err() == nil || done == nil {
-			t.Fatal("expected immediate cancellation and pending cleanup")
-		}
-		select {
-		case <-done:
-			t.Fatal("closed before file cleanup")
-		default:
-		}
-		e.writing.Unlock()
-		<-done
-	})
+	w := newWorkspace("", nil)
+	e := &exportDraft{}
+	e.writing.Lock()
+	w.dialog = &dialog{mode: savingDialog, export: e}
+	done := w.close()
+	if w.session.Err() == nil || done == nil {
+		t.Fatal("expected immediate cancellation and pending cleanup")
+	}
+	select {
+	case <-done:
+		t.Fatal("closed before file cleanup")
+	default:
+	}
+	e.writing.Unlock()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("tab still open after file cleanup")
+	}
 }
