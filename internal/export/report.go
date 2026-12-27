@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/lealencar/lazydb/internal/chart"
@@ -28,13 +29,18 @@ type Options struct {
 	Limit            int
 	Progress         func(int) // cumulative row count after each batch
 	Args             []any     // bound by the driver for live reports
+
+	// Snapshot received an explicit producer flag, including false.
+	InputTruncationKnown bool
 }
 
-// Summary describes the rows and files successfully written by Report.
+// Summary includes metadata for single-result reports and snapshots.
+// Multi-sheet workbooks have their own per-sheet summaries.
 type Summary struct {
-	RowCount  int      `json:"row_count"`
-	Truncated bool     `json:"truncated"`
-	Files     []string `json:"files"`
+	RowCount  int       `json:"row_count"`
+	Truncated bool      `json:"truncated"`
+	Files     []string  `json:"files"`
+	Metadata  *Metadata `json:"metadata,omitempty"`
 }
 
 // PendingReport lets a caller reject a completed export after validating its
@@ -55,35 +61,32 @@ func (p *PendingReport) Discard() error {
 // Report streams one read-only query into all requested files. Reserve all
 // paths before querying and discard the entire set if any output fails.
 func Report(ctx context.Context, b db.Backend, sql string, opts Options) (Summary, error) {
-	// Only a chart needs the entire masked series before writing the table.
-	if opts.Chart != nil {
-		mask := opts.Mask
-		opts.Mask = Mask{}
-		return writeReport(ctx, opts, func(consume func(*db.QueryResult) error) (bool, error) {
-			data, err := ReadBounded(ctx, b, sql, opts.Limit, mask, opts.Args...)
+	return writeReport(ctx, opts, Metadata{Scope: queryResult}, func(consume func(*db.QueryResult) error) (bool, error) {
+		// Only a chart needs the entire masked series before writing the table.
+		if opts.Chart != nil {
+			data, err := ReadBounded(ctx, b, sql, opts.Limit, opts.Mask, opts.Args...)
 			if err != nil {
 				return false, err
 			}
 			return data.Truncated, consume(data)
-		})
-	}
-	return writeReport(ctx, opts, func(consume func(*db.QueryResult) error) (bool, error) {
+		}
 		return db.StreamRead(ctx, b, sql, opts.Limit, consume, opts.Args...)
 	})
 }
 
-// Snapshot uses the same file handling as a live report. The caller has
-// already applied any row limit. Retain truncation from the original producer.
+// Snapshot records the producer's flag before applying the local row limit.
 func Snapshot(ctx context.Context, data *db.QueryResult, opts Options) (Summary, error) {
-	return writeReport(ctx, opts, func(consume func(*db.QueryResult) error) (bool, error) {
-		if err := consume(data); err != nil {
-			return false, err
-		}
-		return data.Truncated, nil
+	meta := Metadata{Scope: suppliedRows}
+	if data != nil && (data.Truncated || opts.InputTruncationKnown) {
+		meta.InputTruncated = new(data.Truncated)
+	}
+	return writeReport(ctx, opts, meta, func(consume func(*db.QueryResult) error) (bool, error) {
+		rows, limited := data.Limited(opts.Limit)
+		return limited, consume(rows)
 	})
 }
 
-func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryResult) error) (bool, error)) (summary Summary, err error) {
+func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(func(*db.QueryResult) error) (bool, error)) (summary Summary, err error) {
 	if opts.CSV == "" && opts.PDF == "" && opts.HTML == "" && opts.XLSX == "" && opts.Parquet == "" {
 		return Summary{}, errors.New("expected a CSV, PDF, HTML, XLSX or Parquet report path")
 	}
@@ -163,17 +166,34 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 	var doc *pdfReport
 	var book *workbook
 	var columnar *parquetWriter
-	columns := 0
-	summary.Truncated, err = stream(func(batch *db.QueryResult) error {
+	var columns []string
+	var hide []bool
+	meta.Limit, meta.MaxBytes = opts.Limit, opts.MaxBytes
+	meta.OutputTruncated, err = stream(func(batch *db.QueryResult) error {
 		if err := validateBatch(batch, html != nil || xlsx != nil, summary.RowCount); err != nil {
 			return err
 		}
-		batch, err := opts.Mask.Apply(batch)
-		if err != nil {
-			return err
+		var err error
+		first := columns == nil
+		if first {
+			columns = slices.Clone(batch.Columns)
+			hide, err = meta.resolveMask(opts.Mask, columns)
+			if err != nil {
+				return err
+			}
+			// ReadBounded already applied this mask before buffering the series.
+			if opts.Chart != nil && meta.Scope == queryResult {
+				hide = nil
+			}
+		} else if !slices.Equal(columns, batch.Columns) {
+			return errors.New("report columns changed between batches")
 		}
-		first := columns == 0
-		columns = len(batch.Columns)
+		if hide != nil {
+			batch, err = applyMask(batch, hide)
+			if err != nil {
+				return err
+			}
+		}
 		if xlsx != nil {
 			if first {
 				book, err = newWorkbook(xlsx, batch.Columns)
@@ -239,13 +259,14 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 	if err != nil {
 		return Summary{}, err
 	}
+	summary.finishMetadata(meta)
 	if doc != nil {
 		if err := doc.finish(ctx, pdf, summary); err != nil {
 			return Summary{}, err
 		}
 	}
 	if html != nil {
-		writeHTMLFooter(html, summary.RowCount, columns, summary.Truncated, opts.Theme)
+		writeHTMLFooter(html, summary.RowCount, len(columns), summary.Truncated, opts.Theme)
 		if err := html.Flush(); err != nil {
 			return Summary{}, err
 		}

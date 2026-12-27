@@ -10,6 +10,9 @@ SELECT customer_id, name, city FROM customers ORDER BY customer_id;
 SQL
 ```
 
+In the [JSON receipt](receipts.md), `metadata.masked_columns` is `[1]` for
+this example. The second column is masked in both files.
+
 The same flag works on [data supplied by an agent](render.md), with no
 database connection. This example prints a table.
 

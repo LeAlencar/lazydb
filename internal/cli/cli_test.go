@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -433,8 +434,9 @@ func TestReportDirectoryReceipts(t *testing.T) {
 	args := []string{"--demo", "report", "run", "Sales_Q4", "--param", "note=private-value", "--output-dir", dir, "--output-format", "html"}
 	out, _ := run(t, "", 0, append(args, "--output-format", "csv", "--title", "Summary", "--mask", "label", "--limit", "2", "--json")...)
 	var receipt export.Summary
+	want := &export.Metadata{Scope: "query_result", Completeness: "incomplete", Limit: 2, OutputTruncated: true, MaskedColumns: []int{1}}
 	if err := json.Unmarshal([]byte(out), &receipt); err != nil || receipt.RowCount != 2 || !receipt.Truncated ||
-		len(receipt.Files) != 2 || strings.Contains(out, "private") {
+		len(receipt.Files) != 2 || strings.Contains(out, "private") || !reflect.DeepEqual(receipt.Metadata, want) {
 		t.Fatal(out)
 	}
 	base, ok := strings.CutSuffix(receipt.Files[0], ".csv")
@@ -456,6 +458,77 @@ func TestReportDirectoryReceipts(t *testing.T) {
 	_, msg := run(t, "", 2, append(args, "--csv", "private.csv", "--json")...)
 	if !json.Valid([]byte(msg)) || !strings.Contains(msg, "--output-dir") || strings.Contains(msg, "private") {
 		t.Fatal(msg)
+	}
+}
+
+func TestFileReceiptMetadata(t *testing.T) {
+	isolatedCLI(t)
+	out, _ := run(t, "", 0, "--help", "--json")
+	var guide struct {
+		Report struct{ Result []string }
+		Render struct {
+			FileResult []string `json:"file_result"`
+		}
+		FileReceipt map[string]string `json:"file_receipt"`
+	}
+	if err := json.Unmarshal([]byte(out), &guide); err != nil || !slices.Contains(guide.Report.Result, "metadata") ||
+		!slices.Equal(guide.Report.Result, guide.Render.FileResult) || guide.FileReceipt["completeness"] == "" || guide.FileReceipt["masked_columns"] == "" {
+		t.Fatal("missing export receipt discovery", err)
+	}
+	for _, tc := range []struct {
+		name, input string
+		args        []string
+		count       int
+		want        export.Metadata
+	}{
+		{"exact query", "SELECT 1 AS n", []string{"--demo", "report", "--limit", "1"}, 1,
+			export.Metadata{Scope: "query_result", Completeness: "complete", Limit: 1, MaskedColumns: []int{}}},
+		{"empty masked query", "SELECT 1 AS secret, NULL AS SECRET WHERE 0", []string{"--demo", "report", "--mask", "secret,SECRET"}, 0,
+			export.Metadata{Scope: "query_result", Completeness: "complete", MaskedColumns: []int{0, 1}}},
+		{"exact supplied rows", `{"columns":["n"],"rows":[[1]],"truncated":false}`, []string{"render", "--limit", "1"}, 1,
+			export.Metadata{Scope: "supplied_rows", Completeness: "complete", Limit: 1, InputTruncated: new(false), MaskedColumns: []int{}}},
+		{"upstream only", `{"truncated":true,"columns":["n"],"rows":[[1]]}`, []string{"render", "--limit", "1"}, 1,
+			export.Metadata{Scope: "supplied_rows", Completeness: "incomplete", Limit: 1, InputTruncated: new(true), MaskedColumns: []int{}}},
+		{"both cuts", `{"columns":["n"],"rows":[[1],[2]],"truncated":true}`, []string{"render", "--limit", "1"}, 1,
+			export.Metadata{Scope: "supplied_rows", Completeness: "incomplete", Limit: 1, InputTruncated: new(true), OutputTruncated: true, MaskedColumns: []int{}}},
+		{"local only", `{"columns":["n"],"rows":[[1],[2]],"truncated":false}`, []string{"render", "--limit", "1"}, 1,
+			export.Metadata{Scope: "supplied_rows", Completeness: "incomplete", Limit: 1, InputTruncated: new(false), OutputTruncated: true, MaskedColumns: []int{}}},
+		{"no producer flag", `{"columns":["n"],"rows":[],"row_count":0}`, []string{"render"}, 0,
+			export.Metadata{Scope: "supplied_rows", Completeness: "unknown", MaskedColumns: []int{}}},
+		{"CSV header", "n\n", []string{"render", "--input", "csv"}, 0,
+			export.Metadata{Scope: "supplied_rows", Completeness: "unknown", MaskedColumns: []int{}}},
+		{"array", `[{"n":1}]`, []string{"render", "--limit", "1"}, 1,
+			export.Metadata{Scope: "supplied_rows", Completeness: "unknown", Limit: 1, MaskedColumns: []int{}}},
+		{"bounded JSONL", "{\"n\":1}\n{\"n\":2}\n", []string{"render", "--input", "jsonl", "--limit", "1"}, 1,
+			export.Metadata{Scope: "supplied_rows", Completeness: "incomplete", Limit: 1, OutputTruncated: true, MaskedColumns: []int{}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "output.csv")
+			out, _ := run(t, tc.input, 0, append(tc.args, "--csv", path, "--json")...)
+			var got export.Summary
+			if err := json.Unmarshal([]byte(out), &got); err != nil || got.RowCount != tc.count ||
+				got.Truncated != (tc.want.Completeness == "incomplete") || !slices.Equal(got.Files, []string{path}) ||
+				!reflect.DeepEqual(got.Metadata, &tc.want) || !strings.Contains(out, `"output_truncated":`) || !strings.Contains(out, `"limit":`) {
+				t.Fatalf("unexpected receipt %s: %v", out, err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || bytes.Count(data, []byte("\n")) != tc.count+1 || bytes.Contains(data, []byte(`"2"`)) {
+				t.Fatalf("unexpected CSV %q: %v", data, err)
+			}
+		})
+	}
+}
+
+func TestRenderFileReceiptError(t *testing.T) {
+	isolatedCLI(t)
+	dir := t.TempDir()
+	_, msg := run(t, `{"columns":["id"],"rows":[],"truncated":true}`, 1, "render",
+		"--csv", filepath.Join(dir, "a.csv"), "--html", filepath.Join(dir, "b.html"), "--mask", "private-alias", "--json")
+	if !json.Valid([]byte(msg)) || strings.Contains(msg, "private-alias") || strings.Contains(msg, "metadata") {
+		t.Fatal("unsafe masking failure", msg)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatal("failed render left files", files, err)
 	}
 }
 
@@ -1421,7 +1494,7 @@ input = "csv"`,
 	var got export.WorkbookSummary
 	want := []export.SheetSummary{{Name: "Sales", RowCount: 1, Truncated: true}, {Name: "Adjustments", RowCount: 2}}
 	if json.Unmarshal([]byte(out), &got) != nil || got.RowCount != 3 || !got.Truncated ||
-		!slices.Equal(got.Files, []string{path}) || !slices.Equal(got.Sheets, want) || strings.Contains(out, "private") {
+		!slices.Equal(got.Files, []string{path}) || !slices.Equal(got.Sheets, want) || strings.Contains(out, "private") || strings.Contains(out, `"metadata"`) {
 		t.Fatal(out)
 	}
 	run(t, "", 1, append(args, "--json")...) // protect existing files

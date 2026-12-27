@@ -20,6 +20,20 @@ type QueryResult struct {
 	binary    [][]binaryEncoding
 }
 
+// Limited returns a read-only view and whether this limit omitted any rows.
+// The view also retains any truncation reported by the original producer.
+func (r *QueryResult) Limited(limit int) (*QueryResult, bool) {
+	if r == nil || limit <= 0 || len(r.Rows) <= limit {
+		return r, false
+	}
+	out := *r
+	out.Rows = r.Rows[:limit]
+	out.Nulls = r.Nulls[:min(limit, len(r.Nulls))]
+	out.binary = r.binary[:min(limit, len(r.binary))]
+	out.Truncated = true
+	return &out, true
+}
+
 // AppendBatch joins consecutive results from one ExecuteBatches call. Rows
 // keep their original storage, including the optional per-cell BLOB flags.
 func (r *QueryResult) AppendBatch(batch *QueryResult) {

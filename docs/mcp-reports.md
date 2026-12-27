@@ -64,13 +64,27 @@ Try these calls in order.
 The last response looks like this. File IDs change on every run.
 
 ```json
-{"files":["TGVUVNO7SFHAWNU7IFMOVVJGCI.csv","TGVUVNO7SFHAWNU7IFMOVVJGCI.html"],"row_count":2,"truncated":true}
+{
+  "files": ["TGVUVNO7SFHAWNU7IFMOVVJGCI.csv", "TGVUVNO7SFHAWNU7IFMOVVJGCI.html"],
+  "row_count": 2,
+  "truncated": true,
+  "metadata": {
+    "scope": "query_result",
+    "completeness": "incomplete",
+    "limit": 2,
+    "max_bytes": 1048576,
+    "output_truncated": true,
+    "masked_columns": [1]
+  }
+}
 ```
 
 The operator can locate these filenames inside the configured directory.
 Wait for a successful receipt before using any file. The server does not
-provide a download tool. A receipt includes no rows, SQL, parameter values
-or directory path. Check `truncated` before assuming the result is complete.
+provide a download tool. The [receipt metadata](receipts.md) shows the
+policy bounds and confirms that the second column was masked in both files.
+Neither the text nor the structured receipt includes column labels, SQL,
+parameters, row values or a directory path.
 
 ## Operator controls
 

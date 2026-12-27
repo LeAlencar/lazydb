@@ -54,7 +54,7 @@ func (r registry) addReports() (*os.Root, error) {
 	}
 	addReportTool(r, "list_reports", "List approved report names for this connection.", s.list)
 	addReportTool(r, "describe_report", "Show required parameters and types without the statement.", s.describe)
-	addReportTool(r, "run_report", "Create new masked files in the configured directory. Returns file IDs, row count and truncation only.", s.run)
+	addReportTool(r, "run_report", "Create new masked files in the configured directory. Returns file IDs, row count, query completeness, policy limits and zero-based masked column indexes.", s.run)
 	return s.root, nil
 }
 
