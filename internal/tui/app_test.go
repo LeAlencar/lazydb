@@ -303,6 +303,44 @@ func TestLayoutFitsWindow(t *testing.T) {
 	}
 }
 
+func TestSparklineLayoutAndFocus(t *testing.T) {
+	m, _ := demoApp(t)
+	m.relatedPreview = false
+	typeText(m, "llj") // total on the second order
+	g := m.columnGrid()
+	row, col := g.Cursor()
+	before := m.View().Content
+	if g.Sparkline != nil || strings.Contains(ansi.Strip(before), " by id asc") {
+		t.Fatal("chart enabled by default")
+	}
+	sparklineCommand(t, m)
+	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.View().Content != before {
+		t.Fatal("cancelling the order picker changed the grid")
+	}
+	sparklineCommand(t, m)
+	typeText(m, "id")
+	step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	for _, size := range [][2]int{{80, 24}, {32, 12}, {67, 21}, {68, 22}, {120, 40}} {
+		view := checkFrame(t, m, size[0], size[1])
+		r, c := g.Cursor()
+		if m.picker != nil || m.activePanel != panelMain || r != row || c != col || !strings.Contains(view, "154.25") {
+			t.Fatalf("lost focus or selected value at %v\n%s", size, view)
+		}
+		if size[0] == 80 && (!strings.Contains(view, "total by id asc  p1 rows 1-5") || !strings.Contains(view, "[█]")) {
+			t.Fatal(view)
+		}
+		if !m.reducedMotion || m.animating || m.View().Content != m.View().Content {
+			t.Fatal("sparkline should stay still")
+		}
+	}
+	checkFrame(t, m, 80, 24)
+	sparklineCommand(t, m)
+	if m.View().Content != before {
+		t.Fatal("hiding the chart did not restore the original layout")
+	}
+}
+
 func TestLoadingTableLayoutAndFocus(t *testing.T) {
 	t.Setenv("LAZYDB_MOUSE", "1")
 	m := testApp(t)

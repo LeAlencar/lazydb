@@ -55,6 +55,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.columns = nil
 		}
 	}
+	if m.picker != nil && m.picker.sparklineSource != nil {
+		if g := m.columnGrid(); g == nil || g.Data != m.picker.sparklineSource {
+			m.closePicker()
+		}
+	}
 	return m, tea.Batch(cmd, bind(m.workspace, m.syncPreview()))
 }
 

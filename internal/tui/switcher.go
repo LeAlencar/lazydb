@@ -22,6 +22,7 @@ import (
 type switcher struct {
 	relationships    *relationshipMap
 	title, note      string
+	sparklineSource  *db.QueryResult
 	cancel           context.CancelFunc
 	history, loading bool
 	favorites        bool
@@ -176,6 +177,10 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.starEntry(e)
 	case "columns":
 		m.openColumns()
+	case "sparkline":
+		m.toggleSparkline()
+	case "sparkline-order":
+		m.showSparkline(e.tab)
 	case "json":
 		m.openJSON()
 	case "statement":
@@ -285,8 +290,15 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			entries = append(entries, paletteEntry{title: "Format SQL", detail: "F10", action: "format"})
 		}
 	}
-	if m.columnGrid() != nil {
+	if g := m.columnGrid(); g != nil {
 		entries = append(entries, paletteEntry{title: "Choose columns", detail: "F7", action: "columns"})
+		if !g.Detail() && len(g.Data.Rows) > 0 {
+			title := "Show sparkline"
+			if g.Sparkline != nil {
+				title = "Hide sparkline"
+			}
+			entries = append(entries, paletteEntry{title: title, action: "sparkline"})
+		}
 	}
 	if m.tableview.DataActive() || m.activePanel == panelQuery && m.queryeditor.Browsing() {
 		entries = append(entries, paletteEntry{title: "Inspect JSON cell", detail: "J", action: "json"})
