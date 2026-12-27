@@ -58,7 +58,7 @@ type Model struct {
 }
 
 type workspace struct {
-	production, skipCount                                   bool
+	production, skipCount, keyring                          bool
 	queries                                                 history.Store
 	dialog                                                  *dialog
 	preview                                                 previewRequest
@@ -87,8 +87,13 @@ func New(cfg *config.Config) Model { return NewWithDSN(cfg, "") }
 
 // NewWithDSN opens an optional one-off connection without persisting it.
 func NewWithDSN(cfg *config.Config, dsn string) Model {
-	if conn := cfg.ActiveConnection(); dsn == "" && conn != nil {
-		dsn = conn.DSN()
+	var profile *config.Connection
+	var err error
+	if dsn == "" {
+		profile = cfg.ActiveConnection()
+		if profile != nil {
+			dsn, err = profile.ResolveDSN()
+		}
 	}
 	a := cfg.SelectedAppearance()
 	m := Model{cfg: cfg, relatedPreview: a.RelatedPreview == nil || *a.RelatedPreview, manualTheme: theme.Configure(a), sidebarWidth: a.SidebarWidth, connmanager: connmanager.New(cfg),
@@ -97,7 +102,13 @@ func NewWithDSN(cfg *config.Config, dsn string) Model {
 		mouseEnabled:  (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"}
 	m.configureKeys()
 	m.connmanager.SetActive(dsn == "")
+	if err != nil {
+		m.connmanager.SetError(err.Error())
+	}
 	m.addWorkspace(dsn)
+	if profile != nil && dsn != "" {
+		m.applyProfile(*profile)
+	}
 	return m
 }
 
@@ -337,16 +348,20 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.queryeditor, cmd = m.queryeditor.Update(msg)
 		cmd = tea.Batch(a, b, cmd)
 	case connmanager.ConnectionSavedMsg:
-		cmd = m.openConnection(msg.Conn.DSN())
+		cmd = m.openProfile(msg.Conn)
 	case connmanager.ConnectionSelectedMsg:
-		cmd = m.openConnection(msg.Conn.DSN())
+		cmd = m.openProfile(msg.Conn)
 	case connmanager.DemoMsg:
 		cmd = m.openConnection(db.DemoDSN)
 	case connmanager.CancelledMsg:
 		return nil
 	case connectionMsg:
 		if msg.err != nil {
-			m.tableview.SetError(msg.err.Error())
+			if m.keyring {
+				m.tableview.SetError("Cannot open saved database connection")
+			} else {
+				m.tableview.SetError(msg.err.Error())
+			}
 			m.layout()
 			m.statusbar.SetStatus("connection failed · c to retry")
 			return nil

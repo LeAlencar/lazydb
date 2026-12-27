@@ -33,8 +33,9 @@ var commands = []command{
 	{"config path", "", "Locate config.json without opening it"},
 	{"config check", "", "Check JSON and appearance settings offline"},
 	{"connections", "[list]", "List names without credentials"},
-	{"connections add", "NAME", "Save an --env variable reference or --sqlite path"},
-	{"connections remove", "NAME --yes", "Remove only the saved profile"},
+	{"connections add", "NAME", "Save a --keyring, --env or --sqlite connection"},
+	{"connections migrate", "NAME --keyring --yes", "Move a saved server profile into the OS keyring"},
+	{"connections remove", "NAME --yes", "Remove a saved profile and its keyring entry"},
 	{"ping", "", "Verify the target and show its default schema"},
 	{"databases", "", "List databases accessible to the current role"},
 	{"schemas", "", "List user schemas"},
@@ -68,6 +69,7 @@ func guide(f *pflag.FlagSet, version string) any {
 }
 
 type options struct {
+	keyring                              bool
 	name, dsn, file, format, sqlite, env string
 	demo, yes, production                bool
 	limit                                int
@@ -83,8 +85,9 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
 	f.StringVar(&o.env, "env", "", "Variable name for connections add")
+	f.BoolVar(&o.keyring, "keyring", false, "Use the OS keyring for connections add or migrate")
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
-	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal")
+	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal or migration")
 	f.StringVarP(&o.file, "file", "f", "", "SQL file, or - for stdin")
 	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
@@ -144,7 +147,10 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		return errors.New("choose one target from --conn, --dsn, --sqlite or --demo")
 	}
 	if cmd == "connections" && targets > 0 && !(o.sqlite != "" && f.Arg(1) == "add") {
-		return errors.New("profiles store --env VARIABLE or --sqlite FILE only")
+		return errors.New("use connections add NAME with --env, --keyring or --sqlite")
+	}
+	if f.Changed("keyring") && (cmd != "connections" || f.Arg(1) != "add" && f.Arg(1) != "migrate" || targets > 0 || f.Changed("env")) {
+		return errors.New("use --keyring alone with connections add or migrate")
 	}
 	if f.Changed("production") && !(cmd == "connections" && f.Arg(1) == "add") {
 		return errors.New("--production requires connections add")
@@ -152,8 +158,8 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if f.Changed("env") && !(cmd == "connections" && f.Arg(1) == "add") {
 		return errors.New("--env requires connections add")
 	}
-	if o.yes && !(cmd == "connections" && f.Arg(1) == "remove") {
-		return errors.New("--yes requires connections remove")
+	if o.yes && !(cmd == "connections" && (f.Arg(1) == "remove" || f.Arg(1) == "migrate")) {
+		return errors.New("--yes requires connections remove or migrate")
 	}
 	if o.file != "" && cmd != "sql" && cmd != "query" {
 		return errors.New("--file requires sql or query")
@@ -215,6 +221,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	machine := o.json || o.format == "json" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
 	if err != nil {
+		// Flag parsing errors can include the value passed to a boolean flag.
+		for _, arg := range args {
+			if strings.HasPrefix(arg, "--keyring=") {
+				return fail(2, errors.New("pass --keyring without a value and enter the URL on stdin"))
+			}
+		}
 		return fail(2, err)
 	}
 	if o.version {
@@ -303,7 +315,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	if cmd == "connections" {
-		return p.profiles(cfg, f.Args()[1:], o)
+		return p.profiles(cfg, f.Args()[1:], o, in)
 	}
 	switch {
 	case o.name != "":
@@ -313,7 +325,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		cfg.ActiveConnIndex = index
 		c := cfg.ActiveConnection()
-		o.dsn = c.DSN()
+		if cmd == "" && c.Keyring != "" {
+			// The TUI resolves the selected profile and retains its production flag.
+			break
+		}
+		o.dsn, err = c.ResolveDSN()
+		if err != nil {
+			return fail(1, err)
+		}
 		if o.dsn == "" {
 			return fail(2, fmt.Errorf("set %s to use this connection", c.Env))
 		}
@@ -349,6 +368,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if err != nil {
 		if cmd == "mcp" {
 			return fail(1, errors.New("cannot open MCP database target"))
+		}
+		if o.name != "" && cfg.ActiveConnection().Keyring != "" {
+			return fail(1, errors.New("cannot open saved database connection"))
 		}
 		return fail(1, err)
 	}

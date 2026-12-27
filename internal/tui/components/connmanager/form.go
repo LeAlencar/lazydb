@@ -136,7 +136,7 @@ func (m *Model) resizeForm() {
 
 func validateName(cfg *config.Config, name string) error {
 	name = strings.TrimSpace(name)
-	if name == "" {
+	if config.ValidateConnectionName(name) != nil {
 		return errors.New("Enter a connection name")
 	}
 	for _, c := range cfg.Connections {
@@ -161,7 +161,7 @@ func (d *formData) serverGroup(engine config.Engine) *huh.Group {
 		d.input(database, &s.database, required),
 		d.input("Username", &s.username, required),
 		d.input("Password", &s.password, passwordCheck).EchoMode(huh.EchoModePassword).
-			Description("Saved in plain text. Use an environment variable to avoid this."),
+			Description("Server details and password are saved in the OS keyring."),
 	}
 	if engine.ID != "oracle" {
 		fields = append(fields, huh.NewSelect[string]().Title("TLS").Options(
@@ -205,6 +205,20 @@ func (d *formData) connection() (config.Connection, error) {
 	return c, nil
 }
 
+func (m *Model) addProfile(c config.Connection) error {
+	if c.Env == "" && c.Driver != "sqlite" {
+		return m.cfg.AddKeyring(c.Name, c.Production, c.DSN())
+	}
+	next := *m.cfg
+	next.Connections = slices.Clone(next.Connections)
+	next.AddConnection(c)
+	if err := config.Save(&next); err != nil {
+		return errors.New("Could not save connections. Check config permissions.")
+	}
+	*m.cfg = next
+	return nil
+}
+
 func (m Model) updateForm(msg tea.Msg) (Model, tea.Cmd) {
 	if key, ok := msg.(tea.KeyPressMsg); ok && key.String() == "esc" {
 		m.SetActive(true)
@@ -221,26 +235,25 @@ func (m Model) updateForm(msg tea.Msg) (Model, tea.Cmd) {
 		if err == nil {
 			err = validateName(m.cfg, conn.Name)
 		}
+		if err == nil {
+			err = m.addProfile(conn)
+		}
 		if err != nil {
 			m.err = err.Error()
-		} else {
-			cfg := *m.cfg
-			cfg.Connections = slices.Clone(cfg.Connections)
-			cfg.AddConnection(conn)
-			if m.save(cfg) {
-				if !m.canConnect(conn) {
-					m.form, m.data = nil, nil
-					m.view = viewList
-					m.list = m.buildList()
-					m.list.Select(cfg.ActiveConnIndex)
-					return m, nil
-				}
-				m.SetActive(false)
-				return m, func() tea.Msg { return ConnectionSavedMsg{Conn: conn} }
-			}
+			m.buildForm()
+			return m, m.form.Init()
 		}
-		m.buildForm()
-		return m, m.form.Init()
+		// The saved profile contains only the new reference for server entries.
+		saved := *m.cfg.ActiveConnection()
+		m.SetActive(false)
+		if !m.canConnect(saved) {
+			m.active = true
+			m.view = viewList
+			m.list = m.buildList()
+			m.list.Select(m.cfg.ActiveConnIndex)
+			return m, nil
+		}
+		return m, func() tea.Msg { return ConnectionSavedMsg{Conn: saved} }
 	}
 	return m, cmd
 }

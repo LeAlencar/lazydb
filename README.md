@@ -48,9 +48,22 @@ lazydb --sqlite ./reports.db
 lazydb connections remove reports --yes
 ```
 
-Mark a profile with `--production` when adding it, or add `"production": true` to its existing connection object. The browser displays **PROD** on the active connection and previews every SQL editor submission, including reads. Review the target and scroll through the statement with the arrow keys. **Ctrl+Y** executes it and **Esc** cancels. The guard applies to the same resolved connection string across tabs. A different URL for the same server needs its own marking. The database role still controls permissions.
+Mark a profile with `--production` when adding it, or add `"production": true` to its existing connection object. The browser displays **PROD** on the active connection and previews every SQL editor submission, including reads. Review the target and scroll through the statement with the arrow keys. **Ctrl+Y** executes it and **Esc** cancels. Duplicating a guarded tab keeps the confirmation. Mark each production profile, including aliases. The database role still controls permissions.
 
-An environment profile saves only the variable name. A file profile stores an absolute path. Removing a profile leaves the database intact. The interactive password field saves plain text in the OS user configuration directory, usually `~/.config/lazydb/config.json` on Linux, with mode 0600 on Unix. Prefer an environment profile and avoid passwords in command arguments. Temporary targets are never saved.
+An environment profile saves only the variable name. A file profile stores an absolute path. Removing a profile leaves the database intact. The connection form saves new server credentials in the [OS keyring](docs/keyring.md). Existing inline credentials stay in your configuration until you explicitly move them with `lazydb connections migrate NAME --keyring --yes`. Keep passwords out of command arguments. Temporary targets are never saved.
+
+### Connect by profile name
+
+Set up the profile once in a trusted terminal. Use a dedicated read-only database role. Enter the database URL at the hidden prompt. The keyring must be available in the session running lazydb.
+
+```sh
+lazydb connections add acme --keyring --production
+lazydb --conn acme ping --json
+```
+
+A profile name keeps credentials out of prompts. Access to the same unlocked OS account can still grant access to its keyring. To constrain an agent to one database, expose only the [read-only MCP tools](docs/mcp.md) for that profile and keep shell and keyring access separate.
+
+### Supported engines
 
 | Engine | URL for `LAZYDB_DSN` or `--dsn` | Default schema and connection notes |
 | --- | --- | --- |

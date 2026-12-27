@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/lealencar/lazydb/internal/config"
+	"github.com/zalando/go-keyring"
 )
 
 func TestLanding(t *testing.T) {
@@ -44,6 +45,7 @@ func TestProfileDescriptions(t *testing.T) {
 		want string
 	}{
 		{config.Connection{Env: "TEST_URL", Password: "secret"}, "Environment  ·  $TEST_URL"},
+		{config.Connection{Keyring: "secret"}, "OS keyring"},
 		{config.Connection{Driver: "sqlite", Database: "file.db"}, "SQLite  ·  file.db"},
 		{sampleConn(), "PostgreSQL  ·  localhost:5432/testdb"},
 	} {
@@ -55,6 +57,8 @@ func TestProfileDescriptions(t *testing.T) {
 
 func newForm(t *testing.T, index int) Model {
 	t.Helper()
+	keyring.MockInit()
+	t.Cleanup(keyring.MockRestore)
 	for _, key := range []string{"XDG_CONFIG_HOME", "HOME", "APPDATA", "USERPROFILE"} {
 		t.Setenv(key, t.TempDir())
 	}
@@ -113,7 +117,7 @@ func TestEngineGroups(t *testing.T) {
 				}
 				return
 			}
-			if !strings.Contains(view, engine.Name+" host") || !strings.Contains(view, "plain text") {
+			if !strings.Contains(view, engine.Name+" host") || !strings.Contains(view, "OS keyring") {
 				t.Fatalf("wrong fields\n%s", view)
 			}
 			if (engine.ID == "oracle") != strings.Contains(view, "Service name") {
@@ -142,8 +146,12 @@ func TestEngineGroups(t *testing.T) {
 				t.Error("Oracle form should omit TLS")
 			}
 			c := submit(t, m)
-			if c != (config.Connection{Name: "a", Driver: engine.ID, Host: "localhost", Port: engine.Port, Database: "d", Username: "u", Password: "private", SSLMode: tls}) {
-				t.Error("wrong server profile")
+			if c.Keyring == "" || c != (config.Connection{Name: "a", Keyring: c.Keyring}) {
+				t.Fatal("server profile must contain only a name and reference")
+			}
+			want := config.Connection{Driver: engine.ID, Host: "localhost", Port: engine.Port, Database: "d", Username: "u", Password: "private", SSLMode: tls}
+			if dsn, err := c.ResolveDSN(); err != nil || dsn != want.DSN() {
+				t.Error("wrong keyring value")
 			}
 		})
 	}
@@ -251,5 +259,65 @@ func TestUnsetEnvironmentProfile(t *testing.T) {
 	m, cmd = m.Update(specialKey(tea.KeyEnter))
 	if cmd == nil || m.Active() || cfg.ActiveConnIndex != 0 {
 		t.Fatal("setting the variable must allow retry")
+	}
+}
+
+func TestServerFormUnavailableKeyring(t *testing.T) {
+	m := newForm(t, 0)
+	keyring.MockInitWithError(os.ErrPermission)
+	s := m.data.servers["postgres"]
+	s.database, s.username, s.password = "sample", "dummy", "never_print"
+	m.form.NextGroup()
+	m, _ = m.Update(nil)
+	if !m.Active() || m.view != viewForm || !strings.Contains(m.err, "keyring") || strings.Contains(m.View(), "never_print") {
+		t.Fatal("expected a retryable error without disclosing the password")
+	}
+	if saved, err := config.Load(); err != nil || len(saved.Connections) != 0 || len(m.cfg.Connections) != 0 {
+		t.Fatal("unavailable keyring must not fall back to inline credentials")
+	}
+	m, _ = m.Update(specialKey(tea.KeyEscape))
+	if m.data != nil || m.form != nil {
+		t.Fatal("cancelling must discard the password")
+	}
+
+	m = newForm(t, len(config.Engines))
+	keyring.MockInitWithError(os.ErrPermission)
+	t.Setenv("DUMMY_URL", "postgres://dummy@host.invalid/sample")
+	m.data.env = "DUMMY_URL"
+	if submit(t, m).Env != "DUMMY_URL" {
+		t.Error("environment profiles must remain usable without a keyring")
+	}
+}
+
+func TestKeyringManagerSelectionAndDeletion(t *testing.T) {
+	m := newForm(t, 0)
+	s := m.data.servers["postgres"]
+	s.database, s.username, s.password = "sample", "dummy", "never_print"
+	saved := submit(t, m)
+	m.SetActive(true)
+	if view := m.View(); !strings.Contains(view, "OS keyring") || strings.Contains(view, saved.Keyring) || strings.Contains(view, "never_print") {
+		t.Fatal("manager must identify the source without exposing entry details")
+	}
+	m, cmd := m.Update(specialKey(tea.KeyEnter))
+	if cmd == nil || cmd() != (ConnectionSelectedMsg{Conn: saved}) {
+		t.Fatal("selection must pass only the saved profile")
+	}
+	m.SetActive(true)
+	m.SetError("Cannot open keyring")
+	if !strings.Contains(m.View(), "Cannot open keyring") {
+		t.Fatal("could not show a connection error")
+	}
+	m, _ = m.Update(keyPress('d'))
+	if !strings.Contains(m.View(), "keyring entry") {
+		t.Fatal("confirmation must identify the affected keyring entry")
+	}
+	m, _ = m.Update(keyPress('n'))
+	if _, err := saved.ResolveDSN(); err != nil {
+		t.Fatal("cancelled removal lost the secret")
+	}
+	m, _ = m.Update(keyPress('d'))
+	m, _ = m.Update(keyPress('y'))
+	if _, err := saved.ResolveDSN(); err == nil || len(m.cfg.Connections) != 0 {
+		t.Fatal("confirmed removal must delete the profile and secret")
 	}
 }

@@ -2,7 +2,6 @@ package connmanager
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -53,6 +52,9 @@ func (i connItem) Title() string {
 }
 func (i connItem) Description() string {
 	c := i.conn
+	if c.Keyring != "" {
+		return "OS keyring"
+	}
 	if c.Env != "" {
 		return render.Cell("Environment  ·  $" + c.Env)
 	}
@@ -159,6 +161,9 @@ func (m *Model) SetActive(active bool) {
 // AllowCancel lets a temporary connection return to its session with no saved profiles.
 func (m *Model) AllowCancel() { m.canCancel = true }
 
+// SetError displays a connection failure after reopening the manager.
+func (m *Model) SetError(message string) { m.err = message }
+
 // Active returns whether the connection manager is currently shown.
 func (m Model) Active() bool {
 	return m.active
@@ -194,19 +199,8 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	return m, nil
 }
 
-// Commit only after the complete replacement has been saved.
-func (m *Model) save(cfg config.Config) bool {
-	if err := config.Save(&cfg); err != nil {
-		m.err = "Could not save connections. Check config permissions."
-		return false
-	}
-	*m.cfg = cfg
-	m.err = ""
-	return true
-}
-
 func (m *Model) canConnect(c config.Connection) bool {
-	if c.Env != "" && strings.TrimSpace(c.DSN()) == "" {
+	if c.Keyring == "" && c.Env != "" && strings.TrimSpace(c.DSN()) == "" {
 		m.err = "Set this variable to connect"
 		return false
 	}
@@ -225,12 +219,10 @@ func (m Model) updateList(msg tea.Msg) (Model, tea.Cmd) {
 		if m.confirmDelete {
 			m.confirmDelete = false
 			if msg.String() == "y" {
-				cfg := *m.cfg
-				cfg.Connections = slices.Clone(cfg.Connections)
-				cfg.RemoveConnection(m.list.GlobalIndex())
-				if m.save(cfg) {
-					m.list = m.buildList()
+				if err := m.cfg.DeleteProfile(m.list.GlobalIndex()); err != nil {
+					m.err = err.Error()
 				}
+				m.list = m.buildList()
 			}
 			return m, nil
 		}
@@ -317,7 +309,12 @@ func (m Model) View() string {
 			w = min(w, 46)
 			content = m.landing(w)
 		} else if m.confirmDelete {
-			content = components.Title("Delete saved connection?") + "\n\n" + m.list.SelectedItem().(connItem).Title() + "\n\n" + "y  delete   ·   any other key to cancel"
+			item := m.list.SelectedItem().(connItem)
+			title := "Delete saved connection?"
+			if item.conn.Keyring != "" {
+				title = "Delete profile and keyring entry?"
+			}
+			content = components.Title(title) + "\n\n" + item.Title() + "\n\n" + "y  delete   ·   any other key to cancel"
 		} else {
 			content = m.list.View()
 		}
