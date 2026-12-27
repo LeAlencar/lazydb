@@ -71,7 +71,9 @@ connection, SQL and session.
 - Put [limits](mcp-policy.md#set-an-expiry-and-execution-limits) under
   `[connections.limits]` and the quoted `expires_at` directly under the
   corresponding `[[connections]]`. Each call's timeout includes any first
-  connection setup. The shared input schema allows `limit` from 1 to 200.
+  connection setup, including credential lookup. A cancelled call discards
+  late credentials from OS keyrings that cannot interrupt reads. The next
+  call can retry. The shared input schema allows `limit` from 1 to 200.
   A smaller grant rejects larger requests before connection setup. Omission
   uses the smaller of 20 and the grant's maximum. Expiry cancels that grant's
   work and removes its tools from subsequent lists unless another grant

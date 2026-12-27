@@ -46,7 +46,7 @@ func (w *workspace) open(ctx context.Context) (tools, error) {
 	if err != nil || ctx.Err() != nil || bound.CheckExpiry() != nil {
 		return tools{}, errcode.PermissionDenied.Wrap(errDenied)
 	}
-	dsn, err := c.ResolveDSN()
+	dsn, err := c.ResolveDSNContext(ctx)
 	if err != nil || dsn == "" || ctx.Err() != nil || bound.CheckExpiry() != nil {
 		return tools{}, errcode.PermissionDenied.Wrap(errDenied)
 	}
