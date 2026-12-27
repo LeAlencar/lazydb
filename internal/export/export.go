@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 )
 
 // Write creates a new private file. Exclusive creation protects existing files
@@ -23,7 +24,7 @@ func Write(path, format string, result *db.QueryResult) error {
 	if err := validateBatch(result, format != "csv", 0); err != nil {
 		return err
 	}
-	f, err := createPrivate(path)
+	f, err := createPrivate(nil, path)
 	if err != nil {
 		return err
 	}
@@ -37,23 +38,37 @@ func Write(path, format string, result *db.QueryResult) error {
 type privateFile struct {
 	*os.File
 	original os.FileInfo
+	root     *os.Root
+	path     string
 }
 
-func createPrivate(path string) (*privateFile, error) {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+func createPrivate(root *os.Root, path string) (*privateFile, error) {
+	open, remove := os.OpenFile, os.Remove
+	if root != nil {
+		open, remove = root.OpenFile, root.Remove
+	}
+	f, err := open(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			err = errcode.ExportConflict.Wrap(err)
+		}
 		return nil, err
 	}
 	info, err := f.Stat()
 	if err != nil {
-		return nil, errors.Join(err, f.Close(), os.Remove(path))
+		return nil, errors.Join(err, f.Close(), remove(path))
 	}
-	return &privateFile{f, info}, nil
+	return &privateFile{f, info, root, path}, nil
 }
 
-// A path can be replaced while a long-running query is streaming.
+// A path can be replaced while a long-running query is streaming. Use the
+// same directory handle for exclusive creation, identity checks and cleanup.
 func (f *privateFile) discard() error {
-	current, err := os.Lstat(f.Name())
+	lstat, remove := os.Lstat, os.Remove
+	if f.root != nil {
+		lstat, remove = f.root.Lstat, f.root.Remove
+	}
+	current, err := lstat(f.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -61,9 +76,9 @@ func (f *privateFile) discard() error {
 		return err
 	}
 	if !os.SameFile(f.original, current) {
-		return fmt.Errorf("skipped cleanup of replaced export %q", f.Name())
+		return fmt.Errorf("skipped cleanup of replaced export %q", f.path)
 	}
-	return os.Remove(f.Name())
+	return remove(f.path)
 }
 
 // CSV preserves raw bytes. The other formats require valid UTF-8.
@@ -95,6 +110,11 @@ func validateBatch(result *db.QueryResult, text bool, offset int) error {
 // WriteJSON encodes the positional query contract. Keep duplicate labels,
 // column order, SQL NULL and empty strings distinct across CLI and file output.
 func WriteJSON(out io.Writer, result *db.QueryResult) error {
+	return WritePageJSON(out, result, "")
+}
+
+// WritePageJSON adds a continuation only when a paged query has another row.
+func WritePageJSON(out io.Writer, result *db.QueryResult, next string) error {
 	rows := make([][]*string, len(result.Rows))
 	for i, row := range result.Rows {
 		rows[i] = make([]*string, len(row))
@@ -104,9 +124,13 @@ func WriteJSON(out io.Writer, result *db.QueryResult) error {
 			}
 		}
 	}
-	return json.NewEncoder(out).Encode(map[string]any{
+	data := map[string]any{
 		"columns": result.Columns, "rows": rows, "row_count": len(rows), "truncated": result.Truncated,
-	})
+	}
+	if next != "" {
+		data["next_page_token"] = next
+	}
+	return json.NewEncoder(out).Encode(data)
 }
 
 func writeResult(out io.Writer, format string, result *db.QueryResult) error {
@@ -119,9 +143,10 @@ func writeResult(out io.Writer, format string, result *db.QueryResult) error {
 	case "csv":
 		writeCSV(w, result, true)
 	case "html":
-		writeHTMLHeader(w, "", result.Columns)
+		writeHTMLHeader(w, "", nil)
+		writeTableHeader(w, result.Columns)
 		writeHTMLRows(w, result)
-		writeHTMLFooter(w, len(result.Rows), len(result.Columns), result.Truncated)
+		writeHTMLFooter(w, len(result.Rows), len(result.Columns), result.Truncated, nil)
 	case "markdown":
 		writeMarkdown(w, result)
 	}

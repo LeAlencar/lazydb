@@ -16,6 +16,8 @@ import (
 func (m *Model) filterPicker(term string) tea.Cmd {
 	if m.picker.commands() {
 		switch {
+		case strings.HasPrefix(term, "*"):
+			return m.openFavorites(term[1:])
 		case strings.HasPrefix(term, "#"):
 			return m.openCatalog(term[1:])
 		case strings.HasPrefix(term, "@"):
@@ -29,6 +31,10 @@ func (m *Model) filterPicker(term string) tea.Cmd {
 	}
 	if m.picker.catalog {
 		return m.openCatalog(term)
+	}
+	if m.picker.favorites && m.picker.cancel != nil {
+		// Editing the search supersedes a pending open of the old selection.
+		return m.openFavorites(term)
 	}
 	m.picker.filter, m.picker.row = term, 0
 	return nil
@@ -79,7 +85,7 @@ func (m *Model) openCatalog(term string) tea.Cmd {
 				title, action = title+"."+match.Name, match.Kind
 			}
 			msg.entries = append(msg.entries, paletteEntry{title: render.Cell(title), detail: match.Kind, action: action, value: match.Name,
-				table: sidebar.TableSelectedMsg{Schema: match.Schema, Table: match.Table}})
+				table: sidebar.TableSelectedMsg{Schema: match.Schema, Table: match.Table}, isView: match.Kind == "view"})
 		}
 		return msg
 	})

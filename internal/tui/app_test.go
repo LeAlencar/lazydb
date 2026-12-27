@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -57,6 +58,48 @@ func TestEditorOwnsPrintableKeys(t *testing.T) {
 	}
 	if step(&m, tea.KeyPressMsg{Code: tea.KeyF5}) == nil {
 		t.Fatal("editor stuck loading after error")
+	}
+}
+
+func TestExternalEditorFocus(t *testing.T) {
+	m, dispatch := demoApp(t)
+	m.production = true
+	m.relatedPreview = false
+	data := m.queryeditor.Results()
+	t.Setenv("VISUAL", fakeEditorCommand(t, "save"))
+	t.Setenv("EDITOR", "missing-fallback-editor")
+	step(m, controlKey('g'))
+	if m.editor != nil || m.activePanel != panelMain {
+		t.Fatal("Ctrl+G stole focus outside the SQL editor")
+	}
+	m.queryeditor.SetQuery(editorDraft)
+	step(m, controlKey('k'))
+	typeText(m, "external editor")
+	view := checkFrame(t, m, 80, 24)
+	if !strings.Contains(view, "Edit SQL in external editor") || !strings.Contains(view, "ctrl+g") {
+		t.Fatal("missing editor command or shortcut", view)
+	}
+	if cmd := step(m, tea.KeyPressMsg{Code: tea.KeyEnter}); cmd == nil || m.editor == nil || m.picker != nil {
+		t.Fatal("palette did not start the editor")
+	}
+	e := m.editor
+	if cmd := step(m, editorDone{e, e.Run()}); cmd != nil || m.dialog != nil || m.editor != nil {
+		t.Fatal("edit failed or returned an unexpected command")
+	}
+	for _, width := range []int{32, 67, 80, 120} {
+		checkFrame(t, m, width, 12)
+	}
+	if !m.showQuery || m.activePanel != panelQuery || m.queryeditor.SQL() != editedDraft ||
+		m.queryeditor.Results() != data || m.cancelQuery != nil {
+		t.Fatal("edit lost focus, changed the results or ran SQL")
+	}
+	typeText(m, "!")
+	if m.queryeditor.SQL() != editedDraft+"!" {
+		t.Fatal("SQL editor did not regain keyboard focus")
+	}
+	dispatch(step(m, tea.KeyPressMsg{Code: tea.KeyF5}))
+	if m.dialog == nil || m.dialog.mode != runDialog || m.dialog.sql != strings.TrimSpace(editedDraft+"!") {
+		t.Fatal("explicit F5 skipped production confirmation")
 	}
 }
 
@@ -168,6 +211,48 @@ func TestFilterAndHelpOwnInput(t *testing.T) {
 	}
 }
 
+func TestFavoriteViewKeyboardFocusAndWidths(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "APPDATA"} {
+		t.Setenv(name, dir)
+	}
+	m, dispatch := demoApp(t)
+	esc := tea.KeyPressMsg{Code: tea.KeyEscape}
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	step(m, esc)
+	step(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	dispatch(step(m, controlKey('s')))
+	if m.activePanel != panelSidebar || m.currentTable().Table != "orders" {
+		t.Fatal("starring the Explorer selection opened it")
+	}
+	typeText(m, ":")
+	m.queryeditor.SetQuery("draft")
+	step(m, controlKey('k'))
+	typeText(m, "search favorites")
+	dispatch(step(m, enter))
+	typeText(m, "pnd")
+	if rows := m.matches(); len(rows) != 1 || rows[0].detail != "view" || rows[0].table.Table != "pending_orders" {
+		t.Fatal("wrong favorite", rows)
+	}
+	for _, width := range []int{32, 48, 68, 120} {
+		screen := checkFrame(t, m, width, 12)
+		if !strings.Contains(screen, "Favorites") || !strings.Contains(screen, "ctrl+s remove") {
+			t.Fatalf("missing favorites controls at %d columns\n%s", width, screen)
+		}
+	}
+	late := step(m, enter)
+	step(m, esc)
+	dispatch(late)
+	if m.picker != nil || m.activePanel != panelQuery || m.queryeditor.SQL() != "draft" || m.currentTable().Table != "orders" {
+		t.Fatal("cancelled check moved focus or changed draft")
+	}
+	showFavorites(m, dispatch, "pnd")
+	dispatch(step(m, enter))
+	if m.activePanel != panelMain || !m.tableview.DataActive() || m.currentTable().Table != "pending_orders" {
+		t.Fatal("favorite did not open the view")
+	}
+}
+
 func TestStaleResponseIgnored(t *testing.T) {
 	m := testApp(t)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -235,6 +320,106 @@ func TestLayoutFitsWindow(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestSparklineLayoutAndFocus(t *testing.T) {
+	m, _ := demoApp(t)
+	m.relatedPreview = false
+	typeText(m, "llj") // total on the second order
+	g := m.columnGrid()
+	row, col := g.Cursor()
+	before := m.View().Content
+	if g.Sparkline != nil || strings.Contains(ansi.Strip(before), " by id asc") {
+		t.Fatal("chart enabled by default")
+	}
+	sparklineCommand(t, m)
+	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.View().Content != before {
+		t.Fatal("cancelling the order picker changed the grid")
+	}
+	sparklineCommand(t, m)
+	typeText(m, "id")
+	step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	for _, size := range [][2]int{{80, 24}, {32, 12}, {67, 21}, {68, 22}, {120, 40}} {
+		view := checkFrame(t, m, size[0], size[1])
+		r, c := g.Cursor()
+		if m.picker != nil || m.activePanel != panelMain || r != row || c != col || !strings.Contains(view, "154.25") {
+			t.Fatalf("lost focus or selected value at %v\n%s", size, view)
+		}
+		if size[0] == 80 && (!strings.Contains(view, "total by id asc  p1 rows 1-5") || !strings.Contains(view, "[█]")) {
+			t.Fatal(view)
+		}
+		if !m.reducedMotion || m.animating || m.View().Content != m.View().Content {
+			t.Fatal("sparkline should stay still")
+		}
+	}
+	checkFrame(t, m, 80, 24)
+	sparklineCommand(t, m)
+	if m.View().Content != before {
+		t.Fatal("hiding the chart did not restore the original layout")
+	}
+}
+
+func TestWatchReviewLayoutAndKeyFocus(t *testing.T) {
+	data := &db.QueryResult{
+		Columns: []string{"tenant", "id", "city"},
+		Rows:    [][]string{{"x", "", "Porto"}, {"x", "", "東京"}},
+		Nulls:   [][]bool{{false, true, false}, {false, false, false}},
+	}
+	m := NewWatch(t.Context(), strings.Repeat("-- review\n", 14)+"SELECT '東京' AS city", []string{"tenant", "id"}, time.Second, time.Minute,
+		func(context.Context) (*db.QueryResult, error) { return data, nil })
+	resize := func(w, h int) string {
+		t.Helper()
+		m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+		v := m.View()
+		lines := strings.Split(v.Content, "\n")
+		if !v.AltScreen || len(lines) > h {
+			t.Fatalf("bad watch frame: %q", v.Content)
+		}
+		for _, l := range lines {
+			if ansi.StringWidth(l) > w {
+				t.Fatalf("overflow at %dx%d: %q", w, h, l)
+			}
+		}
+		return ansi.Strip(v.Content)
+	}
+	if m.Init() != nil || !strings.Contains(resize(24, 6), "Review") || watchPress(m, 'p') != nil {
+		t.Fatal("review must precede refresh")
+	}
+	watchPress(m, tea.KeyEnd)
+	if !strings.Contains(resize(50, 10), "東京") {
+		t.Fatal("could not scroll through the whole query")
+	}
+	resize(10, 2)
+	if watchPress(m, tea.KeyEnter) != nil {
+		t.Fatal("started without a visible review")
+	}
+	resize(80, 14)
+	m.Update(watchPress(m, tea.KeyEnter)())
+	watchPress(m, tea.KeyDown)
+	watchPress(m, tea.KeyRight)
+	watchPress(m, tea.KeyEnter)
+	data = &db.QueryResult{Columns: []string{"id", "city", "tenant"}, Rows: [][]string{{"", "Belém", "x"}, {"", "Porto", "x"}}, Nulls: [][]bool{{false, false, false}, {true, false, false}}}
+	next := func() {
+		_, read := m.Update(watchDue{})
+		m.Update(read())
+		for _, size := range [][2]int{{8, 2}, {24, 6}, {31, 8}, {80, 14}} {
+			resize(size[0], size[1])
+		}
+	}
+	next()
+	if r, c := m.grid.Cursor(); r != 0 || c != 1 || !m.grid.Detail() || !strings.Contains(resize(80, 14), "Belém") {
+		t.Fatal("refresh lost composite key, field, or record focus")
+	}
+	data = &db.QueryResult{Columns: []string{"tenant", "id", "city"}, Rows: [][]string{{"y", "2", "Oslo"}}}
+	next()
+	if r, _ := m.grid.Cursor(); r != 1 || !m.grid.Detail() || !strings.Contains(resize(80, 14), "- gone") {
+		t.Fatal("selected row vanished without a removal marker")
+	}
+	next()
+	if r, _ := m.grid.Cursor(); r != 0 || m.grid.Detail() || !strings.Contains(resize(80, 14), "Oslo") {
+		t.Fatal("detail silently switched keys")
 	}
 }
 
@@ -402,6 +587,39 @@ func TestDemoAndRelationshipNavigation(t *testing.T) {
 	typeText(m, "/cust")
 	if !m.sidebar.Filtering() || m.leftWidth() == 0 || m.activePanel != panelSidebar {
 		t.Fatal("search did not reveal explorer")
+	}
+}
+
+func TestRelationshipMapFocusAndWidths(t *testing.T) {
+	m, dispatch := demoApp(t)
+	press := func(code rune) { dispatch(step(m, tea.KeyPressMsg{Code: code})) }
+	press('j')
+	press('4')
+	press(':')
+	draft, row := m.queryeditor.SQL(), m.tableview.Bookmark()
+	dispatch(startRelationshipMap(t, m))
+	for _, w := range []int{32, 45, 67, 68, 80, 135} {
+		view := checkFrame(t, m, w, 12)
+		for _, label := range []string{"Relationship map", "main.orders", "main.customers", "customer_id → customer_id", "enter open", "esc close"} {
+			if !strings.Contains(view, label) {
+				t.Fatalf("missing %q at width %d\n%s", label, w, view)
+			}
+		}
+		if strings.Contains(view, "──→") != (w >= 68) {
+			t.Fatalf("wrong list/graph mode at %d\n%s", w, view)
+		}
+	}
+	press(tea.KeyRight)
+	if view := checkFrame(t, m, 32, 12); !strings.Contains(view, "Incoming") || !strings.Contains(view, "customer_id ← customer_id") {
+		t.Fatalf("exploring a parent did not reverse the key\n%s", view)
+	}
+	step(m, tea.PasteMsg{Content: "changed"})
+	press(tea.KeyF5)
+	press(tea.KeyLeft)
+	press(tea.KeyEscape)
+	if m.picker != nil || m.activePanel != panelQuery || m.queryeditor.SQL() != draft || m.cancelQuery != nil ||
+		!m.tableview.ShowingLinks() || m.tableview.Bookmark().Row != row.Row || len(m.back) != 0 {
+		t.Fatal("map stole focus, edited the draft or changed the underlying table")
 	}
 }
 

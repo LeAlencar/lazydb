@@ -13,6 +13,7 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 )
@@ -36,6 +37,7 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 	if err := config.ValidateConnectionName(name); err != nil {
 		return fail(2, err)
 	}
+	p.audit.Target(name, false)
 	switch action {
 	case "add":
 		sources := 0
@@ -66,7 +68,7 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 				err = cfg.AddKeyringProfile(c, dsn)
 			}
 			if errors.Is(err, config.ErrInvalidDSN) {
-				return fail(2, err)
+				return fail(2, profileError(err))
 			}
 			if err != nil {
 				return fail(1, err)
@@ -80,15 +82,15 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 			}
 			info, err := os.Stat(path)
 			if err != nil {
-				return fail(1, errors.New("cannot access SQLite file"))
+				return fail(1, errcode.Classify(err, errcode.InvalidProfile).New("cannot access SQLite file"))
 			}
 			if !info.Mode().IsRegular() {
-				return fail(2, errors.New("expected a regular SQLite file"))
+				return fail(2, errcode.InvalidProfile.New("expected a regular SQLite file"))
 			}
 			c.Driver, c.Database = "sqlite", path
 		}
 		if err := c.Validate(); err != nil {
-			return fail(2, err)
+			return fail(2, profileError(err))
 		}
 		cfg.AddConnection(c)
 		if err := config.Save(cfg); err != nil {
@@ -100,11 +102,11 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 		}
 		i, err := cfg.Find(name)
 		if err != nil {
-			return fail(2, err)
+			return fail(2, profileError(err))
 		}
 		if err := cfg.MigrateKeyring(i); err != nil {
 			if errors.Is(err, config.ErrNotMigratable) || errors.Is(err, config.ErrInvalidDSN) {
-				return fail(2, err)
+				return fail(2, profileError(err))
 			}
 			return fail(1, err)
 		}
@@ -114,7 +116,7 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 		}
 		i, err := cfg.Find(name)
 		if err != nil {
-			return fail(2, err)
+			return fail(2, profileError(err))
 		}
 		if err := cfg.DeleteProfile(i); err != nil {
 			return fail(1, err)
@@ -209,6 +211,7 @@ func readHiddenURL(file *os.File, prompt io.Writer) (data []byte, err error) {
 }
 
 func (p printer) drivers() int {
+	p.audit.Result(len(config.Engines), false)
 	if p.machine {
 		return output(p.out, p.err, map[string]any{"drivers": config.Engines})
 	}

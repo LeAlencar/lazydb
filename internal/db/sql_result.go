@@ -75,7 +75,7 @@ func (out readOptions) sqlResult(ctx context.Context, q SQLQuerier, sqlite bool,
 		}
 		row := make([]string, len(cols))
 		nulls := make([]bool, len(cols))
-		var opaque []bool
+		var opaque []binaryEncoding
 		for i, v := range values {
 			switch v := v.(type) {
 			case nil:
@@ -88,13 +88,14 @@ func (out readOptions) sqlResult(ctx context.Context, q SQLQuerier, sqlite bool,
 					continue
 				}
 				hexValue := binary[i] || !utf8.Valid(v) || (len(v) == 8 && types[i].DatabaseTypeName() == "TIMESTAMP")
-				if sqlite || hexValue {
+				if sqlite || hexValue || (out.consume != nil && rawByteType(types[i].DatabaseTypeName())) {
 					if opaque == nil {
-						opaque = make([]bool, len(cols))
+						opaque = make([]binaryEncoding, len(cols))
 					}
-					opaque[i] = true
+					opaque[i] = rawBytes
 				}
 				if hexValue {
+					opaque[i] = hexBytes
 					row[i] = "0x" + hex.EncodeToString(v)
 				} else {
 					row[i] = string(v)
@@ -110,7 +111,7 @@ func (out readOptions) sqlResult(ctx context.Context, q SQLQuerier, sqlite bool,
 			}
 		}
 		if opaque != nil && r.binary == nil {
-			r.binary = make([][]bool, len(r.Rows))
+			r.binary = make([][]binaryEncoding, len(r.Rows))
 		}
 		if r.binary != nil {
 			r.binary = append(r.binary, opaque)
