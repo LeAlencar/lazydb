@@ -293,7 +293,7 @@ func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount 
 		if m.cancelSelection != nil {
 			m.cancelSelection()
 		}
-		m.selection, m.cancelSelection = context.WithCancel(m.session)
+		m.startSelection()
 		m.tableview.StartMetadata()
 		metadata = loadMetadataCmd(m.selection, m.pool, schema, table)
 		if !m.skipCount {
@@ -395,6 +395,10 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.sidebar.SetSchemas(msg.entries)
 		if msg.err != nil {
 			m.tableview.SetError(msg.err.Error())
+			if m.cancelSelection != nil {
+				m.cancelSelection()
+				m.selection, m.cancelSelection = nil, nil
+			}
 			m.layout()
 			m.statusbar.SetStatus("schema error")
 		} else {
@@ -425,8 +429,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	case pickerResult:
 		m.finishPicker(msg)
 	case tableMsg:
-		m.finishWork(pageWork, msg.err != nil)
 		m.demoCities = msg.cities
+		m.finishWork(pageWork, msg.err != nil)
 		if msg.err != nil {
 			m.tableview.SetError(msg.err.Error())
 			m.layout()

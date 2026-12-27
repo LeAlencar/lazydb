@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"context"
+
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
@@ -36,10 +38,24 @@ func (a *tabActivity) beginWork(work tabWork) {
 	a.unread = false
 }
 
+// Selection cancellation is handled on the UI thread. The request router
+// drops cancelled replies, so they cannot clear their own activity markers.
+func (w *workspace) startSelection() {
+	ctx, cancel := context.WithCancel(w.session)
+	w.selection = ctx
+	w.cancelSelection = func() {
+		cancel()
+		if w.selection == ctx {
+			const selectionWork = pageWork | metadataWork | countWork
+			w.running &^= selectionWork
+			w.failed &^= selectionWork
+		}
+	}
+}
+
 func (a *tabActivity) beginTableLoad(metadata, count bool) {
 	work := pageWork
 	if metadata {
-		a.running &^= metadataWork | countWork
 		work |= metadataWork
 		if count {
 			work |= countWork

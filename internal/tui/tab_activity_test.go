@@ -282,3 +282,31 @@ func TestTabActivityPickerFailureAndDismissal(t *testing.T) {
 		t.Fatal("dismissed history search opened a notification")
 	}
 }
+
+func TestTabActivityCancelledTable(t *testing.T) {
+	m := activityApp(t)
+	origin := m.workspace
+	late := loadReplies(t, m, "customers", true)
+	m.beginWork(sqlWork)
+	m.cancelSelection()
+	m.activate(1)
+	for _, event := range late {
+		step(m, event)
+	}
+	if origin.running != sqlWork || origin.failed != 0 || origin.unread {
+		t.Fatalf("cancelled table affected concurrent SQL or left a marker: %+v", origin.tabActivity)
+	}
+}
+
+func TestTabActivitySchemaFailureStopsTable(t *testing.T) {
+	m := activityApp(t)
+	late := loadReplies(t, m, "customers", true)
+	m.beginWork(schemaWork)
+	step(m, schemasMsg{err: errors.New("unavailable")})
+	for _, event := range late {
+		step(m, event)
+	}
+	if m.running != 0 || m.failed != schemaWork || m.selection != nil || m.tableview.DataActive() {
+		t.Fatalf("failed schema left a stale page or busy marker: %+v", m.tabActivity)
+	}
+}
