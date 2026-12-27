@@ -224,7 +224,7 @@ func TestFilterAndHelpOwnInput(t *testing.T) {
 	}
 	typeText(&m, "?c")
 	screen := ansi.Strip(m.View().Content)
-	for _, want := range []string{"Keyboard shortcuts", "ctrl+enter", "filter", "columns", "copy"} {
+	for _, want := range []string{"Keyboard shortcuts", "ctrl+enter", "filter", "columns", "copy", "saved reports"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("help missing %s", want)
 		}

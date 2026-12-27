@@ -152,8 +152,7 @@ func (m Model) workspaceHints() []key.Binding {
 
 func (m Model) helpLines() []string {
 	tableKeys := append(tableKeys, hint("O", "child records"))
-	navigation := m.labels(append(globalKeys, hint("ctrl+k", "command palette"), hint("stats", "column profile in palette"), hint("F12", "reconnect this tab"), hint("*", "favorites in palette"), hint("ctrl+s", "star/unstar table or view")))
-	navigation = append(navigation, hint("ctrl+k", "saved reports"))
+	navigation := m.labels(append(globalKeys, hint("ctrl+k", "palette · saved reports"), hint("stats", "column profile in palette"), hint("F12", "reconnect this tab"), hint("*", "favorites in palette"), hint("ctrl+s", "star/unstar table or view")))
 	if m.vimEnabled {
 		navigation[0] = hint("?", "help outside grids")
 		for i, binding := range tableKeys {
