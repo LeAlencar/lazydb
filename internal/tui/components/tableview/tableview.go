@@ -462,7 +462,7 @@ func (m *Model) FilterOrders(cities map[string]string, city string) bool {
 		return false
 	}
 	m.filter = city
-	m.replaceRows(&view)
+	m.replaceFilteredRows(&view)
 	return true
 }
 
@@ -471,8 +471,18 @@ func (m *Model) ClearFilter() bool {
 		return false
 	}
 	m.filter = ""
-	m.replaceRows(m.source)
+	m.replaceFilteredRows(m.source)
 	return true
+}
+
+// The local demo filter replaces rows without going through Begin/Restore.
+func (m *Model) replaceFilteredRows(data *db.QueryResult) {
+	g := &m.grids[TabData]
+	layout := g.Projection()
+	_, col := g.Cursor()
+	m.replaceRows(data)
+	g.SetProjection(layout)
+	g.SetCursor(0, col)
 }
 
 func (m *Model) replaceRows(data *db.QueryResult) {
@@ -488,6 +498,13 @@ func (m *Model) replaceRows(data *db.QueryResult) {
 
 func (m Model) DataActive() bool {
 	return m.activeTab == TabData && m.err == "" && !m.loading && m.source != nil && len(m.source.Columns) > 0
+}
+
+func (m *Model) ColumnGrid() *grid.Model {
+	if !m.DataActive() {
+		return nil
+	}
+	return &m.grids[TabData]
 }
 
 func (m *Model) TogglePin() {

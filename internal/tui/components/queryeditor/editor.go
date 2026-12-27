@@ -159,6 +159,15 @@ func (m *Model) InsertSQL(sql string) {
 	m.textarea.InsertString(sql)
 }
 
+func (m Model) VisibleColumns() int { return m.results.ColumnCount() }
+
+func (m *Model) ColumnGrid() *grid.Model {
+	if !m.browsing || m.visibleResults() == nil || len(m.results.Data.Columns) == 0 {
+		return nil
+	}
+	return &m.results
+}
+
 func (m Model) Browsing() bool { return m.browsing }
 func (m Model) Init() tea.Cmd  { return m.spinner.Tick }
 
@@ -239,7 +248,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		if m.menu != nil && m.completionKey(key) {
 			return m, nil
 		}
-		if key == "ctrl+o" && m.visibleResults() != nil && len(m.results.Data.Rows) > 0 {
+		if key == "ctrl+o" && m.visibleResults() != nil && len(m.results.Data.Columns) > 0 {
 			if m.browsing {
 				m.edit()
 			} else {
@@ -458,7 +467,7 @@ func (m Model) ViewWithHint(resultHint string) string {
 			hint = resultHint
 		} else if m.browsing {
 			hint = m.results.Position()
-		} else if len(result.Rows) > 0 {
+		} else if len(result.Columns) > 0 {
 			hint = "ctrl+o browse"
 		}
 		if m.browsing && m.focused {

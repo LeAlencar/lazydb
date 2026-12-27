@@ -20,6 +20,7 @@ type Bookmark struct {
 	Cursor            db.PageCursor
 	Page, Row, Column int
 	Pin, City         string
+	projection        *render.Projection
 }
 
 func (m Model) Bookmark() Bookmark {
@@ -27,7 +28,10 @@ func (m Model) Bookmark() Bookmark {
 		return *m.pending
 	}
 	row, col := m.grids[TabData].Cursor()
-	return Bookmark{Query: m.query, Cursor: m.cursor, Page: m.currentPage, Row: row, Column: col, Pin: m.pinned, City: m.filter}
+	return Bookmark{
+		Query: m.query, Cursor: m.cursor, Page: m.currentPage, Row: row, Column: col,
+		Pin: m.pinned, City: m.filter, projection: m.grids[TabData].Projection(),
+	}
 }
 
 // PageBookmark retains the entry boundary on refresh and computes a new
@@ -59,6 +63,7 @@ func (m *Model) Restore(view Bookmark, cities map[string]string) {
 	if view.City != "" && cities != nil {
 		m.FilterOrders(cities, view.City)
 	}
+	m.grids[TabData].SetProjection(view.projection)
 	m.grids[TabData].SetCursor(view.Row, view.Column)
 }
 

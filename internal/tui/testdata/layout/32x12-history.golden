@@ -9,4 +9,4 @@
    ↑↓ move   enter select   …
  ──────────────────────────────
  customer_id = "2"    esc clear
- ? help  ctrl+k palette
+ ? help  F7 columns  ^K palette

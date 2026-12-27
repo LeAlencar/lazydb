@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
@@ -15,6 +16,8 @@ func hint(label, action string) key.Binding {
 	return key.NewBinding(key.WithKeys(label), key.WithHelp(label, action))
 }
 
+var columnKeyHint = hint("F7", "columns")
+
 var (
 	showKeys     = hint("?", "help")
 	explorerKeys = []key.Binding{hint("/", "filter"), hint("enter", "open"), hint("h/l", "fold/unfold"), hint("r", "refresh")}
@@ -25,7 +28,7 @@ var (
 )
 
 func (m Model) resultKeys() []key.Binding {
-	return m.labels(append(gridKeys, hint("J", "inspect JSON")))
+	return m.labels(slices.Concat([]key.Binding{columnKeyHint}, gridKeys, []key.Binding{hint("J", "inspect JSON")}))
 }
 
 func sqlKeys() []key.Binding {
@@ -83,6 +86,10 @@ func (m Model) shortHelp() string {
 			keys = append(keys, hint("enter", "follow"), hint("⌫", "back"), hint("1", "data"))
 		} else {
 			if m.tableview.DataActive() {
+				if m.width < 37 {
+					keys[1] = hint("^K", "palette")
+				}
+				keys = slices.Insert(keys, 1, columnKeyHint)
 				keys = append(keys, hint("s", "sort"), hint("f", "filter"), hint("P", "pin"), hint("o", "parent"), hint("O", "children"), gridKeys[1], gridKeys[2])
 			} else {
 				keys = append(keys, gridKeys[1], gridKeys[2], hint("1–4", "views"))

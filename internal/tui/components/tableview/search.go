@@ -13,8 +13,7 @@ func (m *Model) FocusColumn(name string) bool {
 	if column < 0 {
 		return false
 	}
-	row, _ := g.Cursor()
-	m.grids[TabData].SetCursor(row, column)
+	m.grids[TabData].JumpColumn(column)
 	m.SelectTab(TabData)
 	return true
 }

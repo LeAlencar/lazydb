@@ -38,6 +38,25 @@ func (m *Model) SetCursor(row, col int) {
 	m.col = max(0, min(col, len(m.Data.Columns)-1))
 }
 
+// JumpColumn leaves record detail and reveals a hidden catalog search hit.
+func (m *Model) JumpColumn(col int) {
+	if m.Data == nil || col < 0 || col >= len(m.Data.Columns) {
+		return
+	}
+	if m.ColumnPosition(col) < 0 {
+		order := m.ColumnOrder()
+		for i := range order {
+			if order[i].Index == col {
+				order[i].Hidden = false
+				break
+			}
+		}
+		m.Arrange(order)
+	}
+	m.detail, m.offset = false, 0
+	m.SetCursor(m.row, col)
+}
+
 func (m Model) Selected() (string, bool) {
 	if m.Data == nil || len(m.Data.Rows) == 0 || len(m.Data.Columns) == 0 {
 		return "", false
@@ -55,7 +74,11 @@ func (m Model) Position() string {
 	if m.detail {
 		return "↑↓ scroll  ·  enter grid"
 	}
-	return fmt.Sprintf("row %d/%d  ·  col %d/%d", m.row+1, len(m.Data.Rows), m.col+1, len(m.Data.Columns))
+	pos := fmt.Sprintf("row %d/%d  ·  col %d/%d", m.row+1, len(m.Data.Rows), m.ColumnPosition(m.col)+1, m.ColumnCount())
+	if hidden := len(m.Data.Columns) - m.ColumnCount(); hidden > 0 {
+		pos += fmt.Sprintf("  ·  %d hidden", hidden)
+	}
+	return pos
 }
 
 // Click selects a visible data cell using zero-based grid coordinates.

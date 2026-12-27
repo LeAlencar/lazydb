@@ -41,4 +41,4 @@
 
 
 
- esc edit  hjkl move  enter record  y copy  g/G first/last  pgup/dn scroll  J inspect JSON
+ esc edit  F7 columns  hjkl move  enter record  y copy  g/G first/last  pgup/dn scroll  J inspect JSON
