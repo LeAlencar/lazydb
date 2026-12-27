@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -92,6 +93,13 @@ func Parse(name, sql string) (*Template, error) {
 	}
 	t.fragments = append(t.fragments, sql[start:])
 	return t, nil
+}
+
+// SameDefinition also checks marker order. Different repeated parameters
+// can produce identical driver SQL and identical discovery metadata.
+func (t *Template) SameDefinition(other *Template) bool {
+	return other != nil && t.Name == other.Name && slices.Equal(t.Parameters, other.Parameters) &&
+		slices.Equal(t.fragments, other.fragments) && slices.Equal(t.order, other.order)
 }
 
 // SQL never receives parameter values. Only the driver's bind syntax varies.

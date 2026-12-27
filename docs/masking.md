@@ -69,6 +69,9 @@ lazydb --conn acme report run orders --mask status --csv summary.csv --json
 
 The preview, CSV and HTML hide every non-NULL `customer_id`. The last CSV
 also hides `status`. All formats and charts use the combined masks.
+[Saved reports in the browser](browser-reports.md) use the originating
+tab's profile for preview and export. A blank **Masks** field keeps all
+required masks. Restart the browser after changing the rules.
 [Dashboard](dashboards.md) section masks also add to the profile rules.
 [MCP](mcp-reports.md) still requires explicit grants and its own masks for
 each approved report. The server combines both sets at startup. Restart

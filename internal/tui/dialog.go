@@ -33,6 +33,7 @@ const (
 	planDialog
 	savingDialog
 	formatDialog
+	reportDialog
 	bookmarkMode
 )
 
@@ -53,6 +54,7 @@ type dialog struct {
 	schema, table string
 	value         *string
 	session       *savedSession
+	report        *reportFlow
 	bookmark      *bookmarkDialog
 }
 
@@ -231,6 +233,11 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 	if d.export != nil {
 		return m.exportInput(msg, key)
 	}
+	if d.mode == reportDialog {
+		if cmd, handled := m.reportInput(msg, key); handled {
+			return cmd
+		}
+	}
 	if d.mode == savingDialog {
 		return nil
 	}
@@ -385,6 +392,8 @@ func (m Model) dialogView(background string) string {
 		if d.export != nil && d.cancel != nil {
 			hint = "ctrl+x cancel"
 		}
+	case reportDialog:
+		hint = d.report.hint()
 	}
 	scroll := ""
 	if len(lines) > n {
