@@ -8,6 +8,49 @@ direct access through the CLI, MCP or the database. Use separate credentials
 and database roles for access control. Treat names and labels as public
 metadata and keep secrets out of them.
 
+## Create a workspace offline
+
+Reserve a name before you have a database. These commands work with a
+fresh configuration and leave the active profile unchanged.
+
+```sh
+lazydb clients add acme --json
+lazydb clients acme --json
+```
+
+Creation returns `{"action":"add","name":"acme","profiles":[]}`.
+Discovery returns the workspace in the usual list, with empty arrays.
+
+```json
+{"clients":[{"name":"acme","profiles":[],"queries":[],"reports":[]}]}
+```
+
+To group existing profiles when creating a client, pass each exact name
+once. This example saves two environment references without reading their
+values or connecting to a database.
+
+```sh
+lazydb connections add west-dev --env WEST_DEV_URL
+lazydb connections add west-live --env WEST_LIVE_URL --production
+lazydb clients add west --profile west-dev --profile west-live --json
+lazydb clients west --format table
+lazydb help clients add --json
+```
+
+The receipt lists names in argument order, here
+`{"action":"add","name":"west","profiles":["west-dev","west-live"]}`.
+Lazydb checks all references before one save. A duplicate client name,
+a missing, ambiguous or invalid profile, or a profile repeated or already
+owned by another client leaves the configuration unchanged.
+
+To fill an existing workspace, save the connection first, then edit that
+client's `profiles` array in `config.json`, for example
+`"profiles":["acme-dev"]`. Run `lazydb config check` and restart the browser.
+Use **Ctrl+B**, then **s** to browse clients from a tab.
+
+The name `add` also works. Create it with `lazydb clients add add` and
+look it up with `lazydb clients add --json`.
+
 ## Choose a profile with a short alias
 
 Add an optional `aliases` object to a client. Each key is a local short
@@ -143,7 +186,7 @@ The second command returns only North in the same envelope as the full list.
 {"clients":[{"name":"North","profiles":[{"name":"north-live","aliases":["North/orders"],"production":true,"status":"ok"}],"queries":[{"name":"north-orders","label":"Orders","status":"ok"}],"reports":[{"name":"order","label":"By ID","status":"ok"}]}]}
 ```
 
-`clients` accepts only an optional exact name and output format. It ignores
+`clients [NAME]` accepts an optional exact name and output format. It ignores
 `LAZYDB_DSN` and the remembered profile, never unlocks the keyring and lists
 report filenames without opening the SQL files. No configured groups returns
 `{"clients":[]}`. Check each reference before using it. Only profiles
@@ -175,8 +218,8 @@ profile using the same connection. Mark every saved production profile.
 
 ## Naming and persistence
 
-- Names are exact and case-sensitive. Each client needs a unique name and
-  at least one saved profile. A profile can belong to one client. Use
+- Names are exact and case-sensitive. Each client needs a unique name.
+  A profile can belong to one client. Use
   separate named profiles for different clients sharing a database.
 - Queries reference snippet names. Reports use the filename without
   `.sql`. Within each client and resource kind, names and display labels

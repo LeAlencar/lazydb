@@ -41,7 +41,7 @@ func List(cfg *config.Config, name string) ([]Workspace, error) {
 		if name != "" && client.Name != name {
 			continue
 		}
-		w := Workspace{Name: client.Name, Queries: []Resource{}, Reports: []Resource{}}
+		w := Workspace{Name: client.Name, Profiles: []Profile{}, Queries: []Resource{}, Reports: []Resource{}}
 		for _, profile := range client.Profiles {
 			p := Profile{Name: profile, Status: "missing"}
 			for _, c := range cfg.Connections {

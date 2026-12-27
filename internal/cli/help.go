@@ -187,7 +187,13 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Result = object(properties{"drivers": schemas.of([]config.Engine{})})
 	case "clients":
 		rule("List client references offline. Check each status and choose --conn NAME or a listed --conn CLIENT/ALIAS such as acme/prod.")
+		rule("Names are exact. Use clients add to look up a client named add.")
 		form.Result = object(properties{"clients": schemas.of([]clients.Workspace{})})
+	case "clients add":
+		add("profile")
+		rule("Choose a new, case-sensitive client name. Omit --profile for an empty workspace or repeat it once per ungrouped saved profile.")
+		form.Result = object(properties{"action": constant("add"), "name": {Type: "string"}, "profiles": schemas.of([]string{})})
+		form.Example = "lazydb clients add acme --json"
 	case "config path":
 		form.Result = object(properties{"path": {Type: "string"}})
 	case "config check":

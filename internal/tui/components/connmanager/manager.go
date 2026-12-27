@@ -302,7 +302,13 @@ func (m Model) landing(width int) string {
 	keyStyle := lipgloss.NewStyle().Bold(theme.Bold).Foreground(theme.Active.Primary).Width(5)
 	row := func(key, label string) string { return keyStyle.Render(key) + label }
 	lines := []string{components.Title("lazydb") + components.Muted("   SQL workspace"), ""}
-	if width >= 46 && (m.height == 0 || m.height >= 16) {
+	if n := len(m.cfg.Clients); n > 0 {
+		label := fmt.Sprintf("%d clients · lazydb clients", n)
+		if n == 1 {
+			label = "Client  " + render.Cell(m.cfg.Clients[0].Name)
+		}
+		lines = append(lines, components.Title(label), components.Muted("Set profiles in config.json"), "")
+	} else if width >= 46 && (m.height == 0 || m.height >= 16) {
 		lines = append(lines,
 			components.Muted("PostgreSQL  ·  SQLite  ·  MySQL"),
 			components.Muted("MariaDB  ·  SQL Server  ·  Oracle"), "")

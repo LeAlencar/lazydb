@@ -13,6 +13,7 @@ func TestClientsRoundTrip(t *testing.T) {
 	cfg := &Config{ActiveConnIndex: -1, Clients: []Client{
 		{Name: "North", Profiles: []string{"live"}, Aliases: ClientAliases{"prod": "live"}, Queries: []ClientResource{ref}, Reports: []ClientResource{ref}},
 		{Name: "South", Profiles: []string{"Live"}, Queries: []ClientResource{ref}, Reports: []ClientResource{ref}},
+		{Name: "Empty", Profiles: []string{}},
 	}}
 	if err := cfg.ValidatePreferences(); err != nil {
 		t.Fatal(err)
@@ -33,7 +34,7 @@ func TestClientsRejectAmbiguousAndInlineDefinitions(t *testing.T) {
 		{Name: "North", Profiles: []string{"stage"}},
 		{Name: "South", Profiles: []string{"live"}},
 		{Name: "South", Profiles: []string{"stage", "stage"}},
-		{Name: "South"},
+		{Name: "South", Profiles: []string{""}},
 		{Name: " South", Profiles: []string{"stage"}},
 		{Name: "bad\x1b", Profiles: []string{"stage"}},
 		{Name: "South", Profiles: []string{"postgres://secret@host/db"}},
@@ -97,5 +98,23 @@ func TestResolveClientAlias(t *testing.T) {
 				t.Errorf("resolved invalid alias %q", alias)
 			}
 		}
+	}
+}
+
+func TestAddClientValidatesOnlyNewReferences(t *testing.T) {
+	cfg := &Config{
+		Connections: []Connection{{Name: "dev", Env: "DEV_URL"}},
+		Clients:     []Client{{Name: "Old", Profiles: []string{"removed"}}},
+	}
+	if err := cfg.AddClient("New", []string{"dev", "missing"}); err == nil || len(cfg.Clients) != 1 || cfg.ClientForProfile("dev") != "" {
+		t.Fatal("failed creation changed ownership")
+	}
+	profiles := []string{"dev"}
+	if err := cfg.AddClient("New", profiles); err != nil {
+		t.Fatal(err)
+	}
+	profiles[0] = "removed"
+	if cfg.ClientForProfile("dev") != "New" || cfg.ClientForProfile("removed") != "Old" {
+		t.Fatal("ownership changed after validation")
 	}
 }

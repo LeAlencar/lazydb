@@ -2241,3 +2241,90 @@ func TestClientAliasFailsClosed(t *testing.T) {
 		}
 	}
 }
+
+func TestClientsAddEmptyAndLiteralAdd(t *testing.T) {
+	isolatedCLI(t)
+	list := readCommandHelp(t, "clients")
+	add := readCommandHelp(t, "clients add").Forms[0]
+	if !slices.Equal(list.Subcommands, []string{"add"}) || list.Forms[0].Flags["profile"] != nil ||
+		len(add.Flags) != 3 || add.Flags["profile"] == nil || !add.Flags["profile"].Repeatable || add.Flags["profile"].Required {
+		t.Fatal("incorrect scoped client flags")
+	}
+	out, _ := run(t, "", 0, "clients", "add", "add", "--json")
+	checkHelpSchema(t, add.Result, out, true)
+	if strings.TrimSpace(out) != `{"action":"add","name":"add","profiles":[]}` {
+		t.Fatal(out)
+	}
+	run(t, "", 0, "config", "check", "--json")
+	out, _ = run(t, "", 0, "clients", "add", "--json")
+	checkHelpSchema(t, list.Forms[0].Result, out, true)
+	if strings.TrimSpace(out) != `{"clients":[{"name":"add","profiles":[],"queries":[],"reports":[]}]}` {
+		t.Fatal(out)
+	}
+	for _, args := range [][]string{{"clients", "add", "acme"}, {"clients"}, {"clients", "acme"}} {
+		out, _ = run(t, "", 0, append(args, "--format", "table")...)
+		if !strings.Contains(out, "acme") || !strings.Contains(out, "No profiles") || !strings.Contains(out, "config.json") {
+			t.Fatal(out)
+		}
+	}
+}
+
+func TestClientsAddProfilesOffline(t *testing.T) {
+	isolatedKeyringCLI(t)
+	cfg := &config.Config{
+		ActiveConnIndex: 1, History: true, Snippets: map[string]string{"lookup": "SELECT 'private'"},
+		Connections: []config.Connection{
+			{Name: "live", Env: "UNSET_DEMO_URL"},
+			{Name: "Live", Production: true, Keyring: "dsn-0123456789abcdef0123456789abcdef"},
+			{Name: "demo, local", Driver: "sqlite", Database: filepath.Join(t.TempDir(), "private-missing.db")},
+		},
+		Clients: []config.Client{{Name: "North", Profiles: []string{"live"}, Queries: []config.ClientResource{{Name: "lookup"}}}},
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := run(t, "", 0, "clients", "add", "north", "--profile", "demo, local", "--profile=Live", "--json")
+	checkHelpSchema(t, readCommandHelp(t, "clients add").Forms[0].Result, out, true)
+	if strings.TrimSpace(out) != `{"action":"add","name":"north","profiles":["demo, local","Live"]}` {
+		t.Fatal(out)
+	}
+	cfg.Clients = append(cfg.Clients, config.Client{Name: "north", Profiles: []string{"demo, local", "Live"}})
+	if got, err := config.Load(); err != nil || !reflect.DeepEqual(got, cfg) {
+		t.Fatal("client creation changed unrelated settings or profile order", err)
+	}
+	run(t, "", 0, "config", "check")
+}
+
+func TestClientsAddRejectsPartialChanges(t *testing.T) {
+	isolatedCLI(t)
+	cfg := &config.Config{
+		Connections: []config.Connection{
+			{Name: "free", Env: "FREE_URL"}, {Name: "owned", Env: "OWNED_URL"},
+			{Name: "twice", Env: "A"}, {Name: "twice", Env: "B"},
+			{Name: "broken", Host: "host.invalid", Port: 5432, Database: "fixture", Username: "reader", SSLMode: "private"},
+		},
+		Clients: []config.Client{{Name: "taken", Profiles: []string{"owned"}}},
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	before := readProfileConfig(t)
+	invalid := [][]string{
+		{"clients", "add", "taken"}, {"clients", "add", ""}, {"clients", "add", " space"}, {"clients", "add", "bad\x1b"},
+		{"clients", "add", "postgres://private@host/db"}, {"clients", "add", "new", "extra"},
+		{"clients", "add", "new", "--profile"}, {"clients", "add", "new", "--dsn", "private"},
+		{"clients", "add", "new", "--demo=false"}, {"clients", "add", "new", "--json"},
+		{"clients", "add", "--profile", "free"}, {"clients", "taken", "--profile", "free"},
+		{"connections", "add", "new", "--env", "A", "--profile", "free"}, {"drivers", "--profile", "free"},
+		{"--profile", "free"}, {"--profile=private"},
+	}
+	for _, name := range []string{"", "free", "FREE", "missing", "owned", "twice", "broken", "postgres://private@host/db"} {
+		invalid = append(invalid, []string{"clients", "add", "new", "--profile", "free", "--profile", name})
+	}
+	for _, args := range invalid {
+		_, msg := run(t, "", 2, append([]string{"--json"}, args...)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") || readProfileConfig(t) != before {
+			t.Fatalf("%v exposed input or changed the config: %s", args, msg)
+		}
+	}
+}

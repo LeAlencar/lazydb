@@ -22,6 +22,10 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 	// query can be an entire SQL statement.
 	action := cmd
 	switch cmd {
+	case "clients":
+		if addingClient(f) {
+			action = "clients add"
+		}
 	case "config":
 		if sub := f.Arg(1); sub == "path" || sub == "check" {
 			action += " " + sub
