@@ -70,6 +70,9 @@ func (p printer) planReport(o options, f *pflag.FlagSet) int {
 	}
 	if executesTemplate(f) {
 		plan.Source = "template"
+		if f.Changed("conn") {
+			plan.Deferred = append(plan.Deferred, "required_profile_masks")
+		}
 		plan.Verified = append(plan.Verified, "template_markers", "parameter_binding")
 	}
 	if o.writesFiles() {

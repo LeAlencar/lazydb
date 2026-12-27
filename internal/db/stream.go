@@ -18,6 +18,17 @@ type queryReader interface {
 	readQuery(context.Context, string, readOptions) (*QueryResult, error)
 }
 
+// ReadBatches uses the interactive result limit and progress callbacks with
+// the same driver protections and separate arguments as StreamRead. Never
+// fall back to interactive execution on a writable browser connection.
+func ReadBatches(ctx context.Context, b Backend, sql string, args []any, emit func(*QueryResult) error) (*QueryResult, error) {
+	reader, ok := b.(queryReader)
+	if !ok {
+		return nil, errors.New("read-only queries unavailable for this driver")
+	}
+	return reader.readQuery(ctx, sql, readOptions{limit: interactiveLimit, args: args, progress: emit})
+}
+
 // StreamRead executes one statement with the same protections as ReadQuery.
 // It calls consume synchronously with bounded batches, or once with just the
 // columns for an empty result. Treat batches as read-only. A zero limit reads

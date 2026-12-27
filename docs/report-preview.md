@@ -49,8 +49,10 @@ Use the same read-only account and reviewed SQL as for an export.
 
 ## Export separately
 
-Preview rejects file and title flags. Repeat the target, parameters and masks
-when you [run the export](reports.md) with a new file path.
+Preview rejects file and title flags. Repeat the target, parameters and any
+extra `--mask` flags when you [run the export](reports.md) with a new file path.
+[Required profile masks](masking.md#require-masks-on-a-saved-profile) apply
+automatically to both commands for the same saved profile and report.
 
 ```sh
 lazydb --demo report run preview_orders --param first=101 \

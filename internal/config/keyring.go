@@ -97,7 +97,9 @@ func (cfg *Config) MigrateKeyring(index int) error {
 	if c.Keyring != "" || c.Env != "" || c.Driver == "sqlite" || c.Validate() != nil {
 		return ErrNotMigratable
 	}
-	return cfg.saveKeyring(index, Connection{Name: c.Name, Production: c.Production, SSH: c.SSH}, c.DSN())
+	return cfg.saveKeyring(index, Connection{
+		Name: c.Name, Production: c.Production, SSH: c.SSH, ReportMasks: c.ReportMasks,
+	}, c.DSN())
 }
 
 func (cfg *Config) saveKeyring(index int, c Connection, dsn string) error {

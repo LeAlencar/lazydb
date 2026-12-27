@@ -1,0 +1,402 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strconv"
+	"strings"
+
+	"github.com/lealencar/lazydb/internal/catalog"
+	"github.com/lealencar/lazydb/internal/chart"
+	"github.com/lealencar/lazydb/internal/config"
+	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/export"
+	"github.com/lealencar/lazydb/internal/objectsearch"
+	"github.com/lealencar/lazydb/internal/reporttemplate"
+	"github.com/lealencar/lazydb/internal/rowdata"
+	"github.com/spf13/pflag"
+)
+
+var schemaDiffCommand = command{"diff", "--from NAME --to NAME", "Compare default schema metadata on two saved connections, read-only"}
+var errHelpUsage = errors.New("expected lazydb help COMMAND [SUBCOMMAND] --json, see lazydb --help --json for commands")
+
+type commandHelp struct {
+	Version     string     `json:"version"`
+	Path        string     `json:"path"`
+	Subcommands []string   `json:"subcommands,omitempty"`
+	Forms       []helpForm `json:"forms"`
+	ErrorSchema *schema    `json:"error_schema"`
+}
+
+type helpForm struct {
+	command
+	ID          string               `json:"id,omitempty"`
+	Flags       map[string]*helpFlag `json:"flags"`
+	ExactlyOne  []string             `json:"exactly_one,omitempty"`
+	AtMostOne   []string             `json:"at_most_one,omitempty"`
+	AtLeastOne  []string             `json:"at_least_one,omitempty"`
+	Constraints []string             `json:"constraints,omitempty"`
+	Outputs     []string             `json:"outputs"`
+	Files       []string             `json:"file_formats,omitempty"`
+	Result      *schema              `json:"result_schema,omitempty"`
+	Example     string               `json:"example"`
+}
+
+type helpFlag struct {
+	Type        string   `json:"type"`
+	Description string   `json:"description"`
+	Shorthand   string   `json:"shorthand,omitempty"`
+	Default     string   `json:"default,omitempty"`
+	Repeatable  bool     `json:"repeatable,omitempty"`
+	Required    bool     `json:"required,omitempty"`
+	Requires    []string `json:"requires,omitempty"`
+	Enum        []string `json:"enum,omitempty"`
+	Minimum     *int     `json:"minimum,omitempty"`
+	Maximum     *int     `json:"maximum,omitempty"`
+}
+
+// Match exact tokens from the global guide. Never pass the requested operation
+// to its parser, resolve a target or inspect user-provided files for help.
+func scopedHelp(f *pflag.FlagSet, version, duplicate string, out, stderr io.Writer) int {
+	path := f.Args()[1:]
+	var invalid bool
+	f.Visit(func(flag *pflag.Flag) {
+		if flag.Name != "json" && !(flag.Name == "format" && flag.Value.String() == "json") {
+			invalid = true
+		}
+	})
+	if len(path) > 2 || duplicate != "" || invalid {
+		return report(stderr, true, 2, errHelpUsage)
+	}
+	doc := commandHelp{Version: version, Forms: []helpForm{}}
+	var schemas schemaBuilder
+	for _, cmd := range commands {
+		name, sub, _ := strings.Cut(cmd.Name, " ")
+		if name != path[0] {
+			continue
+		}
+		// "connections" and "connections list" share one command entry.
+		if name == "connections" && sub == "" {
+			if len(path) == 1 {
+				doc.Subcommands = append(doc.Subcommands, "list")
+			} else if path[1] == "list" {
+				sub, cmd.Name, cmd.Args = "list", "connections list", ""
+			}
+		}
+		if len(path) == 1 && sub != "" {
+			doc.Subcommands = append(doc.Subcommands, sub)
+			continue
+		}
+		if len(path) == 2 && (sub == "" || path[1] != sub) {
+			continue
+		}
+		doc.Forms = append(doc.Forms, describeForm(f, cmd, &schemas))
+	}
+	if len(doc.Forms)+len(doc.Subcommands) == 0 {
+		return report(stderr, true, 2, errHelpUsage)
+	}
+	doc.Path = strings.Join(path, " ")
+	doc.ErrorSchema = schemas.errors(doc.Path == "doctor")
+	if schemas.err != nil {
+		return report(stderr, true, 1, errors.New("cannot build command schema"))
+	}
+	return output(out, stderr, doc)
+}
+
+// Keep the flag selection, effective defaults, output alternatives and schema
+// for each operation together. Only read registered metadata, never flag values.
+func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpForm {
+	form := helpForm{command: cmd, Flags: map[string]*helpFlag{}}
+	flags := form.Flags
+	add := func(names ...string) {
+		for _, name := range names {
+			flag := f.Lookup(name)
+			_, repeatable := flag.Value.(pflag.SliceValue)
+			flags[name] = &helpFlag{Type: flag.Value.Type(), Description: flag.Usage,
+				Shorthand: flag.Shorthand, Default: flag.DefValue, Repeatable: repeatable}
+		}
+	}
+	rule := func(text string) { form.Constraints = append(form.Constraints, text) }
+	targets := []string{"conn", "dsn", "sqlite", "demo"}
+	target := func(explicit bool) {
+		add(targets...)
+		add("timeout")
+		if explicit {
+			form.ExactlyOne = targets
+		} else {
+			form.AtMostOne = targets
+			rule("Supply one target or set LAZYDB_DSN.")
+		}
+	}
+	limit := func(normal, maximum int) {
+		add("limit")
+		l := flags["limit"]
+		l.Description = "Maximum rows or catalog results"
+		l.Minimum = new(1)
+		if maximum > 0 {
+			l.Maximum = &maximum
+		}
+		l.Default = ""
+		if normal > 0 {
+			l.Default = strconv.Itoa(normal)
+		}
+	}
+	sql := func() {
+		add("file")
+		rule("Supply SQL as one argument, --file or stdin.")
+	}
+	offline := func() {
+		add("input")
+		flags["input"].Enum = []string{"json", "jsonl", "csv"}
+		rule(fmt.Sprintf("Each input allows %d bytes, %d rows, %d columns and %d cells.", rowdata.MaxBytes, rowdata.MaxRows, rowdata.MaxColumns, rowdata.MaxCells))
+	}
+	switch cmd.Name {
+	case "watch", "mcp", "completion":
+		// These commands have no CLI JSON success mode.
+	default:
+		add("format", "json")
+		form.Outputs = []string{"json", "table"}
+		flags["format"].Enum = form.Outputs
+		flags["format"].Description = "Output format. --json requires JSON output."
+	}
+
+	switch cmd.Name {
+	case "diff":
+		if cmd == schemaDiffCommand {
+			form.ID = "schema"
+			add("from", "to", "timeout")
+			flags["from"].Required, flags["to"].Required = true, true
+			form.Result = schemas.schemaDiff()
+			rule("Check partial, issues on both sides and different_dialects. SQL expressions are withheld.")
+			form.Example = "lazydb diff --from staging --to production --json"
+			break
+		}
+		form.ID = "rows"
+		offline()
+		add("key", "interactive")
+		flags["key"].Required = true
+		limit(0, 0)
+		rule("Use - for at most one input. Match unique column labels and unique keys on both sides.")
+		rule(fmt.Sprintf("Limit differences after comparison. Table output defaults to %d, JSON and interactive output to all differences.", defaultLimit))
+		form.Outputs = append(form.Outputs, "interactive")
+		form.Result = schemas.of(rowdata.Diff{})
+		form.Example = "lazydb diff before.json after.json --key id --json"
+	case "drivers":
+		form.Result = object(properties{"drivers": schemas.of([]config.Engine{})})
+	case "config path":
+		form.Result = object(properties{"path": {Type: "string"}})
+	case "config check":
+		form.Result = object(properties{"valid": constant(true)})
+	case "doctor":
+		add(targets...)
+		add("ping", "timeout")
+		form.AtMostOne = targets
+		rule("Offline by default. --ping requires one explicit target. Targets and --timeout require --ping.")
+		rule("Failed checks produce a diagnostic report on stderr. Usage errors use the standard envelope.")
+		form.Result = schemas.doctor(true)
+	case "connections", "connections list", "report list":
+		key := "connections"
+		if cmd.Name == "report list" {
+			key = "reports"
+		}
+		form.Result = object(properties{key: schemas.of([]string{})})
+	case "connections add", "connections migrate", "connections remove":
+		_, action, _ := strings.Cut(cmd.Name, " ")
+		if action == "add" {
+			form.ExactlyOne = []string{"env", "keyring", "sqlite"}
+			add(form.ExactlyOne...)
+			add("production", "ssh", "ssh-known-hosts")
+			flags["ssh-known-hosts"].Requires = []string{"ssh"}
+			rule("--keyring reads a URL privately from stdin. --ssh requires --env or --keyring.")
+			form.Example = "lazydb connections add dev --env DATABASE_URL --json"
+		} else {
+			add("yes")
+			flags["yes"].Required = true
+			form.Example = "lazydb " + cmd.Name + " dev --yes --json"
+			if action == "migrate" {
+				add("keyring")
+				flags["keyring"].Required = true
+				form.Example += " --keyring"
+			}
+		}
+		form.Result = object(properties{"action": constant(action), "name": {Type: "string"}})
+	case "ping":
+		target(false)
+		form.Result = object(properties{"ok": constant(true), "driver": {Type: "string"}, "database": {Type: "string"}, "schema": {Type: "string"}})
+	case "databases", "schemas":
+		target(false)
+		form.Result = object(properties{cmd.Name: schemas.of([]string{})})
+	case "tables":
+		target(false)
+		form.Result = object(properties{"tables": schemas.of([]db.TableInfo{})})
+	case "describe":
+		target(false)
+		form.Result = object(properties{
+			"schema": {Type: "string"}, "table": {Type: "string"}, "columns": schemas.of([]db.ColumnInfo{}),
+			"indexes": schemas.of([]db.IndexInfo{}), "foreign_keys": schemas.of([]db.ForeignKey{}),
+		})
+		form.Example = "lazydb --demo describe orders --json"
+	case "search":
+		target(false)
+		limit(defaultLimit, maxQueryLimit)
+		form.Result = schemas.of(objectsearch.Result{})
+		form.Example = "lazydb --demo search customer --json"
+	case "context":
+		target(false)
+		add("table", "depth")
+		flags["depth"].Requires = []string{"table"}
+		flags["depth"].Minimum, flags["depth"].Maximum = new(0), new(catalog.MaxDepth)
+		limit(defaultLimit, maxQueryLimit)
+		rule("--table adds scope and may set partial for an incomplete neighborhood.")
+		form.Result = schemas.of(catalog.Snapshot{})
+		form.Example = "lazydb --demo context --table orders --depth 1 --json"
+	case "join":
+		target(false)
+		form.Result = schemas.of(catalog.JoinResult{})
+		form.Example = "lazydb --demo join orders customers --json"
+	case "mcp":
+		add(targets...)
+		add("timeout", "policy")
+		form.AtMostOne = append(targets, "policy")
+		rule("Use a single target, LAZYDB_DSN or a policy file. --policy fixes the profile.")
+		form.Outputs = []string{"mcp_stdio"}
+		form.Example = "lazydb --demo mcp"
+	case "completion":
+		form.Outputs = []string{"shell_script"}
+		form.Example = "lazydb completion bash"
+	case "dashboard":
+		target(true)
+		add("file", "html", "param")
+		flags["file"].Required, flags["html"].Required = true, true
+		rule("Use a local layout file and a new HTML path. Supply each shared parameter once.")
+		form.Files = []string{"html"}
+		form.Result = schemas.of(export.DashboardSummary{})
+		form.Example = "lazydb --demo dashboard -f layout.json --html overview.html --json"
+	case "report describe":
+		form.Result = schemas.of(reporttemplate.Template{})
+		form.Example = "lazydb report describe sales --json"
+	case "report preview":
+		target(true)
+		add("param", "mask")
+		limit(defaultPreviewLimit, maxPreviewLimit)
+		rule("Supply each parameter from report describe exactly once. A preview never writes files.")
+		form.Result = rowsSchema(false)
+		form.Example = "lazydb --demo report preview sales --param month=2026-01 --json"
+	case "report", "report run", "render":
+		add(reportFormats...)
+		add("mask", "chart", "x", "y", "unit", "title", "report-theme")
+		flags["chart"].Enum = []string{"line", "bar", "auto"}
+		for _, name := range []string{"x", "y", "unit"} {
+			flags[name].Requires = []string{"chart"}
+		}
+		limit(0, 0)
+		form.Files = reportFormats
+		form.Outputs = append(form.Outputs, "terminal_chart")
+		rule("Use distinct new paths. --title requires PDF or HTML. --report-theme requires HTML.")
+		rule(fmt.Sprintf("Charts default to %d rows, maximum %d. Line and bar require distinct --x and --y. Auto excludes both. Charts with files or JSON require HTML.", defaultLimit, chart.MaxRows))
+		form.Result = schemas.of(export.Summary{})
+		if cmd.Name == "render" {
+			offline()
+			add("file", "interactive")
+			form.Outputs = append(form.Outputs, "interactive")
+			rule(fmt.Sprintf("Read stdin or --file. Table output defaults to %d rows. JSON, files and interactive output default to all rows. Interactive mode excludes charts and files.", defaultLimit))
+			rows := rowsSchema(false)
+			rows.Description = "Without file destinations"
+			form.Result.Description = "With file destinations"
+			form.Result = &schema{OneOf: []*schema{rows, form.Result}}
+			form.Example = "lazydb render --input csv -f sales.csv --json"
+			break
+		}
+		target(false)
+		add("dry-run")
+		rule("--dry-run validates report inputs offline and returns a plan. A live export requires a target and JSON requires a file destination. Without a chart or --limit, export all rows.")
+		form.Result = &schema{OneOf: []*schema{form.Result, schemas.of(reportPlan{})}}
+		form.AtLeastOne = append([]string{"chart"}, reportFormats...)
+		if cmd.Name == "report" {
+			sql()
+			form.Example = "lazydb --demo report 'SELECT id FROM orders' --csv orders.csv --json"
+		} else {
+			add("param", "output-dir", "output-format")
+			flags["output-format"].Enum = reportFormats
+			flags["output-format"].Requires = []string{"output-dir"}
+			flags["output-dir"].Requires = []string{"output-format"}
+			form.AtLeastOne = append(form.AtLeastOne, "output-dir")
+			rule("Supply each parameter from report describe exactly once. Directory output excludes explicit paths and requires distinct formats.")
+			form.Example = "lazydb --demo report run sales --param month=2026-01 --csv sales.csv --json"
+		}
+	case "watch":
+		target(false)
+		add("key", "interval", "file")
+		flags["key"].Required, flags["interval"].Required = true, true
+		limit(defaultLimit, watchMaxRows)
+		rule("Read SQL from --file or stdin. Requires terminal output, unique keys, --interval 1s to 1h and --timeout up to 5m.")
+		form.Outputs = []string{"terminal"}
+		form.Example = "lazydb --demo watch --interval 5s --key id -f orders.sql"
+	case "query":
+		target(false)
+		sql()
+		add("page", "page-token")
+		limit(defaultLimit, maxQueryLimit)
+		form.Outputs = append(form.Outputs, "csv")
+		flags["format"].Enum = form.Outputs
+		rule(fmt.Sprintf("Paging requires JSON, --limit up to %d and a single-table SELECT ordered by columns ending with the full non-null primary key. Only truncated pages include next_page_token.", db.MaxPageSize))
+		form.Result = rowsSchema(true)
+		form.Example = "lazydb --demo query 'SELECT id FROM orders ORDER BY id' --limit 2 --json"
+	case "explain":
+		target(false)
+		sql()
+		rule("Use one SELECT or VALUES, optionally with read-only WITH. The plan depends on the database driver.")
+		form.Result = planSchema()
+		form.Example = "lazydb --demo explain 'SELECT id FROM orders' --json"
+	case "workbook":
+		add("file", "xlsx", "mask")
+		flags["file"].Required, flags["xlsx"].Required = true, true
+		rule("Use a local TOML plan and a new XLSX path. Each mask must match every sheet.")
+		form.Files = []string{"xlsx"}
+		form.Result = schemas.of(export.WorkbookSummary{})
+		form.Example = "lazydb workbook -f plan.toml --xlsx summary.xlsx --json"
+	case "stats", "stats query":
+		add("column", "metrics", "mask")
+		flags["metrics"].Enum = statsMetrics
+		flags["metrics"].Default = strings.Join(defaultStatsMetrics, ",")
+		limit(0, 0)
+		rule("Summarize all rows unless limited. Use distinct columns and metrics. Masked columns are omitted.")
+		if cmd.Name == "stats query" {
+			target(false)
+			sql()
+			form.Example = "lazydb --demo stats query 'SELECT total FROM orders' --json"
+		} else {
+			offline()
+			add("file")
+			form.Example = "lazydb stats -f sales.json --json"
+		}
+		form.Result = schemas.stats()
+	case "sql":
+		sql()
+		form.Example = "lazydb sql -f orders.sql --json"
+		form.Result = object(properties{"sql": {Type: "string"}})
+	}
+	if form.Example == "" {
+		prefix := "lazydb "
+		if flags["demo"] != nil && cmd.Name != "doctor" {
+			prefix += "--demo "
+		}
+		form.Example = prefix + cmd.Name + " --json"
+	}
+	if flags["interactive"] != nil {
+		rule("--interactive requires a terminal and excludes JSON.")
+	}
+	if flags["timeout"] != nil {
+		rule("--timeout must be positive.")
+	}
+	for _, flag := range flags {
+		if flag.Required {
+			flag.Default = ""
+		}
+	}
+	if form.Result != nil {
+		form.Result.Schema = schemaDraft
+	}
+	return form
+}

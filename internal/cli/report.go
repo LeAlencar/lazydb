@@ -15,11 +15,25 @@ func (o options) writesFiles() bool {
 	return o.outputDir != "" || o.csvPath != "" || o.pdfPath != "" || o.htmlPath != "" || o.xlsxPath != "" || o.parquetPath != ""
 }
 
+var receiptFields = []string{"row_count", "truncated", "files", "metadata"}
+
+func receiptGuide() any {
+	return map[string]string{
+		"scope":            "query_result for report and run_report, supplied_rows for render",
+		"completeness":     "complete, incomplete or unknown. Render relies on the producer's truncated flag.",
+		"limit":            "Row cap for each file, including chart defaults and MCP policy. Zero means uncapped.",
+		"max_bytes":        "Combined output byte budget when configured by MCP policy",
+		"input_truncated":  "Present only when the supplied result declares truncated",
+		"output_truncated": "The local row cap omitted at least one row",
+		"masked_columns":   "Zero-based output column indexes masked in every file",
+	}
+}
+
 func reportGuide() any {
 	return map[string]any{
 		"read_only": true, "unlimited_by_default": true,
 		"outputs": []string{"--csv", "--pdf", "--html", "--xlsx", "--parquet", "--chart"},
-		"result":  []string{"row_count", "truncated", "files"},
+		"result":  receiptFields,
 		"dry_run": map[string]any{
 			"commands": []string{"report --dry-run", "report run NAME --dry-run"},
 			"offline":  true,

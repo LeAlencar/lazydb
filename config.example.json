@@ -33,5 +33,6 @@
     "Customer lookup": "SELECT name, city\nFROM customers"
   },
   "skip_count": false,
+  "remember_layouts": false,
   "history": false
 }

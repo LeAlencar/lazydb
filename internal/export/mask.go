@@ -22,6 +22,15 @@ type Mask struct {
 // SelectorCount counts requested labels, including repeats, before column matching.
 func (m Mask) SelectorCount() int { return len(m.names) }
 
+// WithRequired adds validated profile labels without changing the original
+// mask. Match still requires every label from both sources.
+func (m Mask) WithRequired(labels []string) Mask {
+	if len(labels) == 0 {
+		return m
+	}
+	return Mask{names: slices.Concat(m.names, labels)}
+}
+
 func ParseMask(lists []string) (Mask, error) {
 	var m Mask
 	for _, list := range lists {
@@ -67,6 +76,10 @@ func (m Mask) Apply(src *db.QueryResult) (*db.QueryResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	return applyMask(src, hide)
+}
+
+func applyMask(src *db.QueryResult, hide []bool) (*db.QueryResult, error) {
 	out := *src
 	out.ClearBinaryColumns(hide)
 	out.Numeric = slices.Clone(src.Numeric)
