@@ -34,7 +34,7 @@ func (m Model) resultKeys() []key.Binding {
 func sqlKeys() []key.Binding {
 	keys := []key.Binding{hint("F5", "run all"), hint("F6", "run selection/statement"), hint("F10", "format SQL")}
 	keys = append(keys, editorKeys[1:]...)
-	return append(keys, hint("ctrl+g", "external editor"))
+	return append(keys, hint("F11", "compare SQL results"), hint("ctrl+g", "external editor"))
 }
 
 func helpModel() help.Model {
@@ -51,7 +51,7 @@ func helpModel() help.Model {
 }
 
 var workspaceKeys = []key.Binding{
-	hint("c", "new tab"), hint("w", "jump"), hint("⌫", "history"), hint("n/p", "next/prev"), hint("z", "zoom"), hint("x", "close tab"), hint("h/j/k/l", "focus"), hint("1–9", "tab"), hint("b", "explorer"), hint("r", "reset splits"),
+	hint("c", "new tab"), hint("w", "jump"), hint("⌫", "history"), hint("n/p", "next/prev"), hint("z", "zoom"), hint("x", "close tab"), hint("h/j/k/l", "focus"), hint("1–9", "tab"), hint("b", "explorer"), hint("r", "reset splits"), hint("m", "query bookmarks"),
 }
 
 func (m Model) shortHelp() string {

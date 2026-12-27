@@ -180,6 +180,7 @@ func checkSelect(t *testing.T, driver string, target ...string) {
 	// Two identical rows exercise truncation independently of server ordering.
 	statement := "SELECT 42 AS sample_id, NULL AS memo" + from + " UNION ALL SELECT 42, NULL" + from
 	out, _ := run(t, statement, 0, append([]string{"query", "--limit", "1", "--json"}, target...)...)
+	checkHelpSchema(t, readCommandHelp(t, "query").Forms[0].Result, out, true)
 	var r struct {
 		Columns   []string
 		Rows      [][]*string

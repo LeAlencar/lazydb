@@ -54,7 +54,8 @@ take up to 256 bytes. Each section requires a unique `name`, a saved
 `report` name and a `limit` from 1 to 500. Each section can also set these fields.
 
 - `mask` takes an array of [column masks](masking.md). Matching ignores
-  case. Masks apply before plotting or displaying any value.
+  case. Each section adds these to any [required profile masks](masking.md#require-masks-on-a-saved-profile)
+  before plotting or displaying any value.
 - `chart` draws a [line or bar chart](charts.md) with exact `x` and `y`
   names and an optional `unit`. Use `{"kind":"auto"}` to skip ambiguous inputs.
 - `"metric":true` highlights a one-cell table. Use limit 1 and a report

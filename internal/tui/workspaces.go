@@ -95,6 +95,14 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 			return bind(m.workspace, m.dialogInput(msg))
 		}
 	}
+	if m.comparison != nil {
+		switch v := msg.(type) {
+		case tea.KeyPressMsg:
+			return m.comparisonKey(v.String())
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return nil
+		}
+	}
 	if m.columns != nil {
 		switch v := msg.(type) {
 		case tea.KeyPressMsg:

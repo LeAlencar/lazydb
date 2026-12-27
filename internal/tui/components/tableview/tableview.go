@@ -150,6 +150,9 @@ func (m *Model) SetData(result *db.QueryResult) {
 	m.source = result
 	m.filter = ""
 	m.replaceRows(result)
+	if result != nil && m.grids[TabData].Pinned() < 0 {
+		m.pinned = ""
+	}
 }
 
 func (m *Model) SetStructure(columns []db.ColumnInfo) {
@@ -236,7 +239,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			m.SelectTab(int(msg.String()[0] - '1'))
 			return m, nil
 		case "P":
-			m.TogglePin()
+			if _, pressed := msg.(tea.KeyPressMsg); pressed {
+				m.TogglePin()
+			}
 			return m, nil
 		case "n":
 			if m.activeTab != TabData || m.Blocked() {
@@ -540,12 +545,38 @@ func (m *Model) TogglePin() {
 	}
 	g := &m.grids[TabData]
 	_, c := g.Cursor()
-	name := g.Data.Columns[c]
-	if m.pinned == name {
-		m.pinned = ""
-		g.Pin(-1)
+	if g.Pinned() == c {
+		c = -1
+	}
+	m.setPin(c)
+}
+
+func (m *Model) setPin(c int) {
+	g := &m.grids[TabData]
+	g.Pin(c)
+	m.pinned = ""
+	if g.Pinned() >= 0 {
+		m.pinned = g.Data.Columns[c]
+	}
+}
+
+// ApplyLayout also works when a session opened a different table tab.
+// Preserve the source row and select a visible field without revealing a
+// hidden one. A nil order resets the projection to the catalog defaults.
+func (m *Model) ApplyLayout(order []render.Column, pin, column int) {
+	g := &m.grids[TabData]
+	if g.Data == nil || len(g.Data.Columns) == 0 {
 		return
 	}
-	m.pinned = name
-	g.Pin(c)
+	if order == nil {
+		g.SetProjection(nil)
+	} else {
+		g.Arrange(order)
+	}
+	m.setPin(pin)
+	if g.ColumnPosition(column) < 0 {
+		column = g.StepColumn(m.width-1, 0, -g.ColumnCount())
+	}
+	row, _ := g.Cursor()
+	g.SetCursor(row, column)
 }

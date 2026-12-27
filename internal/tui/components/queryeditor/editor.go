@@ -141,6 +141,19 @@ func (m *Model) edit() {
 
 func (m *Model) CancelRun() { m.loading = false }
 
+// BeginRead reserves the results pane for a confirmed read without changing
+// the editor draft, its selection or its history.
+func (m *Model) BeginRead() bool {
+	if m.loading {
+		return false
+	}
+	m.DismissCompletion()
+	m.edit()
+	m.notice = ""
+	m.loading = true
+	return true
+}
+
 func (m *Model) SetQuery(sql string) {
 	m.resetDraft()
 	m.textarea.SetValue(sql)

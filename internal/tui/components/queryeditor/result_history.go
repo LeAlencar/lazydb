@@ -98,6 +98,23 @@ func (m Model) CanSwitchResults() bool {
 	return len(m.recent) > 1 || m.recent[0] != m.resultSet
 }
 
+func (m Model) CanCompareResults() bool {
+	return len(m.recent) >= 2 && m.CanSwitchResults()
+}
+
+// ComparisonResults borrows completed grids in history order. Callers must
+// leave the rows untouched and release them when the connection changes.
+func (m Model) ComparisonResults() []QueryResultMsg {
+	if !m.CanCompareResults() {
+		return nil
+	}
+	results := make([]QueryResultMsg, len(m.recent))
+	for i, r := range m.recent {
+		results[i] = QueryResultMsg{Query: r.query, Result: r.results.Data}
+	}
+	return results
+}
+
 // MoveResult preserves editor focus and the textarea, including its selection.
 // After an error, cancellation or uncached result, step back from the end.
 func (m *Model) MoveResult(delta int) bool {

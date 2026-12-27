@@ -35,7 +35,10 @@ with tempfile.TemporaryDirectory() as directory:
             'sensitive' AS secret FROM series
     """
     receipt = export(large, query, "--demo", "report", "--mask", "secret", "--timeout", "2m")
-    assert receipt == {"row_count": 1000000, "truncated": False, "files": [str(large)]}
+    assert receipt["row_count"] == 1000000 and receipt["truncated"] is False
+    assert receipt["files"] == [str(large)]
+    assert receipt["metadata"]["completeness"] == "complete"
+    assert receipt["metadata"]["masked_columns"] == [3]
     # On Linux ru_maxrss counts KiB. Measure only the exporting subprocess.
     rss = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
     print(f"1,000,000 rows, {large.stat().st_size} bytes, peak RSS {rss} KiB")
@@ -47,7 +50,10 @@ with tempfile.TemporaryDirectory() as directory:
         '{"z":"","amount":null,"city":"東京"},{"z":"skip","amount":0,"city":""}]',
         "render", "--limit", "2",
     )
-    assert receipt == {"row_count": 2, "truncated": True, "files": [str(offline)]}
+    assert receipt["row_count"] == 2 and receipt["truncated"] is True
+    assert receipt["files"] == [str(offline)]
+    assert receipt["metadata"]["output_truncated"] is True
+    assert receipt["metadata"]["limit"] == 2
 
     import duckdb
 

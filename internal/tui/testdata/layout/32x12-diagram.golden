@@ -1,0 +1,12 @@
+ ▞ lazydb  ●  shop.db / ma…  +
+ ──────────────────────────────
+   Relationship diagram   2/6
+   Up to 2 hops · 4 tables
+   › main.customers
+     → main.regions
+   Outgoing · fk_1
+   region → code
+   ↑↓  → center ← back  i key
+   d map enter open esc close
+ ──────────────────────────────
+ ? help  F7 columns  ^K palette

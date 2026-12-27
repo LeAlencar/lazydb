@@ -14,6 +14,9 @@ func (w *workspace) stopQuery() {
 // handle ordinary input, including the preview key while typing.
 func (m *Model) resultKey(key string) bool {
 	switch key {
+	case "f11":
+		m.openComparison()
+		return true
 	case "f8", "f9":
 		delta := -1
 		if key == "f9" {

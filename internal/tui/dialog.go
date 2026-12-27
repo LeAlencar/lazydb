@@ -34,6 +34,7 @@ const (
 	planDialog
 	savingDialog
 	formatDialog
+	bookmarkMode
 )
 
 type dialog struct {
@@ -51,6 +52,7 @@ type dialog struct {
 	schema, table string
 	value         *string
 	session       *savedSession
+	bookmark      *bookmarkDialog
 }
 
 type dialogResult struct {
@@ -100,13 +102,18 @@ func (m *Model) confirmSQL(sql string) {
 	m.dialog = &dialog{mode: runDialog, title: "Run SQL on production?", sql: sql, lines: lines}
 }
 
-func (m *Model) executeSQL(sql string) tea.Cmd {
+func (m *Model) beginSQL() context.Context {
 	m.demoResults = false
 	m.tableview.ClearFilter()
 	ctx, cancel := context.WithCancel(m.session)
 	m.cancelQuery = cancel
 	m.beginWork(sqlWork)
 	m.statusbar.SetRunning("running · ctrl+x cancel")
+	return ctx
+}
+
+func (m *Model) executeSQL(sql string) tea.Cmd {
+	ctx := m.beginSQL()
 	var save tea.Cmd
 	if m.cfg.History && !(m.dsn == db.DemoDSN && sql == db.DemoQuery) {
 		store := m.queries
@@ -114,7 +121,7 @@ func (m *Model) executeSQL(sql string) tea.Cmd {
 			return historyResult{err: store.Add(sql)}
 		})
 	}
-	return tea.Batch(executeUserQueryCmd(ctx, m.pool, sql), m.queryeditor.Init(), save)
+	return tea.Batch(executeUserQueryCmd(ctx, sql, m.pool.ExecuteBatches), m.queryeditor.Init(), save)
 }
 
 func (m *Model) startExport(source, format string) tea.Cmd {
@@ -205,6 +212,13 @@ func (m *Model) finishDialog(result dialogResult) tea.Cmd {
 		return nil
 	}
 	switch {
+	case d.bookmark != nil:
+		m.dialog = nil
+		if d.bookmark.stage == bookmarkDelete {
+			m.statusbar.SetStatus("Bookmark deleted")
+		} else {
+			m.statusbar.SetStatus("Bookmark saved")
+		}
 	case d.mode == planDialog:
 		d.mode = messageDialog
 		d.lines = result.lines
@@ -222,7 +236,9 @@ func (m *Model) finishDialog(result dialogResult) tea.Cmd {
 	return nil
 }
 
-func (d *dialog) editing() bool { return d.mode == exportDialog || d.mode == valueDialog }
+func (d *dialog) editing() bool {
+	return d.mode == exportDialog || d.mode == valueDialog || d.mode == bookmarkMode && d.bookmark.editing()
+}
 
 func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 	d := m.dialog
@@ -258,6 +274,11 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 			key = "up"
 		} else {
 			key = "down"
+		}
+	}
+	if d.mode == bookmarkMode {
+		if cmd, handled := m.bookmarkInput(msg, key); handled {
+			return cmd
 		}
 	}
 	if d.editing() && key != "pgup" && key != "pgdown" && key != "up" && key != "down" {
@@ -356,6 +377,8 @@ func (m Model) dialogView(background string) string {
 	}
 	hint, inputHint := "esc close", ""
 	switch d.mode {
+	case bookmarkMode:
+		hint = d.bookmark.hint(w)
 	case restoreDialog:
 		hint = "ctrl+y restore   esc skip"
 	case messageDialog:

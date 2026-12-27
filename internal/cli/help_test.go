@@ -1,0 +1,220 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/kballard/go-shellquote"
+	"github.com/lealencar/lazydb/internal/config"
+	"github.com/lealencar/lazydb/internal/errcode"
+)
+
+func readCommandHelp(t *testing.T, path string) commandHelp {
+	t.Helper()
+	out, _ := run(t, "", 0, append([]string{"help", "--json"}, strings.Fields(path)...)...)
+	var doc commandHelp
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Version != "test" || doc.Path != path || doc.Forms == nil {
+		t.Fatalf("invalid scoped help for %s: %v, %s", path, err, out)
+	}
+	return doc
+}
+
+// Resolve the schema that went over the wire, not an in-memory definition.
+// Decode fixtures as untyped JSON to preserve nulls and catch type changes.
+func checkHelpSchema(t *testing.T, s *schema, data string, valid bool) {
+	t.Helper()
+	if s == nil || s.Schema != schemaDraft {
+		t.Fatal("missing standalone JSON schema")
+	}
+	resolved, err := s.Resolve(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var instance any
+	if err := json.Unmarshal([]byte(data), &instance); err != nil {
+		t.Fatal(err)
+	}
+	if err := resolved.Validate(instance); (err == nil) != valid {
+		t.Fatalf("expected valid=%t, got %v for %s", valid, err, data)
+	}
+}
+
+func TestCommandHelpSelection(t *testing.T) {
+	for path, want := range map[string][]string{
+		"config": {"path", "check"}, "report": {"list", "describe", "preview", "run"},
+		"connections": {"list", "add", "migrate", "remove"}, "stats": {"query"},
+	} {
+		doc := readCommandHelp(t, path)
+		if !slices.Equal(doc.Subcommands, want) || (len(doc.Forms) == 0) != (path == "config") {
+			t.Fatalf("%s: unexpected child commands %v or form count %d", path, doc.Subcommands, len(doc.Forms))
+		}
+	}
+	diff := readCommandHelp(t, "diff").Forms
+	if len(diff) != 2 || diff[0].ID != "rows" || diff[1].ID != "schema" {
+		t.Fatal("missing distinct diff forms")
+	}
+	rows, metadata := diff[0].Flags, diff[1].Flags
+	if !rows["key"].Repeatable || !rows["key"].Required || rows["timeout"] != nil || rows["from"] != nil ||
+		!metadata["from"].Required || !metadata["to"].Required || metadata["key"] != nil || metadata["input"] != nil {
+		t.Fatal("diff flags crossed forms")
+	}
+	preview := readCommandHelp(t, "report preview").Forms[0]
+	if l := preview.Flags["limit"]; l.Default != "20" || *l.Minimum != 1 || *l.Maximum != 100 ||
+		len(preview.ExactlyOne) != 4 || !preview.Flags["param"].Repeatable || preview.Flags["file"] != nil || preview.Flags["csv"] != nil {
+		t.Fatal("invalid preview flags or effective defaults")
+	}
+	report := readCommandHelp(t, "report run").Forms[0]
+	if report.Flags["limit"].Default != "" || !slices.Equal(report.Flags["output-format"].Enum, reportFormats) || report.Flags["file"] != nil {
+		t.Fatal("invalid report run flags")
+	}
+	query := readCommandHelp(t, "query").Forms[0]
+	if query.Flags["file"].Shorthand != "f" || !slices.Contains(query.Flags["format"].Enum, "csv") || query.Flags["mask"] != nil {
+		t.Fatal("wrong query flags")
+	}
+}
+
+func TestCommandHelpExamples(t *testing.T) {
+	// Every published JSON example runs as CLI arguments in an isolated
+	// workspace. No shell, user profiles, keyring or network are involved.
+	paths := map[string]int{"connections list": 1}
+	for _, cmd := range commands {
+		paths[cmd.Name]++
+	}
+	for path, count := range paths {
+		t.Run(path, func(t *testing.T) {
+			doc := readCommandHelp(t, path)
+			if len(doc.Forms) != count {
+				t.Fatalf("expected %d forms, got %d", count, len(doc.Forms))
+			}
+			for _, form := range doc.Forms {
+				if form.Name != path || form.Description == "" || len(form.Outputs) == 0 || form.Example == "" {
+					t.Fatal("incomplete command description")
+				}
+				if path == "mcp" || path == "completion" || path == "watch" {
+					if form.Result != nil || form.Flags["json"] != nil || form.Flags["format"] != nil {
+						t.Fatal("unexpected CLI JSON output")
+					}
+					continue
+				}
+				t.Run(form.ID, func(t *testing.T) {
+					isolatedKeyringCLI(t)
+					t.Chdir(t.TempDir())
+					prepareHelpExample(t, path)
+					args, err := shellquote.Split(form.Example)
+					if err != nil || args[0] != "lazydb" || !slices.Contains(args, "--json") {
+						t.Fatalf("invalid example %q", form.Example)
+					}
+					out, _ := run(t, "", 0, args[1:]...)
+					checkHelpSchema(t, form.Result, out, true)
+					checkHelpSchema(t, form.Result, "{}", false)
+					for _, other := range doc.Forms {
+						if other.ID != form.ID {
+							checkHelpSchema(t, other.Result, out, false)
+						}
+					}
+				})
+			}
+		})
+	}
+}
+
+func prepareHelpExample(t *testing.T, path string) {
+	t.Helper()
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	switch path {
+	case "connections migrate", "connections remove":
+		cfg := &config.Config{}
+		cfg.AddConnection(config.Connection{Name: "dev", Host: "host.invalid", Port: 5432, Database: "example", Username: "dummy", SSLMode: "verify-full"})
+		if err := config.Save(cfg); err != nil {
+			t.Fatal(err)
+		}
+	case "diff":
+		write("before.json", `[{"id":1,"v":null},{"id":2,"v":""}]`)
+		write("after.json", `[{"id":1,"v":"NULL"},{"id":3,"v":null}]`)
+		schemaFile(t, "staging", "CREATE TABLE old(id INT); CREATE TABLE t(x TEXT)")
+		schemaFile(t, "production", "CREATE TABLE new(id INT); CREATE TABLE t(x INT)")
+	case "dashboard":
+		write("layout.json", `{"title":"Sample","sections":[{"name":"Sales","report":"sales","limit":2}]}`)
+		saveReportSQL(t, "sales", "SELECT id FROM orders")
+	case "report describe", "report preview", "report run", "report list":
+		saveReportSQL(t, "sales", "SELECT id, {{month:month}} AS period FROM orders")
+	case "render":
+		write("sales.csv", "id,total\n1,10\n")
+	case "workbook", "stats":
+		write("sales.json", `[{"id":1,"total":null}]`)
+		write("plan.toml", "[[sheets]]\nname = 'Sales'\nfile = 'sales.json'\n")
+	case "sql":
+		write("orders.sql", "SELECT 1")
+	}
+}
+
+func TestCommandHelpVariants(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(t.TempDir())
+	for _, tc := range []struct {
+		path, input string
+		flags       []string
+	}{
+		{"query", "SELECT NULL AS a, '' AS a", nil},
+		{"query", "SELECT id FROM orders ORDER BY id", []string{"--page", "--limit", "1"}},
+		{"query", "SELECT id FROM orders WHERE 0", nil},
+		{"render", `[{"id":1}]`, []string{"--csv", "data.csv"}},
+		{"report run", "", []string{"sales", "--output-dir", ".", "--output-format", "html"}},
+		{"stats", `[{"id":null}, {"id":2}]`, []string{"--metrics", "mean,distribution"}},
+		{"context", "", nil},
+		{"doctor", "", []string{"--ping", "--demo"}},
+	} {
+		if tc.path == "report run" {
+			saveReportSQL(t, "sales", "SELECT id FROM orders")
+		}
+		args := append(strings.Fields(tc.path), tc.flags...)
+		if tc.path == "query" || tc.path == "context" || tc.path == "report run" {
+			args = append(args, "--demo")
+		}
+		out, _ := run(t, tc.input, 0, append(args, "--json")...)
+		checkHelpSchema(t, readCommandHelp(t, tc.path).Forms[0].Result, out, true)
+	}
+	query := readCommandHelp(t, "query").Forms[0].Result
+	for _, invalid := range []string{
+		`{"columns":["a"],"rows":[[2]],"row_count":1,"truncated":false}`,
+		`{"columns":[],"rows":null,"row_count":0,"truncated":false}`,
+		`{"columns":["a"],"rows":[],"row_count":0,"truncated":false,"next_page_token":"x"}`,
+	} {
+		checkHelpSchema(t, query, invalid, false)
+	}
+}
+
+func TestCommandHelpErrors(t *testing.T) {
+	isolatedCLI(t)
+	doc := readCommandHelp(t, "doctor")
+	_, usage := run(t, "", 2, "doctor", "--ping", "--json")
+	_, failure := run(t, "", 1, "doctor", "--ping", "--dsn", "invalid", "--json")
+	checkHelpSchema(t, doc.ErrorSchema, usage, true)
+	checkHelpSchema(t, doc.ErrorSchema, failure, true)
+	checkHelpSchema(t, doc.Forms[0].Result, failure, false)
+
+	s := readCommandHelp(t, "query").ErrorSchema
+	_, msg := run(t, "SELECT * FROM absent", 1, "query", "--demo", "--json")
+	checkHelpSchema(t, s, msg, true)
+	checkHelpSchema(t, s, failure, false)
+	var buf bytes.Buffer
+	report(&buf, true, 1, &pgconn.PgError{Code: "40001", Position: 1, Message: "fixture", Hint: "try again"})
+	checkHelpSchema(t, s, buf.String(), true)
+	for _, code := range errcode.Codes() {
+		buf.Reset()
+		report(&buf, true, 1, code.New("fixture"))
+		checkHelpSchema(t, s, buf.String(), true)
+	}
+	checkHelpSchema(t, s, `{"error":{"code":"busy","action":"stop","message":"fixture"}}`, false)
+	checkHelpSchema(t, s, `{"error":{"code":"invalid_input","action":"correct_input","message":"fixture","retryable":true}}`, false)
+}
