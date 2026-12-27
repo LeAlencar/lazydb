@@ -51,6 +51,10 @@ skipped. A missing keyring entry also skips that tab. A fingerprint checks
 connection settings and cannot detect a server or file replaced at the
 same address. Verify your profiles before approving a restore.
 
+For [client workspaces](clients.md), the fingerprint also includes the client
+name. Grouping, ungrouping or reassigning a profile skips the previous tab
+and its draft, even if the database address is unchanged.
+
 Removed, renamed or ambiguous profiles are pruned on the next session-enabled
 launch. A missing table is skipped. If a sort or filter column has disappeared,
 lazydb leaves the table closed so you can review it. An unavailable pin is

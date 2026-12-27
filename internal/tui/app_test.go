@@ -990,3 +990,20 @@ func TestColumnPickerUnicodeResizeAndFocus(t *testing.T) {
 		t.Fatal("empty page did not select the search hit")
 	}
 }
+
+func TestClientIdentityAtNarrowWidths(t *testing.T) {
+	cfg := clientFixture(t)
+	cfg.Clients[0].Name = "東京北部事務所"
+	m := NewWithDSN(cfg, "") // Explicit --conn selection.
+	defer func() { m.Close() }()
+	for range 3 {
+		for _, width := range []int{32, 33, 48, 67, 68, 80, 144} {
+			view := checkFrame(t, &m, width, 12)
+			bar := strings.SplitN(view, "\n", 2)[0]
+			if !strings.Contains(bar, "PROD") || !strings.Contains(bar, "東京") || !strings.Contains(bar, "/") || !strings.Contains(bar, "war") {
+				t.Fatalf("missing client/profile at %d columns: %s", width, bar)
+			}
+		}
+		m.addWorkspace(m.dsn)
+	}
+}

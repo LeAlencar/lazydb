@@ -20,6 +20,7 @@ import (
 )
 
 type switcher struct {
+	client           string
 	relationships    *relationshipMap
 	title, note      string
 	sparklineSource  *db.QueryResult
@@ -87,6 +88,10 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 			return m.filterPicker(""), true
 		case "backspace":
 			r := []rune(m.picker.filter)
+			if len(r) == 0 && m.picker.client != "" {
+				m.showClients(m.picker.client)
+				return nil, true
+			}
 			if len(r) == 0 && (m.picker.catalog || m.picker.favorites) {
 				m.closePicker()
 				m.picker = &switcher{row: m.current}
@@ -118,6 +123,10 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.helpOffset = 0
 	case "w", "g":
 		m.picker = &switcher{row: m.current}
+	case "s":
+		if len(m.cfg.Clients) != 0 {
+			m.showClients(m.clientName)
+		}
 	case "backspace":
 		m.showTrail()
 	case "x":
@@ -147,6 +156,9 @@ type paletteEntry struct {
 }
 
 func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
+	if strings.HasPrefix(e.action, "client-") {
+		return m.chooseClientEntry(e)
+	}
 	if m.picker != nil && m.picker.favorites && e.action == "table" {
 		return m.checkFavorite(e.object())
 	}
@@ -274,7 +286,14 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 func (m Model) paletteSource() ([]paletteEntry, []string) {
 	entries := make([]paletteEntry, 0, len(m.tabs)+12)
 	for i, w := range m.tabs {
-		entries = append(entries, paletteEntry{title: fmt.Sprintf("%d  %s", i+1, w.title()), detail: w.statusbar.Connection(), action: "tab", tab: i})
+		label := w.title()
+		if w.clientName != "" {
+			label = w.clientLabel() + "  " + label
+		}
+		entries = append(entries, paletteEntry{title: fmt.Sprintf("%d  %s", i+1, label), detail: w.statusbar.Connection(), action: "tab", tab: i})
+	}
+	if len(m.cfg.Clients) != 0 {
+		entries = append(entries, paletteEntry{title: "Client workspaces", detail: "ctrl+b s", action: "client-list", keyword: "clients"})
 	}
 	entries = append(entries,
 		paletteEntry{title: "Open SQL editor", detail: ":", action: "sql"},
@@ -327,9 +346,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	if m.queryeditor.ResultSQL() != "" {
 		entries = append(entries, paletteEntry{title: "Show SQL for current result", action: "result-sql"})
 	}
-	for _, name := range slices.Sorted(maps.Keys(m.cfg.Snippets)) {
-		entries = append(entries, paletteEntry{title: "Snippet  " + name, action: "snippet", value: m.cfg.Snippets[name]})
-	}
+	entries = m.appendSnippets(entries)
 	if len(m.back) > 0 {
 		entries = append(entries, paletteEntry{title: "Jump back in navigation history", detail: "ctrl+b ⌫", action: "trail"})
 	}

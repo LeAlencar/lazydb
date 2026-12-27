@@ -94,6 +94,9 @@ func (m *Model) showPlan() tea.Cmd {
 
 func (m *Model) confirmSQL(sql string) {
 	lines := []string{m.statusbar.Connection(), ""}
+	if m.clientName != "" {
+		lines = append([]string{m.clientLabel()}, lines...)
+	}
 	for _, line := range strings.Split(sql, "\n") {
 		lines = append(lines, render.Cell(line))
 	}
