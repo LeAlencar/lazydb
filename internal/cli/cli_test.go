@@ -1671,3 +1671,54 @@ func TestReportDryRunHelp(t *testing.T) {
 		t.Fatal("missing dry run discovery")
 	}
 }
+
+func TestClientsOffline(t *testing.T) {
+	isolatedCLI(t)
+	if out, _ := run(t, "", 0, "clients", "--json"); strings.TrimSpace(out) != `{"clients":[]}` {
+		t.Fatal(out)
+	}
+	const ref = "dsn-0123456789abcdef0123456789abcdef"
+	t.Setenv("PRIVATE_URL", "postgres://private_user:private_password@host/db")
+	cfg := &config.Config{
+		Connections: []config.Connection{
+			{Name: "north-prod", Production: true, Keyring: ref},
+			{Name: "south-dev", Env: "PRIVATE_URL"},
+		},
+		Snippets: map[string]string{"lookup": "SELECT 'private'"},
+		Clients: []config.Client{
+			{Name: "North", Profiles: []string{"north-prod"}, Queries: []config.ClientResource{{Name: "lookup", Label: "Orders"}}, Reports: []config.ClientResource{{Name: "sales"}}},
+			{Name: "South", Profiles: []string{"south-dev"}},
+		},
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	// Discovery checks filenames only. Even a malformed template is listed.
+	saveReportSQL(t, "sales", "SELECT {{private:invalid}}")
+	run(t, "", 0, "config", "check")
+	out, _ := run(t, "", 0, "clients", "North", "--json")
+	checkHelpSchema(t, readCommandHelp(t, "clients").Forms[0].Result, out, true)
+	const want = `{"clients":[{"name":"North","profiles":[{"name":"north-prod","production":true,"status":"ok"}],"queries":[{"name":"lookup","label":"Orders","status":"ok"}],"reports":[{"name":"sales","status":"ok"}]}]}`
+	if strings.TrimSpace(out) != want {
+		t.Fatal(out)
+	}
+	for _, format := range []string{"table", "json"} {
+		out, _ = run(t, "", 0, "clients", "--format", format)
+		if !strings.Contains(out, "South") || !strings.Contains(out, "North") || strings.Contains(strings.ToLower(out), "private") || strings.Contains(out, ref) || strings.Contains(out, "SELECT") {
+			t.Fatal(out)
+		}
+	}
+	for _, args := range [][]string{
+		{"clients", "north"}, {"clients", ""}, {"clients", "North", "South"}, {"clients", "postgres://private@host/db"},
+		{"clients", "--demo=false"}, {"clients", "--demo=private"}, {"clients", "--conn", "north-prod"}, {"clients", "--dsn", "private"}, {"clients", "--timeout", "2s"}, {"clients", "--json"},
+	} {
+		_, msg := run(t, "", 2, append([]string{"--json"}, args...)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") {
+			t.Fatal(msg)
+		}
+	}
+	out, _ = run(t, "", 0, "--help", "--json")
+	if !strings.Contains(out, "clients [NAME] --json") {
+		t.Fatal("missing offline discovery guide")
+	}
+}

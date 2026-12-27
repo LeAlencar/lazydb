@@ -77,10 +77,11 @@ func (m *Model) bookmarkStore() (bookmark.Store, bool) {
 	if m.dsn == db.DemoDSN && m.profileName == "" {
 		return bookmark.New(path, "demo"), true
 	}
-	target := sessionTarget(m.profileName, m.dsn, m.ssh)
+	identity := clientProfileKey(m.clientName, m.profileName)
+	target := sessionTarget(identity, m.dsn, m.ssh)
 	if m.dsn == db.DemoDSN {
 		// An environment-backed profile can also point at the demo.
-		target = fmt.Sprintf("demo:%x", sha256.Sum256([]byte(m.profileName)))
+		target = fmt.Sprintf("demo:%x", sha256.Sum256([]byte(identity)))
 	}
 	if i, err := m.cfg.Find(m.profileName); err != nil || m.cfg.Connections[i].Validate() != nil || target == "" {
 		m.notify("Query bookmarks", "Open a saved profile or the demo to use bookmarks.")
@@ -95,6 +96,9 @@ func (m Model) bookmarkProfile() string {
 	}
 	if m.profileName == "" {
 		return m.statusbar.Connection()
+	}
+	if m.clientName != "" {
+		return m.clientLabel()
 	}
 	return render.Cell(m.profileName)
 }

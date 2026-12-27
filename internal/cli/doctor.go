@@ -138,7 +138,7 @@ func (r *doctorReport) configuration() *config.Config {
 	}
 	r.add("config", "ok", "Read config.json.")
 	if cfg.ValidatePreferences() != nil {
-		r.fail("preferences", "preferences_invalid", "Check appearance, keybindings and snippets in config.json.")
+		r.fail("preferences", "preferences_invalid", "Check appearance, keybindings, clients and snippets in config.json.")
 	} else {
 		r.add("preferences", "ok", "Appearance, keybindings and snippets are valid.")
 	}
