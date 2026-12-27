@@ -30,9 +30,14 @@ type ImportProfile struct {
 
 // Keep the input separate from Connection. Adding a field to the saved
 // format must never implicitly allow it in a manifest.
+type importServerSource struct {
+	Env       *string `json:"env,omitempty"`
+	SecretRef *string `json:"secret_ref,omitempty"`
+}
+
 type importEntry struct {
+	importServerSource
 	Name       string  `json:"name"`
-	Env        *string `json:"env"`
 	SQLite     *string `json:"sqlite"`
 	Production bool    `json:"production"`
 	Client     *string `json:"client"`
@@ -148,12 +153,19 @@ func (entry importEntry) connection() (Connection, ImportProfile, error) {
 		public.Client = *entry.Client
 	}
 	switch {
-	case entry.Env != nil && entry.SQLite == nil:
-		c.Env, public.Source = *entry.Env, "env"
-		if c.Env == "" || c.Validate() != nil {
-			return c, public, errors.New("env must name a database URL environment variable")
+	case entry.SQLite == nil && (entry.Env != nil) != (entry.SecretRef != nil):
+		// Decode only the allowlisted source using the saved profile schema.
+		// Its strict decoder rejects unsupported fields and invalid references
+		// without reading a provider or echoing the original value.
+		source, err := json.Marshal(entry.importServerSource)
+		if err != nil || !decodeImportFields(source, &c) || c.Validate() != nil || entry.Env != nil && c.Env == "" {
+			return c, public, errors.New("expected an environment variable name or a supported secret_ref, see lazydb help connections add --json")
 		}
-	case entry.SQLite != nil && entry.Env == nil:
+		public.Source = "env"
+		if entry.SecretRef != nil {
+			public.Source = "secret_ref"
+		}
+	case entry.SQLite != nil && entry.Env == nil && entry.SecretRef == nil:
 		path := *entry.SQLite
 		if strings.TrimSpace(path) == "" || strings.Contains(strings.TrimPrefix(path, filepath.VolumeName(path)), ":") ||
 			strings.HasPrefix(filepath.ToSlash(path), "//") || strings.IndexFunc(path, unicode.IsControl) >= 0 {
@@ -169,7 +181,7 @@ func (entry importEntry) connection() (Connection, ImportProfile, error) {
 		}
 		c.Driver, c.Database, public.Source = "sqlite", abs, "sqlite"
 	default:
-		return c, public, errors.New("provide exactly one of env or sqlite")
+		return c, public, errors.New("provide exactly one of env, secret_ref or sqlite")
 	}
 	return c, public, nil
 }
@@ -222,7 +234,7 @@ func (cfg *Config) PlanImport(raw []byte) (*Config, []ImportProfile, error) {
 	for i, rawEntry := range manifest.Profiles {
 		var entry importEntry
 		if !decodeImportFields(rawEntry, &entry) {
-			return nil, nil, fmt.Errorf("profiles[%d]: use only string name, env or sqlite, optional string client and boolean production", i)
+			return nil, nil, fmt.Errorf("profiles[%d]: use only string name, env, secret_ref or sqlite, optional string client and boolean production", i)
 		}
 		c, item, err := entry.connection()
 		if err != nil {

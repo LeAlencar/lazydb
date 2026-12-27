@@ -188,6 +188,34 @@ func TestConnectionsImportCLI(t *testing.T) {
 	}
 }
 
+func TestConnectionsImportSecretRefCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("PATH", t.TempDir())
+	const ref = "op://private/item/database_url"
+	const manifest = `{"version":1,"profiles":[
+		{"name":"dev","env":"DEV_URL"},
+		{"name":"prod","secret_ref":"` + ref + `","production":true}
+	]}`
+	add := readCommandHelp(t, "connections add").Forms[0]
+	for _, mode := range []string{"--dry-run", "--apply"} {
+		args := []string{"connections", "import", "-f", "-", mode, "--json"}
+		if add.Flags["secret-ref"] == nil {
+			_, msg := run(t, manifest, 2, args...)
+			if !strings.Contains(msg, "profiles[1]") || strings.Contains(msg, "private") {
+				t.Fatal("unsupported secret reference did not fail safely")
+			}
+			continue
+		}
+		out, _ := run(t, manifest, 0, args...)
+		if strings.Contains(out, "private") || !strings.Contains(out, `"name":"prod","source":"secret_ref","production":true`) {
+			t.Fatal("expected only the public source type")
+		}
+		if mode == "--apply" && !strings.Contains(readProfileConfig(t), ref) {
+			t.Fatal("reference was not preserved")
+		}
+	}
+}
+
 func TestConnectionsImportFailureCLI(t *testing.T) {
 	isolatedCLI(t)
 	t.Chdir(t.TempDir())

@@ -212,7 +212,11 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		flags["file"].Required = true
 		form.ExactlyOne = []string{"dry-run", "apply"}
 		rule(fmt.Sprintf("Use a version 1 JSON object with a profiles array (1–%d entries, %d bytes maximum). Use --file - for stdin.", config.MaxImportProfiles, config.MaxImportBytes))
-		rule("Each new name needs one env variable name or sqlite file path. Optional fields are production (boolean) and client (existing name).")
+		sources := "an env variable name or a sqlite file path"
+		if ref := f.Lookup("secret-ref"); ref != nil {
+			sources = "one of env, sqlite or secret_ref. For secret_ref use the reference formats from connections add --secret-ref"
+		}
+		rule("Each new name needs " + sources + ". Optional fields are production (boolean) and client (existing name).")
 		rule("Review --dry-run first. --apply validates again and saves the entire batch without resolving secrets or opening databases.")
 		form.Result = schemas.of(importResult{})
 		form.Example = "lazydb connections import --file profiles.json --dry-run --json"

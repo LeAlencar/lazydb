@@ -66,6 +66,7 @@ and **exactly one** source field.
 | --- | --- |
 | `name` | New, case-sensitive profile name, unique across this batch and saved profiles. |
 | `env` | Name of a variable containing a complete database URL. Use ASCII letters, digits and underscores, starting with a letter or underscore. The URL determines the engine when you connect. |
+| `secret_ref` | Public reference to a server URL. Use a scheme listed by `lazydb help connections add --json` under `secret-ref`. Unsupported providers fail validation. |
 | `sqlite` | Local path to an existing regular file. Relative paths resolve from the working directory. Lazydb checks file metadata and saves an absolute path. |
 | `production` | Optional boolean, default `false`. Use `true` for each production alias to enable browser confirmation. |
 | `client` | Optional exact name of one existing client. Omit for an ungrouped profile. The plan and receipt include this name and count the assignment. |
@@ -77,15 +78,26 @@ identifiers. Use public labels because plans and receipts show these names.
 
 Unknown, repeated or incorrectly capitalized fields, nulls, raw URLs,
 passwords, commands, copied keyring references and inline connection
-settings are rejected. `secret_ref` is reserved for future integration with
-[external secret references](https://github.com/LeAlencar/lazydb/issues/190)
-and is rejected in this build.
+settings are rejected. A build without `--secret-ref` rejects external
+references. With 1Password support, for example, put the complete database
+URL in a field and import only its reference. A manifest can mix sources.
+
+```json
+{"version":1,"profiles":[
+  {"name":"north-prod","secret_ref":"op://work/north/database_url","production":true},
+  {"name":"north-dev","env":"NORTH_DEV_URL"}
+]}
+```
+
+Treat the manifest and configuration as private. References can reveal vault
+and item names. Share the profile name with the agent.
 
 ## What changes
 
 Neither mode resolves connection environment variables, opens the keyring,
-runs SSH or opens a database. Variable values, connectivity and SQLite
-contents remain unchecked. Plans and receipts omit variable names and paths.
+runs a secret provider, runs SSH or opens a database. Variable values,
+provider access, connectivity and SQLite contents remain unchecked. Plans
+and receipts omit variable names, references and paths.
 
 Apply appends the profiles in order and updates client memberships in one
 atomic save. It preserves existing profiles, preferences and the active

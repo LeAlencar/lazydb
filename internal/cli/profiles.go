@@ -31,7 +31,7 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 		return 0
 	}
 	if len(args) != 2 {
-		return fail(2, errors.New("usage: connections add NAME (--keyring | --env VAR | --sqlite FILE), import --file FILE (--dry-run | --apply), migrate NAME --keyring --yes or remove NAME --yes"))
+		return fail(2, errors.New("usage: connections add NAME (--keyring | --env VAR | --sqlite FILE), migrate NAME --keyring --yes or remove NAME --yes"))
 	}
 	action, name := args[0], args[1]
 	if err := config.ValidateConnectionName(name); err != nil {
