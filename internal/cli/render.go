@@ -74,7 +74,7 @@ func (p printer) renderRows(ctx context.Context, o options, in io.Reader) int {
 		return fail(1, err)
 	}
 	if o.interactive {
-		return p.browseOffline(ctx, in, "render", newRenderView(data, o.input))
+		return p.browseTerminal(ctx, in, "render", newRenderView(data, o.input))
 	}
 	if p.machine {
 		if err := export.WriteJSON(p.out, data); err != nil {

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -216,6 +217,68 @@ func TestLayoutFitsWindow(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestWatchReviewLayoutAndKeyFocus(t *testing.T) {
+	data := &db.QueryResult{
+		Columns: []string{"tenant", "id", "city"},
+		Rows:    [][]string{{"x", "", "Porto"}, {"x", "", "東京"}},
+		Nulls:   [][]bool{{false, true, false}, {false, false, false}},
+	}
+	m := NewWatch(t.Context(), strings.Repeat("-- review\n", 14)+"SELECT '東京' AS city", []string{"tenant", "id"}, time.Second, time.Minute,
+		func(context.Context) (*db.QueryResult, error) { return data, nil })
+	resize := func(w, h int) string {
+		t.Helper()
+		m.Update(tea.WindowSizeMsg{Width: w, Height: h})
+		v := m.View()
+		lines := strings.Split(v.Content, "\n")
+		if !v.AltScreen || len(lines) > h {
+			t.Fatalf("bad watch frame: %q", v.Content)
+		}
+		for _, l := range lines {
+			if ansi.StringWidth(l) > w {
+				t.Fatalf("overflow at %dx%d: %q", w, h, l)
+			}
+		}
+		return ansi.Strip(v.Content)
+	}
+	if m.Init() != nil || !strings.Contains(resize(24, 6), "Review") || watchPress(m, 'p') != nil {
+		t.Fatal("review must precede refresh")
+	}
+	watchPress(m, tea.KeyEnd)
+	if !strings.Contains(resize(50, 10), "東京") {
+		t.Fatal("could not scroll through the whole query")
+	}
+	resize(10, 2)
+	if watchPress(m, tea.KeyEnter) != nil {
+		t.Fatal("started without a visible review")
+	}
+	resize(80, 14)
+	m.Update(watchPress(m, tea.KeyEnter)())
+	watchPress(m, tea.KeyDown)
+	watchPress(m, tea.KeyRight)
+	watchPress(m, tea.KeyEnter)
+	data = &db.QueryResult{Columns: []string{"id", "city", "tenant"}, Rows: [][]string{{"", "Belém", "x"}, {"", "Porto", "x"}}, Nulls: [][]bool{{false, false, false}, {true, false, false}}}
+	next := func() {
+		_, read := m.Update(watchDue{})
+		m.Update(read())
+		for _, size := range [][2]int{{8, 2}, {24, 6}, {31, 8}, {80, 14}} {
+			resize(size[0], size[1])
+		}
+	}
+	next()
+	if r, c := m.grid.Cursor(); r != 0 || c != 1 || !m.grid.Detail() || !strings.Contains(resize(80, 14), "Belém") {
+		t.Fatal("refresh lost composite key, field, or record focus")
+	}
+	data = &db.QueryResult{Columns: []string{"tenant", "id", "city"}, Rows: [][]string{{"y", "2", "Oslo"}}}
+	next()
+	if r, _ := m.grid.Cursor(); r != 1 || !m.grid.Detail() || !strings.Contains(resize(80, 14), "- gone") {
+		t.Fatal("selected row vanished without a removal marker")
+	}
+	next()
+	if r, _ := m.grid.Cursor(); r != 0 || m.grid.Detail() || !strings.Contains(resize(80, 14), "Oslo") {
+		t.Fatal("detail silently switched keys")
 	}
 }
 

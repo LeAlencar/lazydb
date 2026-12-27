@@ -54,6 +54,7 @@ func paint(s string, fg color.Color, bold, colors bool) string {
 // Grid measures cells once. A repaint only formats the visible rows.
 type Grid struct {
 	Data       *db.QueryResult
+	Highlight  func(row, col int) bool // optional emphasis in the interactive grid
 	widths     []int
 	projection *Projection
 	heldWidths []int
@@ -408,6 +409,8 @@ func (g Grid) window(width, height, row, col int, active bool) string {
 				switch {
 				case selected && c == col:
 					style = style.Foreground(t.Primary).Reverse(true).Bold(theme.Bold)
+				case g.Highlight != nil && g.Highlight(r, c):
+					style = style.Foreground(t.Success).Bold(theme.Bold)
 				case g.Data.IsNull(r, c):
 					style = style.Foreground(t.Muted).Italic(theme.Italic)
 				case number && !selected:

@@ -184,6 +184,52 @@ func TestMachineErrors(t *testing.T) {
 	}
 }
 
+func TestWatchTerminalContract(t *testing.T) {
+	isolatedCLI(t)
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"watch", "--key", "id"}, "interval"},
+		{[]string{"watch", "--interval", "1s"}, "key"},
+		{[]string{"watch", "--key", "id", "--interval", "999ms"}, "interval"},
+		{[]string{"watch", "--key", "id", "--interval", "61m"}, "interval"},
+		{[]string{"watch", "--key", "id", "--interval", "private"}, "flag"},
+		{[]string{"watch", "--key", "id", "--key", "id", "--interval", "1s"}, "distinct"},
+		{[]string{"watch", "--key", "", "--interval", "1s"}, "nonempty"},
+		{[]string{"watch", "--key", "id", "--interval", "1s", "--interval", "2s"}, "duplicate"},
+		{[]string{"watch", "--key", "id", "--interval", "1s", "--limit", "1001"}, "limit"},
+		{[]string{"watch", "--key", "id", "--interval", "1s", "--timeout", "6m"}, "timeout"},
+		{[]string{"watch", "--key", "id", "--interval", "1s", "--json"}, "format"},
+		{[]string{"watch", "--key", "id", "--interval", "1s", "SELECT 'private'"}, "usage"},
+		{[]string{"watch", "--key", "id", "--interval", "1s", "--conn", "private"}, "terminal output"},
+		{[]string{"watch", "--key", "id", "--interval", "1s", "-f", "private"}, "terminal output"},
+		{[]string{"query", "--interval", "1s"}, "watch"},
+		{[]string{"diff", "a", "b", "--key", "id", "--interval", "1s"}, "watch"},
+	} {
+		_, msg := run(t, "SELECT 'private'", 2, tc.args...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") || !strings.Contains(msg, tc.want) {
+			t.Errorf("%v: %s", tc.args, msg)
+		}
+	}
+	out, _ := run(t, "", 0, "watch", "--help", "--json")
+	var help struct {
+		Watch struct {
+			ReadOnly bool `json:"read_only"`
+			Terminal bool `json:"terminal_only"`
+			MaxRows  int  `json:"max_rows"`
+		}
+		Flags map[string]any
+	}
+	if json.Unmarshal([]byte(out), &help) != nil || !help.Watch.ReadOnly || !help.Watch.Terminal || help.Watch.MaxRows != watchMaxRows || help.Flags["interval"] == nil {
+		t.Fatal("missing watch discovery")
+	}
+	out, _ = run(t, "", 0, "--help")
+	if !strings.Contains(out, "watch --interval DURATION --key COLUMN") {
+		t.Fatal("watch missing from terminal help")
+	}
+}
+
 func TestHumanRowCounts(t *testing.T) {
 	isolatedCLI(t)
 	const sql = "SELECT id FROM orders ORDER BY id"
