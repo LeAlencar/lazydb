@@ -255,11 +255,11 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	if !m.queryeditor.Browsing() && m.pool != nil && strings.TrimSpace(m.queryeditor.SQL()) != "" {
 		entries = append(entries, paletteEntry{title: "Run selection or current statement", detail: "F6", action: "statement"})
 	}
-	if m.queryeditor.ResultSQL() != "" {
-		entries = append(entries, paletteEntry{title: "Show SQL for current result", action: "result-sql"})
-	}
 	if m.tableview.DataActive() || m.activePanel == panelQuery && m.queryeditor.Browsing() {
 		entries = append(entries, paletteEntry{title: "Inspect JSON cell", detail: "J", action: "json"})
+	}
+	if m.queryeditor.ResultSQL() != "" {
+		entries = append(entries, paletteEntry{title: "Show SQL for current result", action: "result-sql"})
 	}
 	for _, name := range slices.Sorted(maps.Keys(m.cfg.Snippets)) {
 		entries = append(entries, paletteEntry{title: "Snippet  " + name, action: "snippet", value: m.cfg.Snippets[name]})

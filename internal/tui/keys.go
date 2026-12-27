@@ -20,17 +20,12 @@ var (
 	explorerKeys = []key.Binding{hint("/", "filter"), hint("enter", "open"), hint("h/l", "fold/unfold"), hint("r", "refresh")}
 	gridKeys     = []key.Binding{hint("hjkl", "move"), hint("enter", "record"), hint("y", "copy"), hint("g/G", "first/last"), hint("pgup/dn", "scroll")}
 	tableKeys    = []key.Binding{hint("1–4", "data/columns/indexes/links"), hint("enter", "follow link"), hint("⌫", "previous table"), hint("P", "pin column"), hint("e", "edit cell"), hint("o", "parent row"), hint("V", "preview SQL"), hint("s", "sort"), hint("f", "filter · tab operator"), hint("F", "remove filter"), hint("=", "match cell"), hint("esc", "clear criteria"), hint("n/p", "next/prev page"), hint("r", "refresh")}
-	editorKeys   = []key.Binding{hint("F5", "run"), hint("F2", "complete"), hint("F3", "search history"), hint("F4", "plan"), hint("ctrl+o", "results"), hint("ctrl+f", "expand"), hint("esc", "close"), hint("ctrl+enter", "run"), hint("ctrl+p/n", "history"), hint("ctrl+r", "clear"), hint("ctrl+x", "cancel query")}
+	editorKeys   = []key.Binding{hint("F5", "run"), hint("F2", "complete"), hint("F3", "search history"), hint("F4", "plan"), hint("ctrl+o", "results"), hint("ctrl+f", "expand"), hint("esc", "close"), hint("ctrl+enter", "run"), hint("ctrl+p/n", "history"), hint("ctrl+r", "clear"), hint("ctrl+x", "cancel query"), hint("F8/F9", "older/newer result"), hint("V", "result SQL while browsing")}
 	globalKeys   = []key.Binding{showKeys, hint(":", "SQL"), hint("tab", "panel"), hint("shift+tab", "previous panel"), hint("c", "connect"), hint("t", "theme"), hint("q", "quit"), hint("b", "toggle explorer"), hint("F1", "help anywhere"), hint("ctrl+c", "quit"), hint("# / @", "catalog / history in palette")}
 )
 
 func (m Model) resultKeys() []key.Binding {
-	var keys []key.Binding
-	if m.showHelp || m.queryeditor.ResultSQL() != "" {
-		keys = append(keys, hint("V", "result SQL"))
-	}
-	keys = append(keys, gridKeys...)
-	return m.labels(append(keys, hint("J", "inspect JSON")))
+	return m.labels(append(gridKeys, hint("J", "inspect JSON")))
 }
 
 func sqlKeys() []key.Binding {
@@ -107,9 +102,6 @@ func (m Model) shortHelp() string {
 		}
 		keys = m.labels(keys)
 	}
-	if !m.prefix && m.activePanel == panelQuery && m.queryeditor.CanSwitchResults() {
-		keys = append([]key.Binding{hint("F8/F9", "results")}, keys...)
-	}
 	if m.cancelQuery != nil && !m.prefix {
 		keys = append([]key.Binding{hint("ctrl+x", "cancel")}, keys...)
 	}
@@ -123,8 +115,7 @@ func (m Model) helpLines() []string {
 		return components.Title(name) + "\n" + h.FullHelpView([][]key.Binding{keys})
 	}
 	left := group("Navigation", m.labels(append(globalKeys, hint("ctrl+k", "command palette")))) + "\n\n" + group("Explorer", m.labels(explorerKeys)) + "\n\n" + group("After ctrl+b", workspaceKeys)
-	queryKeys := append(sqlKeys(), hint("F8/F9", "older/newer result"))
-	right := group("Query Editor", queryKeys) + "\n\n" + group("Rows and columns", m.resultKeys()) + "\n\n" + group("Table", m.labels(tableKeys))
+	right := group("Query Editor", sqlKeys()) + "\n\n" + group("Rows and columns", m.resultKeys()) + "\n\n" + group("Table", m.labels(tableKeys))
 	if m.width >= 68 {
 		return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(m.width/2-2).Render(left), right), "\n")
 	}

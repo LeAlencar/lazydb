@@ -2,7 +2,7 @@ package tui
 
 import "github.com/lealencar/lazydb/internal/db"
 
-// Invalidate queued batches on completion, cancellation or reconnection.
+// Invalidate queued batches when reconnecting.
 func (w *workspace) stopQuery() {
 	if w.cancelQuery != nil {
 		w.cancelQuery()

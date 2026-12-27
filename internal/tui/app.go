@@ -473,19 +473,25 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	case queryMsg:
 		if msg.err == nil {
 			m.queryeditor.AddBatch(msg.query, msg.batch, msg.next != nil)
+			result, _ := m.queryeditor.SelectedResult()
 			if msg.next != nil {
-				result, _ := m.queryeditor.SelectedResult()
 				m.statusbar.SetRunning(result.Summary() + " · ctrl+x cancel")
 				return msg.next
 			}
-			m.showResult()
+			m.statusbar.SetStatus(result.Summary())
 		}
-		m.stopQuery()
+		m.demoResults = m.dsn == db.DemoDSN && msg.err == nil && msg.query == db.DemoQuery
+		if m.cancelQuery != nil {
+			m.cancelQuery()
+			m.cancelQuery = nil
+		}
 		if msg.err != nil {
 			m.statusbar.SetStatus("query failed")
 			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: msg.err, Query: msg.query})
 		}
-		if !m.demoResults {
+		if m.demoResults {
+			m.statusbar.SetStatus("")
+		} else {
 			m.statusbar.SetExecDuration(msg.duration)
 		}
 	default:
@@ -519,7 +525,8 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 		return nil
 	}
 	if isKey && k == "ctrl+x" && m.cancelQuery != nil {
-		m.stopQuery()
+		m.cancelQuery()
+		m.cancelQuery = nil
 		m.statusbar.SetStatus("query cancelled")
 		m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Query cancelled")})
 		return cmd
@@ -543,11 +550,11 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	if isKey && k == "f4" {
 		return m.showPlan()
 	}
-	if isKey && k == "f6" && m.activePanel == panelQuery && !m.queryeditor.Browsing() {
-		return m.runStatement()
-	}
 	if isKey && m.activePanel == panelQuery && m.resultKey(k) {
 		return nil
+	}
+	if isKey && k == "f6" && m.activePanel == panelQuery && !m.queryeditor.Browsing() {
+		return m.runStatement()
 	}
 	if isKey && k == m.keyLabel["J"] && m.activePanel == panelQuery && m.queryeditor.Browsing() {
 		m.openJSON()

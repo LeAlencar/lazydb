@@ -15,6 +15,7 @@ import (
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
+	"github.com/lealencar/lazydb/internal/tui/components/grid"
 )
 
 type ExecuteQueryMsg struct{ Query string }
@@ -42,6 +43,14 @@ type listing struct {
 	caret int
 }
 
+// Keep the original grid, including its selection, measured widths and open
+// record. Switching results never copies rows or rebuilds a grid.
+type resultSet struct {
+	results grid.Model
+	query   string
+	bytes   int64
+}
+
 // Model uses the textarea for editing and renders SQL independently. Highlight
 // escape sequences never enter the SQL sent to the server or its history.
 type Model struct {
@@ -52,14 +61,14 @@ type Model struct {
 	focused, loading, browsing bool
 	partial                    bool
 	width, height              int
-	results                    *resultSet
-	recent                     []*resultSet
-	err                        string
-	notice                     string
-	history                    []string
-	historyIdx                 int
-	draft                      string
-	target                     string
+	*resultSet
+	recent     []*resultSet
+	err        string
+	notice     string
+	history    []string
+	historyIdx int
+	draft      string
+	target     string
 }
 
 func New() Model {
@@ -68,7 +77,7 @@ func New() Model {
 	ta.Prompt = ""
 	ta.MaxHeight = 0
 	ta.MaxWidth = 0
-	return Model{listing: &listing{}, results: &resultSet{}, textarea: ta, spinner: spinner.New(spinner.WithSpinner(spinner.Dot)), historyIdx: -1}
+	return Model{listing: &listing{}, resultSet: &resultSet{}, textarea: ta, spinner: spinner.New(spinner.WithSpinner(spinner.Dot)), historyIdx: -1}
 }
 
 func (m Model) editorHeight() int {
@@ -223,7 +232,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	case QueryErrMsg:
 		m.loading, m.browsing, m.partial = false, false, false
 		m.err = queryError(msg)
-		m.results = &resultSet{}
+		m.resultSet = &resultSet{}
 		return m, nil
 	case tea.KeyPressMsg:
 		m.notice = ""
@@ -231,7 +240,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		if m.menu != nil && m.completionKey(key) {
 			return m, nil
 		}
-		if key == "ctrl+o" && m.visibleResults() != nil && (m.browsing || len(m.results.Data.Rows) > 0) {
+		if key == "ctrl+o" && m.visibleResults() != nil && len(m.results.Data.Columns) > 0 {
 			if m.browsing {
 				m.edit()
 			} else {
@@ -451,7 +460,7 @@ func (m Model) ViewWithHint(resultHint string) string {
 			hint = resultHint
 		} else if m.browsing {
 			hint = m.results.Position()
-		} else if len(result.Rows) > 0 {
+		} else if len(result.Columns) > 0 {
 			hint = "ctrl+o browse"
 		}
 		if !m.partial {

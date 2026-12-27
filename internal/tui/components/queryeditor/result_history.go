@@ -16,14 +16,6 @@ const (
 	maxResultBytes = 16 << 20
 )
 
-// Keep the original grid, including its selection, measured widths and open
-// record. Switching results never copies rows or rebuilds a grid.
-type resultSet struct {
-	grid.Model
-	query string
-	bytes int64
-}
-
 // Budget the text plus conservative allowances for the 64-bit Go headers,
 // measured widths, row slices and NULL/binary bitmaps. Apply this estimate
 // only to retention. A single in-flight result may be larger.
@@ -58,16 +50,16 @@ func (m *Model) AddBatch(query string, batch render.Grid, more bool) {
 	if m.partial {
 		m.results.AppendBatch(batch, m.browsing)
 	} else {
-		m.results = &resultSet{Model: grid.Model{Grid: batch}, query: query}
+		m.resultSet = &resultSet{results: grid.Model{Grid: batch}, query: query}
 		m.browsing = false
 	}
 	m.err = ""
 	m.loading, m.partial = more, more
-	r := m.results
-	if more || r.Data == nil || len(r.Data.Columns) == 0 {
+	r := m.resultSet
+	if more || r.results.Data == nil || len(r.results.Data.Columns) == 0 {
 		return
 	}
-	r.bytes = resultBytes(r.Data, r.query)
+	r.bytes = resultBytes(r.results.Data, r.query)
 	if r.bytes > maxResultBytes {
 		return // Usable until replaced, without evicting previous results.
 	}
@@ -86,7 +78,7 @@ func (m *Model) AddBatch(query string, batch render.Grid, more bool) {
 }
 
 func (m *Model) ClearResults() {
-	m.results, m.recent = &resultSet{}, nil
+	m.resultSet, m.recent = &resultSet{}, nil
 	m.browsing, m.loading, m.partial = false, false, false
 	m.err, m.notice = "", ""
 }
@@ -95,14 +87,14 @@ func (m Model) ResultSQL() string {
 	if m.Results() == nil {
 		return ""
 	}
-	return m.results.query
+	return m.resultSet.query
 }
 
 func (m Model) CanSwitchResults() bool {
 	if m.loading || m.menu != nil || len(m.recent) == 0 {
 		return false
 	}
-	return len(m.recent) > 1 || m.recent[0] != m.results
+	return len(m.recent) > 1 || m.recent[0] != m.resultSet
 }
 
 // MoveResult preserves editor focus and the textarea, including its selection.
@@ -111,7 +103,7 @@ func (m *Model) MoveResult(delta int) bool {
 	if !m.CanSwitchResults() {
 		return false
 	}
-	i := slices.Index(m.recent, m.results)
+	i := slices.Index(m.recent, m.resultSet)
 	if i < 0 {
 		i = len(m.recent)
 	}
@@ -119,25 +111,30 @@ func (m *Model) MoveResult(delta int) bool {
 	if i < 0 || i >= len(m.recent) {
 		return false
 	}
-	m.results = m.recent[i]
+	m.resultSet = m.recent[i]
 	m.err, m.notice = "", ""
 	return true
 }
 
 func (m Model) resultLabel(label, hint string) string {
-	r := m.results
+	r := m.resultSet
 	if r.bytes > maxResultBytes {
 		label += " · live only"
 	} else if i := slices.Index(m.recent, r); i >= 0 && len(m.recent) > 1 {
 		label += fmt.Sprintf(" %d/%d", i+1, len(m.recent))
 	}
-	summary := render.Cell(r.Data.Summary())
-	if r.Data.Truncated && ansi.StringWidth(label+summary)+7 > m.width {
-		compact := fmt.Sprintf("  %d · truncated", len(r.Data.Rows))
+	summary := render.Cell(r.results.Data.Summary())
+	if r.results.Data.Truncated && ansi.StringWidth(label+summary)+7 > m.width {
+		compact := fmt.Sprintf("  %d · truncated", len(r.results.Data.Rows))
 		if ansi.StringWidth(label+compact) > m.width-2 {
 			compact = " truncated"
 		}
 		return label + components.Muted(compact)
+	}
+	// Keep navigation beside the result count, leaving the editor's
+	// keyboard hints in place. Truncation takes priority on narrow screens.
+	if m.CanSwitchResults() && ansi.StringWidth(label+summary)+12 <= m.width {
+		label += "  " + components.Muted("F8/F9")
 	}
 	label += "  " + components.Muted("·  "+summary)
 	// Show the source when the draft no longer describes this grid. Keep
