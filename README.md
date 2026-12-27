@@ -147,6 +147,8 @@ To add a profile to an existing client, run `lazydb connections add acme-prod --
 
 Use `lazydb clients --json` for offline discovery or press **Ctrl+B**, then **s** to browse clients without changing the active tab. After you [define an alias](docs/clients.md#choose-a-profile-with-a-short-alias), open it with `lazydb --conn acme/prod`.
 
+Press **Ctrl+E** in Connections or the client browser to [manage clients and environments](docs/clients.md#manage-clients-and-environments). You can also search for `manage` in **Ctrl+K**.
+
 Run [`lazydb doctor`](docs/doctor.md) to check configuration, file permissions and saved profiles offline. To test connectivity, use `lazydb doctor --ping --conn staging --json` with your saved name. Doctor never falls back to `LAZYDB_DSN`.
 
 ```sh
@@ -217,7 +219,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | After Ctrl+B | Action |
 | --- | --- |
 | `c` or click `+` in the top bar | New tab for the current target |
-| `s` | Browse configured [client workspaces](docs/clients.md) and choose a tab, profile, query or report |
+| `s` | Browse [client workspaces](docs/clients.md), press `Ctrl+E` to manage them or choose a tab, profile, query or report |
 | `w` or `g` | Jump by database, host, schema or table |
 | `m` | Search [query bookmarks](docs/bookmarks.md) for this profile. Use **Ctrl+K** → **Save query bookmark** to save the SQL draft |
 | `n` / `p` / `1–9` | Next, previous or numbered tab |

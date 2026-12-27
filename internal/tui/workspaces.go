@@ -81,6 +81,16 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		owner.workspace = event.tab
 		return bind(event.tab, owner.process(event.msg))
 	}
+	if m.clients != nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return m.clientInput(msg)
+		}
+	}
+	if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "ctrl+e" && m.connmanager.CanManageClients() {
+		m.manageClients()
+		return nil
+	}
 	if !m.connmanager.Active() && !m.showHelp && m.canSwitchDuringActivity() {
 		if cmd, handled := m.activityNavigation(msg); handled {
 			return bind(m.workspace, cmd)
