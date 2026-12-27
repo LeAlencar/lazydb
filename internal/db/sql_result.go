@@ -22,17 +22,17 @@ func sqlResult(ctx context.Context, q SQLQuerier, statement string, limit int, a
 // The SQLite driver uses []byte exclusively for dynamic BLOB values.
 // Other drivers also use []byte to transport ordinary text and numbers.
 func scanSQLResult(ctx context.Context, q SQLQuerier, sqlite bool, statement string, limit int, args ...any) (*QueryResult, error) {
-	return readOptions{limit: limit}.sqlResult(ctx, q, sqlite, statement, args...)
+	return readOptions{limit: limit, args: args}.sqlResult(ctx, q, sqlite, statement)
 }
 
-func (out readOptions) sqlResult(ctx context.Context, q SQLQuerier, sqlite bool, statement string, args ...any) (*QueryResult, error) {
+func (out readOptions) sqlResult(ctx context.Context, q SQLQuerier, sqlite bool, statement string) (*QueryResult, error) {
 	queryCtx := ctx
 	var stop context.CancelFunc
 	if out.consume != nil {
 		queryCtx, stop = context.WithCancel(ctx)
 		defer stop()
 	}
-	rows, err := q.QueryContext(queryCtx, statement, args...)
+	rows, err := q.QueryContext(queryCtx, statement, out.args...)
 	if err != nil {
 		return nil, err
 	}

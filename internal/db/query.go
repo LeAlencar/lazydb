@@ -79,12 +79,12 @@ type querier interface {
 }
 
 func query(ctx context.Context, q querier, sql string, limit int, stop context.CancelFunc, args ...any) (*QueryResult, error) {
-	return readOptions{limit: limit}.query(ctx, q, sql, stop, args...)
+	return readOptions{limit: limit, args: args}.query(ctx, q, sql, stop)
 }
 
-func (out readOptions) query(ctx context.Context, q querier, sql string, stop context.CancelFunc, args ...any) (*QueryResult, error) {
+func (out readOptions) query(ctx context.Context, q querier, sql string, stop context.CancelFunc) (*QueryResult, error) {
 	// Extended protocol accepts one statement and requests text for every type.
-	rows, err := q.Query(ctx, sql, append([]any{pgx.QueryExecModeExec}, args...)...)
+	rows, err := q.Query(ctx, sql, append([]any{pgx.QueryExecModeExec}, out.args...)...)
 	if err != nil {
 		return nil, err
 	}

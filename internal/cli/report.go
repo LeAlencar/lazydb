@@ -26,8 +26,9 @@ func (o options) reportOptions() export.Options {
 
 // Keep stdout machine-readable. Only an interactive session receives progress,
 // and no result values or connection details appear in the receipt.
-func (p printer) reportFiles(ctx context.Context, pool db.Backend, sql string, o options) error {
+func (p printer) reportFiles(ctx context.Context, pool db.Backend, sql string, o options, args ...any) error {
 	opts := o.reportOptions()
+	opts.Args = args
 	if !p.machine && isTerminal(p.err) {
 		last := time.Now()
 		opts.Progress = func(rows int) {

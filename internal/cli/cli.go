@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/mcpserver"
 	"github.com/lealencar/lazydb/internal/render"
+	"github.com/lealencar/lazydb/internal/reporttemplate"
 	"github.com/lealencar/lazydb/internal/tui"
 	"github.com/spf13/pflag"
 )
@@ -47,6 +49,9 @@ var commands = []command{
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
 	{"mcp", "", "Serve read-only database tools over MCP stdio"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
+	{"report list", "", "List saved report names offline"},
+	{"report describe", "NAME", "Show required parameters offline"},
+	{"report run", "NAME", "Run a saved report with repeatable --param NAME=VALUE"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"report", "[SQL]", "Stream all rows to --csv and/or --html, optional positive --limit"},
 	{"render", "", "Display JSON, JSON Lines or CSV from stdin or --file without a database"},
@@ -71,6 +76,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"foreign_keys": "Pair columns with target_columns by index. Preserve object names and case from the catalog.",
 		"query_result": map[string]string{"columns": "ordered names", "rows": "arrays of text or null", "row_count": "returned rows", "truncated": "more rows exist"},
 		"exit_codes":   map[string]string{"0": "success", "1": "runtime error", "2": "usage error"},
+		"templates":    templateGuide(),
 	}
 }
 
@@ -85,6 +91,7 @@ type options struct {
 	depth                                int
 	timeout                              time.Duration
 	json, help, version                  bool
+	params                               []string
 }
 
 func (o *options) flags() *pflag.FlagSet {
@@ -111,6 +118,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
+	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report run (repeat once per name)")
 	return f
 }
 
@@ -132,6 +140,9 @@ func isTerminal(f any) bool {
 
 func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	cmd := f.Arg(0)
+	if reportDiscovery(f) {
+		cmd += " " + f.Arg(1)
+	}
 	if o.json && o.format != "" && o.format != "json" {
 		return errors.New("--json conflicts with --format")
 	}
@@ -206,6 +217,9 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.file != "" && cmd != "sql" && cmd != "query" && cmd != "report" && cmd != "render" {
 		return errors.New("--file requires sql, query, report or render")
 	}
+	if f.Changed("param") && !(cmd == "report" && f.Arg(1) == "run") {
+		return errors.New("--param requires report run")
+	}
 	switch cmd {
 	case "":
 		if o.format != "" || !interactive {
@@ -251,7 +265,18 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if f.NArg() < 2 || f.NArg() > 3 {
 			return errors.New("usage: lazydb describe [schema] table")
 		}
+	case "report list", "report describe":
+		if targets != 0 || f.Changed("timeout") || f.Changed("file") ||
+			cmd == "report list" && f.NArg() != 2 || cmd == "report describe" && f.NArg() != 3 {
+			return errors.New("use report list or report describe NAME without a database target, timeout or file")
+		}
 	case "query", "sql", "report":
+		if cmd == "report" && f.Arg(1) == "run" {
+			if f.NArg() != 3 || f.Changed("file") {
+				return errors.New("usage: lazydb report run NAME [--param NAME=VALUE]... without --file")
+			}
+			break
+		}
 		if f.NArg() > 2 || (o.file != "" && f.NArg() == 2) {
 			return errors.New("supply one SQL argument or --file, not both")
 		}
@@ -268,12 +293,21 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 func Run(ctx context.Context, version string, args []string, in io.Reader, out, stderr io.Writer) int {
 	var o options
 	f := o.flags()
-	err := f.Parse(args)
+	var duplicate string
+	err := f.ParseAll(args, func(flag *pflag.Flag, value string) error {
+		if flag.Changed && flag.Name != "param" {
+			duplicate = flag.Name
+		}
+		return f.Set(flag.Name, value)
+	})
 	tty := isTerminal(out)
 	cmd := f.Arg(0)
 	machine := o.json || o.format == "json" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
 	if err != nil {
+		if cmd == "report" || cmd == "" && slices.Contains(args, "report") {
+			return fail(2, errors.New("invalid report flag or missing value, see lazydb --help"))
+		}
 		// Flag parsing errors can include the value passed to a boolean flag.
 		for _, arg := range args {
 			if strings.HasPrefix(arg, "--keyring=") {
@@ -295,6 +329,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		fmt.Fprint(out, usage(f))
 		return 0
+	}
+	if duplicate != "" && cmd == "report" && (reportDiscovery(f) || f.Arg(1) == "run") {
+		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	if err := o.validate(f, tty && isTerminal(in)); err != nil {
 		return fail(2, err)
@@ -351,11 +388,23 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return p.drivers()
 	}
 	var sql string
+	var template *reporttemplate.Template
+	var reportArgs []any
 	if cmd == "query" || cmd == "sql" || cmd == "report" {
+		if reportDiscovery(f) {
+			return p.discoverReports(f.Arg(1), f.Arg(2))
+		}
 		if cmd == "report" && !f.Changed("limit") {
 			o.limit = 0
 		}
-		sql, err = readSQL(f.Arg(1), o.file, in)
+		if cmd == "report" && f.Arg(1) == "run" {
+			template, err = reporttemplate.Load(f.Arg(2))
+			if err == nil {
+				reportArgs, err = template.Args(o.params)
+			}
+		} else {
+			sql, err = readSQL(f.Arg(1), o.file, in)
+		}
 		if err != nil {
 			return fail(2, err)
 		}
@@ -369,11 +418,20 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 
+	failTarget := fail
+	if template != nil {
+		failTarget = func(code int, _ error) int {
+			if ctx.Err() != nil {
+				return fail(1, ctx.Err())
+			}
+			return fail(code, errors.New("cannot resolve or open the report database target"))
+		}
+	}
 	cfg := &config.Config{ActiveConnIndex: -1}
 	if cmd == "" || cmd == "connections" || o.name != "" {
 		cfg, err = config.Load()
 		if err != nil {
-			return fail(1, err)
+			return failTarget(1, err)
 		}
 	}
 	if cmd == "connections" {
@@ -383,7 +441,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	case o.name != "":
 		index, err := cfg.Find(o.name)
 		if err != nil {
-			return fail(2, err)
+			return failTarget(2, err)
 		}
 		cfg.ActiveConnIndex = index
 		c := cfg.ActiveConnection()
@@ -393,10 +451,10 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		o.dsn, err = c.ResolveDSN()
 		if err != nil {
-			return fail(1, err)
+			return failTarget(1, err)
 		}
 		if o.dsn == "" {
-			return fail(2, fmt.Errorf("set %s to use this connection", c.Env))
+			return failTarget(2, fmt.Errorf("set %s to use this connection", c.Env))
 		}
 	case o.demo:
 		o.dsn = db.DemoDSN
@@ -434,11 +492,17 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if o.name != "" && cfg.ActiveConnection().Keyring != "" {
 			return fail(1, errors.New("cannot open saved database connection"))
 		}
-		return fail(1, err)
+		return failTarget(1, err)
 	}
 	defer pool.Close()
 	if cmd == "report" {
-		if err := p.reportFiles(ctx, pool, sql, o); err != nil {
+		if template != nil {
+			sql = template.SQL(pool.Driver())
+		}
+		if err := p.reportFiles(ctx, pool, sql, o, reportArgs...); err != nil {
+			if template != nil {
+				err = templateRunError(ctx, err)
+			}
 			return fail(1, err)
 		}
 		return 0

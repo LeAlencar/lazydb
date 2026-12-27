@@ -1,0 +1,75 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/reporttemplate"
+	"github.com/spf13/pflag"
+)
+
+func templateGuide() any {
+	return map[string]any{
+		"source":    "reports/NAME.sql beside config.json (see config path)",
+		"max_bytes": reporttemplate.MaxBytes,
+		"offline":   []string{"report list", "report describe NAME"},
+		"run":       "report run NAME --param NAME=VALUE",
+		"marker":    "{{name:type}}",
+		"types": map[string]string{
+			"text": "UTF-8 without NUL", "int": "signed 64-bit integer", "bool": "true or false",
+			"date": "YYYY-MM-DD", "month": "YYYY-MM",
+		},
+		"parameters": "Supply each name exactly once. Arguments are bound as values in marker order.",
+		"outputs":    "Use the same destination flags and receipt as report.",
+	}
+}
+
+func reportDiscovery(f *pflag.FlagSet) bool {
+	return f.Arg(0) == "report" && (f.Arg(1) == "list" || f.Arg(1) == "describe")
+}
+
+func (p printer) discoverReports(action, name string) int {
+	if action == "list" {
+		names, err := reporttemplate.List()
+		if err == nil {
+			err = p.names("reports", names)
+		}
+		if err != nil {
+			return report(p.err, p.machine, 1, err)
+		}
+		return 0
+	}
+	t, err := reporttemplate.Load(name)
+	if err != nil {
+		return report(p.err, p.machine, 2, err)
+	}
+	if p.machine {
+		return output(p.out, p.err, t)
+	}
+	if _, err := fmt.Fprintln(p.out, t.Name); err != nil {
+		return report(p.err, false, 1, err)
+	}
+	r := &db.QueryResult{Columns: []string{"Required parameter", "Type"}}
+	for _, param := range t.Parameters {
+		r.Rows = append(r.Rows, []string{param.Name, param.Type})
+	}
+	if err := p.table(r); err != nil {
+		return report(p.err, false, 1, err)
+	}
+	return 0
+}
+
+// Query and driver errors may quote the SQL, arguments or returned data.
+func templateRunError(ctx context.Context, err error) error {
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case errors.Is(err, os.ErrExist):
+		return errors.New("report destination already exists")
+	default:
+		return errors.New("report failed, check the read-only SQL and output paths")
+	}
+}

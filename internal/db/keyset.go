@@ -2,7 +2,6 @@ package db
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -112,13 +111,6 @@ func (c PageCursor) matches(order []orderColumn) bool {
 		}
 	}
 	return true
-}
-
-func (d browser) bind(n int) string {
-	if d.marker == "?" {
-		return "?"
-	}
-	return fmt.Sprintf(d.marker, n)
 }
 
 // seek builds a lexicographic predicate. PostgreSQL and SQLite can use a
