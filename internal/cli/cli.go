@@ -129,7 +129,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.table, "table", "", "Start context at this exact table name")
 	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
 	f.StringArrayVar(&o.keys, "key", nil, "Exact diff key column, repeat for a composite key")
-	f.BoolVar(&o.interactive, "interactive", false, "Browse diff rows with the keyboard on a terminal")
+	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report run (repeat once per name)")
@@ -166,8 +166,14 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if f.Changed("input") && o.input != "json" && o.input != "jsonl" && o.input != "csv" {
 		return errors.New("expected --input json, jsonl or csv")
 	}
-	if (f.Changed("key") || f.Changed("interactive")) && cmd != "diff" {
-		return errors.New("--key and --interactive require diff")
+	if f.Changed("key") && cmd != "diff" {
+		return errors.New("--key requires diff")
+	}
+	if f.Changed("interactive") && cmd != "diff" && cmd != "render" {
+		return errors.New("--interactive requires render or diff")
+	}
+	if o.interactive && (o.json || o.format == "json") {
+		return errors.New("--interactive conflicts with JSON output")
 	}
 	fileFlags := f.Changed("csv") || f.Changed("html") || f.Changed("xlsx") || f.Changed("title")
 	if fileFlags && cmd != "report" && cmd != "render" {
@@ -260,6 +266,9 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 			return errors.New("specify a command, or use --help")
 		}
 	case "render":
+		if o.interactive && fileFlags {
+			return errors.New("--interactive cannot write report files")
+		}
 		if targets != 0 || f.NArg() != 1 || f.Changed("timeout") || f.Changed("file") && o.file == "" {
 			return errors.New("use render with stdin or --file and no database target or timeout")
 		}
@@ -285,9 +294,6 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		}
 		if f.Arg(1) == "-" && f.Arg(2) == "-" {
 			return errors.New("only one diff input can use stdin")
-		}
-		if o.interactive && (o.json || o.format == "json") {
-			return errors.New("--interactive conflicts with JSON output")
 		}
 	case "mcp":
 		if f.NArg() != 1 || o.json || o.format != "" {
@@ -385,6 +391,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if err := o.validate(f, tty && isTerminal(in)); err != nil {
 		return fail(2, err)
 	}
+	if o.interactive && !tty {
+		return fail(2, errors.New("--interactive requires terminal output"))
+	}
 	if f.Changed("mask") {
 		if cmd != "report" && cmd != "render" {
 			return fail(2, errors.New("--mask requires report or render"))
@@ -402,7 +411,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	p := printer{out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
 	if cmd == "render" {
-		if !f.Changed("limit") && (machine || o.writesFiles()) {
+		if !f.Changed("limit") && (machine || o.writesFiles() || o.interactive) {
 			o.limit = 0
 		}
 		return p.renderRows(ctx, o, in)
@@ -438,9 +447,6 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return 0
 	}
 	if cmd == "diff" {
-		if o.interactive && !tty {
-			return fail(2, errors.New("--interactive requires terminal output"))
-		}
 		if !f.Changed("limit") && (machine || o.interactive) {
 			o.limit = 0
 		}

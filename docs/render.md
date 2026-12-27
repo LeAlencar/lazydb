@@ -20,6 +20,41 @@ Porto │      1
 
 Use [column masking](masking.md) to redact selected fields in terminal, JSON and file output.
 
+## Browse the rows in a terminal
+
+Pipe data into a keyboard and mouse grid or open a file directly. The
+viewer checks the complete input and applies the limit and masks before
+you can view, search or copy cells.
+
+```sh
+printf '%s\n' '{"id":"001","city":"Belém","client":"Example"}' \
+  '{"id":"002","city":"Porto","client":"Sample"}' |
+  lazydb render --input jsonl --mask client --interactive
+
+lazydb render --input csv --file sales.csv --interactive
+```
+
+| Action | Keys |
+| --- | --- |
+| Select a cell | Arrow keys, **h j k l** or click |
+| Browse records | **PgUp**, **PgDn**, **g** for first, **G** for last or mouse wheel |
+| Read a full row | **Enter**, then **↑ ↓** to scroll and **Enter** or **Esc** to return |
+| Find text in cells | **/**, type a term, **Enter** to search, **n** or **N** to cycle, **Esc** to clear |
+| Pin or unpin a column | **P** on the selected column |
+| Copy the selected value | **y** |
+| Exit | **q** in the grid or record, **Ctrl+C** anywhere |
+
+Search ignores case and follows the original row and column order, even
+when a column is pinned. Masked cells contain only the replacement or NULL.
+Use `LAZYDB_MOUSE=0` to leave selection to your terminal.
+
+Interactive mode shows all supplied rows by default, within the input
+limits below. A positive `--limit` can reduce this further. Check the
+**truncated** warning before assuming all rows are present. The viewer
+requires terminal output and a controlling terminal for keyboard input
+when stdin carries data. Use a separate invocation for JSON output or
+file exports. Scripts can keep using the existing non-interactive defaults.
+
 ## Produce files from the same input
 
 ```sh

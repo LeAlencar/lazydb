@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -11,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	tea "charm.land/bubbletea/v2"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/rowdata"
 )
@@ -82,16 +80,7 @@ func (p printer) diffRows(ctx context.Context, o options, before, after string, 
 	}
 	table, summary := diffTable(d), diffSummary(d)
 	if o.interactive {
-		opts := []tea.ProgramOption{tea.WithContext(ctx), tea.WithOutput(p.out)}
-		// If stdin supplied a snapshot, Bubble Tea opens the controlling
-		// terminal for keys instead of reading the pipe a second time.
-		if isTerminal(in) {
-			opts = append(opts, tea.WithInput(in))
-		}
-		if _, err := tea.NewProgram(newDiffView(table, summary), opts...).Run(); err != nil && ctx.Err() == nil {
-			return fail(1, errors.New("cannot run interactive diff, check the controlling terminal"))
-		}
-		return 0
+		return p.browseOffline(ctx, in, "diff", newDiffView(table, summary))
 	}
 	if len(table.Rows) > 0 {
 		if err := p.table(table); err != nil {

@@ -19,7 +19,8 @@ func renderGuide() any {
 		"jsonl":               "one flat object per line, with the same fields on every row",
 		"csv":                 "UTF-8 with a header, all values are text",
 		"source":              "stdin or --file",
-		"outputs":             []string{"table", "json", "--csv", "--html", "--xlsx"},
+		"outputs":             []string{"table", "json", "--csv", "--html", "--xlsx", "--interactive"},
+		"interactive":         "Browse all supplied rows by default, after --limit and --mask. Requires terminal output and a controlling terminal for piped input. Incompatible with JSON output and file destinations.",
 		"default_table_limit": defaultLimit,
 		"max_bytes":           rowdata.MaxBytes,
 		"max_rows":            rowdata.MaxRows,
@@ -33,17 +34,18 @@ func renderGuide() any {
 // before output starts, including when --limit hides trailing input rows.
 func (p printer) renderRows(ctx context.Context, o options, in io.Reader) int {
 	fail := func(code int, err error) int { return report(p.err, p.machine, code, err) }
+	source := in
 	if o.file != "" && o.file != "-" {
 		f, err := os.Open(o.file)
 		if err != nil {
 			return fail(1, errors.New("cannot open render input file"))
 		}
 		defer f.Close()
-		in = f
-	} else if o.file == "" && isTerminal(in) {
+		source = f
+	} else if (o.file == "" || o.interactive) && isTerminal(in) {
 		return fail(2, errors.New("pipe data to render or supply --file PATH"))
 	}
-	data, err := rowdata.Read(ctx, in, o.input)
+	data, err := rowdata.Read(ctx, source, o.input)
 	if err != nil {
 		if ctx.Err() != nil {
 			return fail(1, ctx.Err())
@@ -70,6 +72,9 @@ func (p printer) renderRows(ctx context.Context, o options, in io.Reader) int {
 	data, err = o.mask.Apply(data)
 	if err != nil {
 		return fail(1, err)
+	}
+	if o.interactive {
+		return p.browseOffline(ctx, in, "render", newRenderView(data, o.input))
 	}
 	if p.machine {
 		if err := export.WriteJSON(p.out, data); err != nil {

@@ -79,11 +79,18 @@ lazydb --demo query --file sales.sql --format csv > sales.csv
 
 ## Render rows from another tool
 
-An agent that already has data can [render JSON, JSON Lines or CSV](docs/render.md) without a profile or database connection. Pipe rows into a terminal table or save new CSV and HTML files.
+An agent that already has data can [render JSON, JSON Lines or CSV](docs/render.md) without a profile or database connection. Explore the rows interactively, print a terminal table or save new CSV, HTML and XLSX files.
 
 ```sh
 printf '%s\n' '[{"city":"Belém","orders":2},{"city":"Porto","orders":1}]' |
   lazydb render --format table
+```
+
+For a grid you can navigate, pipe a result into `lazydb render --interactive`. Try the demo, press **/** to find a value, **Enter** to inspect a row and **q** to quit.
+
+```sh
+lazydb --demo query 'SELECT id, status, total FROM orders ORDER BY id' --json |
+  lazydb render --interactive
 ```
 
 ## Use an AI assistant
