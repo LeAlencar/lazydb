@@ -169,8 +169,17 @@ func (m *Model) connections() tea.Cmd {
 }
 
 func (m *Model) applyProfile(profile config.Connection) {
+	m.openedProfile = m.openedProfile || m.dsn != db.DemoDSN
+	m.profileName = profile.Name
 	m.production = m.production || profile.Production
 	m.keyring = m.keyring || profile.Keyring != ""
+}
+
+func (m *Model) duplicateWorkspace() tea.Cmd {
+	name := m.profileName
+	cmd := m.openConnection(m.dsn, m.ssh)
+	m.profileName = name
+	return cmd
 }
 
 func (m *Model) openProfile(profile config.Connection) tea.Cmd {

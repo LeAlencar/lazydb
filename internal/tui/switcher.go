@@ -106,7 +106,7 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "backspace":
 		m.showTrail()
 	case "c":
-		return m.openConnection(m.dsn, m.ssh), true
+		return m.duplicateWorkspace(), true
 	case "n":
 		m.activate((m.current + 1) % len(m.tabs))
 	case "p":
@@ -178,7 +178,7 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 	case "index", "column":
 		return m.openObject(e)
 	case "new":
-		return m.openConnection(m.dsn, m.ssh)
+		return m.duplicateWorkspace()
 	case "connect":
 		return m.connections()
 	case "sql":

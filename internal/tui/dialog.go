@@ -31,6 +31,7 @@ const (
 	exportDialog
 	planDialog
 	savingDialog
+	restoreDialog
 )
 
 type dialog struct {
@@ -46,6 +47,7 @@ type dialog struct {
 	row, col      int
 	schema, table string
 	value         *string
+	session       *savedSession
 }
 
 type dialogResult struct {
@@ -218,6 +220,11 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 		return nil
 	}
 	if key == "esc" {
+		if d.mode == restoreDialog {
+			m.dialog = nil
+			m.connmanager.SetActive(true)
+			return m.connmanager.Init()
+		}
 		if d.cancel != nil {
 			d.cancel()
 		}
@@ -267,6 +274,9 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 		}
 	case "ctrl+y":
 		switch d.mode {
+		case restoreDialog:
+			m.dialog = nil
+			return m.resumeSession(d.session)
 		case runDialog:
 			m.dialog = nil
 			return m.executeSQL(d.sql)
@@ -320,6 +330,8 @@ func (m Model) dialogView(background string) string {
 	}
 	hint := "esc close"
 	switch d.mode {
+	case restoreDialog:
+		hint = "ctrl+y restore   esc skip"
 	case messageDialog:
 		if d.copyText != "" {
 			hint = "y copy SQL   esc close"

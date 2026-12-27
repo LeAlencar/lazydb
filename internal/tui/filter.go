@@ -65,10 +65,12 @@ func (m *Model) filterSelected() tea.Cmd {
 	return m.addFilter(db.Filter{Column: name, Value: g.Data.Rows[row][col], Null: g.Data.IsNull(row, col)})
 }
 
-var filterOperators = []struct {
+type filterOperator struct {
 	op          db.FilterOp
 	placeholder string
-}{
+}
+
+var filterOperators = []filterOperator{
 	{db.OpEqual, "exact value"},
 	{db.OpContains, "literal text"},
 	{db.OpGreater, "lower bound"},
@@ -99,7 +101,7 @@ func (m *Model) startFilter() tea.Cmd {
 }
 
 func (f *columnFilter) criterion() (db.Filter, error) {
-	criterion := db.Filter{Column: f.column, Op: filterOperators[f.index].op}
+	criterion := db.Filter{Column: f.column, Op: filterOperators[f.index].op, UserInput: true}
 	raw := f.input.Value()
 	switch criterion.Op {
 	case db.OpNotNull:
@@ -140,7 +142,7 @@ func (m *Model) editFilter(msg tea.Msg) tea.Cmd {
 			return nil
 		case "ctrl+n":
 			m.filter = nil
-			return m.addFilter(db.Filter{Column: f.column, Null: true})
+			return m.addFilter(db.Filter{Column: f.column, Null: true, UserInput: true})
 		case "enter":
 			criterion, err := f.criterion()
 			if err != nil {

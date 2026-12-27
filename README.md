@@ -162,7 +162,7 @@ Percent-encode credentials in URLs. MySQL and MariaDB accept `tls=false` for iso
 <details>
 <summary><strong>Workspaces and controls</strong> · shortcuts, filters and related rows</summary>
 
-Each tab has its own connection, SQL draft, results, history and pending operations. Tabs live for the current process. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens a command palette that searches tabs, tables, views and actions. Type `cstm` to find `main.customers` in the demo, then press **Enter**. **Esc** returns to your draft. A hollow circle marks an inactive tab, a diamond signals background activity that finished, and an exclamation mark signals a failure.
+Each tab has its own connection, SQL draft, results, history and pending operations. By default, tabs close when you quit. You can [restore named workspaces](docs/sessions.md) after a restart. Saving SQL drafts and typed filter values requires separate opt-ins. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens a command palette that searches tabs, tables, views and actions. Type `cstm` to find `main.customers` in the demo, then press **Enter**. **Esc** returns to your draft. A hollow circle marks an inactive tab, a diamond signals background activity that finished, and an exclamation mark signals a failure.
 
 Press **Ctrl+B**, release it, then press the next key. The footer shows the available actions.
 

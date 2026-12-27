@@ -537,10 +537,18 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if err := cfg.ValidatePreferences(); err != nil {
 			return fail(2, err)
 		}
-		m := tui.NewWithDSN(cfg, o.dsn)
+		var m tui.Model
+		if o.name == "" && o.dsn == "" {
+			m = tui.New(cfg)
+		} else {
+			m = tui.NewWithDSN(cfg, o.dsn)
+		}
 		final, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
 		if model, ok := final.(tui.Model); ok {
 			model.Close()
+			if err == nil && model.SaveSession() != nil {
+				return fail(1, errors.New("cannot save workspace session"))
+			}
 		}
 		if err != nil && ctx.Err() == nil {
 			return fail(1, err)
