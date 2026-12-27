@@ -560,6 +560,9 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Not connected. Press Esc, then c to connect.")})
 			return cmd
 		}
+		if cmd, handled := m.promptTemplate(msg.Query); handled {
+			return cmd
+		}
 		if m.production {
 			if m.dialog != nil {
 				m.queryeditor.CancelRun()

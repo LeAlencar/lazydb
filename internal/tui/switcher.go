@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/sahilm/fuzzy"
 
+	"github.com/lealencar/lazydb/internal/bookmark"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
@@ -118,6 +119,8 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.helpOffset = 0
 	case "w", "g":
 		m.picker = &switcher{row: m.current}
+	case "m":
+		return m.openBookmarks(), true
 	case "backspace":
 		m.showTrail()
 	case "x":
@@ -138,6 +141,7 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 }
 
 type paletteEntry struct {
+	bookmark             *bookmark.Entry
 	relation             *db.ForeignKey
 	title, detail, value string
 	action, keyword      string
@@ -169,6 +173,12 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 			return m.useAppearance(m.cfg.Appearance)
 		}
 		return m.useAppearance(m.cfg.AppearanceProfiles[e.value])
+	case "bookmarks":
+		return m.openBookmarks()
+	case "save-bookmark":
+		return m.saveBookmark()
+	case "review-bookmark":
+		m.reviewBookmark(*e.bookmark)
 	case "history":
 		return m.openHistory()
 	case "favorites":
@@ -291,6 +301,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Complete SQL", detail: "F2", action: "complete"},
 		paletteEntry{title: "Edit SQL in external editor", detail: "ctrl+g", action: "external-editor"},
 		paletteEntry{title: "Search SQL history", detail: "F3", action: "history"},
+		paletteEntry{title: "Search query bookmarks", detail: "ctrl+b m", action: "bookmarks", keyword: "bookmarks"},
+		paletteEntry{title: "Save query bookmark", action: "save-bookmark"},
 		paletteEntry{title: "Explain query plan", detail: "F4", action: "plan"})
 	if !m.queryeditor.Browsing() && m.pool != nil && strings.TrimSpace(m.queryeditor.SQL()) != "" {
 		entries = append(entries, paletteEntry{title: "Run selection or current statement", detail: "F6", action: "statement"})
@@ -484,6 +496,9 @@ func (m Model) switcherView(background string) string {
 		if w < 44 {
 			hint = "* stars  # catalog  @ SQL"
 		}
+	}
+	if m.picker.row < len(entries) && entries[m.picker.row].bookmark != nil {
+		placeholder, hint = "Name, folder or description", "enter review   esc close"
 	}
 	if m.picker.catalog {
 		placeholder = "Table, view, column or index name"
