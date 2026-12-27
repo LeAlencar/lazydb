@@ -24,9 +24,9 @@ var hexColor = regexp.MustCompile(`^#[[:xdigit:]]{6}$`)
 
 func (a Appearance) Validate() error {
 	switch a.Theme {
-	case "", "auto", "dark", "light", "terminal":
+	case "", "auto", "dark", "light", "terminal", "catppuccin", "tokyo-night", "gruvbox", "nord":
 	default:
-		return fmt.Errorf("appearance.theme must be auto, dark, light or terminal")
+		return fmt.Errorf("appearance.theme must be auto, dark, light, terminal, catppuccin, tokyo-night, gruvbox or nord")
 	}
 	if a.SidebarWidth != 0 && (a.SidebarWidth < 16 || a.SidebarWidth > 80) {
 		return fmt.Errorf("appearance.sidebar_width must be 0 (automatic) or 16–80")

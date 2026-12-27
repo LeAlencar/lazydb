@@ -149,6 +149,10 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 			m.queryeditor.SetQuery(e.value)
 		}
 		return cmd
+	case "preset":
+		m.manualTheme = true
+		theme.Set(theme.Name(e.value))
+		m.restyle()
 	case "appearance":
 		if e.value == "" {
 			return m.useAppearance(m.cfg.Appearance)
@@ -262,11 +266,12 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	if len(m.back) > 0 {
 		entries = append(entries, paletteEntry{title: "Jump back in navigation history", detail: "ctrl+b ⌫", action: "trail"})
 	}
-	if len(m.cfg.AppearanceProfiles) > 0 {
-		entries = append(entries, paletteEntry{title: "Restore base appearance", action: "appearance"})
-		for _, name := range slices.Sorted(maps.Keys(m.cfg.AppearanceProfiles)) {
-			entries = append(entries, paletteEntry{title: "Appearance  " + name, action: "appearance", value: name})
-		}
+	entries = append(entries, paletteEntry{title: "Restore base appearance", action: "appearance"})
+	for _, name := range slices.Sorted(maps.Keys(m.cfg.AppearanceProfiles)) {
+		entries = append(entries, paletteEntry{title: "Appearance  " + name, action: "appearance", value: name})
+	}
+	for _, preset := range theme.Presets {
+		entries = append(entries, paletteEntry{title: "Appearance  " + preset.Label, detail: "preset", action: "preset", value: string(preset.Name)})
 	}
 	for _, format := range []string{"csv", "json", "markdown", "html"} {
 		label := strings.ToUpper(format)
@@ -322,8 +327,11 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			entries[i].detail = k
 		}
 		labels[i] = e.title
-		if e.action == "tab" {
+		switch e.action {
+		case "tab":
 			labels[i] += " " + e.detail
+		case "preset":
+			labels[i] += " " + e.detail + " " + e.value
 		}
 	}
 	return entries, labels

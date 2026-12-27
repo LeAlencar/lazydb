@@ -113,7 +113,7 @@ func (m *Model) buildForm() {
 
 func formTheme() huh.Theme {
 	palette := theme.Active
-	styles := huh.ThemeBase(palette.Name == theme.Dark)
+	styles := huh.ThemeBase(palette.IsDark())
 	for _, field := range []*huh.FieldStyles{&styles.Focused, &styles.Blurred} {
 		field.Description = field.Description.Foreground(palette.Muted)
 		field.TextInput.Placeholder = field.TextInput.Placeholder.Foreground(palette.Muted)
