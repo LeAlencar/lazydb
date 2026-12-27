@@ -56,7 +56,6 @@ type Model struct {
 	relatedPreview              bool
 	prefix, confirming          bool
 	picker                      *switcher
-	columns                     *columnPicker
 	drag                        divider
 }
 
@@ -67,6 +66,7 @@ type workspace struct {
 	dialog                                                  *dialog
 	tree                                                    *jsonview.Model
 	preview                                                 previewRequest
+	columns                                                 *columnPicker
 	filter                                                  *columnFilter
 	demoCities                                              map[string]string
 	demoResults                                             bool

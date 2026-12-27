@@ -255,3 +255,25 @@ func TestColumnPickerMouseAndReset(t *testing.T) {
 		t.Fatal("reset should restore the original columns and preserve the pin")
 	}
 }
+
+func TestColumnPickerDraftBelongsToItsTab(t *testing.T) {
+	m, _ := demoApp(t)
+	step(m, tea.KeyPressMsg{Code: tea.KeyF7})
+	typeText(m, "stat")
+	draft := m.columns
+	if draft == nil || draft.count() != 1 {
+		t.Fatal("expected a single column match")
+	}
+	m.addWorkspace("other")
+	if m.columns != nil {
+		t.Fatal("a new tab inherited another tab's column draft")
+	}
+	m.activate(0)
+	if m.columns != draft || m.columns.filter != "stat" {
+		t.Fatal("the original tab lost its column search")
+	}
+	step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if _, col := m.columnGrid().Cursor(); col != 3 {
+		t.Fatal("the draft was not applied to its source grid")
+	}
+}
