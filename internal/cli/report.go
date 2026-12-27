@@ -12,13 +12,14 @@ import (
 )
 
 func (o options) writesFiles() bool {
-	return o.csvPath != "" || o.htmlPath != "" || o.xlsxPath != ""
+	return o.csvPath != "" || o.pdfPath != "" || o.htmlPath != "" || o.xlsxPath != ""
 }
 
 func (o options) reportOptions() export.Options {
 	return export.Options{
 		Mask:  o.mask,
 		CSV:   o.csvPath,
+		PDF:   o.pdfPath,
 		HTML:  o.htmlPath,
 		XLSX:  o.xlsxPath,
 		Title: o.title,

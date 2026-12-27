@@ -57,6 +57,9 @@ file exports. Scripts can keep using the existing non-interactive defaults.
 
 ## Produce files from the same input
 
+For a [paginated report](pdf.md), use `--pdf FILE` alone or alongside the
+other file destinations. The same `--title` applies to PDF and HTML.
+
 ```sh
 printf '%s\n' '{"id":"0007","total":12.50}' '{"id":"0008","total":null}' |
   lazydb render --input jsonl --csv sales.csv --html sales.html --title Sales --json

@@ -81,6 +81,8 @@ lazydb --demo query --file sales.sql --format csv > sales.csv
 
 An agent that already has data can [render JSON, JSON Lines or CSV](docs/render.md) without a profile or database connection. Explore the rows interactively, print a terminal table or save new CSV, HTML and XLSX files.
 
+For a [paginated PDF](docs/pdf.md), add `--pdf sales.pdf --title 'Sales'` to `render` or `report`.
+
 ```sh
 printf '%s\n' '[{"city":"Belém","orders":2},{"city":"Porto","orders":1}]' |
   lazydb render --format table
@@ -340,7 +342,9 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 
 ### Reports for a client
 
-Use a saved read-only profile and a reviewed SQL file to generate both formats in one query.
+Use [`--pdf FILE`](docs/pdf.md) for a printable report with page numbers and repeated column headers.
+
+This example uses a saved read-only profile and a reviewed SQL file to generate CSV and HTML in one query.
 
 ```sh
 lazydb --conn acme report -f orders.sql --csv orders.csv --html orders.html \

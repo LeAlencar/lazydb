@@ -19,7 +19,7 @@ func renderGuide() any {
 		"jsonl":               "one flat object per line, with the same fields on every row",
 		"csv":                 "UTF-8 with a header, all values are text",
 		"source":              "stdin or --file",
-		"outputs":             []string{"table", "json", "--csv", "--html", "--xlsx", "--interactive"},
+		"outputs":             []string{"table", "json", "--csv", "--pdf", "--html", "--xlsx", "--interactive"},
 		"interactive":         "Browse all supplied rows by default, after --limit and --mask. Requires terminal output and a controlling terminal for piped input. Incompatible with JSON output and file destinations.",
 		"default_table_limit": defaultLimit,
 		"max_bytes":           rowdata.MaxBytes,

@@ -1,8 +1,8 @@
-# Create private CSV and HTML reports
+# Create private reports
 
 Use `lazydb report` to run one read-only statement and save the rows to
-`--csv FILE`, `--html FILE` or both. When you request both formats, lazydb
-runs the query once and writes each batch to both files in the same order.
+`--csv FILE`, [`--pdf FILE`](pdf.md), `--html FILE` or [`--xlsx FILE`](xlsx.md).
+You can combine formats. Each receives the same rows from one query.
 
 Try this example in a directory where `orders.csv` and `orders.html` do
 not already exist.
@@ -59,6 +59,10 @@ command summary for truncation. The CSV has no footer.
 
 **Import CSV columns as text in spreadsheets.** A spreadsheet can evaluate
 raw values as formulas even when the fields are quoted.
+
+**[PDF](pdf.md)** uses numbered pages with repeated headers, wrapped cells
+and a shared `--title` with HTML. Check the page and font limits before
+exporting large results.
 
 **HTML** opens offline in a browser. The page includes the title, row and
 column counts, a scrollable table and a warning if the result was truncated.
