@@ -245,6 +245,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | SQL | `Ctrl+G` | [Edit the draft in `VISUAL` or `EDITOR`](docs/external-editor.md). Saving leaves execution to you |
 | SQL | `Ctrl+O` / `Ctrl+F` | Browse results / expand editor |
 | SQL | `F8` / `F9` | [Previous or next result](docs/result-history.md) in this tab. Press `V` while browsing to see its SQL |
+| SQL | `F11` | [Compare two retained results](docs/compare-results.md) by one or more key columns. Also available in Ctrl+K |
 | SQL | `Ctrl+P / Ctrl+N` / `Ctrl+R` | Previous or next query / clear input |
 | SQL | `Ctrl+X` / `Esc` | Cancel running query / leave results or close editor |
 | Anywhere | `Ctrl+C` | Quit all tabs |
@@ -379,6 +380,8 @@ For a [saved report](docs/report-templates.md), inspect parameters offline with 
 
 Set [required report masks](docs/masking.md#require-masks-on-a-saved-profile) on a client profile to hide selected columns in named previews, exports, dashboards and approved MCP runs even when you omit `--mask`. Direct SQL, including `report -f`, stays outside these rules.
 
+To reuse the same masks in preview and export, [save a report preset](docs/report-presets.md). Use `report preview --preset NAME` and `report run --preset NAME --output-dir DIR` with an explicit target each time. Extra `--mask` flags add columns.
+
 Use [`--pdf FILE`](docs/pdf.md) for a printable report with page numbers and repeated column headers.
 
 This example uses a saved read-only profile and a reviewed SQL file to generate CSV and HTML in one query.
@@ -429,6 +432,8 @@ Use a restricted database account for automation. The `query` command is intende
 [Open an issue](https://github.com/LeAlencar/lazydb/issues/new) with steps to reproduce, your OS, terminal, database engine and lazydb version. Use the demo or a small synthetic dataset. Remove credentials and customer data from logs and screenshots.
 
 For a pull request, see the [code map and testing guide](AGENTS.md). Keep the change focused, add a test for the behavior and run `make check` locally. For interface changes, include a screenshot from the demo.
+
+The [first-use study kit](docs/first-use/README.md) covers navigation and safe exports with a fresh demo, participant tasks and a facilitator scoring guide.
 
 Use the [performance benchmarks](docs/benchmarks.md) to compare catalog search, wide grid navigation and streaming CSV exports on synthetic data.
 

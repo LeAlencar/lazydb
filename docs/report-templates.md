@@ -7,6 +7,9 @@ credentials or output configuration.
 In the terminal browser, open **Ctrl+K** → [Saved reports](browser-reports.md)
 to enter parameters, preview a sample and confirm a full export.
 
+Use a separate [report preset](report-presets.md) to reuse typed defaults,
+required masks, output formats and an HTML theme across preview and export.
+
 ## Discover and run
 
 ```sh
