@@ -77,10 +77,7 @@ func (c clientChange) proposed(cfg *config.Config) (*config.Config, error) {
 		}
 	}
 	if next.ValidateClients() != nil {
-		if src >= 0 && len(next.Clients[src].Profiles) == 0 {
-			return nil, errors.New("Keep one profile in source")
-		}
-		return nil, errors.New("Check client references")
+		return nil, errors.New("Check source and destination profiles and references")
 	}
 	return &next, nil
 }
@@ -117,11 +114,14 @@ func (m *Model) protectProfile(name string) {
 	targets := make(map[string]bool)
 	for _, w := range m.tabs {
 		if w.profileName == name {
-			targets[w.dsn] = true
+			w.production = true
+			if id := w.resolvedID(); id != "" {
+				targets[id] = true
+			}
 		}
 	}
 	for _, w := range m.tabs {
-		if targets[w.dsn] {
+		if targets[w.resolvedID()] {
 			w.production = true
 		}
 	}

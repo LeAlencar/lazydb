@@ -116,7 +116,7 @@ press **Ctrl+E** and try these changes. Review and save each separately.
 1. Choose **Assign or move profile**, select `north-test`, then `North`.
 2. Choose **Create client**, select `north-test` as its first profile and
    type `Sandbox`. This moves the profile from North. Each profile has one
-   owner at most. Leave at least one profile in each client.
+   owner at most. The preview checks that both clients and their references remain valid.
 3. Choose **Rename client**, select `Sandbox` and enter `Training`.
    Snippet and report references stay with the renamed client. Moving
    an individual profile leaves those references with its previous client.

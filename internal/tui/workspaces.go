@@ -229,6 +229,12 @@ func (m *Model) addWorkspaceFor(dsn string, ssh *sshtunnel.Config, profile *conf
 	m.snapLayout()
 }
 
+// Use the resolved target to match other tabs without retaining a URL in
+// the set of guarded targets. An unresolved tab has no matching identity.
+func (w *workspace) resolvedID() string {
+	return dsnID(w.dsn)
+}
+
 func (w *workspace) initHistory(cfg *config.Config) {
 	if !cfg.History {
 		return

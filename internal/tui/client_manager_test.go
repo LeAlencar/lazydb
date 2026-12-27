@@ -220,6 +220,32 @@ func TestManageProductionAcrossAliases(t *testing.T) {
 	}
 }
 
+func TestManageProductionIgnoresUnresolvedTargets(t *testing.T) {
+	first := &workspace{profileName: "orders"}
+	other := &workspace{profileName: "billing"}
+	m := &Model{tabs: []*workspace{first, other}}
+	m.protectProfile("orders")
+	if !first.production || other.production {
+		t.Fatal("unresolved tabs were treated as aliases")
+	}
+}
+
+func TestMoveLastProfileFollowsClientValidation(t *testing.T) {
+	cfg := clientFixture(t)
+	expected := *cfg
+	expected.Clients = []config.Client{cfg.Clients[0], cfg.Clients[1]}
+	expected.Clients[0].Profiles = []string{"warehouse", "local"}
+	expected.Clients[1].Profiles = []string{}
+	move := clientChange{action: moveProfile, profile: "local", from: "South", to: "North"}
+	next, err := move.proposed(cfg)
+	if valid := expected.ValidateClients() == nil; valid != (err == nil) || valid && !reflect.DeepEqual(next.Clients, expected.Clients) {
+		t.Fatal("move must follow the workspace ownership rules and preserve saved resources")
+	}
+	if cfg.ClientForProfile("local") != "South" {
+		t.Fatal("preview changed the saved owner")
+	}
+}
+
 func TestClientChangeRollback(t *testing.T) {
 	cfg := clientFixture(t)
 	cfg.Connections = append(cfg.Connections, config.Connection{Name: "new", Env: "NEW_PROFILE"})
@@ -228,9 +254,6 @@ func TestClientChangeRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	move := clientChange{action: moveProfile, profile: "new", from: "North", to: "South"}
-	if _, err := (clientChange{action: moveProfile, profile: "local", from: "South", to: "North"}).proposed(cfg); err == nil {
-		t.Fatal("moved the last profile out of a client")
-	}
 	if _, err := (clientChange{action: moveProfile, profile: "new", to: "South"}).proposed(cfg); err == nil {
 		t.Fatal("assignment ignored the old owner")
 	}

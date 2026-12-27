@@ -17,6 +17,14 @@ import (
 	"github.com/lealencar/lazydb/internal/tui/components/tableview"
 )
 
+func dsnID(dsn string) string {
+	if dsn == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(dsn))
+	return hex.EncodeToString(sum[:])
+}
+
 // Names alone can be reused, or an environment variable can change. Compare
 // the resolved target and SSH route before starting any connection command.
 func sessionTarget(name, dsn string, ssh *sshtunnel.Config) string {
