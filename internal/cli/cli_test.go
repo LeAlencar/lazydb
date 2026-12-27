@@ -413,6 +413,100 @@ func TestRenderOffline(t *testing.T) {
 	}
 }
 
+func TestChartOutputs(t *testing.T) {
+	isolatedCLI(t)
+	input := `{"columns":["day","cost","memo"],"rows":[["西",-2.50,"private"],["<script>",null,"private"]],"truncated":true}`
+	args := []string{"render", "--chart", "line", "--x", "day", "--y", "cost", "--unit", "USD", "--mask", "memo"}
+	out, _ := run(t, input, 0, args...)
+	for _, want := range []string{"cost (USD) by day", "西", "-2.50", "missing", "truncated"} {
+		if !strings.Contains(out, want) {
+			t.Fatal(out)
+		}
+	}
+	html := filepath.Join(t.TempDir(), "chart.html")
+	out, _ = run(t, input, 0, append(args, "--html", html, "--json")...)
+	if !strings.Contains(out, `"truncated":true`) || strings.Contains(out, "private") {
+		t.Fatal(out)
+	}
+	raw, err := os.ReadFile(html)
+	page := string(raw)
+	if err != nil || strings.Contains(page, "private") || strings.Contains(page, "<script") {
+		t.Fatal("unsafe chart", err)
+	}
+	for _, want := range []string{"<svg", "<circle", "<table", `scope="col"`, "&lt;script&gt;", "[REDACTED]", "SQL NULL", "Truncated", "@media print", "default-src 'none'"} {
+		if !strings.Contains(page, want) {
+			t.Fatal("missing", want)
+		}
+	}
+	out, _ = run(t, `[{"label":"private","count":12}]`, 0, "render", "--chart", "bar", "--x", "label", "--y", "count", "--mask", "label")
+	if strings.Contains(out, "private") || !strings.Contains(out, "[REDACTED]") {
+		t.Fatal(out)
+	}
+	for _, data := range []string{`[{"label":"a","count":"12"}]`, `[{"label":1,"count":12}]`, `[{"label":"a","count":null}]`, `[{"label":"a","count":1},{"label":"b","count":"2"}]`} {
+		out, _ = run(t, data, 0, "render", "--chart", "auto")
+		if !strings.Contains(out, "Chart skipped") || !strings.Contains(out, "count") {
+			t.Fatal(out)
+		}
+	}
+	out, _ = run(t, `[{"label":"a","count":12}]`, 0, "render", "--chart", "auto", "--mask", "count")
+	if !strings.Contains(out, "Chart skipped") || strings.Contains(out, "12") {
+		t.Fatal(out)
+	}
+}
+
+func TestChartReportLimits(t *testing.T) {
+	isolatedCLI(t)
+	sql := "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 310) SELECT n AS day, -n AS cost FROM seq ORDER BY n"
+	args := []string{"--demo", "report", "--chart", "bar", "--x", "day", "--y", "cost"}
+	out, _ := run(t, sql, 0, args...)
+	if !strings.Contains(out, "200 rows shown · truncated") || strings.Contains(out, "-201") {
+		t.Fatal("unbounded report")
+	}
+	saveReportSQL(t, "daily", sql)
+	dir := t.TempDir()
+	html, csv := filepath.Join(dir, "daily.html"), filepath.Join(dir, "daily.csv")
+	files := []string{"--html", html, "--csv", csv, "--json"}
+	_, msg := run(t, sql, 1, append(append(slices.Clone(args), files...), "--mask", "cost")...)
+	if strings.Contains(msg, "-1") {
+		t.Fatal(msg)
+	}
+	for _, path := range []string{html, csv} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("partial file", path)
+		}
+	}
+	out, _ = run(t, "", 0, append(append(slices.Clone(args), files...), "run", "daily", "--limit", "300")...)
+	raw, err := os.ReadFile(html)
+	if err != nil || strings.Count(string(raw), "<rect") != 300 || !strings.Contains(out, `"row_count":300,"truncated":true`) {
+		t.Fatal(out, err)
+	}
+	raw, err = os.ReadFile(csv)
+	if err != nil || bytes.Count(raw, []byte("\n")) != 301 {
+		t.Fatal("file row sets differ", err)
+	}
+	out, _ = run(t, "SELECT 1 AS day, 0 AS cost WHERE 0", 0, args...)
+	if !strings.Contains(out, "No rows") || !strings.Contains(out, "0 rows") {
+		t.Fatal(out)
+	}
+}
+
+func TestChartRejectsInvalidRequests(t *testing.T) {
+	for _, args := range [][]string{
+		{"render", "--chart", "bar"}, {"render", "--unit", "USD"}, {"render", "--chart", "pie"},
+		{"render", "--chart", "auto", "--interactive"}, {"render", "--chart", "auto", "--limit", "501"},
+		{"render", "--chart", "auto", "--json"}, {"render", "--chart", "auto", "--csv", "unused.csv"},
+		{"query", "--chart", "auto"}, {"report", "list", "--chart", "auto"},
+	} {
+		run(t, "", 2, args...)
+	}
+	for _, data := range []string{`{"columns":["x","x","y"],"rows":[]}`, `[{"x":"A","y":"private"}]`, `[{"x":"A","Y":10}]`} {
+		_, msg := run(t, data, 1, "render", "--chart", "bar", "--x", "x", "--y", "y")
+		if strings.Contains(msg, "private") {
+			t.Fatal(msg)
+		}
+	}
+}
+
 func TestRenderFiles(t *testing.T) {
 	dir := t.TempDir()
 	input, html, csv := filepath.Join(dir, "input.json"), filepath.Join(dir, "r.html"), filepath.Join(dir, "r.csv")

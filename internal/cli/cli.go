@@ -16,6 +16,7 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lealencar/lazydb/internal/catalog"
+	"github.com/lealencar/lazydb/internal/chart"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/export"
@@ -72,8 +73,9 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
 		"query_read_only": true, "default_limit": defaultLimit,
-		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--html", "--xlsx"}, "result": []string{"row_count", "truncated", "files"}},
+		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--html", "--xlsx", "--chart"}, "result": []string{"row_count", "truncated", "files"}},
 		"render":       renderGuide(),
+		"chart":        chartGuide(),
 		"diff":         diffGuide(),
 		"workflow":     []string{"ping", "schemas", "tables SCHEMA", "describe SCHEMA TABLE", "query --limit 20"},
 		"foreign_keys": "Pair columns with target_columns by index. Preserve object names and case from the catalog.",
@@ -84,6 +86,7 @@ func guide(f *pflag.FlagSet, version string) any {
 }
 
 type options struct {
+	chart                                chart.Spec
 	maskArgs                             []string
 	mask                                 export.Mask
 	input                                string
@@ -105,6 +108,10 @@ type options struct {
 func (o *options) flags() *pflag.FlagSet {
 	f := pflag.NewFlagSet("lazydb", pflag.ContinueOnError)
 	f.SetOutput(io.Discard)
+	f.StringVar(&o.chart.Kind, "chart", "", "Plot render or report rows in terminal or --html (line, bar or auto, 200 rows by default, 500 max)")
+	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
+	f.StringVar(&o.chart.Y, "y", "", "Exact numeric column for --chart line or bar")
+	f.StringVar(&o.chart.Unit, "unit", "", "Display unit for --chart values")
 	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact all matching report or render columns by name (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name")
 	f.StringVar(&o.dsn, "dsn", "", "Database URL (or set LAZYDB_DSN)")
@@ -175,6 +182,9 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.interactive && (o.json || o.format == "json") {
 		return errors.New("--interactive conflicts with JSON output")
 	}
+	if err := o.validateChart(f, cmd); err != nil {
+		return err
+	}
 	fileFlags := f.Changed("csv") || f.Changed("html") || f.Changed("xlsx") || f.Changed("title")
 	if fileFlags && cmd != "report" && cmd != "render" {
 		return errors.New("--csv, --html, --xlsx and --title require report or render")
@@ -191,7 +201,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 			}
 			seen[path] = true
 		}
-		if !o.writesFiles() {
+		if !o.writesFiles() && o.chart.Kind == "" {
 			return errors.New("choose at least one of --csv FILE, --html FILE or --xlsx FILE")
 		}
 		if f.Changed("title") && o.htmlPath == "" {
@@ -358,6 +368,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	tty := isTerminal(out)
 	cmd := f.Arg(0)
 	machine := o.json || o.format == "json" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
+	if o.chart.Kind != "" && !o.writesFiles() && !o.json && o.format == "" {
+		machine = false
+	}
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
 	if err != nil {
 		if cmd == "report" || cmd == "" && slices.Contains(args, "report") {
@@ -411,7 +424,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	p := printer{out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
 	if cmd == "render" {
-		if !f.Changed("limit") && (machine || o.writesFiles() || o.interactive) {
+		if o.chart.Kind == "" && !f.Changed("limit") && (machine || o.writesFiles() || o.interactive) {
 			o.limit = 0
 		}
 		return p.renderRows(ctx, o, in)
@@ -471,7 +484,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if reportDiscovery(f) {
 			return p.discoverReports(f.Arg(1), f.Arg(2))
 		}
-		if cmd == "report" && !f.Changed("limit") {
+		if cmd == "report" && o.chart.Kind == "" && !f.Changed("limit") {
 			o.limit = 0
 		}
 		if cmd == "report" && f.Arg(1) == "run" {

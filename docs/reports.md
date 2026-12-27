@@ -28,7 +28,7 @@ should read the numeric `row_count` and boolean `truncated` from `--json`.
 For longer runs in an interactive terminal, omit `--json` to see progress
 on stderr.
 
-Omit `--limit` to stream all rows. For a repeatable report, put the SQL
+Omit `--limit` to stream all rows. Opting into a [chart](charts.md) bounds all outputs to the same rows. For a repeatable report, put the SQL
 in a file, use a saved connection and include an `ORDER BY` in the query.
 
 ```sh

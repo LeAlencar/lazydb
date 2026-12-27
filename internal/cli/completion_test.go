@@ -100,6 +100,7 @@ _lazydb
 				{"lazydb completion ", "fish"},
 				{"lazydb query --li", "--limit"},
 				{"lazydb query --format ", "csv"},
+				{"lazydb render --chart ", "line"},
 				{"lazydb --dsn ", ""},
 				{"lazydb connections remove ", ""},
 			} {

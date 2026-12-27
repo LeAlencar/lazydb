@@ -13,7 +13,7 @@ import (
 var reportCSS string
 
 // Only text nodes receive user or database text. All markup and styles are static.
-func writeHTMLHeader(w *bufio.Writer, title string, columns []string) {
+func writeHTMLHeader(w *bufio.Writer, title string) {
 	if title == "" {
 		title = "Query results"
 	}
@@ -38,7 +38,11 @@ func writeHTMLHeader(w *bufio.Writer, title string, columns []string) {
 	w.WriteString(title)
 	w.WriteString(`</h1>
 </header>
-<div class="results" role="region" aria-label="Result rows" tabindex="0">
+`)
+}
+
+func writeTableHeader(w *bufio.Writer, columns []string) {
+	w.WriteString(`<div class="results" role="region" aria-label="Result rows" tabindex="0">
 <table aria-labelledby="title" aria-describedby="summary">
 <thead><tr>`)
 	for _, name := range columns {
