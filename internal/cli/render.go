@@ -20,6 +20,7 @@ func renderGuide() any {
 		"jsonl":               "one flat object per line, with the same fields on every row",
 		"csv":                 "UTF-8 with a header, all values are text",
 		"source":              "stdin or --file",
+		"file_result":         receiptFields,
 		"outputs":             []string{"table", "json", "--csv", "--pdf", "--html", "--xlsx", "--parquet", "--chart", "--interactive"},
 		"interactive":         "Browse all supplied rows by default, after --limit and --mask. Requires terminal output and a controlling terminal for piped input. Incompatible with JSON output and file destinations.",
 		"default_table_limit": defaultLimit,
@@ -46,27 +47,17 @@ func (p printer) offlineRows(ctx context.Context, cmd string, o options, in io.R
 	} else if (o.file == "" || o.interactive) && isTerminal(in) {
 		return fail(2, fmt.Errorf("pipe data to %s or supply --file PATH", cmd))
 	}
-	data, err := rowdata.Read(ctx, source, o.input)
+	input, err := rowdata.ReadInput(ctx, source, o.input)
 	if err != nil {
 		if ctx.Err() != nil {
 			return fail(1, ctx.Err())
 		}
 		return fail(2, err)
 	}
-	if o.limit > 0 && len(data.Rows) > o.limit {
-		data.Rows = data.Rows[:o.limit]
-		if len(data.Nulls) > o.limit {
-			data.Nulls = data.Nulls[:o.limit]
-		}
-		data.Truncated = true
-	}
-	if cmd == "stats" {
-		return p.stats(ctx, o, func(consume func(*db.QueryResult) error) (bool, error) {
-			return data.Truncated, consume(data)
-		})
-	}
 	if o.writesFiles() {
-		result, err := export.Snapshot(ctx, data, o.reportOptions())
+		opts := o.reportOptions()
+		opts.InputTruncationKnown = input.TruncationKnown
+		result, err := export.Snapshot(ctx, &input.QueryResult, opts)
 		if err != nil {
 			return fail(1, err)
 		}
@@ -74,6 +65,12 @@ func (p printer) offlineRows(ctx context.Context, cmd string, o options, in io.R
 			return fail(1, err)
 		}
 		return 0
+	}
+	data, _ := input.Limited(o.limit)
+	if cmd == "stats" {
+		return p.stats(ctx, o, func(consume func(*db.QueryResult) error) (bool, error) {
+			return data.Truncated, consume(data)
+		})
 	}
 	data, err = o.mask.Apply(data)
 	if err != nil {

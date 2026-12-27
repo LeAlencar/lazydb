@@ -16,6 +16,9 @@ printf '%s\n' '{"id":"0007","amount":12345678901234567890,"note":"=1+2"}' \
   lazydb render --input jsonl --xlsx sales.xlsx --json
 ```
 
+The [export receipt](receipts.md) includes these fields. Upstream completeness
+is unknown for JSON Lines.
+
 ```json
 {"row_count":2,"truncated":false,"files":["sales.xlsx"]}
 ```
@@ -40,6 +43,8 @@ lazydb --demo report --csv orders.csv --html orders.html --xlsx orders.xlsx \
 SELECT id, status, total FROM orders ORDER BY id DESC;
 SQL
 ```
+
+The receipt includes these fields.
 
 ```json
 {"row_count":3,"truncated":true,"files":["orders.csv","orders.html","orders.xlsx"]}

@@ -64,6 +64,10 @@ func (m Mask) Apply(src *db.QueryResult) (*db.QueryResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	return applyMask(src, hide)
+}
+
+func applyMask(src *db.QueryResult, hide []bool) (*db.QueryResult, error) {
 	out := *src
 	out.ClearBinaryColumns(hide)
 	out.Numeric = slices.Clone(src.Numeric)

@@ -34,15 +34,15 @@ func TestRootedReportBudget(t *testing.T) {
 		}
 	}
 	opts.MaxBytes--
-	if _, err := Report(t.Context(), b, sql, opts); err == nil {
-		t.Fatal("ignored combined size of files")
+	if failed, err := Report(t.Context(), b, sql, opts); err == nil || failed.Metadata != nil || len(failed.Files) != 0 {
+		t.Fatal("expected byte budget failure without a receipt", failed, err)
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Fatal("left partial files after reaching size limit")
 	}
 	opts.MaxBytes++
-	if _, err := Report(t.Context(), b, sql, opts); err != nil {
-		t.Fatal(err)
+	if exact, err := Report(t.Context(), b, sql, opts); err != nil || exact.Metadata == nil || exact.Metadata.MaxBytes != opts.MaxBytes {
+		t.Fatal("unexpected byte budget in receipt", exact, err)
 	}
 	if _, err := Report(t.Context(), nil, sql, opts); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("existing file: %v", err)

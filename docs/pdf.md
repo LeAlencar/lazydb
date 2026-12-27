@@ -20,6 +20,8 @@ SELECT id, status, total FROM orders ORDER BY id DESC;
 SQL
 ```
 
+The [export receipt](receipts.md) includes these fields.
+
 ```json
 {"row_count":3,"truncated":true,"files":["orders.csv","orders.pdf"]}
 ```
