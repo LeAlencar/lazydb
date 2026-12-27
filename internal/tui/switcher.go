@@ -153,6 +153,10 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.useAppearance(m.cfg.AppearanceProfiles[e.value])
 	case "history":
 		return m.openHistory()
+	case "json":
+		m.openJSON()
+	case "statement":
+		return m.runStatement()
 	case "plan":
 		return m.showPlan()
 	case "complete":
@@ -238,6 +242,12 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Complete SQL", detail: "F2", action: "complete"},
 		paletteEntry{title: "Search SQL history", detail: "F3", action: "history"},
 		paletteEntry{title: "Explain query plan", detail: "F4", action: "plan"})
+	if !m.queryeditor.Browsing() && m.pool != nil && strings.TrimSpace(m.queryeditor.SQL()) != "" {
+		entries = append(entries, paletteEntry{title: "Run selection or current statement", detail: "F6", action: "statement"})
+	}
+	if m.tableview.DataActive() || m.activePanel == panelQuery && m.queryeditor.Browsing() {
+		entries = append(entries, paletteEntry{title: "Inspect JSON cell", detail: "J", action: "json"})
+	}
 	for _, name := range slices.Sorted(maps.Keys(m.cfg.Snippets)) {
 		entries = append(entries, paletteEntry{title: "Snippet  " + name, action: "snippet", value: m.cfg.Snippets[name]})
 	}

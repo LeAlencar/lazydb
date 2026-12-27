@@ -36,14 +36,7 @@ func (m *Model) BeginCompletion(parent context.Context) (context.Context, string
 	owner, cancel := context.WithCancel(parent)
 	sql := m.SQL()
 	m.menu = &completionMenu{owner: owner, cancel: cancel, source: sql, pending: true}
-	caret := m.textarea.Column()
-	for i, line := range strings.SplitN(sql, "\n", m.textarea.Line()+1) {
-		if i == m.textarea.Line() {
-			break
-		}
-		caret += utf8.RuneCountInString(line) + 1
-	}
-	return owner, sql, caret
+	return owner, sql, utf8.RuneCountInString(sql[:m.caretByte(sql)])
 }
 
 func (m *Model) dismiss() {

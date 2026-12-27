@@ -112,12 +112,14 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Table | `=` / `Esc` | Match the selected cell / clear filters and sorting |
 | Table and results | `h j k l` or arrows | Select a cell, including columns outside the viewport |
 | Table and results | `Enter` / `y` | Toggle full record / copy cell |
+| Table and results | `J` | [Explore JSON](docs/json.md). Customize the `json` binding. Copy a path with `p` or a value with `y` |
 | Table and results | `g G` / `PgUp PgDn` | First or last row / scroll |
 | Browser | `:` | Open or focus the SQL editor |
 | SQL | `F2` or `Ctrl+Space` | [Complete names, aliases and JOINs](docs/autocomplete.md). Tab inserts and Esc dismisses |
 | Browser | `F3` | [Search saved queries](docs/history.md). Ctrl+S stars a query and Ctrl+D deletes it |
 | Browser | `F4` | [Inspect the estimated query plan](docs/explain.md) on PostgreSQL or SQLite |
 | SQL | `F5` or `Ctrl+Enter` | Execute SQL against the target named above the editor |
+| SQL | `F6` | [Run the selection or current statement](docs/statements.md). Shift+arrows select text |
 | SQL | `Ctrl+O` / `Ctrl+F` | Browse results / expand editor |
 | SQL | `Ctrl+P / Ctrl+N` / `Ctrl+R` | Previous or next query / clear input |
 | SQL | `Ctrl+X` / `Esc` | Cancel running query / leave results or close editor |

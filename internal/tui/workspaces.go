@@ -79,6 +79,14 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 			return bind(m.workspace, m.dialogInput(msg))
 		}
 	}
+	if m.tree != nil {
+		switch v := msg.(type) {
+		case tea.KeyPressMsg:
+			return bind(m.workspace, m.treeKey(v.String()))
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return nil
+		}
+	}
 	if m.filter != nil {
 		switch msg.(type) {
 		case tea.KeyMsg, tea.PasteMsg:

@@ -20,6 +20,7 @@ import (
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
 	"github.com/lealencar/lazydb/internal/tui/components/connmanager"
+	"github.com/lealencar/lazydb/internal/tui/components/jsonview"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
 	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
 	"github.com/lealencar/lazydb/internal/tui/components/statusbar"
@@ -61,6 +62,7 @@ type workspace struct {
 	production, skipCount, keyring                          bool
 	queries                                                 history.Store
 	dialog                                                  *dialog
+	tree                                                    *jsonview.Model
 	preview                                                 previewRequest
 	filter                                                  *columnFilter
 	demoCities                                              map[string]string
@@ -531,6 +533,13 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	if isKey && k == "f4" {
 		return m.showPlan()
 	}
+	if isKey && k == "f6" && m.activePanel == panelQuery && !m.queryeditor.Browsing() {
+		return m.runStatement()
+	}
+	if isKey && k == m.keyLabel["J"] && m.activePanel == panelQuery && m.queryeditor.Browsing() {
+		m.openJSON()
+		return nil
+	}
 	if isKey && (k == "f1" || (k == "?" && !typing)) {
 		m.showHelp, m.helpOffset = true, 0
 		return nil
@@ -581,6 +590,9 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 				switch k {
 				case "e":
 					return m.startEdit()
+				case "J":
+					m.openJSON()
+					return nil
 				case "o":
 					return m.followRecord()
 				case "O":
@@ -646,6 +658,9 @@ func (m Model) View() tea.View {
 		v.Content = m.connmanager.View()
 	case m.showHelp:
 		v.Content = m.helpView()
+	case m.tree != nil && m.dialog == nil:
+		bar, _ := m.workspaceBar()
+		v.Content = bar + "\n" + m.tree.View(m.width, m.height-1)
 	default:
 		if m.mouseEnabled {
 			v.MouseMode = tea.MouseModeCellMotion

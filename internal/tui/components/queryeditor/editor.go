@@ -33,6 +33,7 @@ type QueryErrMsg struct {
 type listingKey struct {
 	source              string
 	width, line, column int
+	selection           render.SQLSelection
 	theme               uint64
 }
 
@@ -53,6 +54,7 @@ type Model struct {
 	width, height              int
 	results                    grid.Model
 	err                        string
+	notice                     string
 	history                    []string
 	historyIdx                 int
 	draft                      string
@@ -111,6 +113,7 @@ func (m *Model) CancelRun() { m.loading = false }
 
 func (m *Model) SetQuery(sql string) {
 	m.dismiss()
+	m.notice = ""
 	m.browsing = false
 	m.historyIdx, m.draft = -1, ""
 	m.textarea.SetValue(sql)
@@ -120,6 +123,7 @@ func (m *Model) SetQuery(sql string) {
 // snippet was selected from the palette while browsing query results.
 func (m *Model) InsertSQL(sql string) {
 	m.dismiss()
+	m.notice = ""
 	m.browsing = false
 	m.historyIdx, m.draft = -1, ""
 	m.textarea.ClearSelection()
@@ -158,7 +162,12 @@ func queryError(msg QueryErrMsg) string {
 
 func (m *Model) Run() tea.Cmd {
 	m.dismiss()
-	query := strings.TrimSpace(m.textarea.Value())
+	return m.run(m.SQL())
+}
+
+func (m *Model) run(query string) tea.Cmd {
+	m.notice = ""
+	query = strings.TrimSpace(query)
 	if query == "" || m.loading {
 		return nil
 	}
@@ -178,6 +187,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.PasteMsg:
+		m.notice = ""
 		m.dismiss()
 	case spinner.TickMsg:
 		if !m.loading {
@@ -197,6 +207,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.results = grid.Model{}
 		return m, nil
 	case tea.KeyPressMsg:
+		m.notice = ""
 		key := msg.String()
 		if m.menu != nil && m.completionKey(key) {
 			return m, nil
@@ -265,11 +276,14 @@ func (m Model) cursorLine() int {
 // sqlWindow returns the lines on screen and their offset in the wrapped SQL.
 func (m Model) sqlWindow() ([]string, int) {
 	h := m.editorHeight()
-	key := listingKey{m.textarea.Value(), max(1, m.width-1), m.cursorLine(), m.textarea.Column(), theme.Revision()}
+	key := listingKey{source: m.SQL(), width: max(1, m.width-1), line: m.cursorLine(), column: m.textarea.Column(), theme: theme.Revision()}
+	if start, end, ok := m.textarea.Selection(); ok && key.line >= 0 {
+		key.selection = render.SQLSelection{StartLine: start.Row, StartCol: start.Col, EndLine: end.Row, EndCol: end.Col}
+	}
 	cache := m.listing
 	if cache.lines == nil || cache.key != key {
 		cache.key = key
-		cache.lines, cache.caret = render.EditorSQL(key.source, key.width, key.line, key.column)
+		cache.lines, cache.caret = render.EditorSQLSelection(key.source, key.width, key.line, key.column, key.selection)
 		if key.source == "" {
 			cache.lines[0] += components.Muted("SELECT …")
 		}
@@ -285,6 +299,7 @@ func (m *Model) Click(x, y int) bool {
 	if x < 0 || x >= m.width-1 || y < 1 || y >= m.height {
 		return false
 	}
+	m.notice = ""
 	h := m.editorHeight()
 	if m.menu != nil && y > h {
 		if i := m.firstSuggestion() + y - h - 2; y >= h+2 && i < len(m.menu.matches.Items) {
@@ -311,6 +326,11 @@ func (m *Model) Click(x, y int) bool {
 func (m Model) SelectedResult() (*db.QueryResult, int) {
 	row, _ := m.results.Cursor()
 	return m.results.Data, row
+}
+
+func (m Model) SelectedCell() (*db.QueryResult, int, int) {
+	row, col := m.results.Cursor()
+	return m.Results(), row, col
 }
 
 func (m *Model) clickSQL(x, y int) {
@@ -351,6 +371,7 @@ func (m *Model) Scroll(delta int) {
 	if delta == 0 || m.Results() == nil || len(m.results.Data.Rows) == 0 {
 		return
 	}
+	m.notice = ""
 	m.browsing = true
 	key := "down"
 	if delta < 0 {
@@ -372,12 +393,16 @@ func (m Model) ViewWithHint(resultHint string) string {
 		}
 		return lipgloss.NewStyle().Bold(theme.Bold).Render(label)
 	}
-	right := m.target
+	left, right := title("SQL", !m.browsing), m.target
 	if m.focused && !m.browsing {
 		pos := fmt.Sprintf("Ln %d  Col %d", m.textarea.Line()+1, m.textarea.Column()+1)
-		right = components.Across(max(1, w-7), right, pos)
+		if m.textarea.HasSelection() {
+			left += components.Muted("  F6 selection")
+		}
+		available := max(1, w-4-ansi.StringWidth(left))
+		right = components.Across(available, right, pos)
 	}
-	header := components.Bar(m.width, title("SQL", !m.browsing), components.Muted(ansi.Truncate(right, max(1, w-6), "…")))
+	header := components.Bar(m.width, left, components.Muted(ansi.Truncate(right, max(1, w-6), "…")))
 	lines, _ := m.sqlWindow()
 	editor := components.Surface(m.width, h, t.Bg, strings.Join(lines, "\n"))
 	label := title("Results", m.browsing)
@@ -387,6 +412,8 @@ func (m Model) ViewWithHint(resultHint string) string {
 		label, hint, body = m.suggestionView()
 	case m.loading:
 		body = m.spinner.View() + " Executing query…"
+	case m.notice != "":
+		body = lipgloss.NewStyle().Foreground(t.Warning).Render(ansi.Hardwrap(m.notice, w, true))
 	case m.err != "":
 		body = lipgloss.NewStyle().Foreground(t.Error).Render(ansi.Hardwrap(m.err, w, true))
 	case m.results.Data != nil:
@@ -405,7 +432,14 @@ func (m Model) ViewWithHint(resultHint string) string {
 			body = m.results.UnfocusedView(w, max(1, m.height-h-2))
 		}
 	default:
-		body = components.Muted("  F5 or ctrl+enter to run")
+		message := "  F5 or ctrl+enter to run all  ·  F6 selection or statement"
+		if w < ansi.StringWidth(message) {
+			message = "  F5 all  ·  F6 statement"
+			if m.textarea.HasSelection() {
+				message = "  F5 all  ·  F6 selection"
+			}
+		}
+		body = components.Muted(message)
 	}
 	heading := components.Bar(m.width, label, components.Muted(hint))
 	if m.height <= h+2 {

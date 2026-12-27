@@ -24,6 +24,15 @@ var (
 	globalKeys   = []key.Binding{showKeys, hint(":", "SQL"), hint("tab", "panel"), hint("shift+tab", "previous panel"), hint("c", "connect"), hint("t", "theme"), hint("q", "quit"), hint("b", "toggle explorer"), hint("F1", "help anywhere"), hint("ctrl+c", "quit")}
 )
 
+func (m Model) resultKeys() []key.Binding {
+	return m.labels(append(gridKeys, hint("J", "inspect JSON")))
+}
+
+func sqlKeys() []key.Binding {
+	keys := []key.Binding{hint("F5", "run all"), hint("F6", "run selection/statement")}
+	return append(keys, editorKeys[1:]...)
+}
+
 func helpModel() help.Model {
 	h := help.New()
 	t := theme.Active
@@ -57,9 +66,9 @@ func (m Model) shortHelp() string {
 	case m.sidebar.Filtering():
 		keys = []key.Binding{hint("↑↓", "move"), hint("enter", "open"), hint("esc", "clear")}
 	case m.activePanel == panelQuery && m.queryeditor.Browsing():
-		keys = append([]key.Binding{hint("esc", "edit")}, gridKeys...)
+		keys = append([]key.Binding{hint("esc", "edit")}, m.resultKeys()...)
 	case m.activePanel == panelQuery:
-		keys = append([]key.Binding{hint("F1", "help")}, editorKeys...)
+		keys = append([]key.Binding{hint("F1", "help")}, sqlKeys()...)
 	case m.activePanel == panelMain:
 		keys = []key.Binding{showKeys, hint("ctrl+k", "palette"), hint("/", "find"), hint(":", "SQL")}
 		if len(m.back) > 0 && !m.tableview.ShowingLinks() {
@@ -73,6 +82,9 @@ func (m Model) shortHelp() string {
 			} else {
 				keys = append(keys, gridKeys[1], gridKeys[2], hint("1–4", "views"))
 			}
+		}
+		if m.tableview.DataActive() {
+			keys = append(keys, hint("J", "JSON"))
 		}
 	default:
 		keys = append(keys, showKeys, hint("ctrl+k", "palette"), globalKeys[1], globalKeys[2])
@@ -95,7 +107,7 @@ func (m Model) helpLines() []string {
 		return components.Title(name) + "\n" + h.FullHelpView([][]key.Binding{keys})
 	}
 	left := group("Navigation", m.labels(append(globalKeys, hint("ctrl+k", "command palette")))) + "\n\n" + group("Explorer", m.labels(explorerKeys)) + "\n\n" + group("After ctrl+b", workspaceKeys)
-	right := group("Query Editor", editorKeys) + "\n\n" + group("Rows and columns", gridKeys) + "\n\n" + group("Table", m.labels(tableKeys))
+	right := group("Query Editor", sqlKeys()) + "\n\n" + group("Rows and columns", m.resultKeys()) + "\n\n" + group("Table", m.labels(tableKeys))
 	if m.width >= 68 {
 		return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(m.width/2-2).Render(left), right), "\n")
 	}
