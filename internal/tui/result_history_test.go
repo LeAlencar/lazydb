@@ -72,6 +72,7 @@ func TestSwitchSQLResults(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "result.json")
 	dispatch(step(m, tea.PasteMsg{Content: path}))
 	dispatch(step(m, tea.KeyPressMsg{Code: tea.KeyEnter}))
+	dispatch(step(m, controlKey('y')))
 	data, err := os.ReadFile(path)
 	if err != nil || !strings.Contains(string(data), "Belém") || strings.Contains(string(data), "fresh") {
 		t.Fatalf("wrong export: %s, %v", data, err)

@@ -101,8 +101,9 @@ func (failedWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 
 func TestWriteFailures(t *testing.T) {
 	result := &db.QueryResult{Columns: []string{"a"}, Rows: [][]string{{"1"}}}
+	g := Grid{Source: result, Fields: []Field{{Index: 0}}}
 	for _, format := range []string{"csv", "json", "markdown", "html"} {
-		if err := writeResult(failedWriter{}, format, result); !errors.Is(err, io.ErrClosedPipe) {
+		if _, err := g.writeTo(t.Context(), failedWriter{}, format); !errors.Is(err, io.ErrClosedPipe) {
 			t.Errorf("%s: expected write failure, got %v", format, err)
 		}
 	}

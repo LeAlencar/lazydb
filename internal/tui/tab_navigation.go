@@ -9,7 +9,7 @@ func (m Model) canSwitchDuringActivity() bool {
 		if d.mode == reportDialog {
 			return d.cancel != nil || m.prefix
 		}
-		return d.mode == savingDialog && d.format != "" || d.mode == messageDialog && m.prefix
+		return d.mode == savingDialog && d.export != nil || d.mode == messageDialog && m.prefix
 	}
 	p := m.picker
 	return p != nil && (p.catalog || p.history || p.cancel != nil)

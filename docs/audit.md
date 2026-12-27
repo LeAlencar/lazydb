@@ -17,7 +17,8 @@ tool call. A long-running server writes one line per `tools/call` as each
 call finishes. A separate CLI `mcp` line covers the session when it ends
 or fails to start. Help, version, the interactive database browser, MCP
 handshakes and malformed messages rejected before tool dispatch are outside
-the log. Offline commands such as `render` still need no profile.
+the log. [Report dry runs](report-dry-run.md) also skip audit setup, even
+when validation fails. Offline commands such as `render` still need no profile.
 
 ## Read a record
 

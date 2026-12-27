@@ -46,13 +46,19 @@ func TestFirstRunTerminal(t *testing.T) {
 		p.send("\x0bexport sql results as csv") // Ctrl+K, then filter the palette
 		p.expect("Command palette", "› Export SQL results as CSV", "enter select")
 		p.send("\r")
-		p.expect("Export csv", "SQL results · 2 rows", "Existing files are preserved.", "enter save", "esc cancel")
+		p.expect("Export CSV · SQL results", "2 rows complete", "SQL is never replayed", "existing files are protected", "enter review", "esc cancel")
 		p.send(path)
 		p.expect("> " + path)
 	}
+	reviewExport := func(path string) {
+		t.Helper()
+		p.send("\r")
+		p.expect("Review CSV · SQL results", "2 rows complete", "Loaded snapshot only", `To "`+path+`"`, `#1 "who"`, "ctrl+y save snapshot")
+	}
 	openExport("cancel.csv")
 	p.resize(32, 12)
-	p.expect("Export csv", "SQL results · 2 rows", "> cancel.csv", "enter save esc")
+	p.expect("Export CSV · SQL results", "2 rows complete", "> cancel.csv", "enter review esc cancel")
+	reviewExport("cancel.csv")
 	p.send("\x1b")
 	p.expect("› Marina!", "esc edit", "F7 columns")
 	p.resize(80, 24)
@@ -66,15 +72,21 @@ func TestFirstRunTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	openExport("existing.csv")
-	p.send("\r")
-	p.expect("Export csv · failed", "file exists", "esc close")
+	reviewExport("existing.csv")
+	p.send("\x19") // Ctrl+Y
+	p.expect("Export CSV · failed", "file exists", "esc close")
 	if data, err := os.ReadFile(existing); err != nil || string(data) != "original" {
 		t.Fatalf("expected existing file to stay intact, read %d bytes (error %v)", len(data), err)
 	}
 	p.send("\x1b")
 	p.expect("› Marina!", "esc edit", "SELECT name||")
 	openExport("new.csv")
-	p.send("\r")
+	reviewExport("new.csv")
+	path := filepath.Join(p.cmd.Dir, "new.csv")
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("file created before confirmation, Lstat error %v", err)
+	}
+	p.send("\x19") // Ctrl+Y
 	p.expect("Export complete", "2 rows saved to new.csv", "esc close")
 	p.send("\x1b")
 	p.expect("› Marina!", "esc edit", "SELECT name||")
@@ -82,7 +94,6 @@ func TestFirstRunTerminal(t *testing.T) {
 	p.expect("› João!", "esc edit")
 	p.quit()
 
-	path := filepath.Join(p.cmd.Dir, "new.csv")
 	const want = "\"who\"\n\"Marina!\"\n\"João!\"\n"
 	if data, err := os.ReadFile(path); err != nil || string(data) != want {
 		t.Fatalf("expected the two demo results in CSV, read %d bytes (error %v)", len(data), err)

@@ -29,6 +29,19 @@ func receiptGuide() any {
 	}
 }
 
+func reportGuide() any {
+	return map[string]any{
+		"read_only": true, "unlimited_by_default": true,
+		"outputs": []string{"--csv", "--pdf", "--html", "--xlsx", "--parquet", "--chart"},
+		"result":  receiptFields,
+		"dry_run": map[string]any{
+			"commands": []string{"report --dry-run", "report run NAME --dry-run"},
+			"offline":  true,
+			"result":   "Plan with formats, destination, mask_count, parameter_count, limit (0 means unlimited), verified and deferred checks. No connection, files or audit record.",
+		},
+	}
+}
+
 func reportThemeGuide() any {
 	return map[string]any{
 		"usage": "--report-theme FILE with --html on report, report run or render",
