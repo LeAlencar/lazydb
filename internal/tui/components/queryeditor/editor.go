@@ -18,7 +18,10 @@ import (
 	"github.com/lealencar/lazydb/internal/tui/components/grid"
 )
 
-type ExecuteQueryMsg struct{ Query string }
+type ExecuteQueryMsg struct {
+	Query string
+	id    uint64
+}
 type QueryResultMsg struct {
 	Result *db.QueryResult
 	Query  string
@@ -60,6 +63,7 @@ type Model struct {
 	textarea                   textarea.Model
 	spinner                    spinner.Model
 	focused, loading, browsing bool
+	runID                      uint64
 	partial                    bool
 	width, height              int
 	*resultSet
@@ -139,6 +143,18 @@ func (m *Model) edit() {
 }
 
 func (m *Model) CancelRun() { m.loading = false }
+
+func (m Model) Running() bool { return m.loading }
+
+// A queued F5 or F6 may arrive after cancellation, a new run, or a new
+// connection. Consume its token once, before even asking for approval.
+func (m *Model) TakeRun(msg ExecuteQueryMsg) bool {
+	if !m.loading || msg.id != m.runID {
+		return false
+	}
+	m.runID++
+	return true
+}
 
 func (m *Model) SetQuery(sql string) {
 	m.resetDraft()
@@ -238,7 +254,9 @@ func (m *Model) run(query string) tea.Cmd {
 		m.history = append(m.history, query)
 	}
 	m.historyIdx, m.draft = -1, ""
-	return func() tea.Msg { return ExecuteQueryMsg{Query: query} }
+	m.runID++
+	msg := ExecuteQueryMsg{Query: query, id: m.runID}
+	return func() tea.Msg { return msg }
 }
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {

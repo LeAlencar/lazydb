@@ -127,15 +127,25 @@ func (m Model) shortHelp() string {
 		}
 		keys = m.labels(keys)
 	}
-	if m.cancelQuery != nil && !m.prefix {
-		keys = append([]key.Binding{hint("ctrl+x", "cancel")}, keys...)
+	if !m.prefix {
+		switch {
+		case m.cancelQuery != nil:
+			keys = append([]key.Binding{hint("ctrl+x", "cancel")}, keys...)
+		case m.cancelConnect != nil:
+			keys = append([]key.Binding{hint("ctrl+x", "cancel connection")}, keys...)
+		case m.dsn != "" && m.pool == nil && m.tableview.TableName() == "":
+			// A compact tab strip can hide the connection outcome.
+			return " " + ansi.Truncate(components.Title("F12")+" reconnect  "+m.statusbar.View(), m.width-2, "…")
+		case m.failed&(schemaWork|pageWork|sqlWork) != 0:
+			keys = append([]key.Binding{hint("F12", "reconnect")}, keys...)
+		}
 	}
 	return " " + ansi.Truncate(h.ShortHelpView(keys), m.width-2, "…")
 }
 
 func (m Model) helpLines() []string {
 	tableKeys := append(tableKeys, hint("O", "child records"))
-	navigation := m.labels(append(globalKeys, hint("ctrl+k", "command palette"), hint("*", "favorites in palette"), hint("ctrl+s", "star/unstar table or view")))
+	navigation := m.labels(append(globalKeys, hint("ctrl+k", "command palette"), hint("F12", "reconnect this tab"), hint("*", "favorites in palette"), hint("ctrl+s", "star/unstar table or view")))
 	if m.vimEnabled {
 		navigation[0] = hint("?", "help outside grids")
 		for i, binding := range tableKeys {

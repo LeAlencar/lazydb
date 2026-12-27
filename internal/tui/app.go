@@ -41,6 +41,7 @@ type animTickMsg struct{}
 // outstanding database requests and navigation history.
 type Model struct {
 	cfg                 *config.Config
+	open                openBackend
 	sessionPath         string
 	openedProfile       bool
 	keyLabel, keyAction map[string]string
@@ -64,6 +65,8 @@ type Model struct {
 
 type workspace struct {
 	tabActivity
+	cancelConnect                                           context.CancelFunc
+	demoStartup                                             bool
 	picker                                                  *switcher
 	ssh                                                     *sshtunnel.Config
 	production, skipCount, keyring                          bool
@@ -114,7 +117,7 @@ func New(cfg *config.Config) Model {
 
 func newModel(cfg *config.Config) Model {
 	a := cfg.SelectedAppearance()
-	m := Model{cfg: cfg, relatedPreview: a.RelatedPreview == nil || *a.RelatedPreview, manualTheme: theme.Configure(a), sidebarWidth: a.SidebarWidth, connmanager: connmanager.New(cfg),
+	m := Model{cfg: cfg, open: db.OpenWithSSH, relatedPreview: a.RelatedPreview == nil || *a.RelatedPreview, manualTheme: theme.Configure(a), sidebarWidth: a.SidebarWidth, connmanager: connmanager.New(cfg),
 		spring:        harmonica.NewSpring(harmonica.FPS(60), 49, 1),
 		reducedMotion: a.ReducedMotion || os.Getenv("LAZYDB_REDUCE_MOTION") == "1",
 		mouseEnabled:  (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"}
@@ -147,21 +150,6 @@ func NewWithDSN(cfg *config.Config, dsn string) Model {
 	return m
 }
 
-func (m Model) Close() {
-	for _, tab := range m.tabs {
-		tab.close()
-	}
-}
-
-func (w *workspace) close() {
-	w.cancelSession()
-	w.discardCatalog()
-	w.queryeditor.ClearResults()
-	if w.pool != nil {
-		w.pool.Close()
-	}
-}
-
 func (m Model) Init() tea.Cmd {
 	if m.dsn != "" {
 		return tea.Batch(tea.RequestBackgroundColor, bind(m.workspace, m.connectCmd()))
@@ -172,6 +160,7 @@ func (m Model) Init() tea.Cmd {
 func (m *Model) startBrowser() {
 	m.focus(panelSidebar)
 	if m.dsn == db.DemoDSN {
+		m.demoStartup = true
 		m.focus(panelMain)
 		m.showQuery = true
 		m.queryeditor.SetQuery(db.DemoQuery)
@@ -351,9 +340,6 @@ func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount 
 func (m *Model) process(msg tea.Msg) tea.Cmd {
 	if r, ok := msg.(response); ok {
 		if r.owner.Err() != nil {
-			if conn, ok := r.msg.(connectionMsg); ok && conn.pool != nil {
-				conn.pool.Close()
-			}
 			return nil
 		}
 		msg = r.msg
@@ -404,6 +390,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	case connmanager.CancelledMsg:
 		return nil
 	case connectionMsg:
+		m.finishConnect(msg)
 		m.finishWork(connectionWork, msg.err != nil)
 		if msg.err != nil {
 			if m.keyring && m.ssh == nil {
@@ -412,7 +399,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 				m.tableview.SetError(msg.err.Error())
 			}
 			m.layout()
-			m.statusbar.SetStatus("connection failed · c to retry")
+			m.statusbar.SetStatus("connect failed")
 			return nil
 		}
 		m.discardCatalog()
@@ -436,6 +423,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.statusbar.SetStatus("loading schema…")
 		cmd = tea.Batch(m.loadSchemas(), m.initFavorites())
 	case schemasMsg:
+		demoStartup := m.demoStartup
+		m.demoStartup = false
 		m.finishWork(schemaWork, msg.err != nil)
 		m.invalidateCommands()
 		m.sidebar.SetSchemas(msg.entries)
@@ -455,7 +444,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			if m.restoreTable != nil {
 				return m.resumeTable()
 			}
-			if m.dsn == db.DemoDSN && m.tableview.TableName() == "" {
+			if demoStartup && m.tableview.TableName() == "" {
 				m.sidebar.SelectTable("main", "orders")
 				cmd = m.loadTable("main", "orders", 0, true)
 				// The draft can change before the initial catalog arrives.
@@ -555,9 +544,13 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	case checkedFavorite:
 		return m.finishFavoriteCheck(msg)
 	case queryeditor.ExecuteQueryMsg:
+		if !m.queryeditor.TakeRun(msg) {
+			return nil
+		}
+		m.demoStartup = false
 		if m.pool == nil {
 			m.statusbar.SetStatus("not connected")
-			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Not connected. Press Esc, then c to connect.")})
+			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Not connected. Press F12 to reconnect.")})
 			return cmd
 		}
 		if m.production {
@@ -628,9 +621,19 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 		}
 		return nil
 	}
-	if isKey && k == "ctrl+x" && m.cancelQuery != nil {
-		m.cancelQuery()
-		m.cancelQuery = nil
+	if isKey && k == "f12" {
+		return m.reconnect()
+	}
+	if isKey && k == "ctrl+x" && m.cancelConnect != nil {
+		m.cancelConnect()
+		m.cancelConnect = nil
+		m.running &^= connectionWork
+		m.statusbar.SetStatus("cancelled")
+		return nil
+	}
+	if isKey && k == "ctrl+x" && (m.cancelQuery != nil || m.queryeditor.Running()) {
+		m.demoStartup = false
+		m.stopQuery()
 		m.running &^= sqlWork
 		m.statusbar.SetStatus("query cancelled")
 		m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Query cancelled")})

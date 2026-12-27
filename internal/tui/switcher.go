@@ -216,6 +216,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.openConnection(m.dsn, m.ssh)
 	case "connect":
 		return m.connections()
+	case "reconnect":
+		return m.reconnect()
 	case "sql":
 		return m.move("j")
 	case "theme":
@@ -280,6 +282,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Open SQL editor", detail: ":", action: "sql"},
 		paletteEntry{title: "New tab", detail: "ctrl+b c", action: "new"},
 		paletteEntry{title: "Connect to database", detail: "c", action: "connect"},
+		paletteEntry{title: "Reconnect this tab", detail: "F12", action: "reconnect", keyword: "reconnect"},
 		paletteEntry{title: "Toggle Explorer", detail: "ctrl+b b", action: "explorer"},
 		paletteEntry{title: "Zoom pane", detail: "ctrl+b z", action: "zoom"},
 		paletteEntry{title: "Reset splits", detail: "ctrl+b r", action: "reset"},

@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -989,4 +990,46 @@ func TestColumnPickerUnicodeResizeAndFocus(t *testing.T) {
 	if name, _ := m.tableview.Column(); name != "支店" || m.columns != nil || m.activePanel != panelMain {
 		t.Fatal("empty page did not select the search hit")
 	}
+}
+
+func TestSQLTimeoutAndCancelledSubmission(t *testing.T) {
+	t.Setenv("LAZYDB_REDUCE_MOTION", "1")
+	synctest.Test(t, func(t *testing.T) {
+		m := testApp(t)
+		var stopped error
+		pool := &recoveryDB{execute: func(ctx context.Context, _ func(*db.QueryResult) error) (*db.QueryResult, error) {
+			<-ctx.Done()
+			stopped = ctx.Err()
+			return nil, stopped
+		}}
+		m.pool = pool
+		typeText(&m, ":SELECT 1")
+		delayed := step(&m, tea.KeyPressMsg{Code: tea.KeyF5})()
+		step(&m, controlKey('x'))
+		if !strings.Contains(checkFrame(t, &m, 32, 12), "Query cancelled") {
+			t.Fatal("cancel before submission did not reach the editor")
+		}
+		// Submit the same SQL so only the request identity distinguishes it.
+		retry := step(&m, tea.KeyPressMsg{Code: tea.KeyF5})
+		if step(&m, delayed) != nil || m.cancelQuery != nil {
+			t.Fatal("cancelled F5 consumed its replacement")
+		}
+		run := step(&m, retry())().(tea.BatchMsg)[0]
+		reply := runAsync(run)
+		synctest.Wait()
+		typeText(&m, " + 3")
+		time.Sleep(2 * time.Minute)
+		synctest.Wait()
+		if len(reply) != 1 || stopped != context.DeadlineExceeded || step(&m, <-reply) != nil ||
+			m.cancelQuery != nil || m.running != 0 || len(pool.calls) != 1 || !m.statusbar.Failed() {
+			t.Fatal("timeout did not release the reader and settle the tab")
+		}
+		for _, width := range []int{32, 68, 120} {
+			frame := checkFrame(t, &m, width, 20)
+			if !strings.Contains(frame, "deadline exceeded") || !strings.Contains(frame, "F12 reconnect") ||
+				m.activePanel != panelQuery || m.queryeditor.SQL() != "SELECT 1 + 3" {
+				t.Fatal(frame)
+			}
+		}
+	})
 }

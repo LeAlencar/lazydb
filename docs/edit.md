@@ -24,7 +24,7 @@ Enter numbers in plain decimal notation, such as `-15` or `3.75`. Omit thousands
 
 The transaction starts after confirmation. lazydb checks the current catalog, looks up the row by its full primary key and compares the original cell with the stored value. The update includes the key and the original value in its conditions. Other columns can change independently. The database receives quoted identifiers and bound values.
 
-lazydb commits only when the update reports one affected row and the cell reads back as expected. A conflict, constraint failure or unexpected conversion cancels the edit. Press **r** to refresh and review the current row before retrying. If the connection drops during commit, reconnect and check the stored value first.
+lazydb commits only when the update reports one affected row and the cell reads back as expected. A conflict, constraint failure or unexpected conversion cancels the edit. Press **r** to refresh and review the current row before retrying. If the connection drops during commit, [reconnect with F12](reconnect.md) and check the stored value first.
 
 After a successful refresh, a [brief underline](edit-highlight.md) identifies the saved cell even when sorting moves its row. Your cursor stays in place.
 
