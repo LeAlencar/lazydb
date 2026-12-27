@@ -30,6 +30,7 @@ type command struct {
 }
 
 var commands = []command{
+	{"diff", "BEFORE AFTER --key COLUMN", "Compare offline results by key, use - for one input on stdin"},
 	{"drivers", "", "List database engines and URL examples"},
 	{"config path", "", "Locate config.json without opening it"},
 	{"config check", "", "Check JSON and appearance settings offline"},
@@ -67,6 +68,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"query_read_only": true, "default_limit": defaultLimit,
 		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--html"}, "result": []string{"row_count", "truncated", "files"}},
 		"render":       renderGuide(),
+		"diff":         diffGuide(),
 		"workflow":     []string{"ping", "schemas", "tables SCHEMA", "describe SCHEMA TABLE", "query --limit 20"},
 		"foreign_keys": "Pair columns with target_columns by index. Preserve object names and case from the catalog.",
 		"query_result": map[string]string{"columns": "ordered names", "rows": "arrays of text or null", "row_count": "returned rows", "truncated": "more rows exist"},
@@ -83,6 +85,8 @@ type options struct {
 	limit                                int
 	table                                string
 	depth                                int
+	keys                                 []string
+	interactive                          bool
 	timeout                              time.Duration
 	json, help, version                  bool
 }
@@ -99,7 +103,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
 	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal or migration")
 	f.StringVarP(&o.file, "file", "f", "", "SQL or render input file, or - for stdin")
-	f.StringVar(&o.input, "input", "json", "Row format for render (json, jsonl or csv)")
+	f.StringVar(&o.input, "input", "json", "Row format for render or both diff inputs (json, jsonl or csv)")
 	f.StringVar(&o.csvPath, "csv", "", "New CSV file for report or render")
 	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report or render")
 	f.StringVar(&o.title, "title", "", "Title for --html")
@@ -109,6 +113,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.DurationVar(&o.timeout, "timeout", 15*time.Second, "CLI connection and query deadline")
 	f.StringVar(&o.table, "table", "", "Start context at this exact table name")
 	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
+	f.StringArrayVar(&o.keys, "key", nil, "Exact diff key column, repeat for a composite key")
+	f.BoolVar(&o.interactive, "interactive", false, "Browse diff rows with the keyboard on a terminal")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
 	return f
@@ -135,8 +141,14 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.json && o.format != "" && o.format != "json" {
 		return errors.New("--json conflicts with --format")
 	}
-	if f.Changed("input") && cmd != "render" {
-		return errors.New("--input requires render")
+	if f.Changed("input") && cmd != "render" && cmd != "diff" {
+		return errors.New("--input requires render or diff")
+	}
+	if f.Changed("input") && o.input != "json" && o.input != "jsonl" && o.input != "csv" {
+		return errors.New("expected --input json, jsonl or csv")
+	}
+	if (f.Changed("key") || f.Changed("interactive")) && cmd != "diff" {
+		return errors.New("--key and --interactive require diff")
 	}
 	fileFlags := f.Changed("csv") || f.Changed("html") || f.Changed("title")
 	if fileFlags && cmd != "report" && cmd != "render" {
@@ -165,7 +177,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.timeout <= 0 || o.limit < 1 {
 		return errors.New("--timeout and --limit must be positive")
 	}
-	if cmd != "report" && cmd != "render" && f.Changed("limit") && (o.limit > 10000 || cmd != "query" && cmd != "context" && cmd != "search") {
+	if cmd != "report" && cmd != "render" && cmd != "diff" && f.Changed("limit") && (o.limit > 10000 || cmd != "query" && cmd != "context" && cmd != "search") {
 		return errors.New("use --limit between 1 and 10000 on supported commands")
 	}
 	targets := 0
@@ -215,9 +227,6 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if targets != 0 || f.NArg() != 1 || f.Changed("timeout") || f.Changed("file") && o.file == "" {
 			return errors.New("use render with stdin or --file and no database target or timeout")
 		}
-		if o.input != "json" && o.input != "jsonl" && o.input != "csv" {
-			return errors.New("expected --input json, jsonl or csv")
-		}
 	case "config":
 		if targets > 0 || f.NArg() != 2 || (f.Arg(1) != "path" && f.Arg(1) != "check") {
 			return errors.New("usage: lazydb config path|check")
@@ -230,6 +239,19 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	case "completion":
 		if f.NArg() != 2 || targets != 0 || o.json || o.format != "" {
 			return errors.New("usage: lazydb completion bash|zsh|fish")
+		}
+	case "diff":
+		if targets != 0 || f.Changed("timeout") || f.Changed("file") {
+			return errors.New("diff takes two input paths and no database target, --file or timeout")
+		}
+		if f.NArg() != 3 || f.Arg(1) == "" || f.Arg(2) == "" || len(o.keys) == 0 {
+			return errors.New("usage: lazydb diff BEFORE AFTER --key COLUMN [--key COLUMN ...]")
+		}
+		if f.Arg(1) == "-" && f.Arg(2) == "-" {
+			return errors.New("only one diff input can use stdin")
+		}
+		if o.interactive && (o.json || o.format == "json") {
+			return errors.New("--interactive conflicts with JSON output")
 		}
 	case "mcp":
 		if f.NArg() != 1 || o.json || o.format != "" {
@@ -336,6 +358,15 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		fmt.Fprintln(out, "OK")
 		return 0
+	}
+	if cmd == "diff" {
+		if o.interactive && !tty {
+			return fail(2, errors.New("--interactive requires terminal output"))
+		}
+		if !f.Changed("limit") && (machine || o.interactive) {
+			o.limit = 0
+		}
+		return p.diffRows(ctx, o, f.Arg(1), f.Arg(2), in)
 	}
 	if cmd == "completion" {
 		script, err := completion(f.Arg(1))
