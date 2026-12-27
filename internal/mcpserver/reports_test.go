@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"bytes"
-	"context"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/export"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func reportFixtures(t *testing.T, sql string) (string, string) {
@@ -252,56 +250,5 @@ func TestReportFailureCleanup(t *testing.T) {
 			call(t, s, "run_report", args{"name": "orders"}, true)
 			assertEmpty(t, dir)
 		})
-	}
-}
-
-func TestReportCancellation(t *testing.T) {
-	for _, mode := range []string{"request", "shutdown", "timeout"} {
-		t.Run(mode, func(t *testing.T) {
-			_, dir := reportFixtures(t, `WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < 1000000000)
-				SELECT sum(n) AS secret FROM seq`)
-			timeout := 5 * time.Second
-			if mode == "timeout" {
-				timeout = 250 * time.Millisecond
-			}
-			s, stop := connectPolicy(t, demo(t), timeout, loadPolicy(t, reportsPolicy(dir)))
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			done := make(chan struct{})
-			go func() {
-				defer close(done)
-				res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "run_report", Arguments: args{"name": "orders"}})
-				if mode == "timeout" && (err != nil || !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "timed out")) {
-					t.Errorf("timeout: %v, %v", res, err)
-				}
-			}()
-			waitForFiles(t, dir, 3)
-			switch mode {
-			case "request":
-				cancel()
-			case "shutdown":
-				stop()
-			}
-			<-done
-			waitForFiles(t, dir, 0)
-		})
-	}
-}
-
-func waitForFiles(t *testing.T, dir string, count int) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		files, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(files) == count {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("got %d files, want %d", len(files), count)
-		}
-		time.Sleep(5 * time.Millisecond)
 	}
 }

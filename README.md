@@ -244,6 +244,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | SQL | `Ctrl+G` | [Edit the draft in `VISUAL` or `EDITOR`](docs/external-editor.md). Saving leaves execution to you |
 | SQL | `Ctrl+O` / `Ctrl+F` | Browse results / expand editor |
 | SQL | `F8` / `F9` | [Previous or next result](docs/result-history.md) in this tab. Press `V` while browsing to see its SQL |
+| SQL | `F11` | [Compare two retained results](docs/compare-results.md) by one or more key columns. Also available in Ctrl+K |
 | SQL | `Ctrl+P / Ctrl+N` / `Ctrl+R` | Previous or next query / clear input |
 | SQL | `Ctrl+X` / `Esc` | Cancel running query / leave results or close editor |
 | Anywhere | `Ctrl+C` | Quit all tabs |
@@ -379,6 +380,8 @@ Add [`--dry-run`](docs/report-dry-run.md) to `report` or `report run` to check i
 For a [saved report](docs/report-templates.md), inspect parameters offline with `lazydb report describe NAME`. Then [preview a masked sample](docs/report-preview.md) with `lazydb --conn acme report preview NAME --mask email --limit 5`. Preview runs a read-only query and creates no files.
 
 Set [required report masks](docs/masking.md#require-masks-on-a-saved-profile) on a client profile to hide selected columns in named previews, exports, dashboards and approved MCP runs even when you omit `--mask`. Direct SQL, including `report -f`, stays outside these rules.
+
+To reuse the same masks in preview and export, [save a report preset](docs/report-presets.md). Use `report preview --preset NAME` and `report run --preset NAME --output-dir DIR` with an explicit target each time. Extra `--mask` flags add columns.
 
 Use [`--pdf FILE`](docs/pdf.md) for a printable report with page numbers and repeated column headers.
 

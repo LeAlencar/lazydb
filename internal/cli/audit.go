@@ -34,7 +34,7 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 			action = "stats query"
 		}
 	case "report":
-		if sub := f.Arg(1); sub == "preview" || sub == "run" || sub == "list" || sub == "describe" {
+		if sub := f.Arg(1); executesTemplate(f) || reportDiscovery(f) {
 			action += " " + sub
 		}
 	}

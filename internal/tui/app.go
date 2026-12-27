@@ -74,6 +74,7 @@ type workspace struct {
 	tree                                                    *jsonview.Model
 	preview                                                 previewRequest
 	columns                                                 *columnPicker
+	comparison                                              *resultComparison
 	filter                                                  *columnFilter
 	demoCities                                              map[string]string
 	demoResults                                             bool
@@ -156,6 +157,7 @@ func (m Model) Close() {
 func (w *workspace) close() {
 	w.cancelSession()
 	w.discardCatalog()
+	w.closeComparison()
 	w.queryeditor.ClearResults()
 	if w.pool != nil {
 		w.pool.Close()
@@ -432,6 +434,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 		m.stopQuery()
 		m.demoResults = false
+		m.closeComparison()
 		m.queryeditor.SetTarget(target)
 		m.statusbar.SetStatus("loading schema…")
 		cmd = tea.Batch(m.loadSchemas(), m.initFavorites())
@@ -815,6 +818,12 @@ func (m Model) View() tea.View {
 		v.Content = m.connmanager.View()
 	case m.showHelp:
 		v.Content = m.helpView()
+	case m.comparison != nil:
+		bar, _ := m.workspaceBar()
+		v.Content = bar + "\n" + m.comparison.view(m.width, m.height-1)
+		if m.dialog != nil {
+			v.Content = m.dialogView(v.Content)
+		}
 	case m.tree != nil && m.dialog == nil:
 		bar, _ := m.workspaceBar()
 		v.Content = bar + "\n" + m.tree.View(m.width, m.height-1)

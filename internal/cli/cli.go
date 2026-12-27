@@ -58,9 +58,10 @@ var commands = []command{
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
 	{"report list", "", "List saved report names offline"},
-	{"report describe", "NAME", "Show required parameters offline"},
-	{"report preview", "NAME", fmt.Sprintf("Show a read-only sample on an explicit target, no files (--limit 1–%d, default %d)", maxPreviewLimit, defaultPreviewLimit)},
-	{"report run", "NAME", "Run a saved report with repeatable --param NAME=VALUE. Choose new files or --output-dir DIR with --output-format"},
+	{"report presets", "", "List saved report preset names offline"},
+	{"report describe", "NAME | --preset NAME", "Show parameter types and requirements offline"},
+	{"report preview", "NAME | --preset NAME", fmt.Sprintf("Show a read-only sample on an explicit target, no files (--limit 1–%d, default %d)", maxPreviewLimit, defaultPreviewLimit)},
+	{"report run", "NAME | --preset NAME", "Run a saved report with --param NAME=VALUE. Choose new files or --output-dir DIR with preset formats or --output-format"},
 	{"watch", "--interval DURATION --key COLUMN [-f PATH]", "Review and watch a read-only query from a file or stdin in a terminal"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"explain", "[SQL]", "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)"},
@@ -147,6 +148,7 @@ type options struct {
 	json, help, version                  bool
 	dryRun                               bool
 	params                               []string
+	presetName                           string
 	outputDir                            string
 	outputFormats                        []string
 }
@@ -199,7 +201,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.version, "version", false, "Show build version")
 	f.BoolVar(&o.dryRun, "dry-run", false, "Plan report or report run offline without connecting or writing files. Use report preview for a live sample")
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report run or dashboard (repeat once per name)")
-	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for new report run files (requires --output-format, excludes explicit file paths)")
+	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
+	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for new report run files (requires --preset or --output-format, excludes explicit file paths)")
 	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run --output-dir ("+strings.Join(reportFormats, ", ")+"). Repeat once per format")
 	return f
 }
@@ -448,26 +451,30 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if f.NArg() < 2 || f.NArg() > 3 {
 			return errors.New("usage: lazydb describe [schema] table")
 		}
-	case "report list", "report describe":
+	case "report list", "report presets", "report describe":
 		var extra bool
 		f.Visit(func(flag *pflag.Flag) {
-			if flag.Name != "format" && flag.Name != "json" {
+			if flag.Name != "format" && flag.Name != "json" && flag.Name != "preset" {
 				extra = true
 			}
 		})
-		if extra || cmd == "report list" && f.NArg() != 2 || cmd == "report describe" && f.NArg() != 3 {
-			return errors.New("use report list or report describe NAME with only --format or --json")
+		want := 2
+		if cmd == "report describe" && o.presetName == "" {
+			want++
+		}
+		if extra || f.NArg() != want {
+			return errors.New("use report list, report presets or report describe (NAME | --preset NAME) with only --format or --json")
 		}
 	case "query", "explain", "sql", "report":
 		if (cmd == "explain" || o.dryRun) && f.Changed("file") && o.file == "" {
 			return errors.New("--file requires a path or - for stdin")
 		}
 		if executesTemplate(f) {
-			if f.NArg() != 3 || f.Changed("file") {
-				return fmt.Errorf("usage: lazydb report %s NAME [--param NAME=VALUE]... without --file", f.Arg(1))
+			if o.presetName == "" && f.NArg() != 3 || f.Changed("file") {
+				return fmt.Errorf("usage: lazydb report %s (NAME | --preset NAME) [--param NAME=VALUE]... without --file", f.Arg(1))
 			}
-			if f.Arg(1) == "preview" && targets == 0 {
-				return errors.New("report preview requires --conn, --dsn, --sqlite or --demo")
+			if (f.Arg(1) == "preview" || o.presetName != "" && !o.dryRun) && targets == 0 {
+				return fmt.Errorf("report %s requires --conn, --dsn, --sqlite or --demo", f.Arg(1))
 			}
 			break
 		}
@@ -578,6 +585,10 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if duplicate != "" && (o.dryRun || f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
+	preset, err := o.preparePreset(f)
+	if err != nil {
+		return fail(2, err)
+	}
 	if err := o.validate(f, tty && isTerminal(in)); err != nil {
 		return fail(2, err)
 	}
@@ -595,7 +606,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			o.limit = 0
 		}
 	}
-	if f.Changed("mask") && cmd != "workbook" {
+	if len(o.maskArgs) > 0 && cmd != "workbook" {
 		if cmd != "report" && cmd != "render" && cmd != "stats" {
 			return fail(2, errors.New("--mask requires report, render, workbook or stats"))
 		}
@@ -688,6 +699,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	var template *boundReport
 	if cmd == "query" || cmd == "explain" || cmd == "sql" || cmd == "report" || cmd == "stats" {
 		if reportDiscovery(f) {
+			if preset != nil {
+				return p.describePreset(o.presetName, preset)
+			}
 			return p.discoverReports(f.Arg(1), f.Arg(2))
 		}
 		if cmd == "report" && o.chart.Kind == "" && !f.Changed("limit") {
@@ -697,7 +711,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			}
 		}
 		if executesTemplate(f) {
-			template, err = o.bindReport(f.Arg(2))
+			template, err = o.bindReport(f.Arg(2), preset)
 		} else if cmd == "stats" {
 			sql, err = readSQL(f.Arg(2), o.file, in)
 		} else {
@@ -710,7 +724,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(2, err)
 		}
 		if o.dryRun {
-			return p.planReport(o, f)
+			return p.planReport(o, f, template)
 		}
 		if template != nil && o.outputDir != "" {
 			if err := o.setReportPaths(template.Name); err != nil {

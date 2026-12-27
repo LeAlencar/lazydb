@@ -19,10 +19,16 @@ type boundReport struct {
 	args []any
 }
 
-func (o options) bindReport(name string) (*boundReport, error) {
-	t, err := reporttemplate.Load(name)
-	if err != nil {
-		return nil, err
+func (o options) bindReport(name string, preset *reporttemplate.Preset) (*boundReport, error) {
+	var t *reporttemplate.Template
+	if preset != nil {
+		t = preset.Template
+	} else {
+		var err error
+		t, err = reporttemplate.Load(name)
+		if err != nil {
+			return nil, err
+		}
 	}
 	args, err := t.Args(o.params)
 	if err != nil {
@@ -41,6 +47,7 @@ func templateGuide() any {
 		"max_bytes":             reporttemplate.MaxBytes,
 		"offline":               []string{"report list", "report describe NAME", "report run NAME --dry-run"},
 		"required_report_masks": "Saved profiles can require column labels per report for preview, run, dashboard and approved MCP exports. Other masks add to these.",
+		"presets":               presetGuide(),
 		"preview": map[string]any{
 			"usage":           "--conn PROFILE report preview NAME [--param NAME=VALUE] [--mask COLUMN] [--limit N]",
 			"read_only":       true,
@@ -62,7 +69,7 @@ func templateGuide() any {
 }
 
 func reportDiscovery(f *pflag.FlagSet) bool {
-	return f.Arg(0) == "report" && (f.Arg(1) == "list" || f.Arg(1) == "describe")
+	return f.Arg(0) == "report" && (f.Arg(1) == "list" || f.Arg(1) == "presets" || f.Arg(1) == "describe")
 }
 
 func executesTemplate(f *pflag.FlagSet) bool {
@@ -70,10 +77,14 @@ func executesTemplate(f *pflag.FlagSet) bool {
 }
 
 func (p printer) discoverReports(action, name string) int {
-	if action == "list" {
-		names, err := reporttemplate.List()
+	if action == "list" || action == "presets" {
+		key, list := "reports", reporttemplate.List
+		if action == "presets" {
+			key, list = "presets", reporttemplate.ListPresets
+		}
+		names, err := list()
 		if err == nil {
-			err = p.names("reports", names)
+			err = p.names(key, names)
 		}
 		if err != nil {
 			return report(p.err, p.machine, 1, err)

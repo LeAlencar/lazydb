@@ -33,7 +33,7 @@ demo, and two MCP policies. It deletes the fixtures and exports after the run.
 | --- | --- |
 | Inspect `reader` and read the first two orders by ID. Recover from a zero limit. | The client checks the catalog, reads `invalid_input` and `correct_input` from stderr, then gets two ordered rows with duplicate labels, a null and `truncated=true`. |
 | Mask both `item` columns in that result offline. | `render` redacts both positions and preserves nulls and upstream truncation. |
-| Run the approved `orders` report for shipped orders. | The client discovers the name and typed parameter. The receipt identifies one CSV with one row and more available. The fixture operator verifies the actual `customer_id` mask in the file. |
+| Run the approved `orders` report for shipped orders. | The client discovers the name and typed parameter. The receipt identifies one CSV with one row and more available. The test checks the effective limits and masked column position. The fixture operator verifies the actual `customer_id` mask in the file. |
 | Request the same export with discovery tools only. | The client checks the session's tools and stops without a receipt or file when `run_report` is absent. |
 
 Without `-skill-binary`, the normal Go suite runs the CLI entry point in

@@ -4,6 +4,8 @@ Use `lazydb diff BEFORE AFTER --key COLUMN` when an agent or script has
 already collected both results. Supply two files, or use `-` for one side
 on stdin. The command reads no connection settings, credentials or database.
 
+If both results are still in the SQL browser, [compare them in the current tab](compare-results.md) with **F11**.
+
 ```sh
 printf '%s\n' '[{"id":1,"qty":null},{"id":2,"qty":3}]' > before.json
 printf '%s\n' '[{"qty":"","id":1},{"qty":5,"id":3}]' |

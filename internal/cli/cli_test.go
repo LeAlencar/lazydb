@@ -1572,6 +1572,78 @@ func TestInteractiveRenderContract(t *testing.T) {
 	}
 }
 
+func TestReportPresetPreviewAndExport(t *testing.T) {
+	isolatedCLI(t)
+	dir := saveReportSQL(t, "orders", `SELECT id, status AS label, {{note:text}} AS Label, NULL AS label, total
+		FROM orders WHERE id >= {{first:int}} ORDER BY id`)
+	savePreset(t, dir, "review", `report = "orders"
+defaults = { first = 101, note = "private-value" }
+mask = ["LABEL"]
+formats = ["html", "csv"]
+theme = "team.json"`)
+	if err := os.WriteFile(filepath.Join(dir, "team.json"), []byte(`{"version":1,"title":"Dispatch review"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dest := t.TempDir()
+	t.Chdir(dest)
+	preview := []string{"--demo", "report", "preview", "--preset", "review", "--limit", "2"}
+	out, _ := run(t, "", 0, append(preview, "--json")...)
+	if strings.TrimSpace(out) != `{"columns":["id","label","Label","label","total"],"row_count":2,"rows":[["101","[REDACTED]","[REDACTED]",null,"92.75"],["102","[REDACTED]","[REDACTED]",null,"154.25"]],"truncated":true}` {
+		t.Fatal(out)
+	}
+	out, _ = run(t, "", 0, append(preview, "--format", "table", "--mask", "total", "--param", "first=107")...)
+	if !strings.Contains(out, "107") || strings.Count(out, "[REDACTED]") != 3 || strings.Contains(out, "private") {
+		t.Fatal(out)
+	}
+	if entries, err := os.ReadDir(dest); err != nil || len(entries) != 0 {
+		t.Fatal("preview left files", entries, err)
+	}
+
+	// Neither the stricter mask nor the override carries over from preview.
+	exportArgs := []string{"--demo", "report", "run", "--preset", "review", "--json"}
+	out, _ = run(t, "", 0, append(exportArgs, "--output-dir", dest)...)
+	var receipt export.Summary
+	if err := json.Unmarshal([]byte(out), &receipt); err != nil || receipt.RowCount != 7 || receipt.Truncated ||
+		len(receipt.Files) != 2 || strings.Contains(out, "private") || strings.Contains(out, "SELECT") {
+		t.Fatal(out)
+	}
+	stem, ok := strings.CutSuffix(receipt.Files[0], ".csv")
+	if !ok || !strings.HasPrefix(stem, filepath.Join(dest, "orders-")) || receipt.Files[1] != stem+".html" {
+		t.Fatal(receipt.Files)
+	}
+	for _, path := range receipt.Files {
+		data, err := os.ReadFile(path)
+		if err != nil || bytes.Contains(data, []byte("private")) || bytes.Count(data, []byte("[REDACTED]")) != 14 ||
+			!bytes.Contains(data, []byte("92.75")) || !bytes.Contains(data, []byte("107")) {
+			t.Fatal("unexpected masked report", path, err)
+		}
+		if path == receipt.Files[0] && bytes.Count(data, []byte(`"[REDACTED]","[REDACTED]",\N`)) != 7 {
+			t.Fatal("missing masked CSV rows or NULLs")
+		}
+		if path == receipt.Files[1] && (!bytes.Contains(data, []byte("Dispatch review")) || bytes.Count(data, []byte("SQL NULL")) != 7) {
+			t.Fatal("missing HTML theme or NULLs")
+		}
+	}
+
+	out, _ = run(t, "", 0, append(exportArgs, "--csv", "new.csv", "--html", "new.html", "--mask", "id,total", "--param", "first=107")...)
+	if strings.TrimSpace(out) != `{"row_count":1,"truncated":false,"files":["new.csv","new.html"],"metadata":{"scope":"query_result","completeness":"complete","limit":0,"output_truncated":false,"masked_columns":[0,1,2,3,4]}}` {
+		t.Fatal(out)
+	}
+	for _, path := range []string{"new.csv", "new.html"} {
+		data, err := os.ReadFile(path)
+		if err != nil || bytes.Count(data, []byte("[REDACTED]")) != 4 || bytes.Contains(data, []byte("private")) {
+			t.Fatal("CLI masks must extend preset masks", path, err)
+		}
+	}
+
+	// A plain template still requires its own parameters and masks.
+	run(t, "", 2, "--demo", "report", "preview", "orders")
+	out, _ = run(t, "", 0, "--demo", "report", "preview", "orders", "--param", "note=visible", "--param", "first=107")
+	if !strings.Contains(out, "visible") || strings.Contains(out, "[REDACTED]") {
+		t.Fatal(out)
+	}
+}
+
 func TestReportDryRunHelp(t *testing.T) {
 	help, _ := run(t, "", 0, "--help")
 	if !strings.Contains(help, "--dry-run") || !strings.Contains(help, "report run offline") || !strings.Contains(help, "live sample") {

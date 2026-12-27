@@ -57,18 +57,19 @@ type reportPlan struct {
 	Deferred       []string `json:"deferred"`
 }
 
-func (p printer) planReport(o options, f *pflag.FlagSet) int {
+func (p printer) planReport(o options, f *pflag.FlagSet, template *boundReport) int {
 	// The file writer normally checks this just before reserving the paths.
 	if !utf8.ValidString(o.title) {
 		return report(p.err, p.machine, 2, errors.New("invalid UTF-8 in report title"))
 	}
 	plan := reportPlan{
 		DryRun: true, Source: "sql", Destination: "files", Chart: o.chart.Kind,
-		Limit: o.limit, MaskCount: o.mask.SelectorCount(), ParameterCount: len(o.params),
+		Limit: o.limit, MaskCount: o.mask.SelectorCount(),
 		Verified: []string{"nonempty_sql_input", "output_options", "row_limit"},
 		Deferred: []string{"target_resolution", "database_permissions", "sql_syntax", "read_only_execution", "result_columns"},
 	}
-	if executesTemplate(f) {
+	if template != nil {
+		plan.ParameterCount = len(template.Parameters)
 		plan.Source = "template"
 		if f.Changed("conn") {
 			plan.Deferred = append(plan.Deferred, "required_profile_masks")

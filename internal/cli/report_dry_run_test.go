@@ -218,3 +218,22 @@ func checkPlanError(t *testing.T, args ...string) {
 		t.Fatalf("unexpected dry run error for %v: %s", args, msg)
 	}
 }
+
+func TestReportDryRunPreset(t *testing.T) {
+	isolatedReportPlan(t)
+	dir := saveReportSQL(t, "orders", "SELECT {{note:text}} AS label, 'private' AS extra")
+	savePreset(t, dir, "private", reviewPreset)
+	args := []string{"report", "run", "--dry-run", "--preset", "private", "--mask", "extra", "--output-dir", "private_dir", "--json"}
+	for _, named := range []bool{false, true} {
+		if named {
+			args = append(args, "--conn", "private_profile")
+		}
+		out, _ := run(t, "", 0, args...)
+		plan := readReportPlan(t, out)
+		if plan.MaskCount != 2 || plan.ParameterCount != 1 || !slices.Equal(plan.Formats, []string{"csv", "html"}) ||
+			slices.Contains(plan.Deferred, "required_profile_masks") != named || strings.Contains(out, "unlisted_value") {
+			t.Fatal("wrong preset plan or unresolved profile masks", out)
+		}
+		checkHelpSchema(t, readCommandHelp(t, "report run").Forms[0].Result, out, true)
+	}
+}

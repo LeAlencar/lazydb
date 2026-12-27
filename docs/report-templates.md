@@ -4,6 +4,9 @@ Save a reviewed SQL statement once, then choose a connection, parameter values
 and new output paths for each run. The template has no connection settings,
 credentials or output configuration.
 
+Use a separate [report preset](report-presets.md) to reuse typed defaults,
+required masks, output formats and an HTML theme across preview and export.
+
 ## Discover and run
 
 ```sh

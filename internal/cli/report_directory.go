@@ -15,6 +15,15 @@ import (
 // In the order used by the report receipt, independent of flag order.
 var reportFormats = []string{"csv", "pdf", "html", "xlsx", "parquet"}
 
+func validReportFormats(formats []string) bool {
+	for i, format := range formats {
+		if !slices.Contains(reportFormats, format) || slices.Contains(formats[:i], format) {
+			return false
+		}
+	}
+	return len(formats) > 0
+}
+
 func (o options) validateReportDirectory(f *pflag.FlagSet) error {
 	if f.Arg(0) != "report" || f.Arg(1) != "run" {
 		return errors.New("--output-dir and --output-format require report run")
@@ -28,10 +37,8 @@ func (o options) validateReportDirectory(f *pflag.FlagSet) error {
 	if len(o.outputFormats) == 0 {
 		return errors.New("--output-dir requires at least one --output-format")
 	}
-	for i, format := range o.outputFormats {
-		if !slices.Contains(reportFormats, format) || slices.Contains(o.outputFormats[:i], format) {
-			return errors.New("choose each --output-format once from " + strings.Join(reportFormats, ", "))
-		}
+	if !validReportFormats(o.outputFormats) {
+		return errors.New("choose each --output-format once from " + strings.Join(reportFormats, ", "))
 	}
 	if f.Changed("title") && !slices.Contains(o.outputFormats, "html") && !slices.Contains(o.outputFormats, "pdf") {
 		return errors.New("--title requires --output-format html or pdf")

@@ -39,14 +39,18 @@ lazydb report run orders --dry-run --param minimum=50 --param status=paid \
 - Direct SQL must be nonempty. Use an argument, `--file` or stdin. For
   templates, lazydb loads the definition, parses the markers and checks
   each required parameter and its type. `parameter_count` counts supplied
-  values once per name, even if the marker occurs several times.
+  values and [preset defaults](report-presets.md) once per name, even if
+  the marker occurs several times.
 - `destination` is `files` for explicit paths, `directory` for
   [generated names](report-output-directory.md) or `stdout` for a terminal
   chart. `formats` follows receipt order. Conflicting output options fail
   offline, including two identical paths. A requested local theme and logo
   are read and validated.
-- `mask_count` counts [mask selectors](masking.md), including repeats. A
-  valid list can still fail to match the actual result columns.
+- `mask_count` counts [mask selectors](masking.md), from presets and flags,
+  including repeats. A valid list can still fail to match result columns.
+  For named reports with `--conn`, the plan explicitly defers
+  `required_profile_masks`. The offline count excludes those labels because
+  the planner never opens the profile.
 - `limit` is the effective row cap. Omit `--limit` for an unlimited export,
   shown as zero in JSON. [Charts](charts.md) default to 200 rows and add a
   `chart` field with the requested type. As with a live run, include an HTML
