@@ -9,9 +9,10 @@ import (
 	"github.com/lealencar/lazydb/internal/db"
 )
 
-// Options selects one or both new report files. A zero Limit reads all rows.
+// Options selects one or more new report files. A zero Limit reads all rows.
 type Options struct {
 	CSV, HTML, Title string
+	XLSX             string
 	Limit            int
 	Progress         func(int) // cumulative row count after each batch
 }
@@ -23,7 +24,7 @@ type Summary struct {
 	Files     []string `json:"files"`
 }
 
-// Report streams one read-only query into all requested files. Reserve both
+// Report streams one read-only query into all requested files. Reserve all
 // paths before querying and discard the entire set if any output fails.
 func Report(ctx context.Context, b db.Backend, sql string, opts Options) (Summary, error) {
 	return writeReport(ctx, opts, func(consume func(*db.QueryResult) error) (bool, error) {
@@ -43,8 +44,8 @@ func Snapshot(ctx context.Context, data *db.QueryResult, opts Options) (Summary,
 }
 
 func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryResult) error) (bool, error)) (summary Summary, err error) {
-	if opts.CSV == "" && opts.HTML == "" {
-		return Summary{}, errors.New("expected a CSV or HTML report path")
+	if opts.CSV == "" && opts.HTML == "" && opts.XLSX == "" {
+		return Summary{}, errors.New("expected a CSV, HTML or XLSX report path")
 	}
 	if opts.Limit < 0 {
 		return Summary{}, errors.New("report limit must be non-negative")
@@ -92,14 +93,30 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 	if err != nil {
 		return Summary{}, err
 	}
+	xlsx, err := open(opts.XLSX)
+	if err != nil {
+		return Summary{}, err
+	}
 
+	var book *workbook
 	columns := 0
 	summary.Truncated, err = stream(func(batch *db.QueryResult) error {
-		if err := validateBatch(batch, html != nil, summary.RowCount); err != nil {
+		if err := validateBatch(batch, html != nil || xlsx != nil, summary.RowCount); err != nil {
 			return err
 		}
 		first := columns == 0
 		columns = len(batch.Columns)
+		if xlsx != nil {
+			if first {
+				book, err = newWorkbook(xlsx, batch.Columns)
+				if err != nil {
+					return err
+				}
+			}
+			if err := book.writeRows(batch.Rows, batch.IsNull); err != nil {
+				return err
+			}
+		}
 		if csv != nil {
 			writeCSV(csv, batch, first)
 			if err := csv.Flush(); err != nil {
@@ -126,7 +143,15 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 	}
 	if html != nil {
 		writeHTMLFooter(html, summary.RowCount, columns, summary.Truncated)
-		err = html.Flush()
+		if err := html.Flush(); err != nil {
+			return Summary{}, err
+		}
+	}
+	if book != nil {
+		if err := book.finish(summary.Truncated); err != nil {
+			return Summary{}, err
+		}
+		err = xlsx.Flush()
 	}
 	return summary, err
 }

@@ -48,8 +48,8 @@ var commands = []command{
 	{"mcp", "", "Serve read-only database tools over MCP stdio"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
-	{"report", "[SQL]", "Stream all rows to --csv and/or --html, optional positive --limit"},
-	{"render", "", "Display JSON, JSON Lines or CSV from stdin or --file without a database"},
+	{"report", "[SQL]", "Stream all rows to any combination of --csv, --html and --xlsx. Use --limit to cap rows"},
+	{"render", "", "Display or export JSON, JSON Lines or CSV from stdin or --file without a database"},
 	{"sql", "[SQL]", "Read SQL with highlighting and line numbers, without connecting"},
 }
 
@@ -65,7 +65,7 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
 		"query_read_only": true, "default_limit": defaultLimit,
-		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--html"}, "result": []string{"row_count", "truncated", "files"}},
+		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--html", "--xlsx"}, "result": []string{"row_count", "truncated", "files"}},
 		"render":       renderGuide(),
 		"workflow":     []string{"ping", "schemas", "tables SCHEMA", "describe SCHEMA TABLE", "query --limit 20"},
 		"foreign_keys": "Pair columns with target_columns by index. Preserve object names and case from the catalog.",
@@ -78,7 +78,7 @@ type options struct {
 	input                                string
 	keyring                              bool
 	name, dsn, file, format, sqlite, env string
-	csvPath, htmlPath, title             string
+	csvPath, htmlPath, xlsxPath, title   string
 	demo, yes, production                bool
 	limit                                int
 	table                                string
@@ -102,6 +102,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.input, "input", "json", "Row format for render (json, jsonl or csv)")
 	f.StringVar(&o.csvPath, "csv", "", "New CSV file for report or render")
 	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report or render")
+	f.StringVar(&o.xlsxPath, "xlsx", "", "New XLSX workbook with literal text cells for report or render")
 	f.StringVar(&o.title, "title", "", "Title for --html")
 	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
@@ -138,19 +139,27 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if f.Changed("input") && cmd != "render" {
 		return errors.New("--input requires render")
 	}
-	fileFlags := f.Changed("csv") || f.Changed("html") || f.Changed("title")
+	fileFlags := f.Changed("csv") || f.Changed("html") || f.Changed("xlsx") || f.Changed("title")
 	if fileFlags && cmd != "report" && cmd != "render" {
-		return errors.New("--csv, --html and --title require report or render")
+		return errors.New("--csv, --html, --xlsx and --title require report or render")
 	}
 	if cmd == "report" || fileFlags {
-		if !o.writesFiles() || f.Changed("csv") && o.csvPath == "" || f.Changed("html") && o.htmlPath == "" {
-			return errors.New("report requires --csv FILE and/or --html FILE")
+		seen := make(map[string]bool)
+		for _, name := range []string{"csv", "html", "xlsx"} {
+			if !f.Changed(name) {
+				continue
+			}
+			path := f.Lookup(name).Value.String()
+			if path == "" || path == "-" || seen[path] {
+				return errors.New("choose distinct, new report files on disk")
+			}
+			seen[path] = true
+		}
+		if !o.writesFiles() {
+			return errors.New("choose at least one of --csv FILE, --html FILE or --xlsx FILE")
 		}
 		if f.Changed("title") && o.htmlPath == "" {
 			return errors.New("--title requires --html")
-		}
-		if o.csvPath == o.htmlPath || o.csvPath == "-" || o.htmlPath == "-" {
-			return errors.New("choose distinct, new report files on disk")
 		}
 	}
 	switch o.format {
