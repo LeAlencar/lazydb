@@ -19,6 +19,7 @@ import (
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/mcpserver"
 	"github.com/lealencar/lazydb/internal/render"
+	"github.com/lealencar/lazydb/internal/sshtunnel"
 	"github.com/lealencar/lazydb/internal/tui"
 	"github.com/spf13/pflag"
 )
@@ -32,9 +33,9 @@ type command struct {
 var commands = []command{
 	{"drivers", "", "List database engines and URL examples"},
 	{"config path", "", "Locate config.json without opening it"},
-	{"config check", "", "Check JSON and appearance settings offline"},
+	{"config check", "", "Check JSON, appearance and SSH settings offline"},
 	{"connections", "[list]", "List names without credentials"},
-	{"connections add", "NAME", "Save a --keyring, --env or --sqlite connection"},
+	{"connections add", "NAME", "Save a --keyring, --env or --sqlite connection, optional --ssh for servers"},
 	{"connections migrate", "NAME --keyring --yes", "Move a saved server profile into the OS keyring"},
 	{"connections remove", "NAME --yes", "Remove a saved profile and its keyring entry"},
 	{"ping", "", "Verify the target and show its default schema"},
@@ -77,6 +78,7 @@ func guide(f *pflag.FlagSet, version string) any {
 type options struct {
 	input                                string
 	keyring                              bool
+	sshEndpoint, knownHosts              string
 	name, dsn, file, format, sqlite, env string
 	csvPath, htmlPath, title             string
 	demo, yes, production                bool
@@ -95,6 +97,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
 	f.StringVar(&o.env, "env", "", "Variable name for connections add")
+	f.StringVar(&o.sshEndpoint, "ssh", "", "SSH agent jump host USER@HOST[:PORT] for connections add")
+	f.StringVar(&o.knownHosts, "ssh-known-hosts", "", "Absolute known_hosts file for --ssh (default ~/.ssh/known_hosts)")
 	f.BoolVar(&o.keyring, "keyring", false, "Use the OS keyring for connections add or migrate")
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
 	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal or migration")
@@ -199,6 +203,12 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	}
 	if f.Changed("env") && !(cmd == "connections" && f.Arg(1) == "add") {
 		return errors.New("--env requires connections add")
+	}
+	if f.Changed("ssh") || f.Changed("ssh-known-hosts") {
+		if cmd != "connections" || f.Arg(1) != "add" || f.NArg() != 3 || o.sshEndpoint == "" ||
+			o.sqlite != "" || (!o.keyring && o.env == "") || f.Changed("ssh-known-hosts") && o.knownHosts == "" {
+			return errors.New("use connections add NAME with --env or --keyring and --ssh USER@HOST[:PORT] [--ssh-known-hosts FILE]")
+		}
 	}
 	if o.yes && !(cmd == "connections" && (f.Arg(1) == "remove" || f.Arg(1) == "migrate")) {
 		return errors.New("--yes requires connections remove or migrate")
@@ -331,6 +341,11 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if err = cfg.ValidatePreferences(); err != nil {
 			return fail(2, err)
 		}
+		for _, profile := range cfg.Connections {
+			if profile.SSH != nil && profile.Validate() != nil {
+				return fail(2, errors.New("invalid SSH database profile"))
+			}
+		}
 		if machine {
 			return output(out, stderr, map[string]bool{"valid": true})
 		}
@@ -379,6 +394,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if cmd == "connections" {
 		return p.profiles(cfg, f.Args()[1:], o, in)
 	}
+	var ssh *sshtunnel.Config
 	switch {
 	case o.name != "":
 		index, err := cfg.Find(o.name)
@@ -387,7 +403,8 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		cfg.ActiveConnIndex = index
 		c := cfg.ActiveConnection()
-		if cmd == "" && c.Keyring != "" {
+		ssh = c.SSH
+		if cmd == "" && (c.Keyring != "" || ssh != nil) {
 			// The TUI resolves the selected profile and retains its production flag.
 			break
 		}
@@ -426,17 +443,27 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	session := ctx
 	ctx, cancel := context.WithTimeout(session, o.timeout)
 	defer cancel()
-	pool, err := db.Open(ctx, o.dsn, true)
+	pool, err := db.OpenWithSSH(ctx, o.dsn, true, ssh)
 	if err != nil {
 		if cmd == "mcp" {
 			return fail(1, errors.New("cannot open MCP database target"))
 		}
-		if o.name != "" && cfg.ActiveConnection().Keyring != "" {
+		if o.name != "" && cfg.ActiveConnection().Keyring != "" && ssh == nil {
 			return fail(1, errors.New("cannot open saved database connection"))
 		}
 		return fail(1, err)
 	}
 	defer pool.Close()
+	if ssh != nil {
+		// Interrupt blocked driver I/O even when a remote peer has stopped
+		// responding. MCP cancels its setup context before serving requests.
+		lifetime := ctx
+		if cmd == "mcp" {
+			lifetime = session
+		}
+		stop := context.AfterFunc(lifetime, pool.Close)
+		defer stop()
+	}
 	if cmd == "report" {
 		if err := p.reportFiles(ctx, pool, sql, o); err != nil {
 			return fail(1, err)

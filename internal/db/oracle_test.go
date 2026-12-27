@@ -47,7 +47,7 @@ func TestOracleURL(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := openOracle(ctx, "oracle://user:private@host:1521/db", true); !errors.Is(err, context.Canceled) {
+	if _, err := Open(ctx, "oracle://user:private@host:1521/db", true); !errors.Is(err, context.Canceled) {
 		t.Error("expected a canceled connection")
 	}
 }
@@ -109,7 +109,7 @@ func TestOracleIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
-	b, err := openOracle(ctx, dsn, false)
+	b, err := Open(ctx, dsn, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestOracleIntegration(t *testing.T) {
 		!slices.Equal(page.Rows[0], []string{"2", "1", "0x4142"}) {
 		t.Fatalf("page without primary key: %+v %v", page, err)
 	}
-	reader, err := openOracle(ctx, dsn, true)
+	reader, err := Open(ctx, dsn, true)
 	if err != nil {
 		t.Fatal(err)
 	}

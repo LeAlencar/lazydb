@@ -14,6 +14,7 @@ import (
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/render"
+	"github.com/lealencar/lazydb/internal/sshtunnel"
 )
 
 func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Reader) int {
@@ -51,10 +52,18 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 				return fail(2, fmt.Errorf("connection %q already exists", name))
 			}
 		}
+		c := config.Connection{Name: name, Env: o.env, Production: o.production}
+		if o.sshEndpoint != "" {
+			ssh, err := sshtunnel.Parse(o.sshEndpoint, o.knownHosts)
+			if err != nil {
+				return fail(2, err)
+			}
+			c.SSH = ssh
+		}
 		if o.keyring {
 			dsn, err := readProfileDSN(in, p.err)
 			if err == nil {
-				err = cfg.AddKeyring(name, o.production, dsn)
+				err = cfg.AddKeyringProfile(c, dsn)
 			}
 			if errors.Is(err, config.ErrInvalidDSN) {
 				return fail(2, err)
@@ -64,7 +73,6 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 			}
 			break
 		}
-		c := config.Connection{Name: name, Env: o.env, Production: o.production}
 		if o.sqlite != "" {
 			path, err := filepath.Abs(o.sqlite)
 			if err != nil {

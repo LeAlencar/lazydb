@@ -78,7 +78,7 @@ func TestSQLServerIntegration(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	b, err := openSQLServer(ctx, dsn, false)
+	b, err := Open(ctx, dsn, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestSQLServerIntegration(t *testing.T) {
 	if err != nil || len(page.Rows) != 1 || !slices.Equal(page.Rows[0], []string{"1", "2", "9007199254740993.0100"}) || !page.Numeric[2] {
 		t.Fatalf("page: %+v %v", page, err)
 	}
-	ro, err := openSQLServer(ctx, dsn, true)
+	ro, err := Open(ctx, dsn, true)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -27,11 +27,13 @@ var (
 // ResolveDSN retrieves the secret only when a profile is selected. Do not
 // propagate provider errors, which can contain credentials or raw commands.
 func (c Connection) ResolveDSN() (string, error) {
+	if c.Keyring != "" || c.SSH != nil {
+		if err := c.Validate(); err != nil {
+			return "", err
+		}
+	}
 	if c.Keyring == "" {
 		return c.DSN(), nil
-	}
-	if err := c.Validate(); err != nil {
-		return "", err
 	}
 	value, err := keyring.Get(keyringService, c.Keyring)
 	if errors.Is(err, keyring.ErrNotFound) {
@@ -73,12 +75,17 @@ func validDSN(dsn string) bool {
 
 // AddKeyring saves a new profile without ever copying a DSN into Config.
 func (cfg *Config) AddKeyring(name string, production bool, dsn string) error {
+	return cfg.AddKeyringProfile(Connection{Name: name, Production: production}, dsn)
+}
+
+// AddKeyringProfile stores only public profile settings alongside the reference.
+func (cfg *Config) AddKeyringProfile(profile Connection, dsn string) error {
 	for _, c := range cfg.Connections {
-		if c.Name == name {
+		if c.Name == profile.Name {
 			return errors.New("connection already exists")
 		}
 	}
-	return cfg.saveKeyring(len(cfg.Connections), name, production, dsn)
+	return cfg.saveKeyring(len(cfg.Connections), profile, dsn)
 }
 
 // MigrateKeyring replaces only a legacy server profile, in place.
@@ -90,16 +97,16 @@ func (cfg *Config) MigrateKeyring(index int) error {
 	if c.Keyring != "" || c.Env != "" || c.Driver == "sqlite" || c.Validate() != nil {
 		return ErrNotMigratable
 	}
-	return cfg.saveKeyring(index, c.Name, c.Production, c.DSN())
+	return cfg.saveKeyring(index, Connection{Name: c.Name, Production: c.Production, SSH: c.SSH}, c.DSN())
 }
 
-func (cfg *Config) saveKeyring(index int, name string, production bool, dsn string) error {
-	if !validDSN(dsn) {
+func (cfg *Config) saveKeyring(index int, c Connection, dsn string) error {
+	if !validDSN(dsn) || c.SSH != nil && strings.HasPrefix(strings.ToLower(dsn), "sqlite:") {
 		return ErrInvalidDSN
 	}
 	var id [16]byte
 	rand.Read(id[:])
-	c := Connection{Name: name, Production: production, Keyring: "dsn-" + hex.EncodeToString(id[:])}
+	c.Keyring = "dsn-" + hex.EncodeToString(id[:])
 	if err := c.Validate(); err != nil {
 		return err
 	}

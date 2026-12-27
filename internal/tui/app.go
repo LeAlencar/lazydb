@@ -17,6 +17,7 @@ import (
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/history"
+	"github.com/lealencar/lazydb/internal/sshtunnel"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
 	"github.com/lealencar/lazydb/internal/tui/components/connmanager"
@@ -59,6 +60,7 @@ type Model struct {
 }
 
 type workspace struct {
+	ssh                                                     *sshtunnel.Config
 	production, skipCount, keyring                          bool
 	queries                                                 history.Store
 	dialog                                                  *dialog
@@ -108,9 +110,11 @@ func NewWithDSN(cfg *config.Config, dsn string) Model {
 	if err != nil {
 		m.connmanager.SetError(err.Error())
 	}
-	m.addWorkspace(dsn)
 	if profile != nil && dsn != "" {
+		m.addWorkspaceWithSSH(dsn, profile.SSH)
 		m.applyProfile(*profile)
+	} else {
+		m.addWorkspace(dsn)
 	}
 	return m
 }
@@ -130,7 +134,7 @@ func (w *workspace) close() {
 
 func (m Model) Init() tea.Cmd {
 	if m.dsn != "" {
-		return tea.Batch(tea.RequestBackgroundColor, bind(m.workspace, connectCmd(m.session, m.dsn)))
+		return tea.Batch(tea.RequestBackgroundColor, bind(m.workspace, connectCmd(m.session, m.dsn, m.ssh)))
 	}
 	return tea.Batch(tea.RequestBackgroundColor, m.connmanager.Init())
 }
@@ -356,12 +360,12 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	case connmanager.ConnectionSelectedMsg:
 		cmd = m.openProfile(msg.Conn)
 	case connmanager.DemoMsg:
-		cmd = m.openConnection(db.DemoDSN)
+		cmd = m.openConnection(db.DemoDSN, nil)
 	case connmanager.CancelledMsg:
 		return nil
 	case connectionMsg:
 		if msg.err != nil {
-			if m.keyring {
+			if m.keyring && m.ssh == nil {
 				m.tableview.SetError("Cannot open saved database connection")
 			} else {
 				m.tableview.SetError(msg.err.Error())

@@ -10,11 +10,13 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lealencar/lazydb/internal/sshtunnel"
 	go_ora "github.com/sijms/go-ora/v2"
 	"github.com/sijms/go-ora/v2/network"
 )
 
 type oracleBackend struct {
+	tunnel                *sshtunnel.Tunnel
 	pool                  *sql.DB
 	host, service, schema string
 	readOnly              bool
@@ -47,7 +49,7 @@ func oracleURL(dsn string) (*url.URL, error) {
 	return u, nil
 }
 
-func openOracle(ctx context.Context, dsn string, readOnly bool) (Backend, error) {
+func openOracle(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunnel) (Backend, error) {
 	u, err := oracleURL(dsn)
 	if err != nil {
 		return nil, err
@@ -56,8 +58,12 @@ func openOracle(ctx context.Context, dsn string, readOnly bool) (Backend, error)
 	// first batch. Narrow projections with an untyped NULL can then fail
 	// with ORA-03146. Use a fixed fetch size, including for streamed reports.
 	u.RawQuery = "PREFETCH_ROWS=64"
+	connector := go_ora.NewConnector(u.String())
+	if tunnel != nil {
+		connector.(*go_ora.OracleConnector).Dialer(tunnel.ForTarget(u.Host))
+	}
 	b := &oracleBackend{
-		pool: sql.OpenDB(go_ora.NewConnector(u.String())),
+		tunnel: tunnel, pool: sql.OpenDB(connector),
 		host: u.Hostname(), service: strings.TrimPrefix(u.Path, "/"), readOnly: readOnly,
 	}
 	// The server resolves the actual case of quoted and unquoted user names.
@@ -76,7 +82,11 @@ func openOracle(ctx context.Context, dsn string, readOnly bool) (Backend, error)
 	return b, nil
 }
 
-func (b *oracleBackend) Close()                { b.pool.Close() }
+func (b *oracleBackend) Close() {
+	b.tunnel.Close()
+	b.pool.Close()
+}
+
 func (b *oracleBackend) Driver() string        { return "oracle" }
 func (b *oracleBackend) Database() string      { return b.service }
 func (b *oracleBackend) Host() string          { return b.host }

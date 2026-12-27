@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -55,6 +57,9 @@ func TestCompletionShells(t *testing.T) {
 				t.Fatal(err)
 			}
 			home := t.TempDir()
+			if err := os.WriteFile(filepath.Join(home, "known_hosts"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
 			t.Setenv("HOME", home)
 			t.Setenv("XDG_CONFIG_HOME", home)
 			t.Setenv("XDG_DATA_HOME", home)
@@ -72,6 +77,7 @@ printf '%s\n' "${COMPREPLY[@]}"
 			case "zsh":
 				// Mimic autoload and capture the candidates sent to the line editor.
 				args = []string{"-f", "-c", `compadd() { shift; print -rl -- "$@"; }
+_files() { print -rl -- "$PREFIX"*(N); }
 _lazydb() {
 ` + script + `
 }
@@ -90,6 +96,7 @@ _lazydb
 				{"lazydb config ", "check"},
 				{"lazydb connections ", "list"},
 				{"lazydb connections r", "remove"},
+				{"lazydb connections add demo --ssh-known-hosts kno", "known_hosts"},
 				{"lazydb completion ", "fish"},
 				{"lazydb query --li", "--limit"},
 				{"lazydb query --format ", "csv"},
@@ -100,7 +107,9 @@ _lazydb
 				if shell == "fish" {
 					words = []string{tc.line}
 				}
-				out, err := exec.Command(bin, append(args, words...)...).CombinedOutput()
+				cmd := exec.Command(bin, append(args, words...)...)
+				cmd.Dir = home
+				out, err := cmd.CombinedOutput()
 				matches := strings.Fields(string(out))
 				found := slices.Contains(matches, tc.want)
 				if tc.want == "" {

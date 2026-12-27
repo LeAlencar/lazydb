@@ -27,20 +27,6 @@ func request(owner context.Context, timeout time.Duration, fn func(context.Conte
 	}
 }
 
-type connectionMsg struct {
-	pool    db.Backend
-	latency time.Duration
-	err     error
-}
-
-func connectCmd(owner context.Context, dsn string) tea.Cmd {
-	return request(owner, 15*time.Second, func(ctx context.Context) tea.Msg {
-		start := time.Now()
-		pool, err := db.Open(ctx, dsn, false)
-		return connectionMsg{pool, time.Since(start), err}
-	})
-}
-
 type schemasMsg struct {
 	entries []sidebar.SchemaEntry
 	err     error

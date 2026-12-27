@@ -50,6 +50,8 @@ func completion(shell string) (string, error) {
 				fishFlags.WriteString(" -x -a 'json jsonl csv'")
 			case "format":
 				fishFlags.WriteString(" -x -a 'table json csv'")
+			case "ssh-known-hosts":
+				fishFlags.WriteString(" -r -F -d 'OpenSSH known_hosts file'")
 			default:
 				fishFlags.WriteString(" -x")
 			}
@@ -116,6 +118,7 @@ const completionBody = `    local word cmd='' pending=''
         fi
         case "$word" in
             --) return 0 ;;
+            --ssh-known-hosts) pending=--file ;;
             %s) pending=$word ;;
             -*) ;;
             *) if [[ -z $cmd ]]; then cmd=$word; else cmd=done; fi ;;

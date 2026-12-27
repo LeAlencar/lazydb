@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"time"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
@@ -14,6 +15,7 @@ import (
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/history"
 	"github.com/lealencar/lazydb/internal/render"
+	"github.com/lealencar/lazydb/internal/sshtunnel"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
@@ -121,8 +123,12 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 }
 
 func (m *Model) addWorkspace(dsn string) {
+	m.addWorkspaceWithSSH(dsn, nil)
+}
+
+func (m *Model) addWorkspaceWithSSH(dsn string, ssh *sshtunnel.Config) {
 	ctx, cancel := context.WithCancel(context.Background())
-	w := &workspace{dsn: dsn, session: ctx, cancelSession: cancel, sidebar: sidebar.New(), tableview: tableview.New(), queryeditor: queryeditor.New(), statusbar: statusbar.New()}
+	w := &workspace{dsn: dsn, ssh: ssh, session: ctx, cancelSession: cancel, sidebar: sidebar.New(), tableview: tableview.New(), queryeditor: queryeditor.New(), statusbar: statusbar.New()}
 	w.skipCount = m.cfg.SkipCount
 	if dsn != "" {
 		for _, profile := range m.cfg.Connections {
@@ -140,7 +146,11 @@ func (m *Model) addWorkspace(dsn string) {
 		}
 		if m.cfg.History {
 			if path, err := config.Path(); err == nil {
-				w.queries = history.New(path, dsn)
+				target := dsn
+				if ssh != nil {
+					target = "ssh:" + ssh.User + "@" + ssh.Address() + "\x00" + dsn
+				}
+				w.queries = history.New(path, target)
 			}
 		}
 		w.statusbar.SetStatus("connecting…")
@@ -174,19 +184,37 @@ func (m *Model) openProfile(profile config.Connection) tea.Cmd {
 		}
 		return cmd
 	}
-	cmd := m.openConnection(dsn)
+	cmd := m.openConnection(dsn, profile.SSH)
 	m.applyProfile(profile)
 	return cmd
 }
 
-func (m *Model) openConnection(dsn string) tea.Cmd {
+type connectionMsg struct {
+	pool    db.Backend
+	latency time.Duration
+	err     error
+}
+
+func connectCmd(owner context.Context, dsn string, ssh *sshtunnel.Config) tea.Cmd {
+	return request(owner, 15*time.Second, func(ctx context.Context) tea.Msg {
+		start := time.Now()
+		pool, err := db.OpenWithSSH(ctx, dsn, false, ssh)
+		if ssh != nil && err == nil {
+			// The program can quit before Bubble Tea delivers this reply.
+			context.AfterFunc(owner, pool.Close)
+		}
+		return connectionMsg{pool, time.Since(start), err}
+	})
+}
+
+func (m *Model) openConnection(dsn string, ssh *sshtunnel.Config) tea.Cmd {
 	// Reuse the empty startup slot, but keep live databases and drafts open.
 	if m.dsn == "" {
 		m.workspace.close()
 		m.tabs = slices.Delete(m.tabs, m.current, m.current+1)
 	}
-	m.addWorkspace(dsn)
-	return connectCmd(m.session, dsn)
+	m.addWorkspaceWithSSH(dsn, ssh)
+	return connectCmd(m.session, dsn, ssh)
 }
 
 func (m *Model) activate(index int) {
