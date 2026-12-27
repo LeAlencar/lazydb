@@ -17,6 +17,9 @@ import (
 )
 
 func (w *workspace) breadcrumbs(room int) string {
+	if w.clientName != "" {
+		return w.clientBreadcrumb(room)
+	}
 	if len(w.back) == 0 || w.pool == nil {
 		return ansi.Truncate(w.title(), room, "…")
 	}

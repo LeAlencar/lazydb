@@ -74,7 +74,7 @@ func (m Model) shortHelp() string {
 		}
 		keys = m.vimHints()
 	case m.prefix:
-		keys = workspaceKeys
+		keys = m.workspaceHints()
 	case m.sidebar.Filtering():
 		keys = []key.Binding{hint("↑↓", "move"), hint("enter", "open"), hint("esc", "clear")}
 	case m.activePanel == panelQuery && m.queryeditor.Browsing():
@@ -143,6 +143,13 @@ func (m Model) shortHelp() string {
 	return " " + ansi.Truncate(h.ShortHelpView(keys), m.width-2, "…")
 }
 
+func (m Model) workspaceHints() []key.Binding {
+	if len(m.cfg.Clients) > 0 {
+		return append([]key.Binding{hint("s", "client workspaces")}, workspaceKeys...)
+	}
+	return workspaceKeys
+}
+
 func (m Model) helpLines() []string {
 	tableKeys := append(tableKeys, hint("O", "child records"))
 	navigation := m.labels(append(globalKeys, hint("ctrl+k", "command palette"), hint("stats", "column profile in palette"), hint("F12", "reconnect this tab"), hint("*", "favorites in palette"), hint("ctrl+s", "star/unstar table or view")))
@@ -161,7 +168,7 @@ func (m Model) helpLines() []string {
 	group := func(name string, keys []key.Binding) string {
 		return components.Title(name) + "\n" + h.FullHelpView([][]key.Binding{keys})
 	}
-	left := group("Navigation", navigation) + "\n\n" + group("Explorer", m.labels(explorerKeys)) + "\n\n" + group("After ctrl+b", workspaceKeys)
+	left := group("Navigation", navigation) + "\n\n" + group("Explorer", m.labels(explorerKeys)) + "\n\n" + group("After ctrl+b", m.workspaceHints())
 	left += "\n\n" + group("Open record", []key.Binding{
 		hint("←/→ or h/l", "previous/next row"), hint("↑/↓ or j/k", "scroll lines"),
 		hint("/", "find field"), hint("n/N", "next/previous match"), hint("enter", "return to grid"),

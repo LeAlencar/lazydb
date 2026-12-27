@@ -175,7 +175,7 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 }
 
 func (m *Model) addWorkspace(dsn string) {
-	m.addWorkspaceWithSSH(dsn, nil)
+	m.addWorkspaceFor(dsn, nil, nil)
 }
 
 func newWorkspace(dsn string, ssh *sshtunnel.Config) *workspace {
@@ -183,16 +183,19 @@ func newWorkspace(dsn string, ssh *sshtunnel.Config) *workspace {
 	return &workspace{dsn: dsn, ssh: ssh, session: ctx, cancelSession: cancel, sidebar: sidebar.New(), tableview: tableview.New(), statusbar: statusbar.New()}
 }
 
-func (m *Model) addWorkspaceWithSSH(dsn string, ssh *sshtunnel.Config) {
+func (m *Model) addWorkspaceFor(dsn string, ssh *sshtunnel.Config, profile *config.Connection) {
 	w := newWorkspace(dsn, ssh)
 	w.queryeditor = queryeditor.New()
 	w.skipCount = m.cfg.SkipCount
 	if dsn != "" {
-		// Every duplicate, whether opened from the tab strip, palette or
-		// keyboard, inherits the active profile. An explicit profile choice
-		// subsequently supplies its own name via applyProfile.
-		if m.workspace != nil && m.dsn == dsn && m.ssh == ssh {
-			w.profileName = m.profileName
+		// Establish ownership before initializing the editor and history.
+		// An explicit choice wins even for aliases with identical DSNs.
+		if profile != nil {
+			m.openedProfile = m.openedProfile || dsn != db.DemoDSN
+			w.profileName, w.clientName = profile.Name, m.cfg.ClientForProfile(profile.Name)
+			w.production, w.keyring = profile.Production, profile.Keyring != ""
+		} else if m.workspace != nil && m.dsn == dsn && m.ssh == ssh {
+			w.profileName, w.clientName = m.profileName, m.clientName
 		}
 		for _, profile := range m.cfg.Connections {
 			if profile.Production && profile.DSN() == dsn {
@@ -207,15 +210,7 @@ func (m *Model) addWorkspaceWithSSH(dsn string, ssh *sshtunnel.Config) {
 				w.keyring = w.keyring || existing.keyring
 			}
 		}
-		if m.cfg.History {
-			if path, err := config.Path(); err == nil {
-				target := dsn
-				if ssh != nil {
-					target = "ssh:" + ssh.User + "@" + ssh.Address() + "\x00" + dsn
-				}
-				w.queries = history.New(path, target)
-			}
-		}
+		w.initHistory(m.cfg)
 		w.statusbar.SetStatus("connecting…")
 	}
 	m.tabs = append(m.tabs, w)
@@ -224,18 +219,26 @@ func (m *Model) addWorkspaceWithSSH(dsn string, ssh *sshtunnel.Config) {
 	m.snapLayout()
 }
 
+func (w *workspace) initHistory(cfg *config.Config) {
+	if !cfg.History {
+		return
+	}
+	if path, err := config.Path(); err == nil {
+		target := w.dsn
+		if w.clientName != "" {
+			target = w.targetKey()
+		} else if w.ssh != nil {
+			target = "ssh:" + w.ssh.User + "@" + w.ssh.Address() + "\x00" + w.dsn
+		}
+		w.queries = history.New(path, target)
+	}
+}
+
 func (m *Model) connections() tea.Cmd {
 	m.connmanager.SetActive(true)
 	m.connmanager.AllowCancel()
 	m.connmanager.SetSize(m.width, m.height)
 	return m.connmanager.Init()
-}
-
-func (m *Model) applyProfile(profile config.Connection) {
-	m.openedProfile = m.openedProfile || m.dsn != db.DemoDSN
-	m.profileName = profile.Name
-	m.production = m.production || profile.Production
-	m.keyring = m.keyring || profile.Keyring != ""
 }
 
 func (m *Model) openProfile(profile config.Connection) tea.Cmd {
@@ -249,18 +252,20 @@ func (m *Model) openProfile(profile config.Connection) tea.Cmd {
 		}
 		return cmd
 	}
-	cmd := m.openConnection(dsn, profile.SSH)
-	m.applyProfile(profile)
-	return cmd
+	return m.openTarget(dsn, profile.SSH, &profile)
 }
 
 func (m *Model) openConnection(dsn string, ssh *sshtunnel.Config) tea.Cmd {
+	return m.openTarget(dsn, ssh, nil)
+}
+
+func (m *Model) openTarget(dsn string, ssh *sshtunnel.Config, profile *config.Connection) tea.Cmd {
 	// Reuse the empty startup slot, but keep live databases and drafts open.
 	if m.dsn == "" {
 		m.workspace.close()
 		m.tabs = slices.Delete(m.tabs, m.current, m.current+1)
 	}
-	m.addWorkspaceWithSSH(dsn, ssh)
+	m.addWorkspaceFor(dsn, ssh, profile)
 	return m.connectCmd()
 }
 

@@ -34,7 +34,9 @@ On Unix, lazydb creates the file with mode `0600` and refuses to open it
 when group or other users have access. On Windows, the file inherits
 permissions from its directory.
 
-Sessions using the same resolved connection string share history. Lazydb
+Ungrouped sessions using the same resolved connection string share history.
+[Client workspaces](clients.md) also include the client and profile in the
+history key, so aliases for different clients keep separate histories. Lazydb
 stores a SHA-256 fingerprint of the connection string as the lookup key.
 Connection strings, profile names and separate credential fields are omitted.
 Changing a password or connection option can start a separate history.

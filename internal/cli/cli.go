@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lealencar/lazydb/internal/catalog"
 	"github.com/lealencar/lazydb/internal/chart"
+	"github.com/lealencar/lazydb/internal/clients"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/errcode"
@@ -40,7 +41,8 @@ var commands = []command{
 	schemaDiffCommand,
 	{"drivers", "", "List database engines and URL examples"},
 	{"config path", "", "Locate config.json without opening it"},
-	{"config check", "", "Check JSON, appearance, required report masks and SSH settings offline"},
+	{"config check", "", "Check JSON, appearance, client references, required report masks and SSH settings offline"},
+	{"clients", "[NAME]", "List client workspaces, profiles, snippets and saved reports offline"},
 	{"doctor", "[--ping TARGET]", "Check configuration offline. To ping, choose --conn, --dsn, --sqlite or --demo"},
 	{"connections", "[list]", "List names without credentials"},
 	{"connections add", "NAME", "Save a --keyring, --env or --sqlite connection, optional --ssh for servers"},
@@ -87,6 +89,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
 		"query_read_only": true, "default_limit": defaultLimit,
 		"doctor":       doctorGuide(),
+		"clients":      clientGuide(),
 		"explain":      explainGuide(),
 		"report":       reportGuide(),
 		"file_receipt": receiptGuide(),
@@ -451,13 +454,19 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if f.NArg() < 2 || f.NArg() > 3 {
 			return errors.New("usage: lazydb describe [schema] table")
 		}
-	case "report list", "report presets", "report describe":
+	case "clients", "report list", "report presets", "report describe":
 		var extra bool
 		f.Visit(func(flag *pflag.Flag) {
 			if flag.Name != "format" && flag.Name != "json" && flag.Name != "preset" {
 				extra = true
 			}
 		})
+		if cmd == "clients" {
+			if extra || f.NArg() > 2 || f.NArg() == 2 && f.Arg(1) == "" {
+				return errors.New("use clients [NAME] with only --format or --json")
+			}
+			break
+		}
 		want := 2
 		if cmd == "report describe" && o.presetName == "" {
 			want++
@@ -545,6 +554,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
 	if err != nil {
+		if cmd == "clients" || cmd == "" && slices.Contains(args, "clients") {
+			return fail(2, errors.New("invalid clients flag or missing value, see lazydb --help"))
+		}
 		if slices.ContainsFunc(args, func(a string) bool { return a == "--policy" || strings.HasPrefix(a, "--policy=") }) {
 			return fail(2, errors.New("invalid MCP flag or missing value, see lazydb --help"))
 		}
@@ -582,7 +594,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (o.dryRun || f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
+	if duplicate != "" && (o.dryRun || f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	preset, err := o.preparePreset(f)
@@ -643,6 +655,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if cmd == "doctor" {
 		return p.doctor(ctx, o)
 	}
+	if cmd == "clients" {
+		return p.clients(f.Arg(1))
+	}
 	if cmd == "config" {
 		path, err := config.Path()
 		if err != nil {
@@ -660,6 +675,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(1, profileError(err))
 		}
 		if err = cfg.ValidatePreferences(); err != nil {
+			return fail(2, err)
+		}
+		if err = clients.Check(cfg); err != nil {
 			return fail(2, err)
 		}
 		for _, profile := range cfg.Connections {

@@ -39,6 +39,9 @@ func validName(s string) bool {
 }
 
 func (c *Config) ValidatePreferences() error {
+	if err := c.ValidateClients(); err != nil {
+		return err
+	}
 	if err := c.Appearance.Validate(); err != nil {
 		return err
 	}
