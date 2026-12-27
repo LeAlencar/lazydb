@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/render"
@@ -79,6 +81,7 @@ type reportFlow struct {
 	stage    reportStage
 	target   reportTarget
 	name     string
+	required []string
 	template *reporttemplate.Template
 	fields   []reportField
 	field    int
@@ -106,12 +109,49 @@ type reportResult struct {
 	cancelled bool
 }
 
+// A profile can share its database with a less restricted profile. Never
+// select rules by DSN, active index or the tab that happens to be visible.
+func reportRules(cfg *config.Config, profile, name string) ([]string, bool) {
+	if profile == "" {
+		return nil, true
+	}
+	i, err := cfg.Find(profile)
+	if err != nil {
+		return nil, false
+	}
+	return cfg.Connections[i].RequiredReportMasks(name), true
+}
+
+func (r *reportFlow) matches(m *Model) bool {
+	required, ok := reportRules(m.cfg, r.target.profile, r.name)
+	return ok && slices.Equal(required, r.required) && r.target == m.reportTarget()
+}
+
+// Check the saved rules again in the worker before each read. A change
+// outside the TUI must invalidate the review even if the tab is unchanged.
+func savedRulesMatch(profile, name string, required []string) bool {
+	if profile == "" {
+		return true
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return false
+	}
+	current, ok := reportRules(cfg, profile, name)
+	return ok && slices.Equal(required, current)
+}
+
 func (m *Model) openReport(name string) tea.Cmd {
 	if m.pool == nil {
 		m.notify("Saved reports", "Connect to a database first.")
 		return nil
 	}
-	m.dialog = &dialog{mode: reportDialog, report: &reportFlow{name: name, target: m.reportTarget()}}
+	required, ok := reportRules(m.cfg, m.profileName, name)
+	if !ok {
+		m.notify("Report unavailable", "Check the saved profile and reconnect.")
+		return nil
+	}
+	m.dialog = &dialog{mode: reportDialog, report: &reportFlow{name: name, target: m.reportTarget(), required: required}}
 	return m.startReport(loadingReport)
 }
 
@@ -145,6 +185,7 @@ func (m *Model) startReport(stage reportStage) tea.Cmd {
 	ctx, cancel := context.WithTimeout(owner, timeout)
 	r.job, d.cancel = ctx, cancel
 	name, pool, template, plan := r.name, r.target.pool, r.template, r.plan
+	profile, required := r.target.profile, r.required
 	return func() tea.Msg {
 		defer cancel()
 		result := reportResult{job: ctx}
@@ -157,6 +198,9 @@ func (m *Model) startReport(stage reportStage) tea.Cmd {
 		if ctx.Err() == nil {
 			current, err := reporttemplate.Load(name)
 			switch {
+			case !savedRulesMatch(profile, name, required):
+				result.changed = true
+				result.failure = "Profile masks changed or unavailable. Check the configuration and restart lazydb."
 			case stage == loadingReport:
 				if err != nil {
 					result.failure = "Cannot load saved report. Check the file and typed markers."
@@ -199,7 +243,7 @@ func (m *Model) finishReport(result reportResult) tea.Cmd {
 		return nil
 	}
 	r := d.report
-	if r.target != m.reportTarget() {
+	if !r.matches(m) {
 		m.invalidateReport()
 		return nil
 	}

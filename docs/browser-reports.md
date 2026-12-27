@@ -37,7 +37,12 @@ ORDER BY id
 - Every parameter is required. Use the [declared type](report-templates.md#definition-and-value-rules)
   and one line per value. **Ctrl+T** supplies an explicit empty text value.
   [Masks](masking.md) take comma-separated output labels. A missing label
-  fails even on an empty result. Blank masks leave the data visible.
+  fails even on an empty result. A saved profile can [require masks](masking.md#require-masks-on-a-saved-profile)
+  for a report. Both review screens show the required labels and any
+  additional labels you entered. Leaving **Masks** blank keeps required
+  masks in force. Restart lazydb after editing the rules. If the saved
+  profile or its rules become unavailable or change before a read, the
+  browser discards the review.
 - Both reads require confirmation. **PROD** also shows the statement with
   driver placeholders for each review. Scroll with **↑/↓** or **PgUp/PgDn**.
   **Tab** from a review or sample returns to editing and discards the preview,

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -87,6 +88,10 @@ func TestSavedReportDemo(t *testing.T) {
 	const sql = "SELECT id, name, status FROM orders JOIN customers USING(customer_id) WHERE id >= {{first:int}} AND {{note:text}} = {{note:text}} ORDER BY id"
 	m, dispatch, _ := reportApp(t, sql)
 	m.production, m.profileName = true, "client"
+	m.cfg.Connections = []config.Connection{{Name: "client", Env: "REPORT_DEMO", Production: true}}
+	if err := config.Save(m.cfg); err != nil {
+		t.Fatal(err)
+	}
 	typeText(m, ":")
 	const draft = "SELECT 'unfinished"
 	m.queryeditor.SetQuery(draft)
@@ -397,6 +402,7 @@ func TestSavedReportTargetAndProductionCancellation(t *testing.T) {
 	csv := filepath.Join(t.TempDir(), "new.csv")
 	m.production = true
 	for _, change := range []string{"cancel preview", "cancel export", "profile", "pool", "production", "dsn", "label", "pending"} {
+		m.profileName = "" // Restore the unnamed demo after the profile change case.
 		pickReport(t, m, dispatch)
 		reviewReport(t, m, "", csv)
 		if change != "cancel preview" {
@@ -441,5 +447,151 @@ func TestSavedReportTargetAndProductionCancellation(t *testing.T) {
 		}
 		noReportFiles(t, csv)
 		step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	}
+}
+
+func reportProfiles(t *testing.T, m *Model) {
+	t.Helper()
+	t.Setenv("REPORT_DEMO", db.DemoDSN)
+	const profiles = `[
+		{"name":"first","env":"REPORT_DEMO","required_report_masks":{"Orders":["email"]}},
+		{"name":"second","env":"REPORT_DEMO","required_report_masks":{"orders":["tag"]}}
+	]`
+	if err := json.Unmarshal([]byte(profiles), &m.cfg.Connections); err != nil {
+		t.Fatal(err)
+	}
+	// Keep the other profile active, independent of the report's tab.
+	m.cfg.ActiveConnIndex = 1
+	if err := config.Save(m.cfg); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSavedReportRequiredMasks(t *testing.T) {
+	const sql = "SELECT 'first-cell' AS email, 'second-cell' AS email, NULL AS EMAIL, 'third-cell' AS tag"
+	for _, tc := range []struct {
+		profile, extra, labels string
+		count                  int
+	}{
+		{"first", "", "required: email", 2},
+		{"second", "", "required: tag", 1},
+		{"first", "tag", "required: email + tag", 3},
+	} {
+		t.Run(tc.profile+"-"+tc.extra, func(t *testing.T) {
+			m, dispatch, _ := reportApp(t, sql)
+			reportProfiles(t, m)
+			m.profileName = tc.profile
+			dir := t.TempDir()
+			csv, html := filepath.Join(dir, "out.csv"), filepath.Join(dir, "out.html")
+			pickReport(t, m, dispatch)
+			reviewReport(t, m, tc.extra, csv, html)
+			r := m.dialog.report
+			checkLabels := func() {
+				t.Helper()
+				if !strings.Contains(strings.Join(m.dialog.lines, " "), tc.labels) {
+					t.Fatal("missing required or additional masks")
+				}
+			}
+			checkOutput := func(text string) {
+				t.Helper()
+				if strings.Count(text, "[REDACTED]") != tc.count ||
+					strings.Contains(text, "first-cell") != (tc.count == 1) ||
+					strings.Contains(text, "second-cell") != (tc.count == 1) ||
+					strings.Contains(text, "third-cell") != (tc.count == 2) {
+					t.Fatal("incorrect required masks")
+				}
+			}
+			checkLabels()
+			dispatch(step(m, controlKey('y')))
+			if r.stage != reportSample || !r.sample.Data.IsNull(0, 2) {
+				t.Fatal("missing preview or NULL")
+			}
+			checkOutput(strings.Join(r.sample.Data.Rows[0], "|"))
+			typeText(m, "e")
+			checkLabels()
+			dispatch(step(m, controlKey('y')))
+			if m.dialog.title != "Report exported" {
+				t.Fatal("expected export receipt")
+			}
+			checkLabels()
+			for _, path := range []string{csv, html} {
+				b, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkOutput(string(b))
+			}
+		})
+	}
+}
+
+func TestSavedReportChangedRules(t *testing.T) {
+	for _, change := range []string{"before preview", "before export", "removed", "invalid", "in memory"} {
+		t.Run(change, func(t *testing.T) {
+			m, dispatch, _ := reportApp(t, "SELECT 'first-cell' AS email, 'third-cell' AS tag")
+			reportProfiles(t, m)
+			m.profileName = "first"
+			csv := filepath.Join(t.TempDir(), "out.csv")
+			pickReport(t, m, dispatch)
+			reviewReport(t, m, "", csv)
+			if change != "before preview" {
+				dispatch(step(m, controlKey('y')))
+				typeText(m, "e")
+			}
+			cfg := *m.cfg
+			cfg.Connections = slices.Clone(m.cfg.Connections)
+			cfg.Connections[0].ReportMasks = cfg.Connections[1].ReportMasks
+			switch change {
+			case "in memory":
+				m.cfg.Connections = cfg.Connections
+			case "invalid":
+				path, err := config.Path()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("{"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				if change == "removed" {
+					cfg.Connections = cfg.Connections[1:]
+				}
+				if err := config.Save(&cfg); err != nil {
+					t.Fatal(err)
+				}
+			}
+			dispatch(step(m, controlKey('y')))
+			if m.dialog == nil || m.dialog.report != nil || !strings.Contains(strings.Join(m.dialog.lines, " "), "changed") {
+				t.Fatal("retained review after mask policy change")
+			}
+			noReportFiles(t, csv)
+		})
+	}
+}
+
+func TestSavedReportRequiredMaskMissingColumn(t *testing.T) {
+	m, dispatch, _ := reportApp(t, "SELECT 'other' AS tag WHERE 1 = 0")
+	reportProfiles(t, m)
+	m.profileName = "first"
+	pickReport(t, m, dispatch)
+	reviewReport(t, m, "")
+	dispatch(step(m, controlKey('y')))
+	r := m.dialog.report
+	if r == nil || r.stage != editingReport || r.plan != nil || r.sample.Data != nil || !strings.Contains(r.problem, "Preview failed") {
+		t.Fatal("missing required label must prevent preview, even with no rows")
+	}
+}
+
+func TestSavedReportRequiresKnownProfile(t *testing.T) {
+	m, _, _ := reportApp(t, "SELECT id FROM orders")
+	reportProfiles(t, m)
+	m.profileName = "lost"
+	for _, profiles := range [][]config.Connection{
+		nil, {{Name: "lost", Env: "REPORT_DEMO"}, {Name: "lost", Env: "REPORT_DEMO"}},
+	} {
+		m.cfg.Connections = profiles
+		if m.openReport("orders") != nil || m.dialog == nil || m.dialog.title != "Report unavailable" {
+			t.Fatal("unresolved profile must never open an unmasked report")
+		}
 	}
 }

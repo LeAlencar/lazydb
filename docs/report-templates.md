@@ -27,11 +27,10 @@ and returns each parameter once, in order of first use.
 ```
 
 Use the names exactly as returned. Pass each required value once, in any
-order. The run returns the usual [report receipt](reports.md), for example
-`{"row_count":42,"truncated":false,"files":["sales.csv"]}`. Check `truncated`
-before treating the result as complete. Neither discovery nor the receipt
-prints the statement, supplied values or database rows. Omit `--json` for
-interactive use or specify `--format table`.
+order. The run returns the usual [export receipt](receipts.md). Check
+`metadata.completeness` and `metadata.masked_columns` before sharing the files.
+Neither discovery nor the receipt prints the statement, supplied values or
+database rows. Omit `--json` for interactive use or specify `--format table`.
 
 ## Create a template
 
@@ -71,6 +70,8 @@ and stdin remain available. Both `report run` and [`report preview`](report-prev
 accept the same `--param` values. Preview reads a bounded sample on an explicit
 target and writes only to stdout.
 The [dashboard command](dashboards.md) can share `--param` values across named reports.
+Set [required masks on a saved profile](masking.md#require-masks-on-a-saved-profile)
+to protect the same columns across previews, exports, dashboards and approved MCP runs.
 
 ## Definition and value rules
 

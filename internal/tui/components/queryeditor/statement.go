@@ -10,6 +10,25 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
+// HasTemplateMarker distinguishes a parameter attempt (even an invalid
+// one) from literal braces in a string, comment or dialect-specific quote.
+func HasTemplateMarker(sql, driver string) bool {
+	if !strings.Contains(sql, "{{") {
+		return false
+	}
+	for sql != "" {
+		if strings.HasPrefix(sql, "{{") {
+			return true
+		}
+		n, _, err := statementToken(sql, driver)
+		if err != nil {
+			return false
+		}
+		sql = sql[n:]
+	}
+	return false
+}
+
 // RunStatement uses the regular execution path so confirmation, cancellation
 // and history see exactly the SQL selected for this run. Never swap the draft.
 func (m *Model) RunStatement(driver string) tea.Cmd {

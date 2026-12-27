@@ -55,14 +55,26 @@ func (d *dialog) editReport(problem string) tea.Cmd {
 	return d.input.Focus()
 }
 
-// Resolve once before review. The description and both readers use the
-// same selection, including the explicit decision to leave every cell visible.
-func resolveReportMask(raw string) (export.Mask, string, error) {
-	if raw == "" {
-		return export.Mask{}, "none", nil
+// A blank user field leaves all required labels in effect. The review,
+// sample, export and receipt share the same selection.
+func resolveReportMask(raw string, required []string) (export.Mask, string, error) {
+	var mask export.Mask
+	var labels []string
+	if len(required) > 0 {
+		labels = append(labels, "required: "+render.Cell(strings.Join(required, ", ")))
 	}
-	mask, err := export.ParseMask([]string{raw})
-	return mask, render.Cell(raw), err
+	if raw != "" {
+		var err error
+		mask, err = export.ParseMask([]string{raw})
+		if err != nil {
+			return export.Mask{}, "", err
+		}
+		labels = append(labels, render.Cell(raw))
+	}
+	if len(labels) == 0 {
+		return mask, "none", nil
+	}
+	return mask.WithRequired(required), strings.Join(labels, " + "), nil
 }
 
 func (d *dialog) prepareReport() tea.Cmd {
@@ -82,7 +94,7 @@ func (d *dialog) prepareReport() tea.Cmd {
 		return d.editReport(strings.ReplaceAll(err.Error(), "--param ", ""))
 	}
 	i := len(params)
-	mask, masks, err := resolveReportMask(r.fields[i].value)
+	mask, masks, err := resolveReportMask(r.fields[i].value, r.required)
 	if err != nil {
 		r.field = i
 		return d.editReport("Use comma-separated labels")
@@ -134,7 +146,7 @@ func (d *dialog) reviewReport(stage reportStage) {
 func (m *Model) reportInput(msg tea.Msg, key string) (tea.Cmd, bool) {
 	d := m.dialog
 	r := d.report
-	if r.target != m.reportTarget() {
+	if !r.matches(m) {
 		m.invalidateReport()
 		return nil, true
 	}
