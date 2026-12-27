@@ -17,6 +17,7 @@ import (
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/history"
+	"github.com/lealencar/lazydb/internal/secretref"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
@@ -88,6 +89,9 @@ type workspace struct {
 	profileName, clientName                                 string
 	restoreTable                                            *savedTable
 	dsn                                                     string
+	secretRef                                               secretref.Reference
+	secretID                                                string
+	restoreSecret                                           *savedTab
 	pool                                                    db.Backend
 	catalog                                                 *db.CatalogCache
 	catalogCtx                                              context.Context
@@ -144,15 +148,16 @@ func NewWithDSN(cfg *config.Config, dsn string) Model {
 	if dsn == "" {
 		profile = cfg.ActiveConnection()
 		if profile != nil {
-			dsn, err = profile.ResolveDSN()
+			dsn, err = browserDSN(*profile)
 		}
 	}
 	m := newModel(cfg)
-	m.connmanager.SetActive(dsn == "")
+	ready := err == nil && (dsn != "" || profile != nil && profile.SecretRef != "")
+	m.connmanager.SetActive(!ready)
 	if err != nil {
 		m.connmanager.SetError(err.Error())
 	}
-	if profile != nil && dsn != "" {
+	if profile != nil && ready {
 		m.addWorkspaceFor(dsn, profile.SSH, profile)
 	} else {
 		m.addWorkspace(dsn)
@@ -161,7 +166,7 @@ func NewWithDSN(cfg *config.Config, dsn string) Model {
 }
 
 func (m Model) Init() tea.Cmd {
-	if m.dsn != "" {
+	if m.hasTarget() {
 		return tea.Batch(tea.RequestBackgroundColor, bind(m.workspace, m.connectCmd()))
 	}
 	return tea.Batch(tea.RequestBackgroundColor, m.connmanager.Init())
@@ -425,6 +430,17 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			m.sidebar.SetSchemas(nil)
 			m.back = nil
 			m.layout()
+		}
+		if m.secretRef != "" {
+			m.secretID = msg.secretID
+			m.inheritGuards(m.workspace)
+			m.initHistory(m.cfg)
+			if tab := m.restoreSecret; tab != nil {
+				m.restoreSecret = nil
+				if m.queryeditor.SQL() == "" {
+					m.resumeTab(*tab)
+				}
+			}
 		}
 		m.pool = msg.pool
 		driver := config.Connection{Driver: m.pool.Driver()}.Engine().Name

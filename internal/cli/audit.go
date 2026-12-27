@@ -2,6 +2,7 @@ package cli
 
 import (
 	"io"
+	"strings"
 
 	"github.com/lealencar/lazydb/internal/audit"
 	"github.com/spf13/pflag"
@@ -21,12 +22,16 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 	// query can be an entire SQL statement.
 	action := cmd
 	switch cmd {
+	case "clients":
+		if addingClient(f) {
+			action = "clients add"
+		}
 	case "config":
 		if sub := f.Arg(1); sub == "path" || sub == "check" {
 			action += " " + sub
 		}
 	case "connections":
-		if sub := f.Arg(1); sub == "add" || sub == "migrate" || sub == "remove" {
+		if sub := f.Arg(1); sub == "add" || sub == "import" || sub == "migrate" || sub == "remove" {
 			action += " " + sub
 		}
 	case "stats":
@@ -39,6 +44,14 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 		}
 	}
 	op := audit.StartCLI(stderr, action)
+	// A slash may introduce a client alias. Wait for selection before
+	// hashing these names, even if input validation fails before lookup.
+	if strings.Contains(o.name, "/") {
+		return op
+	}
+	if action == "mcp" && f.Changed("discovery") {
+		return op // Only individual tool calls have a target.
+	}
 	switch action {
 	case "databases", "ping", "schemas", "tables", "describe", "search", "context", "join", "mcp", "report", "report run", "query", "report preview", "dashboard", "stats query", "explain", "watch":
 		op.Target(o.name, o.demo)

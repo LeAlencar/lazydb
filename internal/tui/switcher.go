@@ -647,6 +647,8 @@ func (m Model) switcherView(background string) string {
 	}
 	if m.picker.loading {
 		lines = append(lines, components.Muted("Loading…"))
+	} else if m.picker.client != "" && len(m.picker.source) == 0 {
+		lines = append(lines, components.Title("No profiles"), components.Muted("Add saved profile names"), components.Muted("to profiles in config.json"))
 	} else if len(entries) == 0 && m.picker.note == "" {
 		lines = append(lines, components.Muted("No matches"))
 	}

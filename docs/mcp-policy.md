@@ -4,7 +4,9 @@ Start one process per client with `lazydb mcp --policy FILE`. The operator
 controls the command, environment and TOML file. A client that can change
 these, run shell commands or read the same keyring can bypass this boundary.
 Keep profiles, policies and database access under a separate trusted account.
-Without the flag, the [usual MCP tools](mcp.md) are unchanged.
+The [usual MCP tools](mcp.md) remain the default. To choose a connection per
+call, use a separate [discovery policy](mcp-discovery.md) with explicit grants
+for each profile.
 
 ## Try a catalog grant
 
@@ -33,7 +35,11 @@ environment. Ask it to list tables and describe the view. Only
 ## Choose a mode
 
 `profile`, `mode` and `tools` are required. The profile must match exactly
-one saved name. Other target flags are rejected and there is no fallback
+one saved name. Policies never expand [client aliases](clients.md).
+For example, `profile = "acme/prod"` requires a saved connection literally
+named `acme/prod`. If that spelling is only an alias for `acme-warehouse`,
+use `profile = "acme-warehouse"`. Changing an alias cannot redirect a grant.
+Other target flags are rejected and there is no fallback
 to `LAZYDB_DSN`. An environment-backed profile still uses its configured
 variable. Restart after changing a policy or profile. Invalid files, unknown
 tools or keys, duplicate grants and conflicting restrictions prevent startup.

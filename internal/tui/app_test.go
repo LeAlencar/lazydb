@@ -1151,6 +1151,41 @@ func TestSQLTimeoutAndCancelledSubmission(t *testing.T) {
 	})
 }
 
+func TestEmptyClientWorkspace(t *testing.T) {
+	cfg := &config.Config{ActiveConnIndex: -1}
+	if err := cfg.AddClient("東京", nil); err != nil {
+		t.Fatal(err)
+	}
+	landing, _ := configuredApp(t, cfg, "")
+	if view := checkFrame(t, landing, 32, 12); !strings.Contains(view, "東京") || !strings.Contains(view, "config.json") {
+		t.Fatal(view)
+	}
+	m, _ := configuredApp(t, cfg, db.DemoDSN)
+	m.queryeditor.SetQuery("SELECT 42")
+	tab, focus := m.workspace, m.activePanel
+	step(m, controlKey('b'))
+	typeText(m, "s")
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	step(m, enter)
+	for _, size := range [][2]int{{32, 12}, {80, 24}} {
+		view := checkFrame(t, m, size[0], size[1])
+		if !strings.Contains(view, "Browse · 東京") || !strings.Contains(view, "No profiles") || !strings.Contains(view, "config.json") {
+			t.Fatal(view)
+		}
+		if len(m.matches()) != 0 || step(m, enter) != nil || m.picker == nil || m.workspace != tab || m.queryeditor.SQL() != "SELECT 42" {
+			t.Fatal("empty client exposed actions or changed the current tab")
+		}
+	}
+	step(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if m.picker == nil || m.picker.title != "Client workspaces" {
+		t.Fatal("lost the workspace directory")
+	}
+	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.picker != nil || m.activePanel != focus {
+		t.Fatal("closing the client directory changed focus")
+	}
+}
+
 func TestClientIdentityAtNarrowWidths(t *testing.T) {
 	cfg := clientFixture(t)
 	cfg.Clients[0].Name = "東京北部事務所"

@@ -6,7 +6,6 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/BurntSushi/toml"
 	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -18,21 +17,21 @@ const (
 	errOutputLimit = toolError("result exceeds policy byte limit, request less data")
 )
 
-// Only omitted fields use zero. An explicit zero must never disable a bound.
+// Only omitted fields are nil. An explicit zero must never disable a bound.
 type executionLimits struct {
-	TimeoutMS int64 `toml:"timeout_ms"`
-	MaxRows   int   `toml:"max_rows"`
-	MaxBytes  int64 `toml:"max_bytes"`
+	TimeoutMS *int64 `toml:"timeout_ms"`
+	MaxRows   *int   `toml:"max_rows"`
+	MaxBytes  *int64 `toml:"max_bytes"`
 }
 
 // time.Parse alone accepts one-digit hours and normalizes some invalid offsets.
 var expiryFormat = regexp.MustCompile(`^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,9})?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)$`)
 
-func (p *Policy) configureLimits(file policyFile, meta toml.MetaData) error {
+func (p *Policy) configureLimits(file policyFile) error {
 	l := file.Limits
-	if meta.IsDefined("limits", "timeout_ms") && (l.TimeoutMS < 1 || l.TimeoutMS > math.MaxInt64/int64(time.Millisecond)) ||
-		meta.IsDefined("limits", "max_rows") && (l.MaxRows < 1 || l.MaxRows > maxReportRows) ||
-		meta.IsDefined("limits", "max_bytes") && (l.MaxBytes < 1 || l.MaxBytes > maxReportBytes) {
+	if l.TimeoutMS != nil && (*l.TimeoutMS < 1 || *l.TimeoutMS > math.MaxInt64/int64(time.Millisecond)) ||
+		l.MaxRows != nil && (*l.MaxRows < 1 || *l.MaxRows > maxReportRows) ||
+		l.MaxBytes != nil && (*l.MaxBytes < 1 || *l.MaxBytes > maxReportBytes) {
 		return errPolicy
 	}
 	p.limits = l
@@ -43,7 +42,7 @@ func (p *Policy) configureLimits(file policyFile, meta toml.MetaData) error {
 		}
 		p.expiresAt = &expiry
 	}
-	return p.CheckExpiry()
+	return nil
 }
 
 // CheckExpiry also covers a grant that expired during connection setup.
@@ -60,8 +59,8 @@ func (p *Policy) OperationContext(ctx context.Context, timeout time.Duration) (c
 	if p == nil {
 		return context.WithTimeout(ctx, timeout)
 	}
-	if p.limits.TimeoutMS > 0 {
-		timeout = min(timeout, time.Duration(p.limits.TimeoutMS)*time.Millisecond)
+	if p.limits.TimeoutMS != nil {
+		timeout = min(timeout, time.Duration(*p.limits.TimeoutMS)*time.Millisecond)
 	}
 	deadline := time.Now().Add(timeout)
 	if p.expiresAt != nil && p.expiresAt.Before(deadline) {
@@ -71,8 +70,8 @@ func (p *Policy) OperationContext(ctx context.Context, timeout time.Duration) (c
 }
 
 func (p *Policy) rowLimit(n int) int {
-	if p != nil && p.limits.MaxRows > 0 {
-		return min(n, p.limits.MaxRows)
+	if p != nil && p.limits.MaxRows != nil {
+		return min(n, *p.limits.MaxRows)
 	}
 	return n
 }
@@ -95,8 +94,8 @@ func (p *Policy) interrupted(ctx context.Context) *mcp.CallToolResult {
 // Only the JSON counts against the built-in ceiling. Files and JSON share
 // the optional policy budget, so the remaining allowance can be zero.
 func (p *Policy) resultLimit(fileBytes int64) (int64, toolError) {
-	if p != nil && p.limits.MaxBytes > 0 && p.limits.MaxBytes-fileBytes < maxBytes {
-		return p.limits.MaxBytes - fileBytes, errOutputLimit
+	if p != nil && p.limits.MaxBytes != nil && *p.limits.MaxBytes-fileBytes < maxBytes {
+		return *p.limits.MaxBytes - fileBytes, errOutputLimit
 	}
 	return maxBytes, errTooLarge
 }

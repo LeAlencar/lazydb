@@ -1,6 +1,6 @@
 # Read-only MCP server
 
-An MCP client can start `lazydb mcp` as a subprocess. Each process opens one
+An MCP client can start `lazydb mcp` as a subprocess. By default it opens one
 connection and exchanges JSON-RPC messages over stdin and stdout. No network
 listener or separate service is needed.
 
@@ -27,8 +27,12 @@ and needs no credentials.
 For a real database, replace `--demo` with `--conn` and a saved connection name
 as separate arguments, for example `["mcp", "--conn", "analytics"]`. If the
 profile uses an environment variable, make it available to the child process.
-Keep credentials out of command arguments and client configuration. Tools
-cannot select another connection or enumerate saved profiles.
+Keep credentials out of command arguments and client configuration. These
+single-target sessions cannot switch connections or list saved profiles.
+
+To offer a limited set of connections, start [`mcp --discovery FILE`](mcp-discovery.md).
+Call `list_connections` offline, then include the chosen public `connection`
+name on every other call.
 
 To grant a subset of tools on a fixed saved profile, use
 [`mcp --policy FILE`](mcp-policy.md). The policy can restrict catalog discovery

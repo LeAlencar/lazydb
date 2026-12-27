@@ -65,7 +65,7 @@ func TestAgentSkill(t *testing.T) {
 	}
 	requireSkillNames(t, "command", guide.Commands, "config path", "connections add", "connections",
 		"ping", "describe", "query", "render", "mcp")
-	for _, name := range []string{"json", "env", "conn", "limit", "mask", "policy"} {
+	for _, name := range []string{"json", "env", "conn", "limit", "mask", "policy", "discovery"} {
 		if guide.Flags[name] == nil {
 			t.Fatalf("missing flag --%s", name)
 		}
@@ -90,6 +90,7 @@ func TestAgentSkill(t *testing.T) {
 	checkSkillJSON(t, d.run(t, nil, "connections"), `{"connections":["reader"]}`)
 
 	t.Run("bounded read and offline mask", d.read)
+	t.Run("approved connections", d.discovery)
 	t.Run("approved report", func(t *testing.T) {
 		d.reports(t, filepath.Join(filepath.Dir(config.Path), "reports"))
 	})
@@ -166,6 +167,44 @@ func (d skillDemo) read(t *testing.T) {
 	masked := d.run(t, rows, "render", "--mask", "item", "--limit", "2")
 	checkSkillJSON(t, masked, `{"columns":["item","item","note"],"row_count":2,"truncated":true,
 		"rows":[["[REDACTED]","[REDACTED]",null],["[REDACTED]","[REDACTED]",null]]}`)
+}
+
+func (d skillDemo) discovery(t *testing.T) {
+	for _, profile := range []string{"inventory_reader", "sales_reader"} {
+		d.run(t, nil, "connections", "add", profile, "--env", "LAZYDB_SKILL_DEMO")
+	}
+	path, err := filepath.Abs("../../docs/mcp-discovery.example.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	client := mcp.NewClient(&mcp.Implementation{Name: "skill-demo", Version: "1"}, nil)
+	cmd := d.command(ctx, "mcp", "--discovery", path)
+	session, err := client.Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	for _, tc := range []struct {
+		tool string
+		args map[string]string
+		want string
+	}{
+		{"list_connections", nil, `{"connections":[{"name":"catalog","tools":["describe","tables"]},{"name":"sales","tools":["query"]}]}`},
+		{"tables", map[string]string{"connection": "catalog"}, `{"tables":[{"schema":"main","name":"pending_orders","is_view":true}],"truncated":false}`},
+		{"query", map[string]string{"connection": "sales", "sql": "SELECT id FROM orders ORDER BY id"}, `{"columns":["id"],"rows":[["101"],["102"]],"row_count":2,"truncated":true}`},
+	} {
+		res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tc.tool, Arguments: tc.args})
+		if err != nil || res.IsError {
+			t.Fatalf("%s failed", tc.tool)
+		}
+		data, err := json.Marshal(res.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkSkillJSON(t, data, tc.want)
+	}
 }
 
 func (d skillDemo) reports(t *testing.T, templates string) {

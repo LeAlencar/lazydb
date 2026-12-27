@@ -47,7 +47,7 @@ func checkHelpSchema(t *testing.T, s *schema, data string, valid bool) {
 func TestCommandHelpSelection(t *testing.T) {
 	for path, want := range map[string][]string{
 		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "run"},
-		"connections": {"list", "add", "migrate", "remove"}, "stats": {"query"},
+		"connections": {"list", "add", "migrate", "remove", "import"}, "stats": {"query"},
 	} {
 		doc := readCommandHelp(t, path)
 		if !slices.Equal(doc.Subcommands, want) || (len(doc.Forms) == 0) != (path == "config") {
@@ -132,12 +132,21 @@ func prepareHelpExample(t *testing.T, path string) {
 		}
 	}
 	switch path {
+	case "connections add":
+		if err := config.Save(&config.Config{
+			Connections: []config.Connection{{Name: "acme-dev", Env: "ACME_DEV_URL"}},
+			Clients:     []config.Client{{Name: "acme", Profiles: []string{"acme-dev"}}},
+		}); err != nil {
+			t.Fatal(err)
+		}
 	case "connections migrate", "connections remove":
 		cfg := &config.Config{}
 		cfg.AddConnection(config.Connection{Name: "dev", Host: "host.invalid", Port: 5432, Database: "example", Username: "dummy", SSLMode: "verify-full"})
 		if err := config.Save(cfg); err != nil {
 			t.Fatal(err)
 		}
+	case "connections import":
+		write("profiles.json", `{"version":1,"profiles":[{"name":"dev","env":"DEMO_URL"}]}`)
 	case "diff":
 		write("before.json", `[{"id":1,"v":null},{"id":2,"v":""}]`)
 		write("after.json", `[{"id":1,"v":"NULL"},{"id":3,"v":null}]`)

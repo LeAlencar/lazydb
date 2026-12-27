@@ -137,7 +137,7 @@ func (m Model) shortHelp() string {
 			keys = append([]key.Binding{hint("ctrl+x", "cancel")}, keys...)
 		case m.cancelConnect != nil:
 			keys = append([]key.Binding{hint("ctrl+x", "cancel connection")}, keys...)
-		case m.dsn != "" && m.pool == nil && m.tableview.TableName() == "":
+		case m.hasTarget() && m.pool == nil && m.tableview.TableName() == "":
 			// A compact tab strip can hide the connection outcome.
 			return " " + ansi.Truncate(components.Title("F12")+" reconnect  "+m.statusbar.View(), m.width-2, "…")
 		case m.failed&(schemaWork|pageWork|sqlWork) != 0:

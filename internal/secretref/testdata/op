@@ -1,0 +1,7 @@
+#!/bin/sh
+# Test fixture. The test replaces PATH with this directory alone.
+set -eu
+printf '%s\n' "$*" >> "$LAZYDB_FAKE_LOG"
+[ "$#" = 2 ] && [ "$1" = read ] && [ "$2" = "$LAZYDB_FAKE_REF" ] || exit 1
+[ "$OP_CACHE" = false ] && [ "$OP_BIOMETRIC_UNLOCK_ENABLED" = false ] && [ "$OP_DEBUG" = false ] || exit 1
+. "${0%/*}/response.sh"

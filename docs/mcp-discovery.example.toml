@@ -1,0 +1,18 @@
+# Only "catalog" and "sales" and their granted tools appear in list_connections.
+[[connections]]
+name = "catalog"
+profile = "inventory_reader"
+mode = "catalog"
+tools = ["tables", "describe"]
+catalog = [{schema = "main", table = "pending_orders"}]
+
+[[connections]]
+name = "sales"
+profile = "sales_reader"
+mode = "database-role"
+tools = ["query"]
+
+[connections.limits]
+timeout_ms = 4000
+max_rows = 2
+max_bytes = 65536

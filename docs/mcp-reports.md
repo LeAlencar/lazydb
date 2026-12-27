@@ -5,6 +5,10 @@ A trusted operator chooses the [saved profile and tools](mcp-policy.md),
 can supply typed values and receive a receipt. No report tools are enabled
 by default. Each needs a separate grant, even in `reports-only` mode.
 
+For [multi-profile discovery](mcp-discovery.md), include `connection` in
+every report call. Each profile has its own masks, limits, output directory
+and running report. The examples below use one fixed profile.
+
 ## Try a reports-only session
 
 Run this Linux example in a new shell. It creates an isolated profile for the

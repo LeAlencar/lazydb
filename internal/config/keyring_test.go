@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"os"
 	"slices"
@@ -139,6 +140,25 @@ func TestKeyringRejectsForeignAndCorruptItems(t *testing.T) {
 		}
 		if got, err := keyring.Get(keyringService, c.Keyring); err != nil || got != value {
 			t.Fatal("foreign item modified")
+		}
+	}
+}
+
+func TestCancelledProfileResolution(t *testing.T) {
+	isolateKeyring(t)
+	t.Setenv("DUMMY_URL", dummyDSN)
+	cfg := &Config{}
+	if err := cfg.AddKeyring("locked", false, dummyDSN); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, profile := range []Connection{cfg.Connections[0], {Name: "env", Env: "DUMMY_URL"}} {
+		if dsn, err := profile.ResolveDSNContext(ctx); dsn != "" || !errors.Is(err, context.Canceled) {
+			t.Fatal("cancelled request resolved credentials")
+		}
+		if dsn, err := profile.ResolveDSNContext(t.Context()); err != nil || dsn != dummyDSN {
+			t.Fatal("subsequent request could not use its own context")
 		}
 	}
 }
