@@ -92,7 +92,7 @@ func (m *Model) buildForm() {
 		groups = append(groups, group.WithHideFunc(func() bool { return d.driver != engine.ID }))
 	}
 
-	choices = append(choices, huh.NewOption("Environment variable", envProfile))
+	choices = append(choices, huh.NewOption("Environment variable", envProfile), huh.NewOption("1Password", opProfile))
 	d.environment = huh.NewGroup(d.input("Environment variable", &d.env, func(s string) error {
 		if err := (config.Connection{Name: d.name, Env: strings.TrimSpace(s)}).Validate(); err != nil {
 			return errors.New("Enter a variable name")
@@ -209,7 +209,7 @@ func (d *formData) connection() (config.Connection, error) {
 }
 
 func (m *Model) addProfile(c config.Connection) error {
-	if c.Env == "" && c.Driver != "sqlite" {
+	if c.SecretRef == "" && c.Env == "" && c.Driver != "sqlite" {
 		return m.cfg.AddKeyring(c.Name, c.Production, c.DSN())
 	}
 	next := *m.cfg
@@ -234,29 +234,40 @@ func (m Model) updateForm(msg tea.Msg) (Model, tea.Cmd) {
 		m.SetActive(true)
 		return m, nil
 	case huh.StateCompleted:
-		conn, err := m.data.connection()
-		if err == nil {
-			err = validateName(m.cfg, conn.Name)
-		}
-		if err == nil {
-			err = m.addProfile(conn)
-		}
-		if err != nil {
-			m.err = err.Error()
-			m.buildForm()
-			return m, m.form.Init()
-		}
-		// The saved profile contains only the new reference for server entries.
-		saved := *m.cfg.ActiveConnection()
-		m.SetActive(false)
-		if !m.canConnect(saved) {
-			m.active = true
-			m.view = viewList
-			m.list = m.buildList()
-			m.list.Select(m.cfg.ActiveConnIndex)
+		if m.data.driver == opProfile {
+			m.view, m.op, m.form, m.err = viewOnePassword, &opPicker{}, nil, ""
 			return m, nil
 		}
-		return m, func() tea.Msg { return ConnectionSavedMsg{Conn: saved} }
+		return m.saveForm(m.data.connection())
 	}
 	return m, cmd
+}
+
+func (m Model) saveForm(conn config.Connection, err error) (Model, tea.Cmd) {
+	if err == nil {
+		err = validateName(m.cfg, conn.Name)
+	}
+	if err == nil {
+		err = m.addProfile(conn)
+	}
+	if err != nil {
+		if m.op != nil {
+			m.op.problem = err.Error()
+			return m, nil
+		}
+		m.err = err.Error()
+		m.buildForm()
+		return m, m.form.Init()
+	}
+	// The saved profile contains only the new reference for server entries.
+	saved := *m.cfg.ActiveConnection()
+	m.SetActive(false)
+	if !m.canConnect(saved) {
+		m.active = true
+		m.view = viewList
+		m.list = m.buildList()
+		m.list.Select(m.cfg.ActiveConnIndex)
+		return m, nil
+	}
+	return m, func() tea.Msg { return ConnectionSavedMsg{Conn: saved} }
 }

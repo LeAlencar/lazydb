@@ -152,6 +152,7 @@ func (w *workspace) close() <-chan struct{} {
 }
 
 func (m Model) Close() {
+	m.connmanager.SetActive(false)
 	var pending []<-chan struct{}
 	for _, tab := range m.tabs {
 		if done := tab.close(); done != nil {

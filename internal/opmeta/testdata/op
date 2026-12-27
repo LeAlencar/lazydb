@@ -1,0 +1,24 @@
+#!/bin/sh
+# Synthetic CLI. Only the three metadata commands below may succeed.
+set -eu
+printf '%s\n' "$*" >> "$LAZYDB_FAKE_LOG"
+[ "$OP_CACHE" = false ] && [ "$OP_BIOMETRIC_UNLOCK_ENABLED" = false ] && [ "$OP_DEBUG" = false ] || exit 1
+if read -r input; then exit 1; fi
+printf 'do_not_emit provider diagnostic\n' >&2
+case "${LAZYDB_FAKE_MODE:-}" in
+    locked) printf do_not_emit; exit 1 ;;
+    flood) while :; do printf 'do_not_emit%4096s' x; done ;;
+    slow) exec /bin/sleep 30 ;;
+    empty) printf '[]'; exit ;;
+    ambiguous) printf '[{"id":"v1"},{"id":"V1"}]'; exit ;;
+    broken) printf '{"do_not_emit"'; exit ;;
+esac
+case "$*" in
+    'vault list --format=json')
+        printf '%s' '[{"id":"v1","name":"Home"},{"id":"v2","name":"Work 東京"},{"id":"v3","name":"do_not_emit\u001b[2J"},{"id":"v4","name":"Other"},{"id":"v5","name":"Archive"}]' ;;
+    'item list --vault v2 --format=json')
+        printf '%s' '[{"id":"i1","title":"Warehouse"},{"id":"i2","title":"Warehouse","vault":{"id":"v2"},"additional_information":"do_not_emit"}]' ;;
+    'item get i2 --vault v2 --format=json')
+        printf '%s' '{"vault":{"id":"v2"},"id":"i2","fields":[{"id":"username","label":"User","value":"do_not_emit"},{"id":"f2","label":"database_url","value":"postgres://do_not_emit@invalid/db","reference":"op://wrong/wrong/wrong","section":{"id":"s1"}}]}' ;;
+    *) exit 1 ;;
+esac
