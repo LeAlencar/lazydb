@@ -753,6 +753,20 @@ func TestMCPReportGuideAndStartup(t *testing.T) {
 	}
 }
 
+func TestMCPExpiredPolicy(t *testing.T) {
+	isolatedCLI(t)
+	path := filepath.Join(t.TempDir(), "private_value.toml")
+	// Expiry takes precedence even when the named profile doesn't exist.
+	const policy = "profile='private_value'\nmode='catalog'\ntools=['ping']\nexpires_at='2000-01-01T00:00:00Z'"
+	if err := os.WriteFile(path, []byte(policy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, msg := run(t, "", 2, "mcp", "--policy", path)
+	if !json.Valid([]byte(msg)) || strings.Contains(msg, "private_value") || !strings.Contains(msg, `"code":"permission_denied"`) {
+		t.Fatal(msg)
+	}
+}
+
 func TestMCPPolicyProfile(t *testing.T) {
 	isolatedCLI(t)
 	path := filepath.Join(t.TempDir(), "private_value.toml")

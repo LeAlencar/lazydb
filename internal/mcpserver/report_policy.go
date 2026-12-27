@@ -32,7 +32,7 @@ func (p *Policy) configureReports(output *reportOutput) error {
 		return nil
 	}
 	if output == nil || !filepath.IsAbs(output.Directory) || filepath.Clean(output.Directory) != output.Directory ||
-		output.MaxRows < 1 || output.MaxRows > 1_000_000 || output.MaxBytes < 1 || output.MaxBytes > 256<<20 ||
+		output.MaxRows < 1 || output.MaxRows > maxReportRows || output.MaxBytes < 1 || output.MaxBytes > maxReportBytes ||
 		len(output.Formats) == 0 || len(output.Masks) != len(p.reports) {
 		return errPolicy
 	}
@@ -53,6 +53,10 @@ func (p *Policy) configureReports(output *reportOutput) error {
 			return errPolicy
 		}
 		p.masks[entry.Report] = mask
+	}
+	output.MaxRows = p.rowLimit(output.MaxRows)
+	if p.limits.MaxBytes > 0 {
+		output.MaxBytes = min(output.MaxBytes, p.limits.MaxBytes)
 	}
 	p.output = output
 	return nil

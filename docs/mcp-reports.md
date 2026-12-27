@@ -26,6 +26,12 @@ profile = "reader"
 mode = "reports-only"
 tools = ["list_reports", "describe_report", "run_report"]
 reports = ["orders"]
+expires_at = "$(date -u -d '+30 minutes' +%Y-%m-%dT%H:%M:%SZ)"
+
+[limits]
+timeout_ms = 5000
+max_rows = 10
+max_bytes = 65536
 
 [output]
 directory = "$XDG_CONFIG_HOME/output"
@@ -39,6 +45,11 @@ columns = ["customer_id"]
 TOML
 lazydb mcp --policy "$XDG_CONFIG_HOME/assistant.toml" --timeout 15s
 ```
+
+This grant expires 30 minutes after the shell writes the file. Its
+[execution limits](mcp-policy.md#set-an-expiry-and-execution-limits) allow
+five seconds per call and 65,536 bytes for the files and receipt together.
+The stricter `[output]` row limit keeps each file to two rows.
 
 The server waits for an [MCP client](mcp.md) over stdio. To let a client
 launch it, use the same environment and supply the absolute policy path.
@@ -91,7 +102,7 @@ or directory path. Check `truncated` before assuming the result is complete.
   a receipt with truncation when another row exists. Exceeding the byte
   budget fails the entire run. A session runs one report at a time. Each
   call has its own `--timeout` (default 15 seconds).
-- Request cancellation, shutdown, timeouts and write or query failures
+- Grant expiry, cancellation, shutdown, timeouts and write or query failures
   trigger cleanup of the files created for that run. Keep a retention
   policy or disk quota for successful exports. These limits do not bound
   the database's scan cost, the size of a single decoded row or the number

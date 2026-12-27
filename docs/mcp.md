@@ -32,7 +32,9 @@ cannot select another connection or enumerate saved profiles.
 
 To grant a subset of tools on a fixed saved profile, use
 [`mcp --policy FILE`](mcp-policy.md). The policy can restrict catalog discovery
-to specific tables and views and disable arbitrary SQL.
+to specific tables and views, disable arbitrary SQL and
+[set an expiry and per-call limits](mcp-policy.md#set-an-expiry-and-execution-limits)
+on time, rows and output bytes.
 
 For a [reports-only session](mcp-reports.md), grant `list_reports`,
 `describe_report` and `run_report` individually. The last tool creates
