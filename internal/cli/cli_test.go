@@ -262,7 +262,7 @@ func TestConnectionsImportFailureCLI(t *testing.T) {
 	const prefix = `{"version":1,"profiles":[{"name":"new","env":"NEW_URL"},`
 	for _, bad := range []string{
 		prefix + `{"name":"broken","password":"private"}]}`,
-		prefix + `{"name":"broken","secret_ref":"op://private/db/url"}]}`,
+		prefix + `{"name":"broken","secret_ref":"op://private/db/url?invalid"}]}`,
 		prefix + `{"name":"broken","env":"URL","client":"private"}]}`,
 		prefix + `{"name":"broken","sqlite":"private.db"}]}`,
 		prefix + `{"name":"broken","env":"postgres://private@host/db"}]}`,
