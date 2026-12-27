@@ -23,7 +23,7 @@ const (
 // A type must select exactly one label. Masks intentionally cover every
 // occurrence and override conversion, including for invalid private values.
 func (s Sheet) columnTypes(columns []string) ([]cellKind, error) {
-	hide, err := s.Mask.columns(columns)
+	hide, err := s.Mask.Match(columns)
 	if err != nil {
 		return nil, err
 	}

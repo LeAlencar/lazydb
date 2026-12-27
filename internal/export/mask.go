@@ -33,9 +33,26 @@ func ParseMask(lists []string) (Mask, error) {
 	return m, nil
 }
 
-// Apply checks every selector, even for zero rows. Matching all occurrences
-// avoids exposing a second column returned under the same name by a JOIN.
-// Keep the database or caller's batch unchanged.
+// Match validates every selector, even for zero rows. Match all occurrences
+// so a JOIN cannot expose a second column returned under the same name.
+func (m Mask) Match(columns []string) ([]bool, error) {
+	hide := make([]bool, len(columns))
+	for i, name := range m.names {
+		found := false
+		for j, label := range columns {
+			if strings.EqualFold(name, strings.TrimSpace(label)) {
+				hide[j] = true
+				found = true
+			}
+		}
+		if !found {
+			return nil, errcode.InvalidInput.Wrap(fmt.Errorf("mask entry %d did not match any output column", i+1))
+		}
+	}
+	return hide, nil
+}
+
+// Apply keeps the database or caller's batch unchanged.
 func (m Mask) Apply(src *db.QueryResult) (*db.QueryResult, error) {
 	if len(m.names) == 0 {
 		return src, nil
@@ -43,7 +60,7 @@ func (m Mask) Apply(src *db.QueryResult) (*db.QueryResult, error) {
 	if src == nil {
 		return nil, errors.New("no result to mask")
 	}
-	hide, err := m.columns(src.Columns)
+	hide, err := m.Match(src.Columns)
 	if err != nil {
 		return nil, err
 	}
@@ -74,22 +91,4 @@ func (m Mask) Apply(src *db.QueryResult) (*db.QueryResult, error) {
 		out.Rows[i] = cells
 	}
 	return &out, nil
-}
-
-// Resolve selectors once per header, including when a sheet has no rows.
-func (m Mask) columns(columns []string) ([]bool, error) {
-	hide := make([]bool, len(columns))
-	for i, name := range m.names {
-		found := false
-		for j, label := range columns {
-			if strings.EqualFold(name, strings.TrimSpace(label)) {
-				hide[j] = true
-				found = true
-			}
-		}
-		if !found {
-			return nil, errcode.InvalidInput.Wrap(fmt.Errorf("mask entry %d did not match any output column", i+1))
-		}
-	}
-	return hide, nil
 }
