@@ -1,0 +1,78 @@
+package mcpserver
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+
+	"github.com/lealencar/lazydb/internal/export"
+)
+
+type reportOutput struct {
+	Directory string   `toml:"directory"`
+	Formats   []string `toml:"formats"`
+	MaxRows   int      `toml:"max_rows"`
+	MaxBytes  int64    `toml:"max_bytes"`
+	Masks     []struct {
+		Report  string   `toml:"report"`
+		Columns []string `toml:"columns"`
+	} `toml:"masks"`
+}
+
+func (p *Policy) configureReports(output *reportOutput) error {
+	if p.tools["list_reports"] || p.tools["describe_report"] || p.tools["run_report"] {
+		if len(p.reports) == 0 || len(p.reports) > 32 {
+			return errPolicy
+		}
+	}
+	if !p.tools["run_report"] {
+		if output != nil {
+			return errPolicy
+		}
+		return nil
+	}
+	if output == nil || !filepath.IsAbs(output.Directory) || filepath.Clean(output.Directory) != output.Directory ||
+		output.MaxRows < 1 || output.MaxRows > 1_000_000 || output.MaxBytes < 1 || output.MaxBytes > 256<<20 ||
+		len(output.Formats) == 0 || len(output.Masks) != len(p.reports) {
+		return errPolicy
+	}
+	formats := make(map[string]bool)
+	for _, format := range output.Formats {
+		if formats[format] || (format != "csv" && format != "html" && format != "xlsx") {
+			return errPolicy
+		}
+		formats[format] = true
+	}
+	p.masks = make(map[string]export.Mask)
+	for _, entry := range output.Masks {
+		if _, seen := p.masks[entry.Report]; seen || !p.reports[entry.Report] || len(entry.Columns) == 0 {
+			return errPolicy
+		}
+		mask, err := export.ParseMask(entry.Columns)
+		if err != nil {
+			return errPolicy
+		}
+		p.masks[entry.Report] = mask
+	}
+	p.output = output
+	return nil
+}
+
+// Pin the operator's existing directory for the session. Changing the path
+// later must not redirect a write or an interrupted run's cleanup.
+func (o *reportOutput) open() (*os.Root, error) {
+	info, err := os.Lstat(o.Directory)
+	if err != nil || !info.IsDir() {
+		return nil, errPolicy
+	}
+	root, err := os.OpenRoot(o.Directory)
+	if err != nil {
+		return nil, errPolicy
+	}
+	opened, err := root.Stat(".")
+	if err != nil || !os.SameFile(info, opened) || runtime.GOOS != "windows" && opened.Mode().Perm()&0077 != 0 {
+		root.Close()
+		return nil, errPolicy
+	}
+	return root, nil
+}
