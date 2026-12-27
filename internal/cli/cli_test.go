@@ -100,6 +100,18 @@ func TestScopedHelpCLI(t *testing.T) {
 	}
 }
 
+func TestUpdateFromSource(t *testing.T) {
+	isolatedCLI(t)
+	for _, args := range [][]string{{"update", "--json"}, {"update", "--apply", "--json"}} {
+		var out, stderr bytes.Buffer
+		code := Run(t.Context(), "v1.0.0", args, nil, &out, &stderr)
+		if code != 1 || out.Len() != 0 || !strings.Contains(stderr.String(), "package manager") {
+			t.Fatalf("source build allowed update: %d %s %s", code, out.String(), stderr.String())
+		}
+		checkHelpSchema(t, readCommandHelp(t, "update").ErrorSchema, stderr.String(), true)
+	}
+}
+
 func TestConnectionNamesOnly(t *testing.T) {
 	for _, env := range []string{"XDG_CONFIG_HOME", "APPDATA", "HOME"} {
 		t.Setenv(env, t.TempDir())

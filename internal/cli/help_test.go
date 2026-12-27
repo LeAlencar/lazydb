@@ -135,6 +135,8 @@ func prepareHelpExample(t *testing.T, path string) {
 		}
 	}
 	switch path {
+	case "update":
+		fakeUpdate(t)
 	case "grants create", "grants revoke":
 		run(t, "", 0, "connections", "add", "reader", "--env", "LAZYDB_GRANT_FIXTURE")
 	case "connections add":

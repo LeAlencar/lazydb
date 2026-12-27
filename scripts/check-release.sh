@@ -32,6 +32,7 @@ for system in linux darwin windows; do
     grep -Fq "GOOS=$system" "$scratch/build"
     grep -Fq "GOARCH=$arch" "$scratch/build"
     grep -Fq 'CGO_ENABLED=0' "$scratch/build"
+    LC_ALL=C grep -aFq "lazydb-standalone/$version/$system-$arch/" "$dir/$binary"
     if [[ -n ${RELEASE_SHA:-} ]]; then
       grep -Fq "vcs.revision=$RELEASE_SHA" "$scratch/build"
       grep -Fq "vcs.modified=false" "$scratch/build"
