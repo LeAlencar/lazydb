@@ -60,6 +60,9 @@ func (m *Model) offerSession() {
 			tab.Draft, pruned = "", true
 		}
 		label := render.Cell(c.Name)
+		if owner := m.cfg.ClientForProfile(c.Name); owner != "" {
+			label = render.Cell(owner) + " / " + label
+		}
 		if c.Production {
 			label = "PROD  " + label
 		}
@@ -113,11 +116,10 @@ func (m *Model) resumeSession(s *savedSession) tea.Cmd {
 			dsn, _ = c.ResolveDSN()
 			targets[c.Name] = dsn
 		}
-		if tab.Target == "" || sessionTarget(c.Name, dsn, c.SSH) != tab.Target {
+		if tab.Target == "" || sessionTarget(clientProfileKey(m.cfg.ClientForProfile(c.Name), c.Name), dsn, c.SSH) != tab.Target {
 			continue
 		}
-		cmd := m.openConnection(dsn, c.SSH)
-		m.applyProfile(c)
+		cmd := m.openTarget(dsn, c.SSH, &c)
 		m.resumeTab(tab)
 		cmds = append(cmds, bind(m.workspace, cmd))
 		if i == s.Current {

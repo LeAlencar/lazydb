@@ -9,6 +9,7 @@ import (
 
 	"github.com/lealencar/lazydb/internal/catalog"
 	"github.com/lealencar/lazydb/internal/chart"
+	"github.com/lealencar/lazydb/internal/clients"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/export"
@@ -184,6 +185,9 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb diff before.json after.json --key id --json"
 	case "drivers":
 		form.Result = object(properties{"drivers": schemas.of([]config.Engine{})})
+	case "clients":
+		rule("List client references offline. Check each status and choose a saved profile explicitly.")
+		form.Result = object(properties{"clients": schemas.of([]clients.Workspace{})})
 	case "config path":
 		form.Result = object(properties{"path": {Type: "string"}})
 	case "config check":

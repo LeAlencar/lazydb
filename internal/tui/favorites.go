@@ -25,11 +25,7 @@ type objectFavorites struct {
 // duplicate tab's inherited name) and the backend's catalog are known.
 func (m *Model) initFavorites() tea.Cmd {
 	path, _ := config.Path()
-	target := sessionTarget(m.profileName, m.dsn, m.ssh)
-	if m.dsn == db.DemoDSN {
-		target = "demo:" + m.profileName
-	}
-	m.favorites.store = history.NewObjectStore(path, target, m.pool.Database())
+	m.favorites.store = history.NewObjectStore(path, m.targetKey(), m.pool.Database())
 	return m.readFavorites(nil)
 }
 

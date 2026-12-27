@@ -16,7 +16,7 @@ func (m Model) tableLayoutStore() (layoutStore, error) {
 	if _, ok := m.savedProfile(m.profileName); !ok {
 		return layoutStore{}, nil
 	}
-	target := sessionTarget(m.profileName, m.dsn, m.ssh)
+	target := sessionTarget(clientProfileKey(m.clientName, m.profileName), m.dsn, m.ssh)
 	t := m.currentTable()
 	if target == "" || t.Schema == "" || t.Table == "" {
 		return layoutStore{}, nil

@@ -55,14 +55,12 @@ type reportTarget struct {
 
 func (w *workspace) reportTarget() reportTarget {
 	label := w.statusbar.Connection()
-	if w.profileName != "" {
+	if w.clientName != "" {
+		label = w.clientLabel() + " · " + label
+	} else if w.profileName != "" {
 		label = render.Cell(w.profileName) + " · " + label
 	}
-	route := sessionTarget(w.profileName, w.dsn, w.ssh)
-	if w.dsn == db.DemoDSN {
-		route = db.DemoDSN
-	}
-	return reportTarget{pool: w.pool, profile: w.profileName, route: route, label: label, production: w.production}
+	return reportTarget{pool: w.pool, profile: w.profileName, route: w.targetKey(), label: label, production: w.production}
 }
 
 type reportStage int

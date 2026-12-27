@@ -6,6 +6,11 @@ press **Enter** to open a [reviewed template](report-templates.md). The picker
 lists files from `reports/` beside `config.json`. Your SQL draft, results and
 current table stay in place.
 
+For a grouped profile, check the [client and profile](clients.md) on the
+review screen. Changing the target invalidates the review. The client
+palette describes templates offline. Open **Saved reports** on the
+connected tab to preview or export one.
+
 ## Try a masked demo
 
 Save this statement as `reports/order_sample.sql` under a new name beside your

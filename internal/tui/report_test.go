@@ -467,6 +467,24 @@ func reportProfiles(t *testing.T, m *Model) {
 	}
 }
 
+func TestSavedReportReviewBelongsToClient(t *testing.T) {
+	m, dispatch, _ := reportApp(t, "SELECT 'contact' AS email")
+	reportProfiles(t, m)
+	m.clientName, m.profileName = "North", "first"
+	pickReport(t, m, dispatch)
+	csv := filepath.Join(t.TempDir(), "orders.csv")
+	reviewReport(t, m, "", csv)
+	if !strings.Contains(strings.Join(m.dialog.lines, " "), "North / first") {
+		t.Fatal("review omitted the client or profile")
+	}
+	m.clientName = "South"
+	dispatch(step(m, controlKey('y')))
+	if m.dialog == nil || m.dialog.report != nil || !strings.Contains(strings.Join(m.dialog.lines, " "), "Target changed") {
+		t.Fatal("review survived a change of client")
+	}
+	noReportFiles(t, csv)
+}
+
 func TestSavedReportRequiredMasks(t *testing.T) {
 	const sql = "SELECT 'first-cell' AS email, 'second-cell' AS email, NULL AS EMAIL, 'third-cell' AS tag"
 	for _, tc := range []struct {

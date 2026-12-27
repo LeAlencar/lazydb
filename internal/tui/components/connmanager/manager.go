@@ -41,11 +41,12 @@ type CancelledMsg struct{}
 
 // connItem implements list.Item for displaying connections in a list.
 type connItem struct {
-	conn config.Connection
+	conn   config.Connection
+	client string
 }
 
 func (i connItem) Title() string {
-	title := render.Cell(i.conn.Name)
+	title := i.FilterValue()
 	if i.conn.SSH != nil {
 		title = "SSH  " + title
 	}
@@ -68,7 +69,12 @@ func (i connItem) Description() string {
 	}
 	return render.Cell(c.Engine().Name + "  ·  " + target)
 }
-func (i connItem) FilterValue() string { return render.Cell(i.conn.Name) }
+func (i connItem) FilterValue() string {
+	if i.client != "" {
+		return render.Cell(i.client + " / " + i.conn.Name)
+	}
+	return render.Cell(i.conn.Name)
+}
 
 // Model is the connection manager component.
 type Model struct {
@@ -98,7 +104,7 @@ func New(cfg *config.Config) Model {
 func (m *Model) buildList() list.Model {
 	items := make([]list.Item, len(m.cfg.Connections))
 	for i, c := range m.cfg.Connections {
-		items[i] = connItem{conn: c}
+		items[i] = connItem{conn: c, client: m.cfg.ClientForProfile(c.Name)}
 	}
 
 	l := list.New(items, list.NewDefaultDelegate(), m.innerWidth(), m.innerHeight())
@@ -204,6 +210,12 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 }
 
 func (m *Model) canConnect(c config.Connection) bool {
+	if m.cfg.ClientForProfile(c.Name) != "" {
+		if _, err := m.cfg.Find(c.Name); err != nil || c.Validate() != nil {
+			m.err = "Ambiguous or invalid client profile"
+			return false
+		}
+	}
 	if c.Keyring == "" && c.Env != "" && strings.TrimSpace(c.DSN()) == "" {
 		m.err = "Set this variable to connect"
 		return false

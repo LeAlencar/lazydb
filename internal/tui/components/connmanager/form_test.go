@@ -49,7 +49,7 @@ func TestProfileDescriptions(t *testing.T) {
 		{config.Connection{Driver: "sqlite", Database: "file.db"}, "SQLite  ·  file.db"},
 		{sampleConn(), "PostgreSQL  ·  localhost:5432/testdb"},
 	} {
-		if got := (connItem{tc.c}).Description(); got != tc.want {
+		if got := (connItem{conn: tc.c}).Description(); got != tc.want {
 			t.Errorf("wrong description for %s", tc.want)
 		}
 	}

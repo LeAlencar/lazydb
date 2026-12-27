@@ -84,7 +84,7 @@ type workspace struct {
 	demoCities                                              map[string]string
 	demoResults                                             bool
 	jump                                                    objectFocus
-	profileName                                             string
+	profileName, clientName                                 string
 	restoreTable                                            *savedTable
 	dsn                                                     string
 	pool                                                    db.Backend
@@ -109,12 +109,19 @@ type workspace struct {
 }
 
 func New(cfg *config.Config) Model {
-	if !cfg.Session.Enabled {
+	// A remembered index (including an omitted index decoding to zero)
+	// is not an explicit choice of client. --conn uses NewWithDSN.
+	active := cfg.ActiveConnection()
+	if !cfg.Session.Enabled && (active == nil || cfg.ClientForProfile(active.Name) == "") {
 		return NewWithDSN(cfg, "")
 	}
 	m := newModel(cfg)
 	m.addWorkspace("")
-	m.offerSession()
+	if cfg.Session.Enabled {
+		m.offerSession()
+	} else {
+		m.connmanager.SetActive(true)
+	}
 	return m
 }
 
@@ -145,8 +152,7 @@ func NewWithDSN(cfg *config.Config, dsn string) Model {
 		m.connmanager.SetError(err.Error())
 	}
 	if profile != nil && dsn != "" {
-		m.addWorkspaceWithSSH(dsn, profile.SSH)
-		m.applyProfile(*profile)
+		m.addWorkspaceFor(dsn, profile.SSH, profile)
 	} else {
 		m.addWorkspace(dsn)
 	}
@@ -162,7 +168,7 @@ func (m Model) Init() tea.Cmd {
 
 func (m *Model) startBrowser() {
 	m.focus(panelSidebar)
-	if m.dsn == db.DemoDSN {
+	if m.dsn == db.DemoDSN && m.clientName == "" {
 		m.demoStartup = true
 		m.focus(panelMain)
 		m.showQuery = true
