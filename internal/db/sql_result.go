@@ -88,7 +88,7 @@ func (out readOptions) sqlResult(ctx context.Context, q SQLQuerier, sqlite bool,
 					continue
 				}
 				hexValue := binary[i] || !utf8.Valid(v) || (len(v) == 8 && types[i].DatabaseTypeName() == "TIMESTAMP")
-				if sqlite || hexValue || (out.consume != nil && rawByteType(types[i].DatabaseTypeName())) {
+				if sqlite || hexValue || rawByteType(types[i].DatabaseTypeName()) {
 					if opaque == nil {
 						opaque = make([]binaryEncoding, len(cols))
 					}

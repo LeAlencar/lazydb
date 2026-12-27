@@ -146,6 +146,13 @@ func TestPlainProgressiveResults(t *testing.T) {
 	checkCues(t, m, panelQuery, "partial", "Visible · 1 hidden", "enter review", "esc cancel")
 	step(m, tea.KeyPressMsg{Code: tea.KeyF3})
 	checkCues(t, m, panelQuery, "partial", "All incl. 1 hidden", "enter review", "esc cancel")
+	step(m, tea.KeyPressMsg{Code: tea.KeyF4})
+	checkCues(t, m, panelQuery, "Mask fields", "up/down move", "space toggle")
+	step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	typeText(m, "review.csv")
+	step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	checkCues(t, m, panelQuery, "1 hidden", "left", "up/down", "ctrl+y save snapshot")
+	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 }
 
 func TestPlainConfirmations(t *testing.T) {

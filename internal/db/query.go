@@ -143,7 +143,7 @@ func (out readOptions) query(ctx context.Context, q querier, sql string, stop co
 	var encodings []binaryEncoding
 	for i, f := range rows.FieldDescriptions() {
 		r.Columns = append(r.Columns, f.Name)
-		if out.consume != nil && f.DataTypeOID == pgtype.ByteaOID {
+		if f.DataTypeOID == pgtype.ByteaOID {
 			if encodings == nil {
 				encodings = make([]binaryEncoding, len(rows.FieldDescriptions()))
 			}

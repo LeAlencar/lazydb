@@ -20,6 +20,34 @@ amount │    5 │    1 │     1 │       1 │       2 │ -3.25 │ 12.5 �
 {"row_count":5,"truncated":false,"columns":[{"name":"amount","metrics":{"mean":"4.625","null_count":1,"sum":"9.25"}}]}
 ```
 
+## Profile a grid column
+
+In `lazydb --demo`, move right three times in **Data** to select `status`.
+Press **Ctrl+K**, type `stats` and choose **Column profile** with **Enter**.
+The seven orders have three distinct values. Four are `"paid"`. For a SQL
+result, press **Ctrl+O** to browse before opening the same command.
+The number beside the column name identifies its original position, even
+after [reordering columns](columns.md) or selecting a duplicate label.
+
+The profile reads the current table page or up to 1,000 loaded SQL rows
+without running a query. **Partial** updates as [batches arrive](progressive.md).
+**Truncated** means more rows exist beyond this sample. Even on the last
+page, the counts cover just that page. **Ctrl+X** cancels a running query
+and discards its partial profile.
+
+- **NULL**, **Empty** and **Binary** count missing values, zero-length text
+  and cells marked as binary by the driver. Binary cells contribute only
+  to the sample size and binary count.
+- **Distinct** counts all different text spellings in the sample, including
+  empty text and long values. **Distribution** quotes the first ten distinct
+  spellings up to 128 bytes each. **Other** counts remaining occurrences.
+- **Numeric** follows the [same decimal rules as stats](#choose-the-summary).
+  **Text** counts other nonempty strings (the CLI's `invalid_count`).
+  Min, max, sum and mean appear when at least one value is numeric.
+
+Use **↑/↓**, **j/k**, **Page Up/Down** or **Home/End** to scroll. **Esc**,
+**Enter** or **q** returns to the same cell and leaves your SQL draft intact.
+
 ## Choose the source
 
 `stats` reads stdin or `--file PATH` offline, even with `LAZYDB_DSN` set.

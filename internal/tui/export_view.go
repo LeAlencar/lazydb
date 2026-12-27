@@ -199,7 +199,7 @@ func (m Model) exportView(background string) string {
 			}
 			body = append(body, label)
 		}
-		body = append(body, components.Muted("↑↓ select   space toggle"), components.Muted("enter done     esc cancel"))
+		body = append(body, components.Muted(theme.Symbol("↑↓ select   space toggle", "up/down move  space toggle")), components.Muted("enter done     esc cancel"))
 	case exportReview:
 		lines, n, last := m.exportList(fields)
 		start := min(d.offset, last)
@@ -220,7 +220,8 @@ func (m Model) exportView(background string) string {
 		if e.full {
 			key = "ctrl+y read all + save"
 		}
-		hint := components.Across(width, "← back  esc", fmt.Sprintf("↑↓ %d/%d", start+1, last+1))
+		position := fmt.Sprintf("%s %d/%d", theme.Symbol("↑↓", "up/down"), start+1, last+1)
+		hint := components.Across(width, theme.Symbol("← back  esc", "left  esc"), position)
 		body = append(body, components.Muted(hint), components.Title(key))
 	}
 	h := len(body) + 2
