@@ -1,0 +1,100 @@
+// Package reporttemplate loads reviewed SQL with typed value markers.
+// Definitions cannot select a connection, output file or executable.
+package reporttemplate
+
+import (
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/lealencar/lazydb/internal/config"
+)
+
+const MaxBytes = 1 << 20
+
+var (
+	reportName   = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`)
+	errDirectory = errors.New("cannot access the reports directory beside config.json")
+	errRead      = errors.New("cannot read report template")
+)
+
+func directory() (string, error) {
+	path, err := config.Path()
+	if err != nil {
+		return "", errDirectory
+	}
+	dir := filepath.Join(filepath.Dir(path), "reports")
+	info, err := os.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil || !info.IsDir() {
+		return "", errDirectory
+	}
+	return dir, nil
+}
+
+// List returns names only, without opening any template or profile.
+func List() ([]string, error) {
+	names := []string{}
+	dir, err := directory()
+	if err != nil || dir == "" {
+		return names, err
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, errDirectory
+	}
+	for _, file := range files {
+		name, ok := strings.CutSuffix(file.Name(), ".sql")
+		if ok && reportName.MatchString(name) && filepath.IsLocal(file.Name()) && file.Type().IsRegular() {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names, nil
+}
+
+func Load(name string) (*Template, error) {
+	file := name + ".sql"
+	if !reportName.MatchString(name) || !filepath.IsLocal(file) {
+		return nil, errors.New("invalid report name, see report list")
+	}
+	dir, err := directory()
+	if err != nil {
+		return nil, err
+	}
+	missing := errors.New("unknown report, see report list")
+	if dir == "" {
+		return nil, missing
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, errDirectory
+	}
+	defer root.Close()
+	info, err := root.Lstat(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, missing
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return nil, errRead
+	}
+	f, err := root.Open(file)
+	if err != nil {
+		return nil, errRead
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, MaxBytes+1))
+	if err != nil {
+		return nil, errRead
+	}
+	if len(raw) > MaxBytes {
+		return nil, errors.New("report template exceeds 1 MiB")
+	}
+	return parse(name, string(raw))
+}

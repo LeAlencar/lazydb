@@ -16,6 +16,7 @@ type Options struct {
 	XLSX             string
 	Limit            int
 	Progress         func(int) // cumulative row count after each batch
+	Args             []any     // bound by the driver for live reports
 }
 
 // Summary describes the rows and files successfully written by Report.
@@ -29,7 +30,7 @@ type Summary struct {
 // paths before querying and discard the entire set if any output fails.
 func Report(ctx context.Context, b db.Backend, sql string, opts Options) (Summary, error) {
 	return writeReport(ctx, opts, func(consume func(*db.QueryResult) error) (bool, error) {
-		return db.StreamRead(ctx, b, sql, opts.Limit, consume)
+		return db.StreamRead(ctx, b, sql, opts.Limit, consume, opts.Args...)
 	})
 }
 

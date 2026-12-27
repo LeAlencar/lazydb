@@ -165,10 +165,27 @@ func (s *sqlServer) readQuery(ctx context.Context, statement string, out readOpt
 	// SQL Server requires unique, non-empty derived column names. Ask the
 	// server for metadata without running the statement, then restore its
 	// original labels after fetching the rows through generated aliases.
+	// Metadata needs the same positional parameters as execution. Only
+	// generated names and fixed SQL types go into the declaration.
+	declarations := make([]string, len(out.args))
+	for i, arg := range out.args {
+		var typ string
+		switch arg.(type) {
+		case string:
+			typ = "nvarchar(max)"
+		case int64:
+			typ = "bigint"
+		case bool:
+			typ = "bit"
+		default:
+			return nil, errors.New("unsupported SQL Server parameter type")
+		}
+		declarations[i] = BindMarker("sqlserver", i+1) + " " + typ
+	}
 	rows, err := tx.QueryContext(ctx, `
 		SELECT COALESCE(name, ''), COALESCE(error_message, '')
-		FROM sys.dm_exec_describe_first_result_set(@p1, NULL, 0)
-		ORDER BY column_ordinal`, query)
+		FROM sys.dm_exec_describe_first_result_set(@p1, NULLIF(@p2, N''), 0)
+		ORDER BY column_ordinal`, query, strings.Join(declarations, ", "))
 	if err != nil {
 		return nil, err
 	}

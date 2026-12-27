@@ -24,31 +24,48 @@ func (v TableQuery) Active() bool { return len(v.Filters) > 0 || v.Sort != "" }
 type browser struct {
 	driver string
 	quote  func(string) string
-	marker string
 	pool   SQLQuerier
 	pg     *postgresBackend
 }
 
 // Use the same identifier quoting and bind syntax for counts, pages and previews.
 func browserFor(b Backend) (browser, error) {
-	d := browser{marker: "?"}
+	var d browser
 	switch b := b.(type) {
 	case *postgresBackend:
-		d.pg, d.marker = b, "$%d"
+		d.pg = b
 		d.quote = func(s string) string { return pgx.Identifier{s}.Sanitize() }
 	case *mysqlBackend:
 		d.pool, d.quote = b.pool, mysqlQuote
 	case *sqliteBackend:
 		d.pool, d.quote = b.db, sqliteIdent
 	case *sqlServer:
-		d.pool, d.quote, d.marker = b.db, mssql.TSQLQuoter{}.ID, "@p%d"
+		d.pool, d.quote = b.db, mssql.TSQLQuoter{}.ID
 	case *oracleBackend:
-		d.pool, d.quote, d.marker = b.pool, oracleQuote, ":%d"
+		d.pool, d.quote = b.pool, oracleQuote
 	default:
 		return browser{}, errors.New("table browsing unavailable for this driver")
 	}
 	d.driver = b.Driver()
 	return d, nil
+}
+
+// BindMarker returns a driver placeholder for a one-based argument position.
+func BindMarker(driver string, n int) string {
+	switch driver {
+	case "postgres":
+		return "$" + strconv.Itoa(n)
+	case "sqlserver":
+		return "@p" + strconv.Itoa(n)
+	case "oracle":
+		return ":" + strconv.Itoa(n)
+	default:
+		return "?"
+	}
+}
+
+func (d browser) bind(n int) string {
+	return BindMarker(d.driver, n)
 }
 
 func (d browser) read(ctx context.Context, statement string, args []any, limit int) (*QueryResult, error) {
