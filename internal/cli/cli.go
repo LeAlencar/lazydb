@@ -49,7 +49,7 @@ var commands = []command{
 	{"search", "[schema] TERM", "Find tables, views, columns and indexes"},
 	{"context", "[schema]", "List tables and keys or explore --table NAME --depth N"},
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
-	{"mcp", "", "Serve read-only database tools over MCP stdio"},
+	{"mcp", "[--policy FILE]", "Serve read-only database tools over MCP stdio"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"report list", "", "List saved report names offline"},
 	{"report describe", "NAME", "Show required parameters offline"},
@@ -90,6 +90,7 @@ type options struct {
 	keyring                              bool
 	sshEndpoint, knownHosts              string
 	name, dsn, file, format, sqlite, env string
+	policyPath                           string
 	csvPath, htmlPath, xlsxPath, title   string
 	demo, yes, production                bool
 	limit                                int
@@ -107,6 +108,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.SetOutput(io.Discard)
 	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact all matching report or render columns by name (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name")
+	f.StringVar(&o.policyPath, "policy", "", "MCP only: TOML policy fixing the saved profile, tools, catalog and report names")
 	f.StringVar(&o.dsn, "dsn", "", "Database URL (or set LAZYDB_DSN)")
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
@@ -156,6 +158,10 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	cmd := f.Arg(0)
 	if reportDiscovery(f) {
 		cmd += " " + f.Arg(1)
+	}
+	if f.Changed("policy") && (cmd != "mcp" || o.policyPath == "" || o.policyPath == "-" ||
+		f.Changed("conn") || f.Changed("dsn") || f.Changed("sqlite") || f.Changed("demo")) {
+		return errors.New("use mcp --policy FILE without other database targets")
 	}
 	if o.json && o.format != "" && o.format != "json" {
 		return errors.New("--json conflicts with --format")
@@ -360,6 +366,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	machine := o.json || o.format == "json" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
 	if err != nil {
+		if slices.ContainsFunc(args, func(a string) bool { return a == "--policy" || strings.HasPrefix(a, "--policy=") }) {
+			return fail(2, errors.New("invalid MCP flag or missing value, see lazydb --help"))
+		}
 		if cmd == "report" || cmd == "" && slices.Contains(args, "report") {
 			return fail(2, errors.New("invalid report flag or missing value, see lazydb --help"))
 		}
@@ -385,7 +394,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && cmd == "report" && (reportDiscovery(f) || f.Arg(1) == "run") {
+	if duplicate != "" && (f.Changed("policy") || cmd == "report" && (reportDiscovery(f) || f.Arg(1) == "run")) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	if err := o.validate(f, tty && isTerminal(in)); err != nil {
@@ -492,7 +501,18 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 
+	var policy *mcpserver.Policy
 	failTarget := fail
+	if o.policyPath != "" {
+		policy, err = mcpserver.LoadPolicy(o.policyPath)
+		if err != nil {
+			return fail(2, err)
+		}
+		o.name = policy.Profile()
+		failTarget = func(code int, _ error) int {
+			return fail(code, errors.New("cannot resolve MCP policy profile"))
+		}
+	}
 	if template != nil {
 		failTarget = func(code int, _ error) int {
 			if ctx.Err() != nil {
@@ -520,6 +540,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		cfg.ActiveConnIndex = index
 		c := cfg.ActiveConnection()
+		if policy != nil && c.Validate() != nil {
+			return failTarget(2, errors.New("invalid MCP policy profile"))
+		}
 		ssh = c.SSH
 		if cmd == "" && (c.Keyring != "" || ssh != nil) {
 			// The TUI resolves the selected profile and retains its production flag.
@@ -604,7 +627,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "mcp" {
 		cancel()
-		if err := mcpserver.Serve(session, pool, version, o.timeout, in, out); err != nil && session.Err() == nil {
+		if err := mcpserver.Serve(session, pool, version, o.timeout, in, out, policy); err != nil && session.Err() == nil {
 			return fail(1, err)
 		}
 		return 0

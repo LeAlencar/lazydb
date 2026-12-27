@@ -29,12 +29,17 @@ func demo(t *testing.T) db.Backend {
 // A stray greeting on stdout would break the client's JSON-RPC decoder.
 func connect(t *testing.T, pool db.Backend, timeout time.Duration) (*mcp.ClientSession, context.CancelFunc) {
 	t.Helper()
+	return connectPolicy(t, pool, timeout, nil)
+}
+
+func connectPolicy(t *testing.T, pool db.Backend, timeout time.Duration, policy *Policy) (*mcp.ClientSession, context.CancelFunc) {
+	t.Helper()
 	stdin, toServer := io.Pipe()
 	fromServer, stdout := io.Pipe()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	done := make(chan error, 1)
 	go func() {
-		err := Serve(ctx, pool, "test", timeout, stdin, stdout)
+		err := Serve(ctx, pool, "test", timeout, stdin, stdout, policy)
 		stdout.Close()
 		done <- err
 	}()
@@ -270,7 +275,7 @@ func testCancellation(t *testing.T, name string, in args) {
 
 func TestBadTransport(t *testing.T) {
 	var out bytes.Buffer
-	err := Serve(t.Context(), demo(t), "test", time.Second, strings.NewReader("private_value\n"), &out)
+	err := Serve(t.Context(), demo(t), "test", time.Second, strings.NewReader("private_value\n"), &out, nil)
 	if err == nil || strings.Contains(err.Error(), "private_value") || out.Len() != 0 {
 		t.Fatalf("unexpected transport error %v, output %q", err, &out)
 	}

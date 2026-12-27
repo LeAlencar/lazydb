@@ -16,7 +16,11 @@ type connection struct {
 }
 
 func (t tools) ping(context.Context, struct{}) (connection, error) {
-	return connection{t.pool.Driver(), t.pool.DefaultSchema()}, nil
+	schema := t.pool.DefaultSchema()
+	if view, ok := t.pool.(*policyCatalog); ok && !view.schemas[schema] {
+		schema = ""
+	}
+	return connection{t.pool.Driver(), schema}, nil
 }
 
 type page struct {
