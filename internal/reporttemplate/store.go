@@ -51,7 +51,7 @@ func List() ([]string, error) {
 	}
 	for _, file := range files {
 		name, ok := strings.CutSuffix(file.Name(), ".sql")
-		if ok && reportName.MatchString(name) && filepath.IsLocal(file.Name()) && file.Type().IsRegular() {
+		if ok && ValidName(name) && file.Type().IsRegular() {
 			names = append(names, name)
 		}
 	}
@@ -59,9 +59,14 @@ func List() ([]string, error) {
 	return names, nil
 }
 
+// ValidName checks a saved report identifier without accessing the filesystem.
+func ValidName(name string) bool {
+	return reportName.MatchString(name) && filepath.IsLocal(name+".sql")
+}
+
 func Load(name string) (*Template, error) {
 	file := name + ".sql"
-	if !reportName.MatchString(name) || !filepath.IsLocal(file) {
+	if !ValidName(name) {
 		return nil, errors.New("invalid report name, see report list")
 	}
 	dir, err := directory()

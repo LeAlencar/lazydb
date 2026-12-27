@@ -12,24 +12,50 @@ import (
 )
 
 func (o options) writesFiles() bool {
-	return o.csvPath != "" || o.htmlPath != "" || o.xlsxPath != "" || o.parquetPath != ""
+	return o.outputDir != "" || o.csvPath != "" || o.pdfPath != "" || o.htmlPath != "" || o.xlsxPath != "" || o.parquetPath != ""
+}
+
+func reportThemeGuide() any {
+	return map[string]any{
+		"usage": "--report-theme FILE with --html on report, report run or render",
+		"example": map[string]any{
+			"version": 1, "brand": "Harbor & Field", "title": "Orders", "subtitle": "By city",
+			"primary": "#173653", "accent": "#ed7849", "footer": "Operations team",
+		},
+		"logo":      "Optional PNG filename beside the local JSON file",
+		"max_bytes": export.MaxReportThemeBytes, "max_logo_bytes": export.MaxLogoBytes,
+		"max_logo_side": export.MaxLogoSide,
+	}
 }
 
 func (o options) reportOptions() export.Options {
-	return export.Options{
+	opts := export.Options{
 		Mask:    o.mask,
 		CSV:     o.csvPath,
+		PDF:     o.pdfPath,
 		HTML:    o.htmlPath,
 		XLSX:    o.xlsxPath,
 		Parquet: o.parquetPath,
 		Title:   o.title,
+		Theme:   o.reportTheme,
 		Limit:   o.limit,
 	}
+	if o.chart.Kind != "" {
+		opts.Chart = &o.chart
+	}
+	return opts
 }
 
-// Keep stdout machine-readable. Only an interactive session receives progress,
-// and no result values or connection details appear in the receipt.
+// Without files the chart itself goes to stdout. File receipts omit data and
+// connection details, and only an interactive session receives progress.
 func (p printer) reportFiles(ctx context.Context, pool db.Backend, sql string, o options, args ...any) error {
+	if !o.writesFiles() {
+		data, err := export.ReadBounded(ctx, pool, sql, o.limit, o.mask, args...)
+		if err != nil {
+			return err
+		}
+		return p.printChart(data, o.chart)
+	}
 	opts := o.reportOptions()
 	opts.Args = args
 	if !p.machine && isTerminal(p.err) {
