@@ -18,6 +18,21 @@ var (
 // EditCell updates one non-key field from a raw table page. A nil value means
 // SQL NULL. The caller keeps its original snapshot until it reloads the page.
 func EditCell(ctx context.Context, b Backend, schema, table string, row *QueryResult, rowIndex, colIndex int, value *string) error {
+	_, err := EditCellReturning(ctx, b, schema, table, row, rowIndex, colIndex, value)
+	return err
+}
+
+// EditCellReturning also returns the identity and value verified by the
+// transaction. A failed commit never produces a confirmation.
+func EditCellReturning(ctx context.Context, b Backend, schema, table string, row *QueryResult, rowIndex, colIndex int, value *string) (*CellEdit, error) {
+	var e editTx
+	if err := e.save(ctx, b, schema, table, row, rowIndex, colIndex, value); err != nil {
+		return nil, err
+	}
+	return e.confirmed, nil
+}
+
+func (e *editTx) save(ctx context.Context, b Backend, schema, table string, row *QueryResult, rowIndex, colIndex int, value *string) error {
 	d, err := browserFor(b)
 	if err != nil {
 		return err
@@ -46,7 +61,7 @@ func EditCell(ctx context.Context, b Backend, schema, table string, row *QueryRe
 		len(row.Rows[rowIndex]) != len(row.Columns) || rowIndex >= len(row.Nulls) || len(row.Nulls[rowIndex]) != len(row.Columns) {
 		return errors.New("missing or incomplete table row")
 	}
-	e := editTx{browser: d}
+	e.browser = d
 	if d.pg != nil {
 		e.pgTx, err = d.pg.Begin(ctx)
 		if err != nil {
@@ -82,8 +97,9 @@ func EditCell(ctx context.Context, b Backend, schema, table string, row *QueryRe
 
 type editTx struct {
 	browser
-	sqlTx *sql.Tx
-	pgTx  pgx.Tx
+	sqlTx     *sql.Tx
+	pgTx      pgx.Tx
+	confirmed *CellEdit
 }
 
 func (e editTx) exec(ctx context.Context, stmt string, args []any) (int64, error) {
@@ -137,7 +153,7 @@ func editKind(driver, typ string) string {
 var editInteger = regexp.MustCompile(`^-?[0-9]+$`)
 var editDecimal = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
 
-func (e editTx) apply(ctx context.Context, schema, table string, row *QueryResult, i, j int, value *string) error {
+func (e *editTx) apply(ctx context.Context, schema, table string, row *QueryResult, i, j int, value *string) error {
 	target := e.quote(schema) + "." + e.quote(table)
 	cols, err := e.columns(ctx, schema, table)
 	if err != nil {
@@ -151,6 +167,7 @@ func (e editTx) apply(ctx context.Context, schema, table string, row *QueryResul
 	}
 	var fields, storage []string
 	var keys []any
+	key := make(map[string]string)
 	for k, c := range cols {
 		if c.name != row.Columns[k] {
 			return errors.New("table columns changed, refresh the table")
@@ -165,6 +182,7 @@ func (e editTx) apply(ctx context.Context, schema, table string, row *QueryResul
 		name := e.quote(c.name)
 		fields = append(fields, name)
 		keys = append(keys, row.Rows[i][k])
+		key[c.name] = row.Rows[i][k]
 		if e.driver == "sqlite" {
 			storage = append(storage, "typeof("+name+") = '"+kind+"'")
 		}
@@ -250,6 +268,7 @@ func (e editTx) apply(ctx context.Context, schema, table string, row *QueryResul
 	if (stored == nil) != (value == nil) || stored != nil && !sameEditValue(kind, *stored, *value) {
 		return errors.New("database changed the entered value, edit rolled back")
 	}
+	e.confirmed = &CellEdit{key: key, column: c.name, value: stored}
 	return nil
 }
 

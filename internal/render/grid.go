@@ -51,9 +51,13 @@ func paint(s string, fg color.Color, bold, colors bool) string {
 	return lipgloss.NewStyle().Foreground(fg).Bold(bold && theme.Bold).Render(s)
 }
 
+// CellHighlight uses source coordinates, independent of selection and projection.
+type CellHighlight struct{ Row, Column int }
+
 // Grid measures cells once. A repaint only formats the visible rows.
 type Grid struct {
 	Data       *db.QueryResult
+	Highlight  *CellHighlight
 	widths     []int
 	projection *Projection
 	heldWidths []int
@@ -412,6 +416,9 @@ func (g Grid) window(width, height, row, col int, active bool) string {
 					style = style.Foreground(t.Muted).Italic(theme.Italic)
 				case number && !selected:
 					style = style.Foreground(t.Warning)
+				}
+				if mark := g.Highlight; mark != nil && mark.Row == r && mark.Column == c {
+					style = style.Foreground(t.Success).Underline(true)
 				}
 			}
 			cells[i] = style.Render(pad(value, w, number))

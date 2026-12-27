@@ -258,6 +258,41 @@ func TestLoadingTableLayoutAndFocus(t *testing.T) {
 	}
 }
 
+func TestEditHighlightKeepsSelectionAfterSort(t *testing.T) {
+	m, dispatch := editApp(t)
+	g := m.tableview.ColumnGrid()
+	order := g.ColumnOrder()
+	order[0].Hidden, order[1].Hidden = true, true
+	order[0], order[2] = order[2], order[0]
+	g.Arrange(order)
+	m.tableview.TogglePin()
+	dispatch(step(m, tea.KeyPressMsg{Code: 's'}))
+	before := m.tableview.Bookmark()
+	page := editRefresh(t, m, "東京")
+	if !strings.Contains(ansi.Strip(m.tableview.View()), "apple") {
+		t.Fatal("save modified the original snapshot before refresh")
+	}
+	if step(m, page()) == nil {
+		t.Fatal("missing expiry after refresh")
+	}
+	g = m.tableview.ColumnGrid()
+	// All three cells now read the same. Only A/2 moved from first to second.
+	if g.Highlight == nil || g.Highlight.Row != 1 || g.Highlight.Column != 2 || g.ColumnPosition(2) != 0 || g.ColumnCount() != 2 {
+		t.Fatal("highlight did not follow the hidden composite key and source column")
+	}
+	for _, size := range [][2]int{{32, 12}, {67, 21}, {80, 24}, {120, 40}} {
+		checkFrame(t, m, size[0], size[1])
+		after := m.tableview.Bookmark()
+		if m.activePanel != panelMain || before.Row != after.Row || before.Column != after.Column || before.Pin != after.Pin || after.Query.Sort != "item" {
+			t.Fatal("highlight changed focus, sort, pin or cursor")
+		}
+	}
+	typeText(m, "l")
+	if raw, ok := g.Selected(); !ok || raw != "2" || g.Highlight.Row != 1 || g.Highlight.Column != 2 {
+		t.Fatal("navigation or copying followed the highlight")
+	}
+}
+
 func demoApp(t *testing.T) (*Model, func(tea.Cmd)) {
 	t.Helper()
 	return connectedApp(t, db.DemoDSN)

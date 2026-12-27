@@ -39,7 +39,7 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 			}
 		case response, slowTableMsg, animTickMsg, spinner.TickMsg, sidebar.TableSelectedMsg,
 			tableview.RequestPageMsg, tableview.RefreshMsg, tableview.FollowMsg,
-			tableview.CopiedMsg, tableview.CopyErrMsg, queryeditor.ExecuteQueryMsg:
+			tableview.CopiedMsg, tableview.CopyErrMsg, tableview.EditExpiredMsg, queryeditor.ExecuteQueryMsg:
 			return tabMsg{tab, msg}
 		}
 		return msg

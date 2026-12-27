@@ -108,7 +108,8 @@ func testEditCell(t *testing.T, dsn string) {
 			t.Fatalf("allowed edit to key or generated column %d", col)
 		}
 	}
-	if err := EditCell(ctx, b, schema, table, page, 1, 2, &text); err != nil {
+	edit, err := EditCellReturning(ctx, b, schema, table, page, 1, 2, &text)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if page.Rows[1][2] != "same" {
@@ -120,6 +121,13 @@ func testEditCell(t *testing.T, dsn string) {
 	page = editPage(t, b, table)
 	if len(page.Rows) != 3 || page.Rows[0][2] != "same" || page.Rows[1][2] != text || page.Rows[2][2] != "same" {
 		t.Fatalf("wrong row changed: %+v", page)
+	}
+	columns, err := b.DescribeTable(ctx, schema, table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row, col, ok := edit.Locate(page, columns); !ok || row != 1 || col != 2 {
+		t.Fatal("could not identify the committed cell on the new page")
 	}
 	for _, next := range []*string{nil, new("NULL"), new("")} {
 		err := EditCell(ctx, b, schema, table, page, 1, 2, next)
@@ -251,7 +259,7 @@ func TestEditCellSQLiteRollback(t *testing.T) {
 	}{
 		{1, "taken"}, {1, "skip"}, {1, "rewrite"}, {2, "999"},
 	} {
-		if err := EditCell(ctx, b, "main", "vals", page, 0, tc.col, &tc.value); err == nil {
+		if edit, err := EditCellReturning(ctx, b, "main", "vals", page, 0, tc.col, &tc.value); err == nil || edit != nil {
 			t.Errorf("expected rollback for %q", tc.value)
 		}
 		r := editPage(t, b, "vals")
