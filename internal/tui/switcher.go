@@ -38,6 +38,8 @@ func (m *Model) closePicker() {
 	if m.picker != nil && m.picker.cancel != nil {
 		m.picker.cancel()
 	}
+	m.running &^= searchWork
+	m.failed &^= searchWork
 	m.picker = nil
 }
 
@@ -105,12 +107,6 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.picker = &switcher{row: m.current}
 	case "backspace":
 		m.showTrail()
-	case "c":
-		return m.openConnection(m.dsn, m.ssh), true
-	case "n":
-		m.activate((m.current + 1) % len(m.tabs))
-	case "p":
-		m.activate((m.current + len(m.tabs) - 1) % len(m.tabs))
 	case "x":
 		m.confirming = len(m.tabs) > 1
 	case "z":
@@ -123,9 +119,7 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.customHeight, m.customWidth = 0, 0
 		return m.transition(), true
 	default:
-		if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
-			m.activate(int(key[0] - '1'))
-		}
+		return m.tabKey(key), true
 	}
 	return nil, true
 }
@@ -409,9 +403,16 @@ func (m Model) switcherView(background string) string {
 		icon := components.Muted(theme.Symbol("·", "."))
 		switch e.action {
 		case "tab":
-			icon = m.tabs[e.tab].indicator()
+			tab := m.tabs[e.tab]
+			icon = tab.indicator(e.tab == m.current)
+			if tab.production {
+				title = "PROD " + title
+			}
 			if e.tab == m.current {
-				title += theme.Symbol("  •", "  *")
+				title = theme.Symbol("• ", "* ") + title
+			}
+			if activity := tab.activityLabel(); activity != "" {
+				detail = activity
 			}
 		case "restore":
 			icon = " "

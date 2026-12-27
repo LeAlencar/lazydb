@@ -99,6 +99,7 @@ func (m *Model) executeSQL(sql string) tea.Cmd {
 	m.tableview.ClearFilter()
 	ctx, cancel := context.WithCancel(m.session)
 	m.cancelQuery = cancel
+	m.beginWork(sqlWork)
 	m.statusbar.SetRunning("running · ctrl+x cancel")
 	var save tea.Cmd
 	if m.cfg.History && !(m.dsn == db.DemoDSN && sql == db.DemoQuery) {
@@ -164,6 +165,9 @@ func (m *Model) beginSave(d *dialog) tea.Cmd {
 		return nil
 	}
 	d.mode = savingDialog
+	if d.format != "" {
+		m.beginWork(exportWork)
+	}
 	d.offset = 0
 	d.lines = []string{"Saving…"}
 	return request(m.session, 30*time.Second, func(ctx context.Context) tea.Msg {
@@ -181,6 +185,9 @@ func (m *Model) finishDialog(result dialogResult) tea.Cmd {
 	d := m.dialog
 	if d != result.owner || d == nil {
 		return nil
+	}
+	if d.format != "" {
+		m.finishWork(exportWork, result.err != nil)
 	}
 	if d.cancel != nil {
 		d.cancel()

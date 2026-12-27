@@ -1,0 +1,91 @@
+package tui
+
+import (
+	"strconv"
+
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/lealencar/lazydb/internal/config"
+	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/theme"
+	"github.com/lealencar/lazydb/internal/tui/components"
+)
+
+type tabHit struct{ start, end, index int }
+
+func (m Model) workspaceBar() (string, []tabHit) {
+	t := theme.Active
+	left := components.Title(theme.Symbol(" ▞ lazydb  ", " lazydb  "))
+	if m.production {
+		left = lipgloss.NewStyle().Foreground(t.Error).Bold(true).Render(" PROD  ")
+	}
+	if len(m.tabs) == 1 {
+		left += m.indicator(true) + "  "
+		room := m.width - ansi.StringWidth(left) - 5
+		left += m.breadcrumbs(room)
+		x := ansi.StringWidth(left) + 1
+		left += " " + components.Title(" + ")
+		right := m.statusbar.View()
+		if m.pool != nil {
+			engine := config.Connection{Driver: m.pool.Driver()}.Engine().Name
+			if m.dsn == db.DemoDSN {
+				engine += "   READ ONLY"
+			}
+			if right == "" {
+				right = components.Muted(engine)
+			} else if ansi.StringWidth(left+right+engine)+6 <= m.width {
+				right += "   " + components.Muted(engine)
+			}
+		}
+		return components.Surface(m.width, 1, t.Bar, components.Across(m.width-1, left, right)), []tabHit{{x, x + 3, -1}}
+	}
+	// Reserve the new-tab button first. On compact terminals use the
+	// palette hint's space for a second tab, including its activity.
+	space := m.width - ansi.StringWidth(left) - 3
+	if space >= 2*17+13 {
+		space -= 13
+	}
+	count := min(len(m.tabs), max(2, space/17))
+	if space/count < 6+len(strconv.Itoa(len(m.tabs))) {
+		count = 1
+	}
+	start := min(max(0, m.current-count/2), len(m.tabs)-count)
+	var hits []tabHit
+	for i := start; i < start+count; i++ {
+		w := m.tabs[i]
+		x := ansi.StringWidth(left)
+		active := i == m.current
+		prefix := " "
+		if active {
+			prefix = theme.Symbol("›", ">")
+		}
+		prefix += strconv.Itoa(i + 1)
+		if w.production {
+			prefix += "P"
+		}
+		// Account for the indicator, inner padding and gap between tabs.
+		room := min(22, space/count-ansi.StringWidth(prefix)-4)
+		label := prefix + " " + w.breadcrumbs(room) + " "
+		if active {
+			label = lipgloss.NewStyle().Background(t.Selected).Foreground(t.Fg).Bold(theme.Bold).Render(label)
+		} else {
+			label = components.Muted(label)
+		}
+		left += w.indicator(active) + label
+		hits = append(hits, tabHit{x, ansi.StringWidth(left), i})
+		left += " "
+	}
+	x := ansi.StringWidth(left)
+	left += components.Title(" + ")
+	hits = append(hits, tabHit{x, x + 3, -1})
+	right := components.Title("^K") + " Palette "
+	status := m.statusbar.View()
+	if ansi.StringWidth(left+status+right)+5 <= m.width {
+		right = status + "   " + right
+	}
+	if detail := m.statusbar.Connection(); detail != "" && ansi.StringWidth(left+detail+right)+5 <= m.width {
+		right = components.Muted(detail) + "   " + right
+	}
+	return components.Surface(m.width, 1, t.Bar, components.Across(m.width, left, right)), hits
+}

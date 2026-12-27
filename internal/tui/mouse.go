@@ -60,26 +60,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	}
 	m.prefix = false
 	if y < 0 {
-		if wheel {
-			delta := 1
-			if e.Button == tea.MouseWheelUp {
-				delta = -1
-			}
-			m.activate((m.current + len(m.tabs) + delta) % len(m.tabs))
-			return nil
-		}
-		_, hits := m.workspaceBar()
-		for _, hit := range hits {
-			if x >= hit.start && x < hit.end {
-				if hit.index < 0 {
-					return m.openConnection(m.dsn, m.ssh)
-				}
-				m.activate(hit.index)
-				return nil
-			}
-		}
-		m.picker = &switcher{row: m.current}
-		return nil
+		return m.tabMouse(e, wheel)
 	}
 	top, q := m.panelHeights()
 	left := m.leftWidth()

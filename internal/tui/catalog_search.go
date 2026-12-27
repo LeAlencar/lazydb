@@ -51,6 +51,7 @@ func (m *Model) openCatalog(term string) tea.Cmd {
 	}
 	owner, cancel := context.WithCancel(m.session)
 	p.cancel, p.loading = cancel, true
+	m.beginWork(searchWork)
 	return request(owner, 15*time.Second, func(ctx context.Context) tea.Msg {
 		select {
 		case <-ctx.Done():
@@ -60,6 +61,7 @@ func (m *Model) openCatalog(term string) tea.Cmd {
 		result, err := objectsearch.Find(ctx, pool, "", term, 100)
 		msg := pickerResult{target: p}
 		if err != nil {
+			msg.failed = true
 			msg.note = "Search failed · " + render.Cell(err.Error())
 			return msg
 		}
