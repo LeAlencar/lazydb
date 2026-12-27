@@ -1728,6 +1728,11 @@ const testSecretRef = "op://work/acme/database_url"
 
 func fakeOP(t *testing.T) string {
 	t.Helper()
+	return fakeSecretProvider(t, testSecretRef)
+}
+
+func fakeSecretProvider(t *testing.T, ref string) string {
+	t.Helper()
 	isolatedCLI(t)
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX fake executable")
@@ -1739,7 +1744,7 @@ func fakeOP(t *testing.T) string {
 	log := filepath.Join(t.TempDir(), "calls")
 	t.Setenv("PATH", dir)
 	t.Setenv("LAZYDB_FAKE_LOG", log)
-	t.Setenv("LAZYDB_FAKE_REF", testSecretRef)
+	t.Setenv("LAZYDB_FAKE_REF", ref)
 	t.Setenv("LAZYDB_FAKE_MODE", "")
 	t.Setenv("LAZYDB_FAKE_VALUE", "do_not_emit")
 	t.Setenv("LAZYDB_DSN", db.DemoDSN)
@@ -1761,7 +1766,7 @@ func TestSecretRefOfflineCLI(t *testing.T) {
 		t.Fatal("expected names only")
 	}
 	form := readCommandHelp(t, "connections add").Forms[0]
-	if form.Flags["secret-ref"] == nil || !slices.Contains(form.ExactlyOne, "secret-ref") {
+	if form.Flags["secret-ref"] == nil || !strings.Contains(form.Flags["secret-ref"].Description, "op://") || !slices.Contains(form.ExactlyOne, "secret-ref") {
 		t.Fatal("missing secret reference in scoped help")
 	}
 	for _, args := range [][]string{
@@ -1779,6 +1784,8 @@ func TestSecretRefOfflineCLI(t *testing.T) {
 	before := readProfileConfig(t)
 	for _, args := range [][]string{
 		{"connections", "add", "acme-prod", "--secret-ref", testSecretRef},
+		{"--secret-ref", testSecretRef}, {"--secret-ref=do_not_emit"},
+		{"connections", "add", "bad", "--secret-ref", testSecretRef, "--production=do_not_emit"},
 		{"connections", "add", "bad", "--secret-ref", ""},
 		{"connections", "add", "bad", "--secret-ref", "op://work/do_not_emit"},
 		{"connections", "add", "bad", "--secret-ref", "postgres://u:do_not_emit@host/db"},
@@ -1816,12 +1823,28 @@ func TestSecretRefOfflineCLI(t *testing.T) {
 }
 
 func TestSecretRefFailuresCLI(t *testing.T) {
-	log := fakeOP(t)
+	checkProviderCLI(t, testSecretRef, "read "+testSecretRef)
+}
+
+func checkProviderCLI(t *testing.T, ref, call string) {
+	t.Helper()
+	log := fakeSecretProvider(t, ref)
+	scheme, _, _ := strings.Cut(ref, "://")
+	form := readCommandHelp(t, "connections add").Forms[0]
+	if flag := form.Flags["secret-ref"]; flag == nil || !strings.Contains(flag.Description, scheme+"://") {
+		t.Fatal("provider missing from offline help")
+	}
 	dir := filepath.Join(t.TempDir(), "audit")
 	t.Setenv("LAZYDB_AUDIT_DIR", dir)
-	run(t, "", 0, "connections", "add", "acme", "--secret-ref", testSecretRef)
-	run(t, "", 0, "connections", "add", "jump", "--secret-ref", testSecretRef, "--ssh", "reader@jump.invalid")
+	run(t, "", 0, "connections", "add", "acme", "--secret-ref", ref)
+	run(t, "", 0, "connections", "add", "jump", "--secret-ref", ref, "--ssh", "reader@jump.invalid")
 	run(t, "", 0, "connections", "add", "other", "--secret-ref", "op://other/unused/url")
+	run(t, "", 0, "config", "check", "--json")
+	run(t, "", 0, "connections", "--json")
+	run(t, "", 0, "--conn", "acme", "report", "SELECT 1", "--csv", "unused.csv", "--dry-run")
+	if _, err := os.Stat(log); !os.IsNotExist(err) {
+		t.Fatal("offline operations invoked provider")
+	}
 	before := readProfileConfig(t)
 	t.Setenv("LAZYDB_FAKE_MODE", "locked")
 	t.Setenv("LAZYDB_FAKE_VALUE", "postgres://do_not_emit:do_not_emit@host/db")
@@ -1847,7 +1870,7 @@ func TestSecretRefFailuresCLI(t *testing.T) {
 		t.Fatal("invalid field did not fail closed")
 	}
 	calls, err := os.ReadFile(log)
-	if err != nil || string(calls) != strings.Repeat("read "+testSecretRef+"\n", 8) {
+	if err != nil || string(calls) != strings.Repeat(call+"\n", 8) {
 		t.Fatal("unexpected provider arguments or lookup count")
 	}
 	t.Setenv("LAZYDB_FAKE_MODE", "slow")
@@ -1857,7 +1880,7 @@ func TestSecretRefFailuresCLI(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	run(t, "", 1, "mcp", "--conn", "acme")
 	events, err := os.ReadFile(filepath.Join(dir, "audit.jsonl"))
-	if err != nil || bytes.Contains(events, []byte("do_not_emit")) || bytes.Contains(events, []byte("op://")) || readProfileConfig(t) != before {
+	if err != nil || bytes.Contains(events, []byte("do_not_emit")) || bytes.Contains(events, []byte(ref)) || readProfileConfig(t) != before {
 		t.Fatal("lookup left a value in the config or audit log")
 	}
 }

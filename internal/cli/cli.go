@@ -25,6 +25,7 @@ import (
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/mcpserver"
 	"github.com/lealencar/lazydb/internal/render"
+	"github.com/lealencar/lazydb/internal/secretref"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 	"github.com/lealencar/lazydb/internal/tui"
 	"github.com/spf13/pflag"
@@ -171,7 +172,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
 	f.BoolVar(&o.ping, "ping", false, "Check connectivity with doctor and one explicit target")
-	f.StringVar(&o.secretRef, "secret-ref", "", "Public reference to a server URL for connections add (op://vault/item/field)")
+	f.StringVar(&o.secretRef, "secret-ref", "", "Public reference to a server URL for connections add ("+strings.Join(secretref.Formats(), ", ")+")")
 	f.StringVar(&o.env, "env", "", "Variable name for connections add")
 	f.StringVar(&o.sshEndpoint, "ssh", "", "SSH agent jump host USER@HOST[:PORT] for connections add")
 	f.StringVar(&o.knownHosts, "ssh-known-hosts", "", "Absolute known_hosts file for --ssh (default ~/.ssh/known_hosts)")
@@ -560,6 +561,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
 	if err != nil {
+		if slices.ContainsFunc(args, func(a string) bool { return a == "--secret-ref" || strings.HasPrefix(a, "--secret-ref=") }) {
+			return fail(2, errors.New("invalid flag or missing value, see lazydb help connections add --json"))
+		}
 		if cmd == "clients" || cmd == "" && slices.Contains(args, "clients") {
 			return fail(2, errors.New("invalid clients flag or missing value, see lazydb --help"))
 		}
@@ -593,6 +597,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprintln(out, "lazydb", version)
 		return 0
 	}
+	if f.Changed("secret-ref") && !o.help && cmd != "help" && (cmd == "" || duplicate != "") {
+		return fail(2, errors.New("use --secret-ref once with connections add NAME"))
+	}
 	if o.help || cmd == "help" || (cmd == "" && !o.dryRun && (machine || (!tty && o.format == ""))) {
 		if o.json || o.format == "json" {
 			return output(out, stderr, guide(f, version))
@@ -600,7 +607,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (f.Changed("secret-ref") || o.dryRun || f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
+	if duplicate != "" && (o.dryRun || f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	preset, err := o.preparePreset(f)

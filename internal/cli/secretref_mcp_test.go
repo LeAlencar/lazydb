@@ -36,13 +36,18 @@ func TestSecretRefMCPPolicyDeadline(t *testing.T) {
 // The only live target is the opt-in isolated PostgreSQL fixture. The provider
 // always comes from the fake-only PATH, including during MCP initialization.
 func TestSecretRefPostgres(t *testing.T) {
+	checkProviderPostgres(t, testSecretRef, "read "+testSecretRef)
+}
+
+func checkProviderPostgres(t *testing.T, ref, call string) {
+	t.Helper()
 	dsn := os.Getenv("LAZYDB_TEST_DSN")
 	if dsn == "" {
 		t.Skip("set LAZYDB_TEST_DSN to run PostgreSQL tests")
 	}
-	log := fakeOP(t)
+	log := fakeSecretProvider(t, ref)
 	t.Setenv("LAZYDB_FAKE_VALUE", dsn)
-	run(t, "", 0, "connections", "add", "reader", "--secret-ref", testSecretRef, "--production")
+	run(t, "", 0, "connections", "add", "reader", "--secret-ref", ref, "--production")
 	run(t, "", 0, "connections", "add", "other", "--secret-ref", "op://other/unused/url")
 	checkPing(t, "postgres", "--conn", "reader")
 	out, _ := run(t, "SELECT 42", 0, "query", "--conn", "reader")
@@ -50,7 +55,7 @@ func TestSecretRefPostgres(t *testing.T) {
 		t.Fatal("query did not use the selected target")
 	}
 	runDoctor(t, "", "--ping", "--conn", "reader")
-	watch := options{secretRef: testSecretRef, limit: 1}.watchSource("SELECT 1 AS id", nil)
+	watch := options{secretRef: ref, limit: 1}.watchSource("SELECT 1 AS id", nil)
 	defer watch.close()
 	for range 2 {
 		if _, err := watch.read(t.Context()); err != nil {
@@ -105,7 +110,7 @@ func TestSecretRefPostgres(t *testing.T) {
 		t.Fatal(ctx.Err())
 	}
 	calls, err := os.ReadFile(log)
-	if err != nil || string(calls) != strings.Repeat("read "+testSecretRef+"\n", 6) || strings.Contains(readProfileConfig(t), dsn) {
+	if err != nil || string(calls) != strings.Repeat(call+"\n", 6) || strings.Contains(readProfileConfig(t), dsn) {
 		t.Fatal("unexpected provider reads or persisted value")
 	}
 }

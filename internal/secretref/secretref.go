@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -34,33 +35,53 @@ func (r *Reference) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Each provider owns its reference grammar and lookup. Only fixed commands
-// belong here, never a program name or a command line from the profile.
+// A provider parses one public reference into arguments for a fixed CLI.
+// Keep all secret reads on the same bounded, cancellable execution path.
 type provider struct {
-	valid func(string) bool
-	read  func(context.Context, string) (string, error)
+	program string
+	format  string
+	args    func(string) ([]string, error)
+	env     []string
 }
 
 var providers = map[string]provider{
-	"op": {valid: validOP, read: readOP},
+	"op": {
+		program: "op", format: "op://vault/item/field", args: opArgs,
+		// Use an existing authorized session without desktop prompts or caching.
+		env: []string{"OP_BIOMETRIC_UNLOCK_ENABLED=false", "OP_CACHE=false", "OP_DEBUG=false"},
+	},
 }
 
-func (r Reference) provider() (provider, error) {
+// Formats lists the supported reference syntax without inspecting PATH or credentials.
+func Formats() []string {
+	formats := make([]string, 0, len(providers))
+	for _, p := range providers {
+		formats = append(formats, p.format)
+	}
+	slices.Sort(formats)
+	return formats
+}
+
+func (r Reference) command() (provider, []string, error) {
 	scheme, _, ok := strings.Cut(string(r), "://")
 	p, known := providers[scheme]
-	if !ok || !known || len(r) > 4096 || !p.valid(string(r)) {
-		return provider{}, errReference
+	if !ok || !known || len(r) > 4096 {
+		return provider{}, nil, errReference
 	}
-	return p, nil
+	args, err := p.args(string(r))
+	if err != nil {
+		return provider{}, nil, errReference
+	}
+	return p, args, nil
 }
 
 func (r Reference) Validate() error {
-	_, err := r.provider()
+	_, _, err := r.command()
 	return err
 }
 
 func (r Reference) Resolve(ctx context.Context) (string, error) {
-	p, err := r.provider()
+	p, args, err := r.command()
 	if err != nil {
 		return "", err
 	}
@@ -69,7 +90,7 @@ func (r Reference) Resolve(ctx context.Context) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	dsn, err := p.read(ctx, string(r))
+	dsn, err := run(ctx, p.program, args, p.env...)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}

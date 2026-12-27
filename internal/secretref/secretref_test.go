@@ -61,10 +61,18 @@ func TestServerURL(t *testing.T) {
 }
 
 func TestOP(t *testing.T) {
+	const ref Reference = "op://Team 1/DB-production/database_url"
+	t.Setenv("OP_DEBUG", "true")
+	t.Setenv("OP_CACHE", "true")
+	t.Setenv("OP_BIOMETRIC_UNLOCK_ENABLED", "true")
+	checkProvider(t, ref, "read "+string(ref))
+}
+
+func checkProvider(t *testing.T, ref Reference, call string) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX fake executable")
 	}
-	const ref Reference = "op://Team 1/DB-production/database_url"
 	const dsn = "postgres://user:do_not_emit@localhost/db"
 	t.Setenv("PATH", t.TempDir())
 	if got, err := ref.Resolve(t.Context()); got != "" || err == nil || !strings.Contains(err.Error(), "PATH") {
@@ -79,9 +87,6 @@ func TestOP(t *testing.T) {
 	t.Setenv("LAZYDB_FAKE_LOG", log)
 	t.Setenv("LAZYDB_FAKE_REF", string(ref))
 	t.Setenv("LAZYDB_FAKE_MODE", "")
-	t.Setenv("OP_DEBUG", "true")
-	t.Setenv("OP_CACHE", "true")
-	t.Setenv("OP_BIOMETRIC_UNLOCK_ENABLED", "true")
 	maxURL := dsn + strings.Repeat("a", maxURLBytes-len(dsn))
 	for _, secret := range []string{dsn, dsn + "2\n", maxURL + "\r\n"} {
 		t.Setenv("LAZYDB_FAKE_VALUE", secret)
@@ -90,7 +95,7 @@ func TestOP(t *testing.T) {
 		}
 	}
 	data, err := os.ReadFile(log)
-	if err != nil || string(data) != strings.Repeat("read "+string(ref)+"\n", 3) {
+	if err != nil || string(data) != strings.Repeat(call+"\n", 3) {
 		t.Fatal("wrong executable arguments or stale result")
 	}
 	for _, tc := range []struct{ mode, value string }{
