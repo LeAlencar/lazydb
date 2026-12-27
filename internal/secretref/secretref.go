@@ -45,6 +45,7 @@ type provider struct {
 }
 
 var providers = map[string]provider{
+	"bw": {program: "bw", format: "bw://item-uuid/password", args: bitwardenArgs},
 	"op": {
 		program: "op", format: "op://vault/item/field", args: opArgs,
 		// Use an existing authorized session without desktop prompts or caching.
