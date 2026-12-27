@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/reporttemplate"
 	"github.com/spf13/pflag"
 )
@@ -35,19 +36,32 @@ func templateGuide() any {
 		"source":    "reports/NAME.sql beside config.json (see config path)",
 		"max_bytes": reporttemplate.MaxBytes,
 		"offline":   []string{"report list", "report describe NAME"},
-		"run":       "report run NAME --param NAME=VALUE",
-		"marker":    "{{name:type}}",
+		"preview": map[string]any{
+			"usage":           "--conn PROFILE report preview NAME [--param NAME=VALUE] [--mask COLUMN] [--limit N]",
+			"read_only":       true,
+			"explicit_target": true,
+			"default_limit":   defaultPreviewLimit,
+			"max_limit":       maxPreviewLimit,
+			"result":          "query_result on stdout, no files. The row limit does not bound database work.",
+		},
+		"run":    "report run NAME --param NAME=VALUE",
+		"marker": "{{name:type}}",
 		"types": map[string]string{
 			"text": "UTF-8 without NUL", "int": "signed 64-bit integer", "bool": "true or false",
 			"date": "YYYY-MM-DD", "month": "YYYY-MM",
 		},
-		"parameters": "Supply each name exactly once. Arguments are bound as values in marker order.",
-		"outputs":    "Use the same destination flags and receipt as report.",
+		"parameters":     "Supply each name exactly once. Arguments are bound as values in marker order.",
+		"outputs":        "Use explicit report paths or --output-dir DIR with one --output-format per file. Both return the report receipt.",
+		"output_formats": reportFormats,
 	}
 }
 
 func reportDiscovery(f *pflag.FlagSet) bool {
 	return f.Arg(0) == "report" && (f.Arg(1) == "list" || f.Arg(1) == "describe")
+}
+
+func executesTemplate(f *pflag.FlagSet) bool {
+	return f.Arg(0) == "report" && (f.Arg(1) == "preview" || f.Arg(1) == "run")
 }
 
 func (p printer) discoverReports(action, name string) int {
@@ -88,8 +102,8 @@ func templateRunError(ctx context.Context, err error) error {
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case errors.Is(err, os.ErrExist):
-		return errors.New("report destination already exists")
+		return errcode.ExportConflict.New("report destination already exists")
 	default:
-		return errors.New("report failed, check the read-only SQL and output paths")
+		return errcode.Redact(err, "report failed, check the read-only SQL and output paths")
 	}
 }

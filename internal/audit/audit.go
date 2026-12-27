@@ -48,7 +48,8 @@ func StartCLI(stderr io.Writer, action string) *Operation {
 	}
 	switch action {
 	case "config path", "config check", "connections", "connections add", "connections migrate", "connections remove",
-		"diff", "drivers", "completion", "databases", "search", "mcp", "report", "report list", "report describe", "report run", "render", "sql":
+		"diff", "drivers", "completion", "databases", "search", "mcp", "report", "report list", "report describe", "report run", "render", "sql",
+		"stats", "stats query", "workbook", "dashboard", "explain", "doctor", "report preview":
 	default:
 		action = toolAction(action)
 	}
@@ -58,7 +59,7 @@ func StartCLI(stderr io.Writer, action string) *Operation {
 // Never copy an unrecognized client-supplied name, even on validation failure.
 func toolAction(name string) string {
 	switch name {
-	case "ping", "schemas", "tables", "describe", "context", "join", "query":
+	case "ping", "schemas", "tables", "describe", "context", "join", "query", "list_reports", "describe_report", "run_report":
 		return name
 	}
 	return "unknown"

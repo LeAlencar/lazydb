@@ -8,7 +8,10 @@ import (
 	"github.com/lealencar/lazydb/internal/db"
 )
 
-type tools struct{ pool db.Backend }
+type tools struct {
+	pool  db.Backend
+	pages func() (*db.QueryPager, error)
+}
 
 type connection struct {
 	Driver string `json:"driver"`
@@ -16,7 +19,11 @@ type connection struct {
 }
 
 func (t tools) ping(context.Context, struct{}) (connection, error) {
-	return connection{t.pool.Driver(), t.pool.DefaultSchema()}, nil
+	schema := t.pool.DefaultSchema()
+	if view, ok := t.pool.(*policyCatalog); ok && !view.schemas[schema] {
+		schema = ""
+	}
+	return connection{t.pool.Driver(), schema}, nil
 }
 
 type page struct {
@@ -42,7 +49,7 @@ type schemaList struct {
 func (t tools) schemas(ctx context.Context, args page) (schemaList, error) {
 	names, err := t.pool.ListSchemas(ctx)
 	if err != nil {
-		return schemaList{}, errCatalog
+		return schemaList{}, errCatalog.causedBy(err)
 	}
 	names, more := window(args, names)
 	return schemaList{names, more}, nil
@@ -61,7 +68,7 @@ type tableList struct {
 func (t tools) tables(ctx context.Context, args tableArgs) (tableList, error) {
 	tables, err := t.pool.ListTables(ctx, args.Schema)
 	if err != nil {
-		return tableList{}, errCatalog
+		return tableList{}, errCatalog.causedBy(err)
 	}
 	tables, more := window(args.page, tables)
 	return tableList{tables, more}, nil
@@ -89,29 +96,32 @@ func (t tools) describe(ctx context.Context, args describeArgs) (description, er
 	}
 	cols, err := t.pool.DescribeTable(ctx, args.Schema, args.Table)
 	if err != nil || len(cols) == 0 {
-		return description{}, errCatalog
+		return description{}, errCatalog.causedBy(err)
 	}
 	indexes, err := t.pool.ListIndexes(ctx, args.Schema, args.Table)
 	if err != nil {
-		return description{}, errCatalog
+		return description{}, errCatalog.causedBy(err)
 	}
 	keys, err := t.pool.ListForeignKeys(ctx, args.Schema, args.Table)
 	if err != nil {
-		return description{}, errCatalog
+		return description{}, errCatalog.causedBy(err)
 	}
 	return description{args.Schema, args.Table, cols, indexes, keys}, nil
 }
 
 type queryArgs struct {
-	SQL   string `json:"sql" jsonschema:"One read-only statement starting with SELECT, WITH or VALUES as supported by the driver."`
-	Limit int    `json:"limit,omitempty" jsonschema:"Maximum rows to return."`
+	SQL       string `json:"sql" jsonschema:"One read-only statement starting with SELECT, WITH or VALUES as supported by the driver."`
+	Limit     int    `json:"limit,omitempty" jsonschema:"Maximum rows to return."`
+	Page      bool   `json:"page,omitempty" jsonschema:"Start paging SELECT columns FROM schema.table ORDER BY columns ending with the full non-null primary key. No other clauses. Returns next_page_token if truncated."`
+	PageToken string `json:"page_token,omitempty" jsonschema:"Continue with next_page_token and identical SQL in this session within 15 minutes. Implies page."`
 }
 
 type queryResult struct {
-	Columns   []string    `json:"columns"`
-	Rows      [][]*string `json:"rows"`
-	RowCount  int         `json:"row_count"`
-	Truncated bool        `json:"truncated"`
+	Columns       []string    `json:"columns"`
+	Rows          [][]*string `json:"rows"`
+	RowCount      int         `json:"row_count"`
+	Truncated     bool        `json:"truncated"`
+	NextPageToken string      `json:"next_page_token,omitempty"`
 }
 
 // Exclude session and transaction commands even on engines where they are
@@ -122,9 +132,24 @@ func (t tools) query(ctx context.Context, args queryArgs) (queryResult, error) {
 	if !queryStart.MatchString(args.SQL) || strings.ContainsRune(args.SQL, 0) {
 		return queryResult{}, toolError("start the query with SELECT, WITH or VALUES")
 	}
-	r, err := t.pool.ReadQuery(ctx, args.SQL, args.Limit)
+	var r *db.QueryResult
+	var next string
+	var err error
+	if args.Page || args.PageToken != "" {
+		pager, initErr := t.pages()
+		if initErr != nil {
+			return queryResult{}, toolError("cannot initialize query paging")
+		}
+		r, next, err = pager.Read(ctx, args.SQL, args.Limit, args.PageToken)
+		switch err {
+		case db.ErrPageShape, db.ErrPageSchema, db.ErrPageOrder, db.ErrPageToken:
+			return queryResult{}, toolError(err.Error())
+		}
+	} else {
+		r, err = t.pool.ReadQuery(ctx, args.SQL, args.Limit)
+	}
 	if err != nil {
-		return queryResult{}, toolError("read-only query failed, check syntax, names and permissions")
+		return queryResult{}, toolError("read-only query failed, check syntax, names and permissions").causedBy(err)
 	}
 	// Reject large cells before the SDK copies and validates the JSON.
 	remaining := maxBytes
@@ -141,5 +166,5 @@ func (t tools) query(ctx context.Context, args queryArgs) (queryResult, error) {
 			}
 		}
 	}
-	return queryResult{r.Columns, rows, len(rows), r.Truncated}, nil
+	return queryResult{r.Columns, rows, len(rows), r.Truncated, next}, nil
 }

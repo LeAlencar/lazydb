@@ -14,6 +14,10 @@ const (
 	interactiveBatchSize = 128
 )
 
+type queryReader interface {
+	readQuery(context.Context, string, readOptions) (*QueryResult, error)
+}
+
 // StreamRead executes one statement with the same protections as ReadQuery.
 // It calls consume synchronously with bounded batches, or once with just the
 // columns for an empty result. Treat batches as read-only. A zero limit reads
@@ -22,9 +26,7 @@ func StreamRead(ctx context.Context, b Backend, sql string, limit int, consume f
 	if limit < 0 || consume == nil {
 		return false, errors.New("streaming requires a non-negative limit and a consumer")
 	}
-	reader, ok := b.(interface {
-		readQuery(context.Context, string, readOptions) (*QueryResult, error)
-	})
+	reader, ok := b.(queryReader)
 	if !ok {
 		return false, errors.New("streaming unavailable for this driver")
 	}
@@ -55,10 +57,11 @@ type readOptions struct {
 	// permits database/sql to cancel instead of closing a truncated cursor.
 	progress func(*QueryResult) error
 
-	limit   int
-	consume func(*QueryResult) error // read-only report batches
-	labels  []string                 // original labels for SQL Server's derived table
-	args    []any                    // bound separately from the statement text
+	limit       int
+	consume     func(*QueryResult) error // read-only report batches
+	labels      []string                 // original labels for SQL Server's derived table
+	args        []any                    // bound separately from the statement text
+	orderedPage bool                     // internally generated SELECT with a top-level ORDER BY
 }
 
 func (o readOptions) limited() bool {

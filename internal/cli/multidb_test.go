@@ -151,6 +151,9 @@ func TestInvalidURLsAreRedacted(t *testing.T) {
 				if msg == "" || strings.Contains(msg, "never_print") || (format == "json" && !json.Valid([]byte(msg))) {
 					t.Error("missing, malformed or unredacted error")
 				}
+				if format == "json" {
+					checkErrorCode(t, msg, "invalid_profile", "check_profile")
+				}
 			}
 		})
 	}
@@ -192,6 +195,11 @@ func checkSelect(t *testing.T, driver string, target ...string) {
 		t.Errorf("unexpected %s CLI query response: %s", driver, out)
 	}
 	checkReport(t, statement, target...)
+	args := append([]string{"query", "--json"}, target...)
+	_, msg := run(t, "SELECT 1; SELECT 2", 1, args...)
+	checkErrorCode(t, msg, "invalid_input", "correct_input")
+	_, msg = run(t, "SELECT * FROM lazydb_missing_91", 1, args...)
+	checkErrorCode(t, msg, "operation_failed", "stop")
 }
 
 func TestDriverCLIIntegration(t *testing.T) {
@@ -211,6 +219,10 @@ func TestDriverCLIIntegration(t *testing.T) {
 			t.Setenv("LAZYDB_DSN", dsn)
 			checkPing(t, driver)
 			checkSelect(t, driver)
+			run(t, "", 0, "connections", "add", "fixture", "--env", env)
+			if r := runDoctor(t, "", "--ping", "--conn", "fixture"); r.Driver != driver {
+				t.Errorf("doctor did not identify %s", driver)
+			}
 		})
 	}
 }

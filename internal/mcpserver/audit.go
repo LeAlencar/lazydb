@@ -5,6 +5,7 @@ import (
 
 	"github.com/lealencar/lazydb/internal/audit"
 	"github.com/lealencar/lazydb/internal/catalog"
+	"github.com/lealencar/lazydb/internal/export"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -31,6 +32,12 @@ func auditResult(ctx context.Context, result any) {
 		return
 	}
 	switch r := result.(type) {
+	case reportList:
+		op.Result(len(r.Reports), false)
+	case reportDescription:
+		op.Result(len(r.Parameters), false)
+	case export.Summary:
+		op.Result(r.RowCount, r.Truncated)
 	case queryResult:
 		op.Result(r.RowCount, r.Truncated)
 	case schemaList:

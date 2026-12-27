@@ -26,14 +26,23 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 		if sub := f.Arg(1); sub == "add" || sub == "migrate" || sub == "remove" {
 			action += " " + sub
 		}
+	case "stats":
+		if f.Arg(1) == "query" {
+			action = "stats query"
+		}
 	case "report":
-		if sub := f.Arg(1); sub == "run" || sub == "list" || sub == "describe" {
+		if sub := f.Arg(1); sub == "preview" || sub == "run" || sub == "list" || sub == "describe" {
 			action += " " + sub
 		}
 	}
 	op := audit.StartCLI(stderr, action)
 	switch action {
-	case "databases", "ping", "schemas", "tables", "describe", "search", "context", "join", "mcp", "report", "report run", "query":
+	case "databases", "ping", "schemas", "tables", "describe", "search", "context", "join", "mcp", "report", "report run", "query", "report preview", "dashboard", "stats query", "explain":
+		op.Target(o.name, o.demo)
+	case "doctor":
+		if !o.ping {
+			break
+		}
 		op.Target(o.name, o.demo)
 	}
 	return op

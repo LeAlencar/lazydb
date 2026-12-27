@@ -29,17 +29,21 @@ func demo(t *testing.T) db.Backend {
 // A stray greeting on stdout would break the client's JSON-RPC decoder.
 func connect(t *testing.T, pool db.Backend, timeout time.Duration) (*mcp.ClientSession, context.CancelFunc) {
 	t.Helper()
-	return connectContext(t, context.Background(), pool, timeout)
+	return connectPolicy(t, pool, timeout, nil)
 }
 
-func connectContext(t *testing.T, parent context.Context, pool db.Backend, timeout time.Duration) (*mcp.ClientSession, context.CancelFunc) {
+func connectPolicy(t *testing.T, pool db.Backend, timeout time.Duration, policy *Policy) (*mcp.ClientSession, context.CancelFunc) {
+	t.Helper()
+	return connectContext(t, context.Background(), pool, timeout, policy)
+}
+func connectContext(t *testing.T, parent context.Context, pool db.Backend, timeout time.Duration, policy *Policy) (*mcp.ClientSession, context.CancelFunc) {
 	t.Helper()
 	stdin, toServer := io.Pipe()
 	fromServer, stdout := io.Pipe()
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	done := make(chan error, 1)
 	go func() {
-		err := Serve(ctx, pool, "test", timeout, stdin, stdout)
+		err := Serve(ctx, pool, "test", timeout, stdin, stdout, policy)
 		stdout.Close()
 		done <- err
 	}()
@@ -239,8 +243,12 @@ func testCancellation(t *testing.T, name string, in args) {
 			go func() {
 				defer close(done)
 				r, err := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: in})
-				if mode == "timeout" && (err != nil || !r.IsError || !strings.Contains(r.Content[0].(*mcp.TextContent).Text, "timed out")) {
-					t.Errorf("timeout: %+v, %v", r, err)
+				if mode == "timeout" {
+					if err != nil || !r.IsError || !strings.Contains(r.Content[0].(*mcp.TextContent).Text, "timed out") {
+						t.Errorf("timeout: %+v, %v", r, err)
+					} else if fields, ok := r.Meta["error"].(map[string]any); !ok || fields["code"] != "timeout" {
+						t.Error("missing timeout code")
+					}
 				}
 			}()
 			select {
@@ -275,7 +283,7 @@ func testCancellation(t *testing.T, name string, in args) {
 
 func TestBadTransport(t *testing.T) {
 	var out bytes.Buffer
-	err := Serve(t.Context(), demo(t), "test", time.Second, strings.NewReader("private_value\n"), &out)
+	err := Serve(t.Context(), demo(t), "test", time.Second, strings.NewReader("private_value\n"), &out, nil)
 	if err == nil || strings.Contains(err.Error(), "private_value") || out.Len() != 0 {
 		t.Fatalf("unexpected transport error %v, output %q", err, &out)
 	}

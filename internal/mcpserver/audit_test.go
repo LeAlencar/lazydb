@@ -20,7 +20,7 @@ func TestMCPAudit(t *testing.T) {
 	t.Setenv(audit.Environment, dir)
 	session := audit.StartCLI(io.Discard, "mcp")
 	session.Target("private_profile", false)
-	s, _ := connectContext(t, session.Context(t.Context()), demo(t), 5*time.Second)
+	s, _ := connectContext(t, session.Context(t.Context()), demo(t), 5*time.Second, nil)
 	call(t, s, "query", args{"sql": "SELECT 'private_row' AS private_column FROM orders", "limit": 1}, false)
 	call(t, s, "tables", args{"limit": 2}, false)
 	call(t, s, "describe", args{"table": "orders"}, false)

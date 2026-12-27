@@ -118,6 +118,8 @@ func (p printer) database(ctx context.Context, pool db.Backend, cmd string, args
 			}
 		}
 		return nil
+	case "explain":
+		return p.explain(ctx, pool, sql)
 	case "query":
 		start := time.Now()
 		result, err := pool.ReadQuery(ctx, sql, opts.limit)

@@ -39,7 +39,7 @@ a record like this one.
   operator can match a known name with `printf %s analytics | sha256sum`.
 - `status` is `ok`, `error`, `cancelled` or `timeout`. A successful `count`
   is the number of rows returned or exported, differences, names, matches,
-  tables, columns for `describe`, parameters for `report describe` or paths
+  tables, columns for `describe`, parameters for `report describe` and `describe_report`, rows across dashboard sections or paths
   for `join`. `truncated` follows the result. Failures and commands without
   collections use zero and false.
 
