@@ -14,6 +14,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/lealencar/lazydb/internal/catalog"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/mcpserver"
@@ -41,7 +42,8 @@ var commands = []command{
 	{"schemas", "", "List user schemas"},
 	{"tables", "[schema]", "List tables and views, optionally limited to one schema"},
 	{"describe", "[schema] table", "Inspect columns, indexes and foreign keys"},
-	{"context", "[schema]", "List tables, columns and keys up to --limit tables"},
+	{"search", "[schema] TERM", "Find tables, views, columns and indexes"},
+	{"context", "[schema]", "List tables and keys or explore --table NAME --depth N"},
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
 	{"mcp", "", "Serve read-only database tools over MCP stdio"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
@@ -76,6 +78,8 @@ type options struct {
 	csvPath, htmlPath, title             string
 	demo, yes, production                bool
 	limit                                int
+	table                                string
+	depth                                int
 	timeout                              time.Duration
 	json, help, version                  bool
 }
@@ -99,6 +103,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
 	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows or catalog results (1–10000 unless otherwise specified)")
 	f.DurationVar(&o.timeout, "timeout", 15*time.Second, "CLI connection and query deadline")
+	f.StringVar(&o.table, "table", "", "Start context at this exact table name")
+	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
 	return f
@@ -155,6 +161,11 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		return errors.New("use --limit between 1 and 10000 on supported commands")
 	}
 	targets := 0
+	if f.Changed("table") || f.Changed("depth") {
+		if cmd != "context" || o.table == "" || o.depth < 0 || o.depth > catalog.MaxDepth {
+			return fmt.Errorf("use context --table NAME with optional --depth between 0 and %d", catalog.MaxDepth)
+		}
+	}
 	for _, flag := range []string{"conn", "dsn", "sqlite"} {
 		if f.Changed(flag) {
 			if f.Lookup(flag).Value.String() == "" {
@@ -216,6 +227,10 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	case "tables", "context":
 		if f.NArg() > 2 {
 			return fmt.Errorf("usage: lazydb %s [schema]", cmd)
+		}
+	case "search":
+		if f.NArg() < 2 || f.NArg() > 3 || strings.TrimSpace(f.Arg(f.NArg()-1)) == "" || f.Arg(1) == "" {
+			return errors.New("usage: lazydb search [schema] TERM")
 		}
 	case "describe":
 		if f.NArg() < 2 || f.NArg() > 3 {
@@ -414,7 +429,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		return 0
 	}
-	if err := p.database(ctx, pool, cmd, f.Args()[1:], sql, o.limit); err != nil {
+	if err := p.database(ctx, pool, cmd, f.Args()[1:], sql, o); err != nil {
 		return fail(1, err)
 	}
 	return 0

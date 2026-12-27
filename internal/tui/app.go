@@ -67,6 +67,7 @@ type workspace struct {
 	filter                                                  *columnFilter
 	demoCities                                              map[string]string
 	demoResults                                             bool
+	jump                                                    objectFocus
 	dsn                                                     string
 	pool                                                    db.Backend
 	session, selection                                      context.Context
@@ -277,6 +278,7 @@ func (m *Model) loadTable(schema, table string, page int, recount bool) tea.Cmd 
 }
 
 func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount bool) tea.Cmd {
+	m.jump = objectFocus{}
 	if m.pool == nil {
 		m.statusbar.SetStatus("not connected")
 		return nil
@@ -425,10 +427,12 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.tableview.SetData(msg.result)
 		m.tableview.SetStructure(msg.columns)
 		m.tableview.Restore(msg.view, msg.cities)
+		m.focusObject("column")
 		m.layout()
 		m.statusbar.SetStatus("")
 	case metadataMsg:
 		m.tableview.SetIndexes(msg.indexes)
+		m.focusObject("index")
 		if msg.indexErr != nil {
 			m.tableview.SetIndexError(msg.indexErr)
 		}

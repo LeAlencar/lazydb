@@ -21,7 +21,7 @@ var (
 	gridKeys     = []key.Binding{hint("hjkl", "move"), hint("enter", "record"), hint("y", "copy"), hint("g/G", "first/last"), hint("pgup/dn", "scroll")}
 	tableKeys    = []key.Binding{hint("1–4", "data/columns/indexes/links"), hint("enter", "follow link"), hint("⌫", "previous table"), hint("P", "pin column"), hint("e", "edit cell"), hint("o", "parent row"), hint("V", "preview SQL"), hint("s", "sort"), hint("f", "filter · tab operator"), hint("F", "remove filter"), hint("=", "match cell"), hint("esc", "clear criteria"), hint("n/p", "next/prev page"), hint("r", "refresh")}
 	editorKeys   = []key.Binding{hint("F5", "run"), hint("F2", "complete"), hint("F3", "search history"), hint("F4", "plan"), hint("ctrl+o", "results"), hint("ctrl+f", "expand"), hint("esc", "close"), hint("ctrl+enter", "run"), hint("ctrl+p/n", "history"), hint("ctrl+r", "clear"), hint("ctrl+x", "cancel query")}
-	globalKeys   = []key.Binding{showKeys, hint(":", "SQL"), hint("tab", "panel"), hint("shift+tab", "previous panel"), hint("c", "connect"), hint("t", "theme"), hint("q", "quit"), hint("b", "toggle explorer"), hint("F1", "help anywhere"), hint("ctrl+c", "quit")}
+	globalKeys   = []key.Binding{showKeys, hint(":", "SQL"), hint("tab", "panel"), hint("shift+tab", "previous panel"), hint("c", "connect"), hint("t", "theme"), hint("q", "quit"), hint("b", "toggle explorer"), hint("F1", "help anywhere"), hint("ctrl+c", "quit"), hint("# / @", "catalog / history in palette")}
 )
 
 func (m Model) resultKeys() []key.Binding {

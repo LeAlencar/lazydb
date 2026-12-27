@@ -18,7 +18,7 @@ When interacting with Cloudflare, use the cf CLI unless the project has a Wrangl
 | --- | --- |
 | Binary, version, interrupts | `cmd/lazydb/main.go` |
 | Commands, flags, connection selection | `internal/cli/cli.go` |
-| Catalog context, JOIN paths and shell completions | `internal/cli/catalog.go`, `internal/cli/catalog_join.go`, `internal/cli/completion.go` |
+| Catalog context, JOIN paths and shell completions | `internal/catalog/`, `internal/objectsearch/`, `internal/cli/completion.go` |
 | MCP stdio, read-only tools and cancellation | `internal/mcpserver/` |
 | Reports and streaming | `internal/cli/report.go`, `internal/export/`, `internal/db/stream.go` |
 | JSON, CSV, table output | `internal/cli/output.go` |
