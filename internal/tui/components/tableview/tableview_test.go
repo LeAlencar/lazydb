@@ -320,13 +320,30 @@ func TestCopyErrMsgUpdatesCopyMsg(t *testing.T) {
 	}
 }
 
-func TestViewShowsSpinnerWhenLoading(t *testing.T) {
+func TestDelayedTableView(t *testing.T) {
 	m := setupModel()
-	m.loading = true
-
-	view := m.View()
-	if !strings.Contains(view, "Loading...") {
-		t.Error("expected view to contain 'Loading...' when loading")
+	m.SetData(sampleResult())
+	m.SetLoading("public", "users")
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "Alice") || strings.Contains(view, "Loading") {
+		t.Fatalf("quick refresh flashed a loading frame:\n%s", view)
+	}
+	m.ShowSkeleton(nil)
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "Loading") || !strings.Contains(view, "email") || strings.Contains(view, "Alice") {
+		t.Fatalf("expected headings without stale values:\n%s", view)
+	}
+	m.SetLoading("other", "users")
+	if strings.Contains(ansi.Strip(m.View()), "email") {
+		t.Fatal("old page leaked across schemas")
+	}
+	m.ShowSkeleton([]db.ColumnInfo{{Name: "東京\ncity"}})
+	if view := ansi.Strip(m.View()); !strings.Contains(view, "東京↵city") || strings.Contains(view, "email") {
+		t.Fatalf("missing catalog heading or stale grid:\n%s", view)
+	}
+	m.SetData(sampleResult())
+	m.ShowSkeleton(nil)
+	if m.skeleton != nil || !m.DataActive() || !strings.Contains(ansi.Strip(m.View()), "Alice") {
+		t.Fatal("late skeleton covered a completed page")
 	}
 }
 

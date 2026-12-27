@@ -62,14 +62,18 @@ type tableMsg struct {
 	err     error
 }
 
-func loadTableCmd(owner context.Context, pool db.Backend, schema, table string, view tableview.Bookmark, demo bool) tea.Cmd {
-	return request(owner, 30*time.Second, func(ctx context.Context) tea.Msg {
+func loadTableCmds(owner context.Context, pool db.Backend, schema, table string, view tableview.Bookmark, demo bool) (tea.Cmd, tea.Cmd) {
+	delay, stop := context.WithCancel(owner)
+	columns := make(chan []db.ColumnInfo, 1)
+	page := request(owner, 30*time.Second, func(ctx context.Context) tea.Msg {
+		defer stop()
 		var msg tableMsg
 		msg.view = view
 		msg.columns, msg.err = pool.DescribeTable(ctx, schema, table)
 		if msg.err != nil {
 			return msg
 		}
+		columns <- msg.columns
 		msg.result, msg.err = view.Query.BrowsePage(ctx, pool, schema, table, msg.columns, tableview.PageSize, view.Page, view.Cursor)
 		if demo && table == "orders" && msg.err == nil && len(view.Query.Filters) == 0 {
 			rows, err := pool.ReadQuery(ctx, "SELECT id, city FROM orders JOIN customers USING (customer_id)", tableview.PageSize)
@@ -82,6 +86,7 @@ func loadTableCmd(owner context.Context, pool db.Backend, schema, table string, 
 		}
 		return msg
 	})
+	return page, tableDelayCmd(delay, columns)
 }
 
 // Index and relationship lookups must not hold up the first page. They

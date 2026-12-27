@@ -188,6 +188,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Table | `o` / `O` | [Open the parent or choose a child relationship](docs/relationships.md) |
 | Table | `Backspace` / `Ctrl+B` then `Backspace` | Return to the previous cell / jump back several steps |
 | Table | `n p` / `r` | Page forward or back by 200 rows / refresh |
+| Table | `Ctrl+X` | [Cancel a table load](docs/table-loading.md) when no SQL query is running |
 | Table | `e` | [Edit one cell](docs/edit.md), preview the row key and change, then confirm with Ctrl+Y |
 | Table | `P` | Pin the selected column on the left or unpin it. Also available in Ctrl+K |
 | Table | `s` or click a header | Cycle through ascending, descending and default order |

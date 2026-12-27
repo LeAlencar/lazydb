@@ -133,6 +133,45 @@ func TestLayoutFitsWindow(t *testing.T) {
 	}
 }
 
+func TestLoadingTableLayoutAndFocus(t *testing.T) {
+	t.Setenv("LAZYDB_MOUSE", "1")
+	m := testApp(t)
+	m.focus(panelMain)
+	m.tableview.SetLoading("public", "customers")
+	m.tableview.SetData(&db.QueryResult{Columns: []string{"id", "city"}, Rows: [][]string{{"11", "Tokyo"}, {"22", "Kyoto"}}})
+	typeText(&m, "Pjl")
+	before := m.tableview.Bookmark()
+	m.tableview.SetLoading("public", "customers")
+	m.tableview.Begin(before, true)
+	step(&m, slowTableMsg{owner: m.session})
+	for _, size := range [][2]int{{32, 12}, {48, 18}, {67, 21}, {68, 22}, {120, 40}} {
+		screen := checkFrame(t, &m, size[0], size[1])
+		if !strings.Contains(screen, "░") || !strings.Contains(screen, "◆ id") || !strings.Contains(screen, "ctrl+x") ||
+			strings.Contains(screen, "Kyoto") || strings.Contains(screen, "RECORD") || m.activePanel != panelMain {
+			t.Fatalf("bad loading frame at %v:\n%s", size, screen)
+		}
+	}
+	for _, code := range []rune{'y', 'f', 'e', 's', '=', 'o', 'O', 'P', 'J', 'n', 'p', 'h', 'k', tea.KeyEnter} {
+		if step(&m, tea.KeyPressMsg{Code: code}) != nil {
+			t.Fatalf("placeholder handled key %q", code)
+		}
+	}
+	m.focus(panelSidebar)
+	for _, y := range []int{2, 3} {
+		step(&m, tea.MouseClickMsg{X: m.leftWidth() + 2, Y: y, Button: tea.MouseLeft, Mod: tea.ModShift})
+	}
+	step(&m, tea.MouseWheelMsg{X: m.leftWidth() + 3, Y: 3, Button: tea.MouseWheelUp})
+	g, _ := m.tableview.Record()
+	if m.tableview.DataActive() || g.Data != nil || m.filter != nil || m.dialog != nil || m.tree != nil || m.activePanel != panelSidebar {
+		t.Fatal("placeholder exposed data, handled input or stole focus")
+	}
+	step(&m, tableMsg{view: before, result: &db.QueryResult{Columns: []string{"id", "city"}, Rows: [][]string{{"11", "A"}, {"22", "B"}}}})
+	after := m.tableview.Bookmark()
+	if m.activePanel != panelSidebar || after.Pin != before.Pin || after.Row != before.Row || after.Column != before.Column {
+		t.Fatalf("completion lost focus or selection: %+v", after)
+	}
+}
+
 func demoApp(t *testing.T) (*Model, func(tea.Cmd)) {
 	t.Helper()
 	return connectedApp(t, db.DemoDSN)

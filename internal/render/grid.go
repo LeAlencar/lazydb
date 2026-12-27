@@ -258,14 +258,23 @@ func (g Grid) StepColumn(width, col, delta int) int {
 }
 
 func (g Grid) viewport(width, height, row, col int) gridViewport {
-	var v gridViewport
 	if len(g.widths) == 0 || width < 1 || height < 1 {
-		return v
+		return gridViewport{}
 	}
 	rows := len(g.Data.Rows)
 	if g.heldWidths != nil {
 		g.widths, rows = g.heldWidths, g.heldRows
 	}
+	v := g.columnViewport(width, col)
+	n := max(0, height-gridHeadingRows)
+	v.start = max(0, min(row-n/2, rows-n))
+	v.end = min(v.start+n, len(g.Data.Rows))
+	return v
+}
+
+// Column placement is independent of the rows, including while a page loads.
+func (g Grid) columnViewport(width, col int) gridViewport {
+	var v gridViewport
 	pin := g.visiblePin(width)
 	if width >= 18 {
 		v.gutter = 2
@@ -311,9 +320,6 @@ func (g Grid) viewport(width, height, row, col int) gridViewport {
 		v.columns = append(v.columns, columns...)
 		v.widths = append(v.widths, widths...)
 	}
-	n := max(0, height-gridHeadingRows)
-	v.start = max(0, min(row-n/2, rows-n))
-	v.end = min(v.start+n, len(g.Data.Rows))
 	return v
 }
 

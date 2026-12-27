@@ -74,6 +74,13 @@ func (m Model) shortHelp() string {
 		keys = append(keys, hint("ctrl+f", "expand"), hint("esc", "close"), hint("F1", "help"))
 	case m.activePanel == panelQuery:
 		keys = append([]key.Binding{hint("F1", "help")}, sqlKeys()...)
+	case m.activePanel == panelMain && m.tableview.TableName() != "" && m.tableview.Blocked():
+		if m.tableview.ShowingSkeleton() && m.cancelQuery == nil {
+			keys = append(keys, hint("ctrl+x", "cancel load"))
+		} else if !m.tableview.Loading() {
+			keys = append(keys, hint("r", "retry"))
+		}
+		keys = append(keys, hint("tab", "panel"), hint("1–4", "views"), showKeys)
 	case m.activePanel == panelMain:
 		keys = []key.Binding{showKeys, hint("ctrl+k", "palette"), hint("/", "find"), hint(":", "SQL")}
 		if len(m.back) > 0 && !m.tableview.ShowingLinks() {
