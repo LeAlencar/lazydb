@@ -9,6 +9,7 @@ type pickerResult struct {
 	target  *switcher
 	entries []paletteEntry
 	note    string
+	failed  bool
 }
 
 func (m *Model) finishPicker(msg pickerResult) {
@@ -16,6 +17,7 @@ func (m *Model) finishPicker(msg pickerResult) {
 	if p == nil || p != m.picker {
 		return
 	}
+	m.finishWork(searchWork, msg.failed)
 	p.loading = false
 	p.note = msg.note
 	p.entries, p.source, p.labels = nil, []paletteEntry{}, nil

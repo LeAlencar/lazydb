@@ -72,10 +72,12 @@ func (m *Model) showChildren() tea.Cmd {
 	ctx, cancel := context.WithCancel(m.session)
 	p := &switcher{title: "Child records · " + render.Cell(t.Schema+"."+t.Table), loading: true, cancel: cancel, source: []paletteEntry{}}
 	m.picker = p
+	m.beginWork(searchWork)
 	return request(ctx, 15*time.Second, func(ctx context.Context) tea.Msg {
 		keys, err := db.Incoming(ctx, pool, t.Schema, t.Table)
 		msg := pickerResult{target: p}
 		if err != nil {
+			msg.failed = true
 			msg.note = "Cannot read relationships · " + render.Cell(err.Error())
 			return msg
 		}

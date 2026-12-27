@@ -55,11 +55,12 @@ type Model struct {
 	sidebarWidth                int
 	relatedPreview              bool
 	prefix, confirming          bool
-	picker                      *switcher
 	drag                        divider
 }
 
 type workspace struct {
+	tabActivity
+	picker                                                  *switcher
 	ssh                                                     *sshtunnel.Config
 	production, skipCount, keyring                          bool
 	queries                                                 history.Store
@@ -76,7 +77,7 @@ type workspace struct {
 	cancelSession, cancelSelection, cancelPage, cancelQuery context.CancelFunc
 	activePanel                                             panel
 	showQuery, fullQuery, hideExplorer                      bool
-	zoomed, unread                                          bool
+	zoomed                                                  bool
 	sidebar                                                 sidebar.Model
 	tableview                                               tableview.Model
 	queryeditor                                             queryeditor.Model
@@ -134,7 +135,7 @@ func (w *workspace) close() {
 
 func (m Model) Init() tea.Cmd {
 	if m.dsn != "" {
-		return tea.Batch(tea.RequestBackgroundColor, bind(m.workspace, connectCmd(m.session, m.dsn, m.ssh)))
+		return tea.Batch(tea.RequestBackgroundColor, bind(m.workspace, m.connectCmd()))
 	}
 	return tea.Batch(tea.RequestBackgroundColor, m.connmanager.Init())
 }
@@ -304,6 +305,7 @@ func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount 
 	}
 	ctx, cancel := context.WithCancel(m.selection)
 	m.cancelPage = cancel
+	m.beginTableLoad(metadata != nil, count != nil)
 	m.tableview.SetLoading(schema, table)
 	m.tableview.Begin(view, recount)
 	m.layout()
@@ -364,6 +366,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	case connmanager.CancelledMsg:
 		return nil
 	case connectionMsg:
+		m.finishWork(connectionWork, msg.err != nil)
 		if msg.err != nil {
 			if m.keyring && m.ssh == nil {
 				m.tableview.SetError("Cannot open saved database connection")
@@ -383,8 +386,9 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 		m.queryeditor.SetTarget(target)
 		m.statusbar.SetStatus("loading schema…")
-		cmd = tea.Batch(loadSchemasCmd(m.session, m.pool), m.sidebar.StartLoading())
+		cmd = m.loadSchemas()
 	case schemasMsg:
+		m.finishWork(schemaWork, msg.err != nil)
 		if m.picker != nil && m.picker.commands() && m.workspace == m.tabs[m.current] {
 			m.picker.entries, m.picker.source, m.picker.labels = nil, nil, nil
 		}
@@ -421,6 +425,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	case pickerResult:
 		m.finishPicker(msg)
 	case tableMsg:
+		m.finishWork(pageWork, msg.err != nil)
 		m.demoCities = msg.cities
 		if msg.err != nil {
 			m.tableview.SetError(msg.err.Error())
@@ -435,6 +440,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.layout()
 		m.statusbar.SetStatus("")
 	case metadataMsg:
+		m.finishWork(metadataWork, msg.indexErr != nil || msg.linkErr != nil)
 		m.tableview.SetIndexes(msg.indexes)
 		m.focusObject("index")
 		if msg.indexErr != nil {
@@ -442,6 +448,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 		m.tableview.SetForeignKeys(msg.keys, msg.linkErr)
 	case totalRowsMsg:
+		m.finishWork(countWork, msg.err != nil)
 		if msg.err == nil {
 			m.tableview.SetTotalRows(msg.total)
 		}
@@ -477,6 +484,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			}
 			m.statusbar.SetStatus(result.Summary())
 		}
+		m.finishWork(sqlWork, msg.err != nil)
 		m.demoResults = m.dsn == db.DemoDSN && msg.err == nil && msg.query == db.DemoQuery
 		if m.cancelQuery != nil {
 			m.cancelQuery()
@@ -524,6 +532,7 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	if isKey && k == "ctrl+x" && m.cancelQuery != nil {
 		m.cancelQuery()
 		m.cancelQuery = nil
+		m.running &^= sqlWork
 		m.statusbar.SetStatus("query cancelled")
 		m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Query cancelled")})
 		return cmd
@@ -645,7 +654,7 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 				return m.toggleQuery()
 			case "r":
 				if m.activePanel == panelSidebar && m.pool != nil {
-					return tea.Batch(loadSchemasCmd(m.session, m.pool), m.sidebar.StartLoading())
+					return m.loadSchemas()
 				}
 			}
 		}

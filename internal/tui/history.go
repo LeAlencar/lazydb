@@ -30,6 +30,7 @@ func (m *Model) openHistory() tea.Cmd {
 func (m *Model) updateHistory(action, sql string) tea.Cmd {
 	p, store := m.picker, m.queries
 	p.loading = true
+	m.beginWork(searchWork)
 	return request(m.session, 5*time.Second, func(context.Context) tea.Msg {
 		var err error
 		switch action {
@@ -48,8 +49,14 @@ func (m *Model) updateHistory(action, sql string) tea.Cmd {
 
 func (m *Model) finishHistory(msg historyResult) tea.Cmd {
 	p := msg.picker
+	if p != nil {
+		if p != m.picker {
+			return nil
+		}
+		m.finishWork(searchWork, msg.err != nil)
+	}
 	if msg.err != nil {
-		if p != nil && p == m.picker {
+		if p != nil {
 			m.picker = nil
 		}
 		m.statusbar.SetStatus("history failed · " + render.Cell(msg.err.Error()))
@@ -58,7 +65,7 @@ func (m *Model) finishHistory(msg historyResult) tea.Cmd {
 		}
 		return nil
 	}
-	if p == nil || p != m.picker {
+	if p == nil {
 		return nil
 	}
 	p.loading = false

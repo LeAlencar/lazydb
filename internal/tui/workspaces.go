@@ -2,22 +2,17 @@ package tui
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/history"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
-	"github.com/lealencar/lazydb/internal/theme"
-	"github.com/lealencar/lazydb/internal/tui/components"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
 	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
 	"github.com/lealencar/lazydb/internal/tui/components/statusbar"
@@ -68,12 +63,12 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		}
 		owner := *m
 		owner.workspace = event.tab
-		if r, ok := event.msg.(response); ok && event.tab != m.workspace && r.owner.Err() == nil {
-			if _, preview := r.msg.(relatedMsg); !preview {
-				event.tab.unread = true
-			}
-		}
 		return bind(event.tab, owner.process(event.msg))
+	}
+	if !m.connmanager.Active() && !m.showHelp && m.canSwitchDuringActivity() {
+		if cmd, handled := m.activityNavigation(msg); handled {
+			return bind(m.workspace, cmd)
+		}
 	}
 	if m.dialog != nil && !m.connmanager.Active() && !m.showHelp {
 		switch msg.(type) {
@@ -195,7 +190,9 @@ type connectionMsg struct {
 	err     error
 }
 
-func connectCmd(owner context.Context, dsn string, ssh *sshtunnel.Config) tea.Cmd {
+func (w *workspace) connectCmd() tea.Cmd {
+	w.beginWork(connectionWork)
+	owner, dsn, ssh := w.session, w.dsn, w.ssh
 	return request(owner, 15*time.Second, func(ctx context.Context) tea.Msg {
 		start := time.Now()
 		pool, err := db.OpenWithSSH(ctx, dsn, false, ssh)
@@ -214,7 +211,7 @@ func (m *Model) openConnection(dsn string, ssh *sshtunnel.Config) tea.Cmd {
 		m.tabs = slices.Delete(m.tabs, m.current, m.current+1)
 	}
 	m.addWorkspaceWithSSH(dsn, ssh)
-	return connectCmd(m.session, dsn, ssh)
+	return m.connectCmd()
 }
 
 func (m *Model) activate(index int) {
@@ -253,86 +250,6 @@ func (w *workspace) title() string {
 		label += " / " + w.tableview.Schema() + "." + name
 	}
 	return render.Cell(label)
-}
-
-func (w *workspace) indicator() string {
-	t := theme.Active
-	dot, c := "●", t.Success
-	switch {
-	case w.cancelQuery != nil:
-		dot, c = "◌", t.Warning
-	case w.statusbar.Failed():
-		dot, c = "!", t.Error
-	case w.pool == nil:
-		dot, c = "○", t.Muted
-	case w.unread:
-		dot, c = "◆", t.Secondary
-	}
-	return lipgloss.NewStyle().Foreground(c).Render(theme.Symbol(dot, "*"))
-}
-
-type tabHit struct{ start, end, index int }
-
-func (m Model) workspaceBar() (string, []tabHit) {
-	t := theme.Active
-	left := components.Title(theme.Symbol(" ▞ lazydb  ", " lazydb  "))
-	if m.production {
-		left = lipgloss.NewStyle().Foreground(t.Error).Bold(true).Render(" PROD  ")
-	}
-	if len(m.tabs) == 1 {
-		left += m.indicator() + "  "
-		room := m.width - ansi.StringWidth(left) - 5
-		left += m.breadcrumbs(room)
-		x := ansi.StringWidth(left) + 1
-		left += " " + components.Title(" + ")
-		right := m.statusbar.View()
-		if m.pool != nil {
-			engine := config.Connection{Driver: m.pool.Driver()}.Engine().Name
-			if m.dsn == db.DemoDSN {
-				engine += "   READ ONLY"
-			}
-			if right == "" {
-				right = components.Muted(engine)
-			} else if ansi.StringWidth(left+right+engine)+6 <= m.width {
-				right += "   " + components.Muted(engine)
-			}
-		}
-		return components.Surface(m.width, 1, t.Bar, components.Across(m.width-1, left, right)), []tabHit{{x, x + 3, -1}}
-	}
-	var hits []tabHit
-	// Keep the active tab in view and leave room for the switcher shortcut.
-	space := max(9, m.width-ansi.StringWidth(left)-16)
-	count := min(len(m.tabs), max(1, space/17))
-	start := min(max(0, m.current-count/2), len(m.tabs)-count)
-	for i := start; i < start+count; i++ {
-		w := m.tabs[i]
-		x := ansi.StringWidth(left)
-		label := fmt.Sprintf(" %d %s ", i+1, w.breadcrumbs(min(22, max(3, space/count-6))))
-		if i == m.current {
-			label = lipgloss.NewStyle().Background(t.Selected).Foreground(t.Fg).Bold(theme.Bold).Render(label)
-		} else {
-			label = components.Muted(label)
-		}
-		indicator := w.indicator()
-		if i != m.current && !w.unread && w.pool != nil && !w.statusbar.Failed() && w.cancelQuery == nil {
-			indicator = components.Muted(theme.Symbol("○", "-"))
-		}
-		left += indicator + label
-		hits = append(hits, tabHit{x, ansi.StringWidth(left), i})
-		left += " "
-	}
-	x := ansi.StringWidth(left)
-	left += components.Title(" + ")
-	hits = append(hits, tabHit{x, x + 3, -1})
-	right := components.Title("^K") + " Palette "
-	status := m.statusbar.View()
-	if ansi.StringWidth(left+status+right)+5 <= m.width {
-		right = status + "   " + right
-	}
-	if detail := m.statusbar.Connection(); detail != "" && ansi.StringWidth(left+detail+right)+5 <= m.width {
-		right = components.Muted(detail) + "   " + right
-	}
-	return components.Surface(m.width, 1, t.Bar, components.Across(m.width, left, right)), hits
 }
 
 func (m *Model) move(direction string) tea.Cmd {

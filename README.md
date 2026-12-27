@@ -162,7 +162,7 @@ Percent-encode credentials in URLs. MySQL and MariaDB accept `tls=false` for iso
 <details>
 <summary><strong>Workspaces and controls</strong> · shortcuts, filters and related rows</summary>
 
-Each tab has its own connection, SQL draft, results, history and pending operations. Tabs live for the current process. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens a command palette that searches tabs, tables, views and actions. Type `cstm` to find `main.customers` in the demo, then press **Enter**. **Esc** returns to your draft. A hollow circle marks an inactive tab, a diamond signals background activity that finished, and an exclamation mark signals a failure.
+Each tab has its own connection, SQL draft, results, history and pending operations. Tabs live for the current process. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens a command palette that searches tabs, tables, views and actions. Type `cstm` to find `main.customers` in the demo, then press **Enter**. **Esc** returns to your draft. The [tab indicators](docs/tab-activity.md) show running work (◌), unread results (◆) and failures (!).
 
 Press **Ctrl+B**, release it, then press the next key. The footer shows the available actions.
 
