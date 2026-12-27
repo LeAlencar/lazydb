@@ -43,6 +43,14 @@ type listing struct {
 	caret int
 }
 
+// Keep the original grid, including its selection, measured widths and open
+// record. Switching results never copies rows or rebuilds a grid.
+type resultSet struct {
+	results grid.Model
+	query   string
+	bytes   int64
+}
+
 // Model uses the textarea for editing and renders SQL independently. Highlight
 // escape sequences never enter the SQL sent to the server or its history.
 type Model struct {
@@ -54,13 +62,14 @@ type Model struct {
 	focused, loading, browsing bool
 	partial                    bool
 	width, height              int
-	results                    grid.Model
-	err                        string
-	notice                     string
-	history                    []string
-	historyIdx                 int
-	draft                      string
-	target                     string
+	*resultSet
+	recent     []*resultSet
+	err        string
+	notice     string
+	history    []string
+	historyIdx int
+	draft      string
+	target     string
 }
 
 func New() Model {
@@ -69,7 +78,7 @@ func New() Model {
 	ta.Prompt = ""
 	ta.MaxHeight = 0
 	ta.MaxWidth = 0
-	return Model{listing: &listing{}, textarea: ta, spinner: spinner.New(spinner.WithSpinner(spinner.Dot)), historyIdx: -1}
+	return Model{listing: &listing{}, resultSet: &resultSet{}, textarea: ta, spinner: spinner.New(spinner.WithSpinner(spinner.Dot)), historyIdx: -1}
 }
 
 func (m Model) editorHeight() int {
@@ -102,7 +111,10 @@ func (m *Model) SetFocused(focused bool) {
 	}
 }
 
-func (m *Model) SetTarget(target string) { m.target = render.Cell(target) }
+func (m *Model) SetTarget(target string) {
+	m.ClearResults()
+	m.target = render.Cell(target)
+}
 
 func (m Model) SQL() string { return m.textarea.Value() }
 
@@ -119,19 +131,6 @@ func (m Model) visibleResults() *db.QueryResult {
 		return nil
 	}
 	return m.results.Data
-}
-
-// AddBatch runs on the event loop. A final batch may contain only the
-// command tag and truncation flag after the driver closed its cursor.
-func (m *Model) AddBatch(batch render.Grid, more bool) {
-	if m.partial {
-		m.results.AppendBatch(batch, m.browsing)
-	} else {
-		m.results = grid.Model{Grid: batch}
-		m.browsing = false
-	}
-	m.err = ""
-	m.loading, m.partial = more, more
 }
 
 func (m *Model) edit() {
@@ -212,6 +211,8 @@ func (m *Model) run(query string) tea.Cmd {
 	if query == "" || m.loading {
 		return nil
 	}
+	// A statement can be a small substring of a much larger draft.
+	query = strings.Clone(query)
 	m.loading = true
 	if len(m.history) == 0 || m.history[len(m.history)-1] != query {
 		m.history = append(m.history, query)
@@ -238,12 +239,12 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.spinner, cmd = m.spinner.Update(msg)
 		return m, cmd
 	case QueryResultMsg:
-		m.AddBatch(render.NewGrid(msg.Result), false)
+		m.AddBatch(msg.Query, render.NewGrid(msg.Result), false)
 		return m, nil
 	case QueryErrMsg:
 		m.loading, m.browsing, m.partial = false, false, false
 		m.err = queryError(msg)
-		m.results = grid.Model{}
+		m.resultSet = &resultSet{}
 		return m, nil
 	case tea.KeyPressMsg:
 		m.notice = ""
@@ -467,13 +468,14 @@ func (m Model) ViewWithHint(resultHint string) string {
 	case m.notice != "":
 		body = lipgloss.NewStyle().Foreground(t.Warning).Render(ansi.Hardwrap(m.notice, w, true))
 	case m.err != "":
+		if len(m.recent) > 0 {
+			hint = "F8 last result"
+		}
 		body = lipgloss.NewStyle().Foreground(t.Error).Render(ansi.Hardwrap(m.err, w, true))
 	case m.results.Data != nil:
 		result := m.results.Data
 		if m.partial {
 			label += " " + m.spinner.View() + components.Muted(" "+result.Summary()+" · partial")
-		} else {
-			label += "  " + components.Muted("·  "+result.Summary())
 		}
 		if resultHint != "" {
 			hint = resultHint
@@ -481,6 +483,9 @@ func (m Model) ViewWithHint(resultHint string) string {
 			hint = m.results.Position()
 		} else if len(result.Columns) > 0 {
 			hint = "ctrl+o browse"
+		}
+		if !m.partial {
+			label = m.resultLabel(label, hint)
 		}
 		if m.browsing && m.focused {
 			body = m.results.View(w, max(1, m.height-h-2))

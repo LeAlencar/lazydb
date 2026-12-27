@@ -128,6 +128,7 @@ func (m Model) Close() {
 
 func (w *workspace) close() {
 	w.cancelSession()
+	w.queryeditor.ClearResults()
 	if w.pool != nil {
 		w.pool.Close()
 	}
@@ -384,6 +385,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		if m.dsn == db.DemoDSN {
 			target = "demo / main"
 		}
+		m.stopQuery()
+		m.demoResults = false
 		m.queryeditor.SetTarget(target)
 		m.statusbar.SetStatus("loading schema…")
 		cmd = m.loadSchemas()
@@ -486,7 +489,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		return m.executeSQL(msg.Query)
 	case queryMsg:
 		if msg.err == nil {
-			m.queryeditor.AddBatch(msg.batch, msg.next != nil)
+			m.queryeditor.AddBatch(msg.query, msg.batch, msg.next != nil)
 			result, _ := m.queryeditor.SelectedResult()
 			if msg.next != nil {
 				m.statusbar.SetRunning(result.Summary() + " · ctrl+x cancel")
@@ -573,6 +576,9 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	}
 	if isKey && k == "f4" {
 		return m.showPlan()
+	}
+	if isKey && m.activePanel == panelQuery && m.resultKey(k) {
+		return nil
 	}
 	if isKey && k == "f6" && m.activePanel == panelQuery && !m.queryeditor.Browsing() {
 		return m.runStatement()

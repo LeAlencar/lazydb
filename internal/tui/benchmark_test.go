@@ -68,7 +68,7 @@ func BenchmarkProgressiveBrowse(b *testing.B) {
 	m.focus(panelQuery)
 	step(&m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	m.queryeditor.SetQuery("SELECT * FROM orders")
-	m.queryeditor.AddBatch(render.NewGrid(benchRows(900)), true)
+	m.queryeditor.AddBatch(m.queryeditor.SQL(), render.NewGrid(benchRows(900)), true)
 	step(&m, controlKey('o'))
 	if !m.queryeditor.Browsing() || !strings.Contains(m.View().Content, "partial") {
 		b.Fatal("missing partial rows")

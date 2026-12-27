@@ -19,7 +19,7 @@ func TestProgressiveGridKeepsViewport(t *testing.T) {
 	for i := range 20 {
 		data.Rows = append(data.Rows, []string{fmt.Sprint(i), fmt.Sprintf("row%02d", i)})
 	}
-	m.AddBatch(render.NewGrid(data), true)
+	m.AddBatch(m.SQL(), render.NewGrid(data), true)
 	x, y := screenCell(t, m, "row01")
 	if !m.Click(x, y) {
 		t.Fatal("partial cell not clickable")
@@ -28,7 +28,7 @@ func TestProgressiveGridKeepsViewport(t *testing.T) {
 	x, y = screenCell(t, m, "row19")
 	for _, more := range []bool{true, false} {
 		batch := &db.QueryResult{Columns: data.Columns, Rows: [][]string{{strings.Repeat("界", 50), "later"}}}
-		m.AddBatch(render.NewGrid(batch), more)
+		m.AddBatch(m.SQL(), render.NewGrid(batch), more)
 		if x2, y2 := screenCell(t, m, "row19"); x != x2 || y != y2 {
 			t.Fatalf("viewport jumped from (%d,%d) to (%d,%d)", x, y, x2, y2)
 		}
@@ -54,7 +54,7 @@ func TestProgressiveRecordKeepsOffset(t *testing.T) {
 	m.SetQuery("SELECT note FROM t")
 	m.Run()
 	data := &db.QueryResult{Columns: []string{"note"}, Rows: [][]string{{strings.Repeat("a long note ", 100)}}}
-	m.AddBatch(render.NewGrid(data), true)
+	m.AddBatch(m.SQL(), render.NewGrid(data), true)
 	m, _ = m.Update(ctrlKeyPress("ctrl+o"))
 	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	before := m.results.View(33, 5)
@@ -63,8 +63,8 @@ func TestProgressiveRecordKeepsOffset(t *testing.T) {
 	if scrolled == before {
 		t.Fatal("record did not scroll")
 	}
-	m.AddBatch(render.NewGrid(&db.QueryResult{Columns: data.Columns, Rows: [][]string{{"other"}}}), true)
-	m.AddBatch(render.NewGrid(&db.QueryResult{Columns: data.Columns, Command: "SELECT 2"}), false)
+	m.AddBatch(m.SQL(), render.NewGrid(&db.QueryResult{Columns: data.Columns, Rows: [][]string{{"other"}}}), true)
+	m.AddBatch(m.SQL(), render.NewGrid(&db.QueryResult{Columns: data.Columns, Command: "SELECT 2"}), false)
 	if !m.Browsing() || !m.results.Detail() || m.results.View(33, 5) != scrolled || m.Results().Command != "SELECT 2" {
 		t.Fatal("completion reset the open record")
 	}

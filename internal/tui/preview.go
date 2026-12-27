@@ -10,6 +10,15 @@ import (
 	"github.com/lealencar/lazydb/internal/tui/components"
 )
 
+func (m Model) sqlPreviewLines(sql string) []string {
+	display := strings.Split(sql, "\n")
+	for i, line := range display {
+		display[i] = render.Cell(line)
+	}
+	lines, _ := render.SQL(strings.Join(display, "\n"), min(m.width-2, 88)-4, true, -1, 0)
+	return lines
+}
+
 func (m *Model) previewSQL() tea.Cmd {
 	if !m.tableview.DataActive() || m.pool == nil {
 		m.notify("Table SQL", "Open a table first.")
@@ -20,11 +29,7 @@ func (m *Model) previewSQL() tea.Cmd {
 		m.notify("Table SQL", err.Error())
 		return nil
 	}
-	display := strings.Split(sql, "\n")
-	for i, line := range display {
-		display[i] = render.Cell(line)
-	}
-	lines, _ := render.SQL(strings.Join(display, "\n"), min(m.width-2, 88)-4, true, -1, 0)
+	lines := m.sqlPreviewLines(sql)
 	if len(args) != 0 {
 		lines = append(lines, "", components.Title("Parameters in bind order"))
 		for i, v := range args {

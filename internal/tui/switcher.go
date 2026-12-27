@@ -195,6 +195,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.startFilter()
 	case "preview":
 		return m.previewSQL()
+	case "result-sql":
+		m.previewResultSQL()
 	case "filters":
 		return m.manageFilters()
 	case "drop-filter":
@@ -263,6 +265,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	}
 	if m.tableview.DataActive() || m.activePanel == panelQuery && m.queryeditor.Browsing() {
 		entries = append(entries, paletteEntry{title: "Inspect JSON cell", detail: "J", action: "json"})
+	}
+	if m.queryeditor.ResultSQL() != "" {
+		entries = append(entries, paletteEntry{title: "Show SQL for current result", action: "result-sql"})
 	}
 	for _, name := range slices.Sorted(maps.Keys(m.cfg.Snippets)) {
 		entries = append(entries, paletteEntry{title: "Snippet  " + name, action: "snippet", value: m.cfg.Snippets[name]})
