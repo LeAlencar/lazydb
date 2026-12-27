@@ -160,6 +160,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.useAppearance(m.cfg.AppearanceProfiles[e.value])
 	case "history":
 		return m.openHistory()
+	case "columns":
+		m.openColumns()
 	case "json":
 		m.openJSON()
 	case "statement":
@@ -256,6 +258,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Explain query plan", detail: "F4", action: "plan"})
 	if !m.queryeditor.Browsing() && m.pool != nil && strings.TrimSpace(m.queryeditor.SQL()) != "" {
 		entries = append(entries, paletteEntry{title: "Run selection or current statement", detail: "F6", action: "statement"})
+	}
+	if m.columnGrid() != nil {
+		entries = append(entries, paletteEntry{title: "Choose columns", detail: "F7", action: "columns"})
 	}
 	if m.tableview.DataActive() || m.activePanel == panelQuery && m.queryeditor.Browsing() {
 		entries = append(entries, paletteEntry{title: "Inspect JSON cell", detail: "J", action: "json"})

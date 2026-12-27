@@ -357,3 +357,66 @@ func TestSSHWorkspaceRouting(t *testing.T) {
 		t.Fatal("explicit DSN inherited the saved route or its history")
 	}
 }
+
+func TestColumnPickerUnicodeResizeAndFocus(t *testing.T) {
+	m := testApp(t)
+	press := func(code rune) { step(&m, tea.KeyPressMsg{Code: code}) }
+	m.tableview.SetLoading("main", "wide")
+	names := []string{"id", "支店", "Cafe\u0301 👩‍💻", "raw\n\x1b[2J", "", "name", "name", "city", "total", "count", strings.Repeat("界", 50)}
+	m.tableview.SetData(&db.QueryResult{Columns: names})
+	press(tea.KeyF7)
+	if m.columns != nil {
+		t.Fatal("explorer opened a data picker")
+	}
+	m.focus(panelMain)
+	press('2')
+	press(tea.KeyF7)
+	if m.columns != nil {
+		t.Fatal("metadata opened a data picker")
+	}
+	press('1')
+	press(tea.KeyF7)
+	press(tea.KeyEnd)
+	for _, size := range [][2]int{{32, 12}, {48, 16}, {59, 12}, {60, 12}, {68, 22}, {144, 44}, {32, 12}} {
+		screen := checkFrame(t, &m, size[0], size[1])
+		for _, want := range []string{"Columns", "11/11 shown", "界", "…", "reset", "esc cancel", "#11"} {
+			if !strings.Contains(screen, want) || m.activePanel != panelMain {
+				t.Fatalf("lost %q or focus at %v\n%s", want, size, screen)
+			}
+		}
+	}
+	press(tea.KeyHome)
+	step(&m, tea.PasteMsg{Content: "Cafe\u0301 👩‍💻"})
+	press(tea.KeyBackspace)
+	if m.columns.filter != "Cafe\u0301 " || m.columns.count() != 1 {
+		t.Fatal("backspace split a joined emoji or lost search")
+	}
+	press(tea.KeyBackspace)
+	press(tea.KeyBackspace)
+	if m.columns.filter != "Caf" {
+		t.Fatal("backspace split a combining accent")
+	}
+	step(&m, controlKey('u'))
+	press(tea.KeySpace)
+	press(tea.KeyLeft)
+	typeText(&m, "q?:#@")
+	press(tea.KeyEnter)
+	if !strings.Contains(checkFrame(t, &m, 80, 24), "No matches") || m.showHelp || m.showQuery || m.picker != nil {
+		t.Fatal("no-match input escaped the picker")
+	}
+	press(tea.KeyEscape)
+	if g := m.columnGrid(); m.columns != nil || g == nil || g.Projection() != nil || m.tableview.Bookmark().Column != 0 {
+		t.Fatal("cancel applied a draft or moved focus")
+	}
+	step(&m, controlKey('k'))
+	typeText(&m, "choose columns")
+	press(tea.KeyEnter)
+	if screen := checkFrame(t, &m, 80, 24); !strings.Contains(screen, "raw↵␛[2J") || !strings.Contains(screen, "(unnamed)") {
+		t.Fatal(screen)
+	}
+	typeText(&m, "支店")
+	press(tea.KeyEnter)
+	if name, _ := m.tableview.Column(); name != "支店" || m.columns != nil || m.activePanel != panelMain {
+		t.Fatal("empty page did not select the search hit")
+	}
+}

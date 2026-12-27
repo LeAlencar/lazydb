@@ -53,6 +53,13 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.dispatch(msg)
+	// Appended batches keep the same result. Errors and replacement pages
+	// invalidate a draft, even if the next result has identical labels.
+	if m.columns != nil {
+		if g := m.columnGrid(); g == nil || g.Data != m.columns.source {
+			m.columns = nil
+		}
+	}
 	return m, tea.Batch(cmd, bind(m.workspace, m.syncPreview()))
 }
 
@@ -79,6 +86,26 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		switch msg.(type) {
 		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
 			return bind(m.workspace, m.dialogInput(msg))
+		}
+	}
+	if m.columns != nil {
+		switch v := msg.(type) {
+		case tea.KeyPressMsg:
+			if v.String() == "ctrl+c" || v.String() == "ctrl+x" && m.cancelQuery != nil {
+				return bind(m.workspace, m.input(v))
+			}
+			m.columnKey(v)
+			return nil
+		case tea.PasteMsg:
+			m.columns.search(m.columns.filter + render.Cell(v.Content))
+			return nil
+		case tea.MouseMsg:
+			if m.mouseEnabled {
+				m.columnMouse(v)
+			}
+			return nil
+		case tea.KeyMsg:
+			return nil
 		}
 	}
 	if m.tree != nil {

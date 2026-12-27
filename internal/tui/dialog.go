@@ -112,10 +112,11 @@ func (m *Model) executeSQL(sql string) tea.Cmd {
 
 func (m *Model) startExport(source, format string) tea.Cmd {
 	data := m.queryeditor.Results()
+	visible := m.queryeditor.VisibleColumns()
 	label := "SQL results"
 	if source == "page" {
 		grid, _ := m.tableview.Record()
-		data = grid.Data
+		data, visible = grid.Data, grid.ColumnCount()
 		label = fmt.Sprintf("Table page %d", m.tableview.CurrentPage()+1)
 	}
 	if data == nil || len(data.Columns) == 0 {
@@ -127,6 +128,9 @@ func (m *Model) startExport(source, format string) tea.Cmd {
 		scope += " · truncated"
 	}
 	d := &dialog{mode: exportDialog, title: "Export " + format, format: format, data: data, input: newInput("path to new file"), lines: []string{scope, "Existing files are preserved."}}
+	if visible < len(data.Columns) {
+		d.lines = append([]string{"Includes hidden columns."}, d.lines...)
+	}
 	m.dialog = d
 	return d.input.Focus()
 }

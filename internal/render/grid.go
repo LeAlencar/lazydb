@@ -55,6 +55,7 @@ func paint(s string, fg color.Color, bold, colors bool) string {
 type Grid struct {
 	Data       *db.QueryResult
 	widths     []int
+	projection *Projection
 	heldWidths []int
 	heldRows   int
 	pinned     int
@@ -228,7 +229,7 @@ func (g Grid) columnWidth(col int) int {
 }
 
 func (g Grid) visiblePin(width int) int {
-	if width < 18 || len(g.widths) < 2 {
+	if width < 18 || g.ColumnCount() < 2 || g.ColumnPosition(g.pinned) < 0 {
 		return -1
 	}
 	return g.pinned
@@ -236,25 +237,24 @@ func (g Grid) visiblePin(width int) int {
 
 // StepColumn follows the displayed order when the pinned field moves to the left.
 func (g Grid) StepColumn(width, col, delta int) int {
-	pin := g.visiblePin(width)
-	pos := col
+	pin := g.ColumnPosition(g.visiblePin(width))
+	pos := g.ColumnPosition(col)
 	if pin >= 0 {
-		if col == pin {
+		if pos == pin {
 			pos = 0
-		} else if col < pin {
+		} else if pos < pin {
 			pos++
 		}
 	}
-	pos = max(0, min(pos+delta, len(g.widths)-1))
+	pos = max(0, min(pos+delta, g.ColumnCount()-1))
 	if pin >= 0 {
 		if pos == 0 {
-			return pin
-		}
-		if pos <= pin {
-			return pos - 1
+			pos = pin
+		} else if pos <= pin {
+			pos--
 		}
 	}
-	return pos
+	return g.sourceColumn(pos)
 }
 
 func (g Grid) viewport(width, height, row, col int) gridViewport {
@@ -279,15 +279,17 @@ func (g Grid) viewport(width, height, row, col int) gridViewport {
 	}
 	var columns, widths []int
 	used := 0
-	for i := range g.widths {
+	selected := g.ColumnPosition(col)
+	for pos := range g.ColumnCount() {
+		i := g.sourceColumn(pos)
 		if i == pin {
 			continue
 		}
 		w := min(g.columnWidth(i), width, max(16, width/2))
-		if len(g.widths) == 1 {
+		if g.ColumnCount() == 1 {
 			w = min(g.columnWidth(i), width)
 		}
-		for used+w > width && len(widths) > 0 && i <= col && col != pin {
+		for used+w > width && len(widths) > 0 && pos <= selected && col != pin {
 			used -= widths[0] + gridGap
 			columns, widths = columns[1:], widths[1:]
 			v.leftHidden = true

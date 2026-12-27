@@ -66,6 +66,7 @@ type workspace struct {
 	dialog                                                  *dialog
 	tree                                                    *jsonview.Model
 	preview                                                 previewRequest
+	columns                                                 *columnPicker
 	filter                                                  *columnFilter
 	demoCities                                              map[string]string
 	demoResults                                             bool
@@ -541,6 +542,10 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 			msg = tea.KeyPressMsg{Code: rune(k[0]), Text: k}
 		}
 	}
+	if isKey && k == "f7" {
+		m.openColumns()
+		return nil
+	}
 	if isKey && k == "f3" {
 		return m.openHistory()
 	}
@@ -713,6 +718,9 @@ func (m Model) View() tea.View {
 		v.Content = strings.Join([]string{bar, body, components.Surface(m.width, 1, theme.Active.Bar, m.shortHelp())}, "\n")
 		if m.picker != nil {
 			v.Content = m.switcherView(v.Content)
+		}
+		if m.columns != nil {
+			v.Content = m.columnView(v.Content)
 		}
 		if m.dialog != nil {
 			v.Content = m.dialogView(v.Content)
