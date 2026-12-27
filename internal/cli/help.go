@@ -283,11 +283,14 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		target(false)
 		form.Result = schemas.of(catalog.JoinResult{})
 		form.Example = "lazydb --demo join orders customers --json"
+	case "grants create", "grants list", "grants revoke":
+		describeGrant(&form, add, schemas)
 	case "mcp":
 		add(targets...)
-		add("timeout", "policy", "discovery")
-		form.AtMostOne = append(targets, "policy", "discovery")
-		rule("Use a single target, LAZYDB_DSN or one policy file. --policy requires an exact saved profile name and never expands aliases.")
+		add("timeout", "policy", "discovery", "grant")
+		form.AtMostOne = append(targets, "policy", "discovery", "grant")
+		rule("Use a single target, LAZYDB_DSN, one policy file or --grant ID. --policy requires an exact saved profile name and never expands aliases.")
+		rule("--grant requires an active local task grant. Only --timeout may accompany it. No fallback to LAZYDB_DSN.")
 		rule("--discovery enables offline list_connections. Pass an exact public name as connection on every other call. Neither policy falls back to LAZYDB_DSN.")
 		form.Outputs = []string{"mcp_stdio"}
 		form.Example = "lazydb --demo mcp"

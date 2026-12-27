@@ -13,6 +13,9 @@ import (
 // WithProfile pins the selected profile's required masks for this session.
 // Only existing run_report grants are eligible. Keep credentials out of Policy.
 func (p *Policy) WithProfile(c config.Connection) (*Policy, error) {
+	if p.grant != nil && c.Production {
+		return nil, errGrantProfile
+	}
 	if c.Name != p.profile || c.Validate() != nil {
 		return nil, errPolicy
 	}

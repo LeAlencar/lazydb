@@ -45,8 +45,12 @@ func (p *Policy) configureLimits(file policyFile) error {
 	return nil
 }
 
-// CheckExpiry also covers a grant that expired during connection setup.
+// CheckExpiry authorizes against the live record as well as the absolute
+// deadline. Never rely on a background poll alone to release a result.
 func (p *Policy) CheckExpiry() error {
+	if p != nil && p.grant != nil && !p.grant.active() {
+		return errGrant
+	}
 	if p != nil && p.expiresAt != nil && !time.Now().Before(*p.expiresAt) {
 		return errcode.PermissionDenied.Wrap(errExpired)
 	}
@@ -66,7 +70,15 @@ func (p *Policy) OperationContext(ctx context.Context, timeout time.Duration) (c
 	if p.expiresAt != nil && p.expiresAt.Before(deadline) {
 		deadline = *p.expiresAt
 	}
-	return context.WithDeadline(ctx, deadline)
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	if p.grant == nil {
+		return ctx, cancel
+	}
+	stop := context.AfterFunc(p.grant.ctx, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
+	}
 }
 
 func (p *Policy) rowLimit(n int) int {
@@ -79,7 +91,9 @@ func (p *Policy) rowLimit(n int) int {
 // The SDK and a driver may finish work after a deadline, even before the
 // timer goroutine has run. Check the actual time on admission and on return.
 func (p *Policy) interrupted(ctx context.Context) *mcp.CallToolResult {
-	if p.CheckExpiry() != nil {
+	if err := p.CheckExpiry(); err == errGrant {
+		return failure(errInactive, errcode.PermissionDenied)
+	} else if err != nil {
 		return failure(errExpired, errcode.PermissionDenied)
 	}
 	if ctx.Err() == context.Canceled {

@@ -109,6 +109,9 @@ func TestCommandHelpExamples(t *testing.T) {
 					if err != nil || args[0] != "lazydb" || !slices.Contains(args, "--json") {
 						t.Fatalf("invalid example %q", form.Example)
 					}
+					if path == "grants revoke" {
+						args[3] = createTestGrant(t).ID
+					}
 					out, _ := run(t, "", 0, args[1:]...)
 					checkHelpSchema(t, form.Result, out, true)
 					checkHelpSchema(t, form.Result, "{}", false)
@@ -132,6 +135,8 @@ func prepareHelpExample(t *testing.T, path string) {
 		}
 	}
 	switch path {
+	case "grants create", "grants revoke":
+		run(t, "", 0, "connections", "add", "reader", "--env", "LAZYDB_GRANT_FIXTURE")
 	case "connections add":
 		if err := config.Save(&config.Config{
 			Connections: []config.Connection{{Name: "acme-dev", Env: "ACME_DEV_URL"}},
