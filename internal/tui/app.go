@@ -79,6 +79,9 @@ type workspace struct {
 	restoreTable                                            *savedTable
 	dsn                                                     string
 	pool                                                    db.Backend
+	catalog                                                 *db.CatalogCache
+	catalogCtx                                              context.Context
+	cancelCatalog                                           context.CancelFunc
 	session, selection                                      context.Context
 	cancelSession, cancelSelection, cancelPage, cancelQuery context.CancelFunc
 	activePanel                                             panel
@@ -147,6 +150,7 @@ func (m Model) Close() {
 
 func (w *workspace) close() {
 	w.cancelSession()
+	w.discardCatalog()
 	w.queryeditor.ClearResults()
 	if w.pool != nil {
 		w.pool.Close()
@@ -312,6 +316,7 @@ func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount 
 		m.statusbar.SetStatus("not connected")
 		return nil
 	}
+	catalog := m.metadata()
 	var count, metadata tea.Cmd
 	if recount || m.selection == nil {
 		if m.cancelSelection != nil {
@@ -319,7 +324,7 @@ func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount 
 		}
 		m.startSelection()
 		m.tableview.StartMetadata()
-		metadata = loadMetadataCmd(m.selection, m.pool, schema, table)
+		metadata = loadMetadataCmd(m.selection, catalog, schema, table)
 		if !m.skipCount {
 			count = countRowsCmd(m.selection, m.pool, schema, table, view.Query)
 		}
@@ -334,7 +339,7 @@ func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount 
 	if m.cancelQuery == nil {
 		m.statusbar.SetStatus("")
 	}
-	page, delay := loadTableCmds(ctx, m.pool, schema, table, view, m.dsn == db.DemoDSN)
+	page, delay := loadTableCmds(ctx, catalog, schema, table, view, m.dsn == db.DemoDSN)
 	return tea.Batch(page, metadata, count, delay)
 }
 
@@ -401,6 +406,14 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			m.statusbar.SetStatus("connection failed · c to retry")
 			return nil
 		}
+		m.discardCatalog()
+		if m.pool != nil {
+			m.tableview = tableview.New()
+			m.tableview.SetFocused(m.activePanel == panelMain)
+			m.sidebar.SetSchemas(nil)
+			m.back = nil
+			m.layout()
+		}
 		m.pool = msg.pool
 		driver := config.Connection{Driver: m.pool.Driver()}.Engine().Name
 		m.statusbar.SetConnection(driver+"  ·  "+m.pool.Database(), m.pool.Host(), msg.latency)
@@ -427,7 +440,9 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			m.layout()
 			m.statusbar.SetStatus("schema error")
 		} else {
-			m.statusbar.SetStatus("ready")
+			if !msg.afterSQL && m.cancelQuery == nil {
+				m.statusbar.SetStatus("ready")
+			}
 			if m.restoreTable != nil {
 				return m.resumeTable()
 			}
@@ -438,6 +453,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 				if m.queryeditor.SQL() == db.DemoQuery {
 					cmd = tea.Batch(cmd, m.queryeditor.Run())
 				}
+			} else {
+				cmd = m.resumeSelection()
 			}
 		}
 	case checkedTable:
@@ -452,7 +469,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 	case tableview.RefreshMsg:
 		if msg.Schema == m.tableview.Schema() && msg.Table == m.tableview.TableName() {
-			cmd = m.loadTable(msg.Schema, msg.Table, m.tableview.CurrentPage(), true)
+			cmd = m.refreshTable()
 		}
 	case tableview.CopiedMsg:
 		m.statusbar.SetStatus("copied to clipboard")
@@ -468,6 +485,9 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 	case tableMsg:
 		m.finishPage()
+		if msg.changed {
+			return m.refreshTable()
+		}
 		m.demoCities = msg.cities
 		m.finishWork(pageWork, msg.err != nil)
 		if msg.err != nil {
@@ -532,6 +552,9 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			if msg.next != nil {
 				m.statusbar.SetRunning(result.Summary() + " · ctrl+x cancel")
 				return msg.next
+			}
+			if queryeditor.ChangesCatalog(msg.query, m.pool.Driver()) {
+				cmd = m.reloadCatalog(true)
 			}
 			m.statusbar.SetStatus(result.Summary())
 		}

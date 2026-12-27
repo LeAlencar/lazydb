@@ -46,8 +46,7 @@ func (m *Model) openCatalog(term string) tea.Cmd {
 	m.closePicker()
 	p := &switcher{title: "Search catalog", catalog: true, filter: term}
 	m.picker = p
-	pool := m.pool
-	if pool == nil {
+	if m.pool == nil {
 		p.note = "Not connected · esc close"
 		return nil
 	}
@@ -55,7 +54,8 @@ func (m *Model) openCatalog(term string) tea.Cmd {
 		p.note = "Type a name to load metadata · esc close"
 		return nil
 	}
-	owner, cancel := context.WithCancel(m.session)
+	catalog := m.metadata()
+	owner, cancel := context.WithCancel(m.catalogCtx)
 	p.cancel, p.loading = cancel, true
 	m.beginWork(searchWork)
 	return request(owner, 15*time.Second, func(ctx context.Context) tea.Msg {
@@ -64,7 +64,7 @@ func (m *Model) openCatalog(term string) tea.Cmd {
 			return nil
 		case <-time.After(200 * time.Millisecond):
 		}
-		result, err := objectsearch.Find(ctx, pool, "", term, 100)
+		result, err := objectsearch.Find(ctx, catalog, "", term, 100)
 		msg := pickerResult{target: p}
 		if err != nil {
 			msg.failed = true

@@ -43,7 +43,7 @@ func (w *workspace) invalidateCommands() {
 	}
 }
 
-func (m *Model) closePicker() {
+func (m *workspace) closePicker() {
 	if m.picker != nil && m.picker.cancel != nil {
 		m.picker.cancel()
 	}
@@ -258,7 +258,9 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		m.tableview.SelectTab(e.tab)
 		return m.move("right")
 	case "refresh":
-		return m.loadTable(m.tableview.Schema(), m.tableview.TableName(), m.tableview.CurrentPage(), true)
+		return m.refreshTable()
+	case "refresh-catalog":
+		return m.loadSchemas()
 	}
 	return nil
 }
@@ -370,6 +372,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		e := objectEntry(object)
 		e.title, e.detail, e.action = title, e.title, "star"
 		entries = append(entries, e)
+	}
+	if m.pool != nil {
+		entries = append(entries, paletteEntry{title: "Refresh catalog", action: "refresh-catalog"})
 	}
 	for _, s := range m.sidebar.Schemas() {
 		for _, t := range s.Tables {

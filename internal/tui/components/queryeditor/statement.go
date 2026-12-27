@@ -14,7 +14,7 @@ import (
 // and history see exactly the SQL selected for this run. Never swap the draft.
 func (m *Model) RunStatement(driver string) tea.Cmd {
 	if m.menu != nil {
-		m.dismiss()
+		m.DismissCompletion()
 		return nil
 	}
 	if m.loading || m.browsing {

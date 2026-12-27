@@ -106,7 +106,7 @@ func (m *Model) SetFocused(focused bool) {
 	if focused {
 		m.textarea.Focus()
 	} else {
-		m.dismiss()
+		m.DismissCompletion()
 		m.textarea.Blur()
 	}
 }
@@ -146,7 +146,7 @@ func (m *Model) SetQuery(sql string) {
 }
 
 func (m *Model) resetDraft() {
-	m.dismiss()
+	m.DismissCompletion()
 	m.undoFormat = nil
 	m.notice = ""
 	m.edit()
@@ -221,7 +221,7 @@ func queryError(msg QueryErrMsg) string {
 }
 
 func (m *Model) Run() tea.Cmd {
-	m.dismiss()
+	m.DismissCompletion()
 	return m.run(m.SQL())
 }
 
@@ -250,7 +250,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	case tea.PasteMsg:
 		m.notice = ""
-		m.dismiss()
+		m.DismissCompletion()
 	case spinner.TickMsg:
 		if !m.loading {
 			return m, nil
@@ -390,7 +390,7 @@ func (m *Model) Click(x, y int) bool {
 	}
 	if y <= h {
 		m.clickSQL(x, y-1)
-		m.dismiss()
+		m.DismissCompletion()
 		m.edit()
 	}
 	return false
