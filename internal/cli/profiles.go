@@ -123,7 +123,7 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 			return fail(1, err)
 		}
 	default:
-		return fail(2, errors.New("expected connections list, add, migrate or remove"))
+		return fail(2, errors.New("expected connections list, add, import, migrate or remove"))
 	}
 	if p.machine {
 		return output(p.out, p.err, map[string]string{"action": action, "name": name})
