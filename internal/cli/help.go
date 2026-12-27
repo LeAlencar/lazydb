@@ -199,10 +199,12 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule("Offline by default. --ping requires one explicit target. Targets and --timeout require --ping.")
 		rule("Failed checks produce a diagnostic report on stderr. Usage errors use the standard envelope.")
 		form.Result = schemas.doctor(true)
-	case "connections", "connections list", "report list":
+	case "connections", "connections list", "report list", "report presets":
 		key := "connections"
 		if cmd.Name == "report list" {
 			key = "reports"
+		} else if cmd.Name == "report presets" {
+			key = "presets"
 		}
 		form.Result = object(properties{key: schemas.of([]string{})})
 	case "connections add", "connections migrate", "connections remove":
@@ -278,13 +280,18 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Result = schemas.of(export.DashboardSummary{})
 		form.Example = "lazydb --demo dashboard -f layout.json --html overview.html --json"
 	case "report describe":
-		form.Result = schemas.of(reporttemplate.Template{})
+		add("preset")
+		rule("Pass either a template name or --preset NAME. Preset defaults and mask labels are private.")
+		form.Result = &schema{OneOf: []*schema{schemas.of(reporttemplate.Template{}), object(properties{
+			"name": {Type: "string"}, "report": {Type: "string"}, "parameters": schemas.of([]reporttemplate.Parameter{}),
+			"mask_count": {Type: "integer", Minimum: new(1.0)}, "formats": schemas.of([]string{}), "has_theme": {Type: "boolean"},
+		})}}
 		form.Example = "lazydb report describe sales --json"
 	case "report preview":
 		target(true)
-		add("param", "mask")
+		add("param", "mask", "preset")
 		limit(defaultPreviewLimit, maxPreviewLimit)
-		rule("Supply each parameter from report describe exactly once. A preview never writes files.")
+		rule("Use a template name or --preset NAME. Supply each required parameter once. Profile and preset masks always apply. A preview never writes files.")
 		form.Result = rowsSchema(false)
 		form.Example = "lazydb --demo report preview sales --param month=2026-01 --json"
 	case "report", "report run", "render":
@@ -313,18 +320,20 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			break
 		}
 		target(false)
-		rule("Without a chart or --limit, export all rows. JSON requires a file destination.")
+		add("dry-run")
+		rule("--dry-run validates report inputs offline and returns a plan. A live export requires a target and JSON requires a file destination. Without a chart or --limit, export all rows.")
+		form.Result = &schema{OneOf: []*schema{form.Result, schemas.of(reportPlan{})}}
 		form.AtLeastOne = append([]string{"chart"}, reportFormats...)
 		if cmd.Name == "report" {
 			sql()
 			form.Example = "lazydb --demo report 'SELECT id FROM orders' --csv orders.csv --json"
 		} else {
-			add("param", "output-dir", "output-format")
+			add("param", "output-dir", "output-format", "preset")
 			flags["output-format"].Enum = reportFormats
 			flags["output-format"].Requires = []string{"output-dir"}
-			flags["output-dir"].Requires = []string{"output-format"}
+			rule("--output-dir requires --output-format or --preset. Live presets require an explicit target and fix the formats, masks and theme. Omit --output-format, --report-theme, --title and --chart with --preset.")
 			form.AtLeastOne = append(form.AtLeastOne, "output-dir")
-			rule("Supply each parameter from report describe exactly once. Directory output excludes explicit paths and requires distinct formats.")
+			rule("Supply each required parameter once. Directory output excludes explicit paths and requires distinct formats. --mask adds to required profile and preset masks.")
 			form.Example = "lazydb --demo report run sales --param month=2026-01 --csv sales.csv --json"
 		}
 	case "watch":

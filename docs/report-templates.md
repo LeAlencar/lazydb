@@ -4,6 +4,9 @@ Save a reviewed SQL statement once, then choose a connection, parameter values
 and new output paths for each run. The template has no connection settings,
 credentials or output configuration.
 
+Use a separate [report preset](report-presets.md) to reuse typed defaults,
+required masks, output formats and an HTML theme across preview and export.
+
 ## Discover and run
 
 ```sh
@@ -24,7 +27,8 @@ and returns each parameter once, in order of first use.
 ```
 
 Use the names exactly as returned. Pass each required value once, in any
-order. The run returns the usual [export receipt](receipts.md). Check
+order. Add [`--dry-run`](report-dry-run.md) to `report run` to check the
+bindings and output options offline. The run returns the usual [export receipt](receipts.md). Check
 `metadata.completeness` and `metadata.masked_columns` before sharing the files.
 Neither discovery nor the receipt prints the statement, supplied values or
 database rows. Omit `--json` for interactive use or specify `--format table`.

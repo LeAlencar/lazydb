@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"slices"
-	"time"
 
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
@@ -73,11 +72,6 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	}
 	if event, ok := msg.(tabMsg); ok {
 		if event.tab.session.Err() != nil {
-			if r, ok := event.msg.(response); ok {
-				if c, ok := r.msg.(connectionMsg); ok && c.pool != nil {
-					c.pool.Close()
-				}
-			}
 			return nil
 		}
 		owner := *m
@@ -93,6 +87,14 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		switch msg.(type) {
 		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
 			return bind(m.workspace, m.dialogInput(msg))
+		}
+	}
+	if m.comparison != nil {
+		switch v := msg.(type) {
+		case tea.KeyPressMsg:
+			return m.comparisonKey(v.String())
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return nil
 		}
 	}
 	if m.columns != nil {
@@ -173,9 +175,14 @@ func (m *Model) addWorkspace(dsn string) {
 	m.addWorkspaceFor(dsn, nil, nil)
 }
 
-func (m *Model) addWorkspaceFor(dsn string, ssh *sshtunnel.Config, profile *config.Connection) {
+func newWorkspace(dsn string, ssh *sshtunnel.Config) *workspace {
 	ctx, cancel := context.WithCancel(context.Background())
-	w := &workspace{dsn: dsn, ssh: ssh, session: ctx, cancelSession: cancel, sidebar: sidebar.New(), tableview: tableview.New(), queryeditor: queryeditor.New(), statusbar: statusbar.New()}
+	return &workspace{dsn: dsn, ssh: ssh, session: ctx, cancelSession: cancel, sidebar: sidebar.New(), tableview: tableview.New(), statusbar: statusbar.New()}
+}
+
+func (m *Model) addWorkspaceFor(dsn string, ssh *sshtunnel.Config, profile *config.Connection) {
+	w := newWorkspace(dsn, ssh)
+	w.queryeditor = queryeditor.New()
 	w.skipCount = m.cfg.SkipCount
 	if dsn != "" {
 		// Establish ownership before initializing the editor and history.
@@ -245,26 +252,6 @@ func (m *Model) openProfile(profile config.Connection) tea.Cmd {
 	return m.openTarget(dsn, profile.SSH, &profile)
 }
 
-type connectionMsg struct {
-	pool    db.Backend
-	latency time.Duration
-	err     error
-}
-
-func (w *workspace) connectCmd() tea.Cmd {
-	w.beginWork(connectionWork)
-	owner, dsn, ssh := w.session, w.dsn, w.ssh
-	return request(owner, 15*time.Second, func(ctx context.Context) tea.Msg {
-		start := time.Now()
-		pool, err := db.OpenWithSSH(ctx, dsn, false, ssh)
-		if ssh != nil && err == nil {
-			// The program can quit before Bubble Tea delivers this reply.
-			context.AfterFunc(owner, pool.Close)
-		}
-		return connectionMsg{pool, time.Since(start), err}
-	})
-}
-
 func (m *Model) openConnection(dsn string, ssh *sshtunnel.Config) tea.Cmd {
 	return m.openTarget(dsn, ssh, nil)
 }
@@ -308,6 +295,9 @@ func (m *Model) restyle() {
 
 func (w *workspace) title() string {
 	if w.pool == nil {
+		if w.profileName != "" {
+			return render.Cell(w.profileName)
+		}
 		return "Connection"
 	}
 	label := w.pool.Database()

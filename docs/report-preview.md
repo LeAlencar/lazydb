@@ -5,6 +5,8 @@
 `report preview NAME` **executes the SQL** and prints a sample. Choose a
 profile with `--conn NAME` or supply `--demo`, `--sqlite FILE` or `--dsn URL`
 explicitly. A fallback `LAZYDB_DSN` alone cannot select a preview target.
+To check parameter bindings and export options offline, use
+[`report run NAME --dry-run`](report-dry-run.md).
 
 ## Try it with the demo
 
@@ -46,6 +48,11 @@ Use the same read-only account and reviewed SQL as for an export.
 `--timeout` covers connection and query work (default 15s). Ctrl+C cancels.
 
 ## Export separately
+
+To keep required masks and parameter defaults together, use a
+[report preset](report-presets.md) on both commands. For example, pair
+`report preview --preset review` with `report run --preset review --output-dir DIR`
+and select an explicit target each time.
 
 Preview rejects file and title flags. Repeat the target, parameters and any
 extra `--mask` flags when you [run the export](reports.md) with a new file path.

@@ -256,6 +256,11 @@ func TestClientReassignmentSeparatesBookmarksAndLayouts(t *testing.T) {
 	selectProfile := step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	drive(step(m, selectProfile()))
 	drive(step(m, sidebar.TableSelectedMsg{Schema: "main", Table: "Inventory"}))
+	drive(m.reconnect())
+	if m.clientName != "North" || !m.production || m.profileName != "warehouse" {
+		t.Fatal("reconnect lost client ownership or the production guard")
+	}
+	drive(step(m, sidebar.TableSelectedMsg{Schema: "main", Table: "Inventory"}))
 	before, ok := m.bookmarkStore()
 	layout, err := m.tableLayoutStore()
 	if !ok || err != nil || layout.path == "" || m.bookmarkProfile() != "North / warehouse" {

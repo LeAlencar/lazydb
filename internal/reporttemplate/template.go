@@ -26,6 +26,7 @@ type Template struct {
 	fragments  []string
 	order      []string
 	byName     map[string]Parameter
+	defaults   map[string]any
 }
 
 var (
@@ -129,7 +130,11 @@ func (t *Template) Args(params []string) ([]any, error) {
 	}
 	for _, p := range t.Parameters {
 		if _, ok := values[p.Name]; !ok {
-			return nil, fmt.Errorf("missing --param %s (%s)", p.Name, p.Type)
+			value, found := t.defaults[p.Name]
+			if !found {
+				return nil, fmt.Errorf("missing --param %s (%s)", p.Name, p.Type)
+			}
+			values[p.Name] = value
 		}
 	}
 	args := make([]any, len(t.order))
