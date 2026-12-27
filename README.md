@@ -2,26 +2,61 @@
 
 Explore databases in the terminal with a keyboard or mouse. Keep a table open while you write SQL, follow foreign keys in either direction, or switch databases while a query runs. The same binary gives scripts and AI agents a JSON CLI and a [read-only MCP server](docs/mcp.md).
 
+**PostgreSQL · SQLite · MySQL · MariaDB · SQL Server · Oracle**
+
+[Download](https://github.com/LeAlencar/lazydb/releases/latest) · [Try it](#try-it) · [CLI](#run-the-same-query-from-the-shell) · [MCP](#use-an-ai-assistant) · [Reference](#reference) · [Contributing](#contributing)
+
+![lazydb showing order 102, its customer João in Belém, and a SQL query with revenue by city](docs/images/demo-workspace.png)
+
 ## Try it
 
-Build from this checkout with Go 1.26 or newer. The binary needs no Go installation or external database client.
+Download the [latest release](https://github.com/LeAlencar/lazydb/releases/latest) for Linux, macOS or Windows on amd64 or arm64. Extract the archive and put `lazydb` (or `lazydb.exe`) on your `PATH`. The binary needs no Go installation or external database client.
 
 ```sh
-make install
 lazydb --demo
 ```
 
-The default install directory is `~/.local/bin`. To run without installing, use `go run ./cmd/lazydb --demo`. On Windows, build with `go build -o lazydb.exe ./cmd/lazydb`.
+The screenshots and walkthrough follow `main`. If you use v0.1.0, you can run the demo right away. Build from source to try the MCP server and newer shortcuts such as **o** to follow a foreign key. Check `lazydb --help --json` for installed commands and **F1** for shortcuts.
 
-The demo opens an in-memory, read-only SQLite database. Move down to order 102 to see João and Belém in the inspector. Click **Belém** in the query results to see both orders from that city. Click again or press **Esc** to clear the filter. With the keyboard, press **:** then **Ctrl+O**, choose a city and press **f**. This shortcut only links the built-in join to the demo orders.
+<details>
+<summary>Build from source with Go 1.26 or newer</summary>
+
+```sh
+git clone https://github.com/LeAlencar/lazydb.git
+cd lazydb
+go run ./cmd/lazydb --demo
+```
+
+On Linux and macOS, `make install` installs the binary in `~/.local/bin` by default. On Windows, build it with `go build -o lazydb.exe ./cmd/lazydb`.
+
+</details>
+
+The demo uses an in-memory, read-only SQLite database and needs no credentials. Press **↓** to select order 102. The inspector shows João in Belém, and the SQL pane shows total revenue for each city.
 
 On order 102, press **o** or click **Related** to open João's customer record. Press **O** and choose `main.orders` to see his orders 102 and 107. **Backspace** returns one step at a time. **Ctrl+B** then **Backspace** opens the navigation history for this tab. To browse all customers, use **4** followed by **Enter**. Press **:** to focus SQL and **F5** to run a query.
+
+Click **Belém** in the results to see both orders from that city. Click again or press **Esc** to clear the filter. With the keyboard, press **:** then **Ctrl+O**, choose a city and press **f**. This filter works only with the built-in demo query.
+
+Press **Ctrl+K** to find tables and commands, **F1** for shortcuts or **Ctrl+C** to quit.
+
+## Run the same query from the shell
+
+Save the demo query as `sales.sql`.
 
 ```sql
 SELECT city, COUNT(*) AS orders, SUM(total) AS revenue
 FROM orders JOIN customers USING (customer_id)
 GROUP BY city ORDER BY revenue DESC;
 ```
+
+```sh
+lazydb --demo query --file sales.sql
+```
+
+<img src="docs/images/cli-query.png" width="640" alt="CLI output for sales.sql with highlighted SQL and five cities ranked by revenue. São Paulo leads with two orders totaling 211.25.">
+
+<details>
+<summary>View the results as text</summary>
 
 ```text
 city      │ orders │ revenue
@@ -33,7 +68,42 @@ Tokyo     │      1 │   53.75
 Porto     │      1 │   41.75
 ```
 
-## Connect
+</details>
+
+Use `--json` for scripts or redirect CSV to a file. Check `truncated` in JSON or watch stderr for a CSV truncation warning. The default limit is 200 rows.
+
+```sh
+lazydb --demo query --file sales.sql --json
+lazydb --demo query --file sales.sql --format csv > sales.csv
+```
+
+## Use an AI assistant
+
+For clients that support `mcpServers`, add this entry and restart the client. It launches the [read-only MCP server](docs/mcp.md) over stdio with the same sample data. If the client cannot find `lazydb`, use the full path to the binary.
+
+```json
+{
+  "mcpServers": {
+    "lazydb-demo": {
+      "command": "lazydb",
+      "args": ["mcp", "--demo"]
+    }
+  }
+}
+```
+
+> Which two orders have the highest totals? Show each customer's name and city, and explain how you joined the tables.
+
+For a real database, use a restricted database role. Save an environment profile with `lazydb connections add analytics --env ANALYTICS_DATABASE_URL` and make that variable available to the client process. Replace the demo arguments with `["mcp", "--conn", "analytics"]`. Keep credentials out of prompts and client configuration.
+
+## Reference
+
+[SQL completion](docs/autocomplete.md) · [Query plans](docs/explain.md) · [Exports](docs/exports.md) · [Catalog and joins](docs/catalog.md) · [Shell completion](docs/completion.md)
+
+<a name="connect"></a>
+
+<details>
+<summary><strong>Connect</strong> · profiles, production safeguards and database URLs</summary>
 
 Run `lazydb` and press **a** to add a profile or **s** to try the demo. For scripts, supply a single explicit target or set `LAZYDB_DSN`. A flag overrides the environment. Only the interactive browser can reopen the last active profile automatically.
 
@@ -76,7 +146,12 @@ A profile name keeps credentials out of prompts. Access to the same unlocked OS 
 
 Percent-encode credentials in URLs. MySQL and MariaDB accept `tls=false` for isolated local testing. SQL Server also accepts the database in the `database` parameter. Oracle's `databases` command reports the connected service. Use `schemas` for visible owners. Preserve the exact case reported by the catalog.
 
-## Workspaces and controls
+</details>
+
+<a name="workspaces-and-controls"></a>
+
+<details>
+<summary><strong>Workspaces and controls</strong> · shortcuts, filters and related rows</summary>
 
 Each tab has its own connection, SQL draft, results, history and pending operations. Tabs live for the current process. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens a command palette that searches tabs, tables, views and actions. Type `cstm` to find `main.customers` in the demo, then press **Enter**. **Esc** returns to your draft. A hollow circle marks an inactive tab, a diamond signals background activity that finished, and an exclamation mark signals a failure.
 
@@ -147,7 +222,12 @@ The sidebar follows the selected data row. Move across a wide table to bring the
 
 After the cursor rests for 120 ms, the visible inspector reads the target column metadata and up to two non-key fields from one matching row. It binds each value of a composite key separately. A NULL key skips the lookup. If a preview is unavailable, the inspector keeps the key mapping. Set `related_preview` to `false` to avoid these extra reads.
 
-## Appearance
+</details>
+
+<a name="appearance"></a>
+
+<details>
+<summary><strong>Appearance</strong> · colors, profiles and keybindings</summary>
 
 Run `lazydb config path` to locate your user configuration. Add the optional `appearance` object alongside any existing `connections` and `active_conn_index` fields. Run `lazydb config check` to validate the JSON and appearance settings offline, then restart lazydb. Both commands support `--json` and omit connection details. For a purple accent and plain navigation markers, use the [custom theme example](config.example.json).
 
@@ -198,7 +278,12 @@ Browser shortcuts include `editor`, `find`, `connect`, `theme`, `explorer`, `sor
 
 To keep [SQL history and favorites](docs/history.md) across restarts, enable `"history": true`. It is off by default. The history file contains plain-text queries, including any sensitive literals.
 
-## CLI for scripts and AI agents
+</details>
+
+<a name="cli-for-scripts-and-ai-agents"></a>
+
+<details>
+<summary><strong>CLI for scripts and AI agents</strong> · commands, formats, exit codes and query limits</summary>
 
 Discover commands, flags, engine restrictions and the result contract with `lazydb --help --json`. Inspect the target before proposing SQL. The following walkthrough runs entirely on the sample database.
 
@@ -260,7 +345,18 @@ Use a restricted database account for automation. The `query` command is intende
 - SQL Server runs a single `SELECT` as a derived table and rolls the transaction back. Leading CTEs, `INTO`, remote rowsets and sequence calls are unsupported. Use a login limited to the required reads.
 - Oracle requires a `SELECT` in a read-only transaction. The CLI rejects `SYS`, leading `WITH`, locking reads, `INTO` and `NEXTVAL`.
 
-## Development and packaging
+</details>
+
+## Contributing
+
+[Open an issue](https://github.com/LeAlencar/lazydb/issues/new) with steps to reproduce, your OS, terminal, database engine and lazydb version. Use the demo or a small synthetic dataset. Remove credentials and customer data from logs and screenshots.
+
+For a pull request, see the [code map and testing guide](AGENTS.md). Keep the change focused, add a test for the behavior and run `make check` locally. For interface changes, include a screenshot from the demo.
+
+<a name="development-and-packaging"></a>
+
+<details>
+<summary><strong>Development and packaging</strong> · local CI, database tests and release archives</summary>
 
 Run `make check` for formatting, vet, a build, race tests and CLI smoke tests. SQLite and demo tests run without a server. See [AGENTS.md](AGENTS.md) for opt-in database tests.
 
@@ -279,3 +375,9 @@ make -j2 verify-dist VERSION=vX.Y.Z
 ```
 
 The build creates archives for Linux, macOS and Windows on amd64 and arm64 in `dist/`. Hosted workflows only run on manual dispatch. To opt in to a hosted draft, dispatch the release workflow against a version tag. Review the uploaded packages before publishing. See the [release checklist](TODO.md) and [MIT license](LICENSE).
+
+</details>
+
+## License
+
+[MIT](LICENSE)
