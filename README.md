@@ -379,12 +379,15 @@ For columnar analysis, use [`--parquet FILE`](docs/parquet.md) alone or alongsid
 
 ```sh
 lazydb sql --file report.sql                         # inspect offline
+lazydb --conn staging explain --file report.sql --json
 lazydb --conn staging query --file report.sql
 lazydb --conn staging query --format csv < report.sql > report.csv
 lazydb --conn staging query --format table < report.sql
 ```
 
-Both `sql` and `query` accept a quoted argument, `--file PATH` or stdin. Use `--` before a SQL argument that begins with a dash. Wide CLI results expand into records. Tables display SQL NULL, literal text NULL and empty text as `NULL`, `'NULL'` and `''`. CSV includes a header. NULL and empty strings both export as empty fields. Truncation warnings go to stderr.
+`sql`, [`explain`](docs/explain.md) and `query` accept a quoted argument, `--file PATH` or stdin. Use `--` before a SQL argument that begins with a dash. On SQLite and PostgreSQL, `explain` shows the estimated operator tree without running `ANALYZE`.
+
+Wide CLI results expand into records. Tables display SQL NULL, literal text NULL and empty text as `NULL`, `'NULL'` and `''`. CSV includes a header. NULL and empty strings both export as empty fields. Truncation warnings go to stderr.
 
 ### Read-only query limits
 

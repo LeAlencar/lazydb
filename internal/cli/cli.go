@@ -60,6 +60,7 @@ var commands = []command{
 	{"report preview", "NAME", fmt.Sprintf("Show a read-only sample on an explicit target, no files (--limit 1–%d, default %d)", maxPreviewLimit, defaultPreviewLimit)},
 	{"report run", "NAME", "Run a saved report with repeatable --param NAME=VALUE. Choose new files or --output-dir DIR with --output-format"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
+	{"explain", "[SQL]", "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)"},
 	{"report", "[SQL]", "Stream all rows to any combination of --csv, --pdf, --html, --xlsx and --parquet. Use --limit to cap rows"},
 	{"render", "", "Display or export JSON, JSON Lines or CSV from stdin or --file without a database"},
 	{"workbook", "-f PLAN --xlsx FILE", "Combine local results in TOML [[sheets]] order with optional column types and masks"},
@@ -80,6 +81,7 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
 		"query_read_only": true, "default_limit": defaultLimit,
+		"explain":      explainGuide(),
 		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--pdf", "--html", "--xlsx", "--parquet", "--chart"}, "result": []string{"row_count", "truncated", "files"}},
 		"render":       renderGuide(),
 		"chart":        chartGuide(),
@@ -321,8 +323,8 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.yes && !(cmd == "connections" && (f.Arg(1) == "remove" || f.Arg(1) == "migrate")) {
 		return errors.New("--yes requires connections remove or migrate")
 	}
-	if o.file != "" && cmd != "sql" && cmd != "query" && cmd != "report" && cmd != "render" && cmd != "stats" {
-		return errors.New("--file requires sql, query, report, render, workbook, dashboard or stats")
+	if o.file != "" && cmd != "sql" && cmd != "query" && cmd != "explain" && cmd != "report" && cmd != "render" && cmd != "stats" {
+		return errors.New("--file requires sql, query, explain, report, render, workbook, dashboard or stats")
 	}
 	if f.Changed("param") && !executesTemplate(f) {
 		return errors.New("--param requires report preview or report run")
@@ -403,7 +405,10 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if extra || cmd == "report list" && f.NArg() != 2 || cmd == "report describe" && f.NArg() != 3 {
 			return errors.New("use report list or report describe NAME with only --format or --json")
 		}
-	case "query", "sql", "report":
+	case "query", "explain", "sql", "report":
+		if cmd == "explain" && f.Changed("file") && o.file == "" {
+			return errors.New("--file requires a path or - for stdin")
+		}
 		if executesTemplate(f) {
 			if f.NArg() != 3 || f.Changed("file") {
 				return fmt.Errorf("usage: lazydb report %s NAME [--param NAME=VALUE]... without --file", f.Arg(1))
@@ -475,7 +480,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (f.Changed("policy") || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
+	if duplicate != "" && (f.Changed("policy") || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	if err := o.validate(f, tty && isTerminal(in)); err != nil {
@@ -584,7 +589,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	var sql string
 	var template *boundReport
-	if cmd == "query" || cmd == "sql" || cmd == "report" || cmd == "stats" {
+	if cmd == "query" || cmd == "explain" || cmd == "sql" || cmd == "report" || cmd == "stats" {
 		if reportDiscovery(f) {
 			return p.discoverReports(f.Arg(1), f.Arg(2))
 		}
@@ -715,6 +720,11 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if o.dsn == "" {
 		return fail(2, errors.New("set LAZYDB_DSN or supply --conn, --dsn, --sqlite or --demo"))
+	}
+	if cmd == "explain" {
+		if err := checkExplainTarget(o.dsn); err != nil {
+			return fail(1, err)
+		}
 	}
 	// For MCP the deadline bounds connection setup and each tool call separately.
 	session := ctx
