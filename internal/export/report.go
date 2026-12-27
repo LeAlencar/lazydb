@@ -25,7 +25,24 @@ type Summary struct {
 
 // Report streams one read-only query into all requested files. Reserve both
 // paths before querying and discard the entire set if any output fails.
-func Report(ctx context.Context, b db.Backend, sql string, opts Options) (summary Summary, err error) {
+func Report(ctx context.Context, b db.Backend, sql string, opts Options) (Summary, error) {
+	return writeReport(ctx, opts, func(consume func(*db.QueryResult) error) (bool, error) {
+		return db.StreamRead(ctx, b, sql, opts.Limit, consume)
+	})
+}
+
+// Snapshot uses the same file handling as a live report. The caller has
+// already applied any row limit. Retain truncation from the original producer.
+func Snapshot(ctx context.Context, data *db.QueryResult, opts Options) (Summary, error) {
+	return writeReport(ctx, opts, func(consume func(*db.QueryResult) error) (bool, error) {
+		if err := consume(data); err != nil {
+			return false, err
+		}
+		return data.Truncated, nil
+	})
+}
+
+func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryResult) error) (bool, error)) (summary Summary, err error) {
 	if opts.CSV == "" && opts.HTML == "" {
 		return Summary{}, errors.New("expected a CSV or HTML report path")
 	}
@@ -77,7 +94,7 @@ func Report(ctx context.Context, b db.Backend, sql string, opts Options) (summar
 	}
 
 	columns := 0
-	summary.Truncated, err = db.StreamRead(ctx, b, sql, opts.Limit, func(batch *db.QueryResult) error {
+	summary.Truncated, err = stream(func(batch *db.QueryResult) error {
 		if err := validateBatch(batch, html != nil, summary.RowCount); err != nil {
 			return err
 		}

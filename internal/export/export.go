@@ -92,21 +92,26 @@ func validateBatch(result *db.QueryResult, text bool, offset int) error {
 	return nil
 }
 
-func writeResult(out io.Writer, format string, result *db.QueryResult) error {
-	if format == "json" {
-		// Match query --json, including repeated column labels and empty results.
-		rows := make([][]*string, len(result.Rows))
-		for i, row := range result.Rows {
-			rows[i] = make([]*string, len(row))
-			for j := range row {
-				if !result.IsNull(i, j) {
-					rows[i][j] = &row[j]
-				}
+// WriteJSON encodes the positional query contract. Keep duplicate labels,
+// column order, SQL NULL and empty strings distinct across CLI and file output.
+func WriteJSON(out io.Writer, result *db.QueryResult) error {
+	rows := make([][]*string, len(result.Rows))
+	for i, row := range result.Rows {
+		rows[i] = make([]*string, len(row))
+		for j := range row {
+			if !result.IsNull(i, j) {
+				rows[i][j] = &row[j]
 			}
 		}
-		return json.NewEncoder(out).Encode(map[string]any{
-			"columns": result.Columns, "rows": rows, "row_count": len(rows), "truncated": result.Truncated,
-		})
+	}
+	return json.NewEncoder(out).Encode(map[string]any{
+		"columns": result.Columns, "rows": rows, "row_count": len(rows), "truncated": result.Truncated,
+	})
+}
+
+func writeResult(out io.Writer, format string, result *db.QueryResult) error {
+	if format == "json" {
+		return WriteJSON(out, result)
 	}
 
 	w := bufio.NewWriter(out)

@@ -12,6 +12,8 @@ When interacting with Cloudflare, use the cf CLI unless the project has a Wrangl
 6. For a requested report, use the saved profile name and one reviewed read-only statement. `report -f PATH --csv NEW.csv --html NEW.html --json` streams all rows unless `--limit` is set. Check `row_count`, `truncated` and `files`. Keep credentials and raw customer rows out of messages unless the user requests those rows.
 7. To inspect a SQL file offline, use `sql -f PATH`. See [README.md](README.md) for formats and exit codes.
 
+When a tool has already returned rows, use [render](docs/render.md) without a database target. Pipe the positional JSON result, an array of flat objects, JSON Lines or CSV into `lazydb render`. Use `--format table` for a person or `--json` for automation and check `truncated` before describing a result as complete.
+
 ## Finding code
 
 | Task | Start here |

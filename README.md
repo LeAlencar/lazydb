@@ -77,6 +77,15 @@ lazydb --demo query --file sales.sql --json
 lazydb --demo query --file sales.sql --format csv > sales.csv
 ```
 
+## Render rows from another tool
+
+An agent that already has data can [render JSON, JSON Lines or CSV](docs/render.md) without a profile or database connection. Pipe rows into a terminal table or save new CSV and HTML files.
+
+```sh
+printf '%s\n' '[{"city":"Belém","orders":2},{"city":"Porto","orders":1}]' |
+  lazydb render --format table
+```
+
 ## Use an AI assistant
 
 For clients that support `mcpServers`, add this entry and restart the client. It launches the [read-only MCP server](docs/mcp.md) over stdio with the same sample data. If the client cannot find `lazydb`, use the full path to the binary.
