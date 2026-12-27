@@ -105,6 +105,8 @@ lazydb --demo query 'SELECT id, status, total FROM orders ORDER BY id' --json |
 
 ## Use an AI assistant
 
+For clients that load skills, [install the portable lazydb skill and try the demo tasks](docs/agent-skill.md). The [skill](skills/lazydb/SKILL.md) discovers the installed CLI and checks which tools the current MCP server grants.
+
 For clients that support `mcpServers`, add this entry and restart the client. It launches the [read-only MCP server](docs/mcp.md) over stdio with the same sample data. If the client cannot find `lazydb`, use the full path to the binary.
 
 ```json
@@ -198,6 +200,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | `c` or click `+` in the top bar | New tab for the current target |
 | `s` | Browse configured [client workspaces](docs/clients.md) and choose a tab, profile, query or report |
 | `w` or `g` | Jump by database, host, schema or table |
+| `m` | Search [query bookmarks](docs/bookmarks.md) for this profile. Use **Ctrl+K** → **Save query bookmark** to save the SQL draft |
 | `n` / `p` / `1–9` | Next, previous or numbered tab |
 | `h j k l` or arrows | Focus Explorer, SQL or table |
 | `z` / `b` / `r` | Zoom pane, toggle Explorer or reset divider positions |
@@ -216,6 +219,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Links | `Enter` | Browse the full referenced table |
 | Table | `o` / `O` | [Open the parent or choose a child relationship](docs/relationships.md) |
 | Table | `Ctrl+K` → `Relationship map` | [Explore nearby tables and foreign keys](docs/relationship-map.md) |
+| Table | `Ctrl+K` → `Relationship diagram` | [Trace keys across multiple tables](docs/relationship-map.md#read-the-diagram) |
 | Table | `Backspace` / `Ctrl+B` then `Backspace` | Return to the previous cell / jump back several steps |
 | Table | `n p` / `r` | Page forward or back by 200 rows / refresh |
 | Table | `Ctrl+X` | [Cancel a table load](docs/table-loading.md) when no SQL query is running |
@@ -225,7 +229,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Table | `f` or Shift+click a header | [Filter a column](docs/filters.md). Tab cycles operators, Enter applies, Ctrl+N matches SQL NULL and Esc cancels |
 | Table | `F` / `V` | Remove one filter / preview SQL and parameters. Press `y` to copy SQL |
 | Table | `=` / `Esc` | Match the selected cell / clear filters and sorting |
-| Table and results | `F7` | [Find, hide, show or reorder columns](docs/columns.md) in the grid |
+| Table and results | `F7` | [Find, hide, reorder or resize columns](docs/columns.md). Use Shift+Left or Shift+Right to adjust width |
 | Table and results | `Ctrl+K` → Show sparkline | [Plot a numeric column](docs/sparklines.md) against a visible, ordered number or date |
 | Table and results | `h j k l` or arrows | Select a cell, including columns outside the viewport |
 | Table and results | `Ctrl+K` → Enable Vim navigation | [Optional Vim motions](docs/vim-navigation.md) for counts, column boundaries and text search |
@@ -326,7 +330,11 @@ Use **Ctrl+K** to try a named appearance for the session. Set `appearance_profil
 
 Browser shortcuts include `editor`, `find`, `connect`, `theme`, `explorer`, `sort`, `filter`, `match`, `parent`, `children`, `pin` and `edit`. Choose a single printable ASCII character other than space. Navigation keys, quit, help and the four table tabs are reserved. Run `lazydb config check` to catch conflicts before restarting. **F1** shows the active bindings.
 
+Use [named query bookmarks](docs/bookmarks.md) to save individual SQL templates locally as plain text, even with history off. Each save needs confirmation. Parameter values are never stored in a bookmark.
+
 To keep [SQL history and favorites](docs/history.md) across restarts, enable `"history": true`. It is off by default. The history file contains plain-text queries, including any sensitive literals.
+
+Set `"remember_layouts": true` to [remember column widths, order, visibility and pins](docs/columns.md#remember-table-layouts) for tables on saved profiles. This is off by default. Use **Ctrl+K** → **Reset table column layout** to forget one table.
 
 </details>
 
@@ -335,7 +343,9 @@ To keep [SQL history and favorites](docs/history.md) across restarts, enable `"h
 <details>
 <summary><strong>CLI for scripts and AI agents</strong> · commands, formats, exit codes and query limits</summary>
 
-Discover commands, flags, engine restrictions and the result contract with `lazydb --help --json`. Inspect the target before proposing SQL. The following walkthrough runs entirely on the sample database.
+Discover installed commands and engine restrictions with `lazydb --help --json`. For one operation, use [scoped JSON help](docs/command-help.md) such as `lazydb help query --json` or `lazydb help report preview --json`. These offline guides include accepted flags, examples and JSON schemas for results and errors.
+
+Inspect the target before proposing SQL. The following walkthrough runs entirely on the sample database.
 
 ```sh
 lazydb --demo ping --json
@@ -369,6 +379,8 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 
 For a [saved report](docs/report-templates.md), inspect parameters offline with `lazydb report describe NAME`. Then [preview a masked sample](docs/report-preview.md) with `lazydb --conn acme report preview NAME --mask email --limit 5`. Preview runs a read-only query and creates no files.
 
+Set [required report masks](docs/masking.md#require-masks-on-a-saved-profile) on a client profile to hide selected columns in named previews, exports, dashboards and approved MCP runs even when you omit `--mask`. Direct SQL, including `report -f`, stays outside these rules.
+
 Use [`--pdf FILE`](docs/pdf.md) for a printable report with page numbers and repeated column headers.
 
 This example uses a saved read-only profile and a reviewed SQL file to generate CSV and HTML in one query.
@@ -380,7 +392,7 @@ lazydb --conn acme report -f orders.sql --csv orders.csv --html orders.html \
 
 Combine saved reports with shared parameters in a [printable offline dashboard](docs/dashboards.md).
 
-The [report](docs/reports.md) streams all rows unless you pass a positive `--limit`. It creates new files and returns `row_count`, `truncated` and `files`. The HTML works offline and contains no automatic query or connection details. The CSV preserves raw fields. Import them as text in spreadsheets. Both files contain the data you selected. Review them before sharing.
+The [report](docs/reports.md) streams all rows by default. Check the [JSON receipt](docs/receipts.md) for `row_count`, `truncated`, `files` and `metadata` describing completeness, limits and masked columns. The HTML works offline and contains no automatic query or connection details. The CSV preserves raw fields. Import them as text in spreadsheets. Both files contain the data you selected. Review them before sharing.
 
 For repeated [saved reports](docs/report-templates.md), use `report run NAME --output-dir DIR --output-format csv` to [generate fresh filenames](docs/report-output-directory.md). Repeat `--output-format` for each additional file.
 
@@ -420,12 +432,18 @@ Use a restricted database account for automation. The `query` command is intende
 
 For a pull request, see the [code map and testing guide](AGENTS.md). Keep the change focused, add a test for the behavior and run `make check` locally. For interface changes, include a screenshot from the demo.
 
+The [first-use study kit](docs/first-use/README.md) covers navigation and safe exports with a fresh demo, participant tasks and a facilitator scoring guide.
+
+Use the [performance benchmarks](docs/benchmarks.md) to compare catalog search, wide grid navigation and streaming CSV exports on synthetic data.
+
 <a name="development-and-packaging"></a>
 
 <details>
 <summary><strong>Development and packaging</strong> · local CI, database tests and release archives</summary>
 
 Run `make check` for formatting, vet, a build, race tests and CLI smoke tests. SQLite and demo tests run without a server. See [AGENTS.md](AGENTS.md) for opt-in database tests.
+
+On Linux, repeat the [keyboard journeys in a pseudo-terminal](docs/pty.md) to check first-run navigation, safe exports and recovery from an interrupted editor.
 
 Run the full CI matrix locally with Bash, Docker, Go, Make, jq, tar, zip, unzip and sha256sum or shasum. Use a local Linux Docker engine with support for the SQL Server and Oracle images. Review the [Microsoft SQL Server license terms](https://aka.ms/useterms) before accepting them for the temporary Developer instance.
 

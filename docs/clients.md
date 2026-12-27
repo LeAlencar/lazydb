@@ -134,7 +134,8 @@ profile using the same connection. Mark every production alias.
   `--conn NAME`, [session review](sessions.md) and ungrouped profiles
   retain their usual flows. One-off URLs have no client.
 - The client and profile form part of the local identity for [history](history.md),
-  [favorites](favorites.md) and saved sessions. Grouping, moving or renaming a
+  [favorites](favorites.md), [bookmarks](bookmarks.md), [table layouts](columns.md)
+  and saved sessions. Grouping, moving or renaming a
   client starts a separate history and skips earlier session drafts for the
   affected profile. Save any needed drafts first. Old history can remain
   on disk. Browsing a client never saves a client selection.

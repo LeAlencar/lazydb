@@ -26,13 +26,28 @@ const (
 
 type reader struct {
 	ctx       context.Context
-	result    db.QueryResult
+	result    Input
 	cells     int
 	positions map[string]int
 }
 
 // Read validates the complete input before returning any rows.
 func Read(ctx context.Context, input io.Reader, format string) (*db.QueryResult, error) {
+	data, err := ReadInput(ctx, input, format)
+	if err != nil {
+		return nil, err
+	}
+	return &data.QueryResult, nil
+}
+
+// Input distinguishes a producer's explicit truncated=false from an omitted
+// flag. A matching row_count alone says nothing about upstream truncation.
+type Input struct {
+	db.QueryResult
+	TruncationKnown bool
+}
+
+func ReadInput(ctx context.Context, input io.Reader, format string) (*Input, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -277,6 +292,7 @@ func (r *reader) envelope(d *json.Decoder) error {
 				return invalidJSON
 			}
 			r.result.Truncated = b
+			r.result.TruncationKnown = true
 		case "row_count":
 			v, err := d.Token()
 			n, ok := v.(json.Number)

@@ -248,3 +248,25 @@ func TestClientDemoProfileStartsWithBlankEditor(t *testing.T) {
 		}
 	}
 }
+
+func TestClientReassignmentSeparatesBookmarksAndLayouts(t *testing.T) {
+	cfg := clientFixture(t)
+	cfg.RememberLayouts = true
+	m, drive := configuredApp(t, cfg, "")
+	selectProfile := step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	drive(step(m, selectProfile()))
+	drive(step(m, sidebar.TableSelectedMsg{Schema: "main", Table: "Inventory"}))
+	before, ok := m.bookmarkStore()
+	layout, err := m.tableLayoutStore()
+	if !ok || err != nil || layout.path == "" || m.bookmarkProfile() != "North / warehouse" {
+		t.Fatal("missing client identity")
+	}
+	cfg.Clients[0].Name = "Other"
+	drive(m.openProfile(cfg.Connections[0]))
+	drive(step(m, sidebar.TableSelectedMsg{Schema: "main", Table: "Inventory"}))
+	after, ok := m.bookmarkStore()
+	next, err := m.tableLayoutStore()
+	if !ok || err != nil || next.path == "" || before == after || layout == next || m.bookmarkProfile() != "Other / warehouse" {
+		t.Fatal("bookmark or layout identity crossed clients")
+	}
+}
