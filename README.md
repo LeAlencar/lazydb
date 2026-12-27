@@ -349,6 +349,8 @@ lazydb --conn acme report -f orders.sql --csv orders.csv --html orders.html \
   --title 'Monthly orders' --timeout 2m --json
 ```
 
+Combine saved reports with shared parameters in a [printable offline dashboard](docs/dashboards.md).
+
 The [report](docs/reports.md) streams all rows unless you pass a positive `--limit`. It creates new files and returns `row_count`, `truncated` and `files`. The HTML works offline and contains no automatic query or connection details. The CSV preserves raw fields. Import them as text in spreadsheets. Both files contain the data you selected. Review them before sharing.
 
 ### Read and run SQL

@@ -99,6 +99,7 @@ _lazydb
 				{"lazydb connections add demo --ssh-known-hosts kno", "known_hosts"},
 				{"lazydb completion ", "fish"},
 				{"lazydb query --li", "--limit"},
+				{"lazydb dash", "dashboard"},
 				{"lazydb query --format ", "csv"},
 				{"lazydb render --chart ", "line"},
 				{"lazydb --dsn ", ""},
