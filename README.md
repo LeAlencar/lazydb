@@ -162,6 +162,8 @@ For [Bitwarden Password Manager](docs/bitwarden.md), use `--secret-ref bw://<ite
 
 Keep a complete server URL in a [1Password field](docs/1password.md) with `lazydb connections add acme-prod --secret-ref op://work/acme/database_url --production`. The profile stores the public reference. Each new connection reads the current field using the official `op` CLI. See the guide for private sign-in and unattended MCP setup.
 
+For [HashiCorp Vault KV](docs/vault.md), use `--secret-ref 'vault://secret/clients/acme/orders#database_url'`. The `vault` CLI reads the named field from a KV v1 or v2 secret.
+
 ### Connect by profile name
 
 Set up the profile once in a trusted terminal. Use a dedicated read-only database role. Enter the database URL at the hidden prompt. The keyring must be available in the session running lazydb.

@@ -51,6 +51,7 @@ var providers = map[string]provider{
 		// Use an existing authorized session without desktop prompts or caching.
 		env: []string{"OP_BIOMETRIC_UNLOCK_ENABLED=false", "OP_CACHE=false", "OP_DEBUG=false"},
 	},
+	"vault": {program: "vault", format: "vault://mount/key-path#field", args: vaultArgs},
 }
 
 // Formats lists the supported reference syntax without inspecting PATH or credentials.
