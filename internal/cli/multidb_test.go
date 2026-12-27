@@ -191,6 +191,7 @@ func checkSelect(t *testing.T, driver string, target ...string) {
 		!slices.EqualFunc(r.Columns, []string{"sample_id", "memo"}, strings.EqualFold) {
 		t.Errorf("unexpected %s CLI query response: %s", driver, out)
 	}
+	checkReport(t, statement, target...)
 }
 
 func TestDriverCLIIntegration(t *testing.T) {

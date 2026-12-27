@@ -108,7 +108,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | SQL | `Ctrl+X` / `Esc` | Cancel running query / leave results or close editor |
 | Anywhere | `Ctrl+C` | Quit all tabs |
 
-In **Ctrl+K**, search for `export` to [save the current table page or SQL results](docs/exports.md) as CSV, JSON or Markdown. Search for a [snippet](docs/autocomplete.md#snippets) to insert it at the caret.
+In **Ctrl+K**, search for `export` to [save the current table page or SQL results](docs/exports.md) as CSV, HTML, JSON or Markdown. Search for a [snippet](docs/autocomplete.md#snippets) to insert it at the caret.
 
 The editor allows writes with the connected role's privileges. It displays up to 1,000 rows with a two-minute deadline. A statement may affect more rows than are displayed. Each execution can use a different pooled connection. Keep transactions within one execution.
 
@@ -203,9 +203,20 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 - [`lazydb completion bash|zsh|fish`](docs/completion.md) generates a completion script offline. Choose one shell.
 - `tables` lists visible tables and views. Pass schema and table as separate arguments for names containing dots. `describe` includes types, nullability, defaults, primary keys, indexes and outgoing foreign keys. Pair `columns` and `target_columns` by index within each foreign key.
 - Each result row is an array in column order, preserving duplicate labels. SQL NULL becomes JSON `null`. Other values are strings. Numeric formatting depends on the driver. Oracle NUMBER can omit trailing fractional zeros.
-- `row_count` counts returned rows. The default limit is 200, adjustable with `--limit` from 1 to 10,000. When `truncated` is true, narrow the query or page with deterministic ordering. The default `--timeout 15s` covers connection and database work.
+- `row_count` counts returned rows. The default `query` limit is 200, adjustable with `--limit` from 1 to 10,000. When `truncated` is true, narrow the query or page with deterministic ordering. The default `--timeout 15s` covers connection and database work.
 - Database commands default to JSON on redirected stdout and a table on a terminal. Use `--json` or `--format table` to pin the format. JSON contains no terminal styling. Use `NO_COLOR=1` for plain CLI text.
 - Exit codes are **0** for success, **1** for runtime errors and **2** for invalid usage. In JSON mode errors appear on stderr as one object, such as `{"error":{"message":"division by zero","sqlstate":"22012"}}`. PostgreSQL errors include position and hint when available.
+
+### Reports for a client
+
+Use a saved read-only profile and a reviewed SQL file to generate both formats in one query.
+
+```sh
+lazydb --conn acme report -f orders.sql --csv orders.csv --html orders.html \
+  --title 'Monthly orders' --timeout 2m --json
+```
+
+The [report](docs/reports.md) streams all rows unless you pass a positive `--limit`. It creates new files and returns `row_count`, `truncated` and `files`. The HTML works offline and contains no automatic query or connection details. The CSV preserves raw fields. Import them as text in spreadsheets. Both files contain the data you selected. Review them before sharing.
 
 ### Read and run SQL
 

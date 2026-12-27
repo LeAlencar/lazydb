@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -146,6 +147,10 @@ func sqlServerStatement(src string, readOnly bool) (string, error) {
 }
 
 func (s *sqlServer) ReadQuery(ctx context.Context, statement string, limit int) (*QueryResult, error) {
+	return s.readQuery(ctx, statement, readOptions{limit: limit})
+}
+
+func (s *sqlServer) readQuery(ctx context.Context, statement string, out readOptions) (*QueryResult, error) {
 	query, err := sqlServerStatement(statement, true)
 	if err != nil {
 		return nil, err
@@ -186,11 +191,11 @@ func (s *sqlServer) ReadQuery(ctx context.Context, statement string, limit int) 
 	if len(aliases) == 0 {
 		return nil, errSQLServerSelect
 	}
-	wrapped := fmt.Sprintf("SELECT TOP (%d) * FROM (\n%s\n) AS lazydb (%s)", limit+1, query, strings.Join(aliases, ","))
-	result, err := sqlResult(ctx, tx, wrapped, limit)
-	if err != nil {
-		return nil, err
+	top := ""
+	if out.limited() && out.limit < math.MaxInt {
+		top = fmt.Sprintf(" TOP (%d)", out.limit+1)
 	}
-	result.Columns = labels
-	return result, nil
+	wrapped := fmt.Sprintf("SELECT%s * FROM (\n%s\n) AS lazydb (%s)", top, query, strings.Join(aliases, ","))
+	out.labels = labels
+	return out.sqlResult(ctx, tx, false, wrapped)
 }
