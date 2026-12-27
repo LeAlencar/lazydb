@@ -106,7 +106,7 @@ func (m *Model) SetFocused(focused bool) {
 	if focused {
 		m.textarea.Focus()
 	} else {
-		m.dismiss()
+		m.DismissCompletion()
 		m.textarea.Blur()
 	}
 }
@@ -141,22 +141,42 @@ func (m *Model) edit() {
 func (m *Model) CancelRun() { m.loading = false }
 
 func (m *Model) SetQuery(sql string) {
-	m.dismiss()
+	m.resetDraft()
+	m.textarea.SetValue(sql)
+}
+
+func (m *Model) resetDraft() {
+	m.DismissCompletion()
 	m.undoFormat = nil
 	m.notice = ""
 	m.edit()
 	m.historyIdx, m.draft = -1, ""
-	m.textarea.SetValue(sql)
+}
+
+// ReplaceDraft refuses a partial or sanitized external edit. Check a fresh
+// buffer before dismissing completion or clearing the original selection.
+func (m *Model) ReplaceDraft(sql string) bool {
+	if !m.setExactText(sql) {
+		return false
+	}
+	m.resetDraft()
+	return true
+}
+
+func (m *Model) setExactText(sql string) bool {
+	next := m.textarea
+	next.SetValue(sql)
+	if next.Value() != sql {
+		return false
+	}
+	m.textarea = next
+	return true
 }
 
 // InsertSQL keeps the draft on both sides of the caret, even when the
 // snippet was selected from the palette while browsing query results.
 func (m *Model) InsertSQL(sql string) {
-	m.dismiss()
-	m.undoFormat = nil
-	m.notice = ""
-	m.edit()
-	m.historyIdx, m.draft = -1, ""
+	m.resetDraft()
 	m.textarea.ClearSelection()
 	m.textarea.InsertString(sql)
 }
@@ -201,7 +221,7 @@ func queryError(msg QueryErrMsg) string {
 }
 
 func (m *Model) Run() tea.Cmd {
-	m.dismiss()
+	m.DismissCompletion()
 	return m.run(m.SQL())
 }
 
@@ -233,7 +253,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	case tea.PasteMsg:
 		m.notice = ""
-		m.dismiss()
+		m.DismissCompletion()
 	case spinner.TickMsg:
 		if !m.loading {
 			return m, nil
@@ -373,7 +393,7 @@ func (m *Model) Click(x, y int) bool {
 	}
 	if y <= h {
 		m.clickSQL(x, y-1)
-		m.dismiss()
+		m.DismissCompletion()
 		m.edit()
 	}
 	return false

@@ -16,6 +16,8 @@ import (
 func (m *Model) filterPicker(term string) tea.Cmd {
 	if m.picker.commands() {
 		switch {
+		case strings.HasPrefix(term, "*"):
+			return m.openFavorites(term[1:])
 		case strings.HasPrefix(term, "#"):
 			return m.openCatalog(term[1:])
 		case strings.HasPrefix(term, "@"):
@@ -30,6 +32,10 @@ func (m *Model) filterPicker(term string) tea.Cmd {
 	if m.picker.catalog {
 		return m.openCatalog(term)
 	}
+	if m.picker.favorites && m.picker.cancel != nil {
+		// Editing the search supersedes a pending open of the old selection.
+		return m.openFavorites(term)
+	}
 	m.picker.filter, m.picker.row = term, 0
 	return nil
 }
@@ -40,8 +46,7 @@ func (m *Model) openCatalog(term string) tea.Cmd {
 	m.closePicker()
 	p := &switcher{title: "Search catalog", catalog: true, filter: term}
 	m.picker = p
-	pool := m.pool
-	if pool == nil {
+	if m.pool == nil {
 		p.note = "Not connected · esc close"
 		return nil
 	}
@@ -49,7 +54,8 @@ func (m *Model) openCatalog(term string) tea.Cmd {
 		p.note = "Type a name to load metadata · esc close"
 		return nil
 	}
-	owner, cancel := context.WithCancel(m.session)
+	catalog := m.metadata()
+	owner, cancel := context.WithCancel(m.catalogCtx)
 	p.cancel, p.loading = cancel, true
 	m.beginWork(searchWork)
 	return request(owner, 15*time.Second, func(ctx context.Context) tea.Msg {
@@ -58,7 +64,7 @@ func (m *Model) openCatalog(term string) tea.Cmd {
 			return nil
 		case <-time.After(200 * time.Millisecond):
 		}
-		result, err := objectsearch.Find(ctx, pool, "", term, 100)
+		result, err := objectsearch.Find(ctx, catalog, "", term, 100)
 		msg := pickerResult{target: p}
 		if err != nil {
 			msg.failed = true
@@ -79,7 +85,7 @@ func (m *Model) openCatalog(term string) tea.Cmd {
 				title, action = title+"."+match.Name, match.Kind
 			}
 			msg.entries = append(msg.entries, paletteEntry{title: render.Cell(title), detail: match.Kind, action: action, value: match.Name,
-				table: sidebar.TableSelectedMsg{Schema: match.Schema, Table: match.Table}})
+				table: sidebar.TableSelectedMsg{Schema: match.Schema, Table: match.Table}, isView: match.Kind == "view"})
 		}
 		return msg
 	})

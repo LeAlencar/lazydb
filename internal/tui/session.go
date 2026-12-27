@@ -185,7 +185,7 @@ func (m *Model) resumeTable() tea.Cmd {
 		return m.openCheckedTable(checkedTable{table: t, view: view})
 	}
 	pool := m.pool
-	return request(m.session, 30*time.Second, func(ctx context.Context) tea.Msg {
+	return request(m.catalogCtx, 30*time.Second, func(ctx context.Context) tea.Msg {
 		cols, err := pool.DescribeTable(ctx, t.Schema, t.Name)
 		if err == nil {
 			_, _, err = view.Query.Preview(pool, t.Schema, t.Name, cols)

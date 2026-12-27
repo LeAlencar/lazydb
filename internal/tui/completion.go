@@ -6,7 +6,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/lealencar/lazydb/internal/completion"
-	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
 )
 
@@ -33,13 +32,13 @@ func (m *Model) completeSQL() tea.Cmd {
 		m.statusbar.SetStatus("not connected")
 		return nil
 	}
-	pool, schemas := m.pool, m.sidebar.Schemas()
-	owner, sql, caret := m.queryeditor.BeginCompletion(m.session)
+	catalog := m.metadata()
+	owner, sql, caret := m.queryeditor.BeginCompletion(m.catalogCtx)
 	return request(owner, 5*time.Second, func(ctx context.Context) tea.Msg {
-		var tables []db.TableInfo
-		for _, schema := range schemas {
-			tables = append(tables, schema.Tables...)
-		}
-		return queryeditor.CompletionMsg{Owner: owner, Matches: completion.Suggest(ctx, pool, tables, sql, caret)}
+		// Explorer may still be displaying names from before a refresh.
+		tables, err := catalog.ListTables(ctx, "")
+		matches := completion.Suggest(ctx, catalog, tables, sql, caret)
+		matches.Partial = matches.Partial || err != nil
+		return queryeditor.CompletionMsg{Owner: owner, Matches: matches}
 	})
 }

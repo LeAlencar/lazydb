@@ -3,24 +3,25 @@ package cli
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
 	"github.com/lealencar/lazydb/internal/catalog"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 )
 
 func (p printer) catalog(ctx context.Context, pool db.Backend, cmd string, args []string, limit int, table string, depth int) error {
 	if cmd == "join" {
 		from, to, err := catalog.JoinNames(pool.DefaultSchema(), args)
 		if err != nil {
-			return errors.New("usage: lazydb join [schema] from_table to_table")
+			return errcode.InvalidInput.New("usage: lazydb join [schema] from_table to_table")
 		}
 		result, err := catalog.FindJoins(ctx, pool, from, to)
 		if err != nil {
 			return err
 		}
+		p.audit.Result(len(result.Paths), result.Truncated)
 		if p.machine {
 			return json.NewEncoder(p.out).Encode(result)
 		}
@@ -34,6 +35,7 @@ func (p printer) catalog(ctx context.Context, pool db.Backend, cmd string, args 
 	if err != nil {
 		return err
 	}
+	p.audit.Result(len(snapshot.Tables), snapshot.Truncated)
 	if p.machine {
 		return json.NewEncoder(p.out).Encode(snapshot)
 	}

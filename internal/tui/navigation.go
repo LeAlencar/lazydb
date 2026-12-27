@@ -68,13 +68,13 @@ func (m *Model) showChildren() tea.Cmd {
 		m.notify("Child records", "Select a row in the table first.")
 		return nil
 	}
-	t, pool := m.currentTable(), m.pool
-	ctx, cancel := context.WithCancel(m.session)
+	t, catalog := m.currentTable(), m.metadata()
+	ctx, cancel := context.WithCancel(m.catalogCtx)
 	p := &switcher{title: "Child records · " + render.Cell(t.Schema+"."+t.Table), loading: true, cancel: cancel, source: []paletteEntry{}}
 	m.picker = p
 	m.beginWork(searchWork)
 	return request(ctx, 15*time.Second, func(ctx context.Context) tea.Msg {
-		keys, err := db.Incoming(ctx, pool, t.Schema, t.Table)
+		keys, err := catalog.Incoming(ctx, t.Schema, t.Table)
 		msg := pickerResult{target: p}
 		if err != nil {
 			msg.failed = true

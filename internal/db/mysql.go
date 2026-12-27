@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/go-sql-driver/mysql"
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 )
 
@@ -65,7 +66,7 @@ func mysqlConfig(dsn string) (string, *mysql.Config, error) {
 func openMySQL(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunnel) (Backend, error) {
 	driver, cfg, err := mysqlConfig(dsn)
 	if err != nil {
-		return nil, err
+		return nil, errcode.InvalidProfile.Wrap(err)
 	}
 	if tunnel != nil {
 		cfg.DialFunc = tunnel.ForTarget(cfg.Addr).DialContext
@@ -140,7 +141,7 @@ func (b *mysqlBackend) ReadQuery(ctx context.Context, statement string, limit in
 
 func (b *mysqlBackend) readQuery(ctx context.Context, statement string, out readOptions) (*QueryResult, error) {
 	if !mysqlReadStatement(statement) {
-		return nil, errors.New("expected one read-only MySQL or MariaDB query without file exports or executable comments")
+		return nil, errcode.InvalidInput.New("expected one read-only MySQL or MariaDB query without file exports or executable comments")
 	}
 	tx, err := b.pool.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
