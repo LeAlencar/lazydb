@@ -60,6 +60,48 @@ func TestEditorOwnsPrintableKeys(t *testing.T) {
 	}
 }
 
+func TestExternalEditorFocus(t *testing.T) {
+	m, dispatch := demoApp(t)
+	m.production = true
+	m.relatedPreview = false
+	data := m.queryeditor.Results()
+	t.Setenv("VISUAL", fakeEditorCommand(t, "save"))
+	t.Setenv("EDITOR", "missing-fallback-editor")
+	step(m, controlKey('g'))
+	if m.editor != nil || m.activePanel != panelMain {
+		t.Fatal("Ctrl+G stole focus outside the SQL editor")
+	}
+	m.queryeditor.SetQuery(editorDraft)
+	step(m, controlKey('k'))
+	typeText(m, "external editor")
+	view := checkFrame(t, m, 80, 24)
+	if !strings.Contains(view, "Edit SQL in external editor") || !strings.Contains(view, "ctrl+g") {
+		t.Fatal("missing editor command or shortcut", view)
+	}
+	if cmd := step(m, tea.KeyPressMsg{Code: tea.KeyEnter}); cmd == nil || m.editor == nil || m.picker != nil {
+		t.Fatal("palette did not start the editor")
+	}
+	e := m.editor
+	if cmd := step(m, editorDone{e, e.Run()}); cmd != nil || m.dialog != nil || m.editor != nil {
+		t.Fatal("edit failed or returned an unexpected command")
+	}
+	for _, width := range []int{32, 67, 80, 120} {
+		checkFrame(t, m, width, 12)
+	}
+	if !m.showQuery || m.activePanel != panelQuery || m.queryeditor.SQL() != editedDraft ||
+		m.queryeditor.Results() != data || m.cancelQuery != nil {
+		t.Fatal("edit lost focus, changed the results or ran SQL")
+	}
+	typeText(m, "!")
+	if m.queryeditor.SQL() != editedDraft+"!" {
+		t.Fatal("SQL editor did not regain keyboard focus")
+	}
+	dispatch(step(m, tea.KeyPressMsg{Code: tea.KeyF5}))
+	if m.dialog == nil || m.dialog.mode != runDialog || m.dialog.sql != strings.TrimSpace(editedDraft+"!") {
+		t.Fatal("explicit F5 skipped production confirmation")
+	}
+}
+
 func TestFormatSQLPreviewFocus(t *testing.T) {
 	m, _ := demoApp(t)
 	m.production = true
