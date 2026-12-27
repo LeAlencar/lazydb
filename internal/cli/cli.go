@@ -74,9 +74,9 @@ func guide(f *pflag.FlagSet, version string) any {
 }
 
 type options struct {
-	sshEndpoint, knownHosts              string
 	keyring                              bool
 	name, dsn, file, format, sqlite, env string
+	sshEndpoint, knownHosts              string
 	csvPath, htmlPath, title             string
 	demo, yes, production                bool
 	limit                                int

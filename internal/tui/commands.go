@@ -7,7 +7,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/lealencar/lazydb/internal/db"
-	"github.com/lealencar/lazydb/internal/sshtunnel"
 	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
 	"github.com/lealencar/lazydb/internal/tui/components/tableview"
 )
@@ -25,24 +24,6 @@ func request(owner context.Context, timeout time.Duration, fn func(context.Conte
 		defer cancel()
 		return response{owner, fn(ctx)}
 	}
-}
-
-type connectionMsg struct {
-	pool    db.Backend
-	latency time.Duration
-	err     error
-}
-
-func connectCmd(owner context.Context, dsn string, ssh *sshtunnel.Config) tea.Cmd {
-	return request(owner, 15*time.Second, func(ctx context.Context) tea.Msg {
-		start := time.Now()
-		pool, err := db.OpenWithSSH(ctx, dsn, false, ssh)
-		if ssh != nil && err == nil {
-			// The program can quit before Bubble Tea delivers this reply.
-			context.AfterFunc(owner, pool.Close)
-		}
-		return connectionMsg{pool, time.Since(start), err}
-	})
 }
 
 type schemasMsg struct {
