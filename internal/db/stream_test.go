@@ -176,6 +176,9 @@ func TestStreamReadGuards(t *testing.T) {
 		if _, err := StreamRead(ctx, tc.db, tc.statement, 0, unexpected); err == nil {
 			t.Errorf("accepted %q", tc.statement)
 		}
+		if _, err := ReadBatches(ctx, tc.db, tc.statement, nil, unexpected); err == nil {
+			t.Errorf("bookmark accepted %q", tc.statement)
+		}
 	}
 	if n, err := b.CountRows(ctx, "main", "child"); err != nil || n != 3 {
 		t.Fatalf("after rejected statements: count=%d err=%v", n, err)
@@ -264,6 +267,22 @@ func TestStreamReadIntegration(t *testing.T) {
 				})
 				if err != nil || count == 0 || count+len(tail.Rows) != 729 || tail.Truncated {
 					t.Fatalf("interactive: emitted=%d tail=%v err=%v", count, tail, err)
+				}
+
+				// The browser connection allows writes. Bookmarks must still
+				// take the read-only path and bind values with this driver.
+				const text = "O'Brien, 東京 = 'x'; --"
+				query := "SELECT " + BindMarker(driver, 1) + " AS label_a, " + BindMarker(driver, 2) + " AS amount" + from
+				count = 0
+				tail, err = ReadBatches(ctx, editor, query, []any{text, int64(-19)}, func(r *QueryResult) error {
+					if len(r.Rows) != 1 || !slices.Equal(r.Rows[0], []string{text, "-19"}) {
+						t.Fatalf("unexpected bound row: %v", r.Rows)
+					}
+					count++
+					return nil
+				})
+				if err != nil || count != 1 || len(tail.Rows) != 0 || tail.Truncated {
+					t.Fatalf("bookmark: batches=%d tail=%v err=%v", count, tail, err)
 				}
 			})
 			for _, tc := range []struct{ limit, want int }{{0, 729}, {1, 1}, {729, 729}} {

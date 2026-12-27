@@ -9,8 +9,9 @@ import (
 )
 
 type tools struct {
-	pool  db.Backend
-	pages func() (*db.QueryPager, error)
+	pool   db.Backend
+	policy *Policy
+	pages  func() (*db.QueryPager, error)
 }
 
 type connection struct {
@@ -152,15 +153,15 @@ func (t tools) query(ctx context.Context, args queryArgs) (queryResult, error) {
 		return queryResult{}, toolError("read-only query failed, check syntax, names and permissions").causedBy(err)
 	}
 	// Reject large cells before the SDK copies and validates the JSON.
-	remaining := maxBytes
+	remaining, tooLarge := t.policy.resultLimit(0)
 	rows := make([][]*string, len(r.Rows))
 	for i, row := range r.Rows {
 		rows[i] = make([]*string, len(row))
 		for j := range row {
 			if !r.IsNull(i, j) {
-				remaining -= len(row[j])
+				remaining -= int64(len(row[j]))
 				if remaining < 0 {
-					return queryResult{}, errTooLarge
+					return queryResult{}, tooLarge
 				}
 				rows[i][j] = &row[j]
 			}

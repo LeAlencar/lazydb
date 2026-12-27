@@ -45,7 +45,8 @@ func TestMaskedReportBatches(t *testing.T) {
 	dir := t.TempDir()
 	opts := Options{Mask: mask, CSV: filepath.Join(dir, "orders.csv"), HTML: filepath.Join(dir, "orders.html")}
 	result, err := Report(t.Context(), demoBackend(t), manyRows, opts)
-	if err != nil || result.RowCount != 1025 || result.Truncated {
+	if err != nil || result.RowCount != 1025 || result.Truncated || result.Metadata == nil ||
+		!slices.Equal(result.Metadata.MaskedColumns, []int{1}) || result.Metadata.Completeness != "complete" {
 		t.Fatal(result, err)
 	}
 	for _, path := range result.Files {
@@ -66,13 +67,13 @@ func TestMaskChecksEachBatchAndCleansUp(t *testing.T) {
 	if _, err := Report(t.Context(), b, "SELECT 1 AS contact WHERE 0", opts); err == nil {
 		t.Fatal("ignored unmatched name on empty result")
 	}
-	got, err := writeReport(context.Background(), opts, func(consume func(*db.QueryResult) error) (bool, error) {
+	got, err := writeReport(context.Background(), opts, Metadata{Scope: queryResult}, func(consume func(*db.QueryResult) error) (bool, error) {
 		if err := consume(&db.QueryResult{Columns: []string{"contact", "email"}, Rows: [][]string{{"private", "private"}}}); err != nil {
 			t.Fatal(err)
 		}
 		return false, consume(&db.QueryResult{Columns: []string{"contact", "other"}, Rows: [][]string{{"private", "private"}}})
 	})
-	if err == nil || strings.Contains(err.Error(), "private") || len(got.Files) > 0 || got.RowCount != 0 {
+	if err == nil || strings.Contains(err.Error(), "private") || len(got.Files) > 0 || got.RowCount != 0 || got.Metadata != nil {
 		t.Fatal("incomplete cleanup", err)
 	}
 	if files, err := os.ReadDir(dir); err != nil || len(files) > 0 {
