@@ -222,7 +222,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Table | `f` or Shift+click a header | [Filter a column](docs/filters.md). Tab cycles operators, Enter applies, Ctrl+N matches SQL NULL and Esc cancels |
 | Table | `F` / `V` | Remove one filter / preview SQL and parameters. Press `y` to copy SQL |
 | Table | `=` / `Esc` | Match the selected cell / clear filters and sorting |
-| Table and results | `F7` | [Find, hide, show or reorder columns](docs/columns.md) in the grid |
+| Table and results | `F7` | [Find, hide, reorder or resize columns](docs/columns.md). Use Shift+Left or Shift+Right to adjust width |
 | Table and results | `Ctrl+K` → Show sparkline | [Plot a numeric column](docs/sparklines.md) against a visible, ordered number or date |
 | Table and results | `h j k l` or arrows | Select a cell, including columns outside the viewport |
 | Table and results | `Ctrl+K` → Enable Vim navigation | [Optional Vim motions](docs/vim-navigation.md) for counts, column boundaries and text search |
@@ -324,6 +324,8 @@ Use **Ctrl+K** to try a named appearance for the session. Set `appearance_profil
 Browser shortcuts include `editor`, `find`, `connect`, `theme`, `explorer`, `sort`, `filter`, `match`, `parent`, `children`, `pin` and `edit`. Choose a single printable ASCII character other than space. Navigation keys, quit, help and the four table tabs are reserved. Run `lazydb config check` to catch conflicts before restarting. **F1** shows the active bindings.
 
 To keep [SQL history and favorites](docs/history.md) across restarts, enable `"history": true`. It is off by default. The history file contains plain-text queries, including any sensitive literals.
+
+Set `"remember_layouts": true` to [remember column widths, order, visibility and pins](docs/columns.md#remember-table-layouts) for tables on saved profiles. This is off by default. Use **Ctrl+K** → **Reset table column layout** to forget one table.
 
 </details>
 

@@ -251,7 +251,10 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 	case "clear":
 		return m.applyQuery(db.TableQuery{})
 	case "pin":
-		m.tableview.TogglePin()
+		m.togglePin()
+		return m.move("right")
+	case "reset-layout":
+		m.resetTableLayout()
 		return m.move("right")
 	case "zoom":
 		return m.toggleZoom()
@@ -358,6 +361,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		}
 		entries = append(entries,
 			paletteEntry{title: "Pin or unpin column", detail: "P", action: "pin"},
+			paletteEntry{title: "Reset table column layout", detail: "including pin", action: "reset-layout"},
 			paletteEntry{title: "Sort column", detail: "s", action: "sort"},
 			paletteEntry{title: "Preview table SQL", detail: "V", action: "preview"},
 			paletteEntry{title: "Filter column", detail: "f", action: "filter"},

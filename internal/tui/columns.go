@@ -27,6 +27,7 @@ type columnPicker struct {
 	matches         []int
 	row, shown, pin int
 	filter, warning string
+	resetOrder      bool
 }
 
 // Record navigation also applies to the read-only Columns and Indexes grids.
@@ -138,6 +139,28 @@ func (p *columnPicker) reset() {
 		p.order[i] = render.Column{Index: i}
 	}
 	p.shown = len(p.order)
+	p.resetOrder = true
+}
+
+func (m *Model) resizeColumn(delta int) {
+	p := m.columns
+	i := p.slot(p.row)
+	if i < 0 {
+		return
+	}
+	c := &p.order[i]
+	p.warning = ""
+	if delta == 0 {
+		c.Width = 0
+		return
+	}
+	if c.Width == 0 {
+		// Measure the draft, including any earlier reset or width changes.
+		preview := m.columnGrid().Grid
+		preview.Arrange(p.order)
+		c.Width = preview.ColumnWidth(m.width-m.leftWidth()-1, c.Index)
+	}
+	c.Width = render.BoundColumnWidth(c.Width + delta)
 }
 
 // A hidden choice keeps the current column if possible. Otherwise prefer
@@ -168,9 +191,15 @@ func (m *Model) applyColumns() {
 	}
 	g := m.columnGrid()
 	_, current := g.Cursor()
-	g.Arrange(p.order)
+	changed := p.resetOrder || !slices.Equal(g.ColumnOrder(), p.order)
+	if changed {
+		g.Arrange(p.order)
+	}
 	g.JumpColumn(p.target(i, current))
 	m.columns = nil
+	if changed && m.activePanel == panelMain {
+		m.saveTableLayout()
+	}
 }
 
 func (m *Model) columnKey(key tea.KeyPressMsg) {
@@ -204,6 +233,12 @@ func (m *Model) columnKey(key tea.KeyPressMsg) {
 		p.move(-len(p.order))
 	case "ctrl+right":
 		p.move(len(p.order))
+	case "shift+left":
+		m.resizeColumn(-2)
+	case "shift+right":
+		m.resizeColumn(2)
+	case "ctrl+a":
+		m.resizeColumn(0)
 	case "ctrl+r":
 		p.reset()
 	case "ctrl+u":
@@ -226,7 +261,7 @@ func (m *Model) columnKey(key tea.KeyPressMsg) {
 func (m Model) columnWindow() (w, h, first, rows int) {
 	p := m.columns
 	w = min(68, m.width-2)
-	chrome := 6 // borders, title, search and two hint lines
+	chrome := 7 // borders, title, search and three hint lines
 	if w < 58 {
 		chrome++
 	}
@@ -306,6 +341,13 @@ func (m Model) columnView(background string) string {
 		if c.Index == p.pin {
 			detail = theme.Symbol("◆ ", "* ") + detail
 		}
+		if c.Width != 0 {
+			if width-ansi.StringWidth(detail) < 22 {
+				detail = fmt.Sprintf("%d  %s", c.Width, detail)
+			} else {
+				detail = fmt.Sprintf("%d cells  %s", c.Width, detail)
+			}
+		}
 		mark := theme.Symbol("[✓] ", "[x] ")
 		style := lipgloss.NewStyle().Foreground(t.Fg)
 		if c.Hidden {
@@ -331,9 +373,16 @@ func (m Model) columnView(background string) string {
 		apply, toggle = "apply", "show"
 	}
 	if w < 58 {
-		lines = append(lines, components.Muted("↑↓ select   ←→ move"), components.Muted("space "+toggle+"  ctrl+r reset"), components.Muted("enter "+apply+"   esc cancel"))
+		lines = append(lines,
+			components.Muted("↑↓ select   ←→ move"),
+			components.Muted("shift+←/→ width   ^A auto"),
+			components.Muted("space "+toggle+"  ctrl+r reset"),
+			components.Muted("enter "+apply+"   esc cancel"))
 	} else {
-		lines = append(lines, components.Muted("↑↓ select   ←→ move   space hide/show   ctrl+r reset"), components.Muted("enter "+apply+"   esc cancel   ctrl+u clear search"))
+		lines = append(lines,
+			components.Muted("↑↓ select   ←→ move   space hide/show   ctrl+r reset"),
+			components.Muted("shift+←/→ width   ctrl+a auto width"),
+			components.Muted("enter "+apply+"   esc cancel   ctrl+u clear search"))
 	}
 	return overlay(background, components.Panel(w, h, true, strings.Join(lines, "\n")), m.width, m.height, w, h)
 }
