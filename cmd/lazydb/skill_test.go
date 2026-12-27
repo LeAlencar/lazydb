@@ -218,7 +218,9 @@ columns=["customer_id"]
 			if len(files) != 1 || filepath.Ext(files[0].Name()) != ".csv" {
 				t.Fatal("expected one CSV")
 			}
-			checkSkillJSON(t, result, fmt.Sprintf(`{"files":[%q],"row_count":1,"truncated":true}`, files[0].Name()))
+			checkSkillJSON(t, result, fmt.Sprintf(`{"files":[%q],"row_count":1,"truncated":true,
+				"metadata":{"scope":"query_result","completeness":"incomplete","limit":1,
+				"max_bytes":1048576,"output_truncated":true,"masked_columns":[1]}}`, files[0].Name()))
 			// Only the fixture operator can verify the actual masked file.
 			data, err := os.ReadFile(filepath.Join(dir, files[0].Name()))
 			if err != nil {

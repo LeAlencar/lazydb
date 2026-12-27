@@ -431,6 +431,8 @@ Use a restricted database account for automation. The `query` command is intende
 
 For a pull request, see the [code map and testing guide](AGENTS.md). Keep the change focused, add a test for the behavior and run `make check` locally. For interface changes, include a screenshot from the demo.
 
+The [first-use study kit](docs/first-use/README.md) covers navigation and safe exports with a fresh demo, participant tasks and a facilitator scoring guide.
+
 Use the [performance benchmarks](docs/benchmarks.md) to compare catalog search, wide grid navigation and streaming CSV exports on synthetic data.
 
 <a name="development-and-packaging"></a>

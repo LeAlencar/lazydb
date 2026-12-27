@@ -45,11 +45,16 @@ func TestReportExecutionLimits(t *testing.T) {
 		return len(data) + len(got)
 	}
 
-	s := start(1, 4096, 4096)
+	// max_bytes is itself encoded in the receipt. Measure with the
+	// same decimal width as the exact and one-byte-short budgets.
+	s := start(1, 999, 4096)
 	assertTools(t, s, "describe_report", "list_reports", "run_report")
 	deniedTool(t, s, "query")
 	checkToolError(t, s, "run_report", args{"name": "orders", "max_rows": 3}, "invalid_input", "correct_input")
 	total := run(s, 1)
+	if total <= 100 || total > 999 {
+		t.Fatalf("expected three-digit boundary budgets, got %d bytes", total)
+	}
 	run(start(20, 4096, 4096), 2) // the report-specific row limit wins
 	run(start(1, total, 4096), 1)
 	for _, limits := range [][2]int{{1, 4096}, {4096, 1}, {total - 1, 4096}} {
