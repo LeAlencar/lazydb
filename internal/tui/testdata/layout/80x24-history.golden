@@ -1,0 +1,24 @@
+ ▞ lazydb  ●  demo / orders › main.customers  +              SQLite   READ ONLY
+ EXPLORER         /  1 Data   2 Columns   3 Indexes   4 Links             1 row
+ ▾ main                         customer_id   name             city
+ › customers        ›                     2   João             Belém
+   orders
+ ◇ pending_orders
+
+
+ RECOR────────────────────────────────────────────────────────────────────
+        Jump back
+ custo  / ▏Filter choices                                                 clear
+ name   · › main.orders                                  page 1 · row 2    main
+ city                                                                     enue
+
+        ↑↓ move   enter select   esc close
+      ────────────────────────────────────────────────────────────────────
+                     Results  ·  5 rows                           ctrl+o browse
+                      city                          orders            revenue
+                      São Paulo                          2             211.25
+                      Belém                              2             172.75
+                      Recife                             1              86.25
+                      Tokyo                              1              53.75
+                      Porto                              1              41.75
+ ? help  ctrl+k palette  backspace back  : SQL  s sort  f filter  P pin

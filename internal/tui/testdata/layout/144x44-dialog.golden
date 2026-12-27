@@ -1,0 +1,44 @@
+ ▞ lazydb  ●  demo / orders › main.customers  +                                                                              SQLite   READ ONLY
+ EXPLORER                         /  1 Data   2 Columns   3 Indexes   4 Links                                            main.customers   1 row
+ ▾ main                                           customer_id   name               city
+ › customers                        ›                       2   João               Belém
+   orders
+ ◇ pending_orders
+
+
+
+
+
+
+
+
+                            ────────────────────────────────────────────────────────────────────────────────────────
+                              Table SQL
+
+                              1 │ SELECT *
+                              2 │ FROM "main"."customers"
+                              3 │ WHERE "customer_id" = ?                                                            1/1  ·  col 1/3  esc clear
+                              4 │ ORDER BY "customer_id"                                                                            demo / main
+
+                              Parameters in bind order
+ RECORD                         1   "2"
+
+ customer_id                  All matching rows · paging omitted
+ name
+ city                         y copy SQL   esc close
+                            ────────────────────────────────────────────────────────────────────────────────────────
+                                     Results  ·  5 rows                                                                           ctrl+o browse
+                                      city                                orders               revenue
+                                      São Paulo                                2                211.25
+                                      Belém                                    2                172.75
+                                      Recife                                   1                 86.25
+                                      Tokyo                                    1                 53.75
+                                      Porto                                    1                 41.75
+
+
+
+
+
+
+
+ ? help  ctrl+k palette  backspace back  : SQL  s sort  f filter  P pin  o parent  O children  enter record  y copy  J JSON  V SQL preview
