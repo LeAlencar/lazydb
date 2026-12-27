@@ -25,6 +25,7 @@ import (
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/mcpserver"
 	"github.com/lealencar/lazydb/internal/render"
+	"github.com/lealencar/lazydb/internal/secretref"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 	"github.com/lealencar/lazydb/internal/tui"
 	"github.com/spf13/pflag"
@@ -41,11 +42,11 @@ var commands = []command{
 	schemaDiffCommand,
 	{"drivers", "", "List database engines and URL examples"},
 	{"config path", "", "Locate config.json without opening it"},
-	{"config check", "", "Check JSON, appearance, client references, required report masks and SSH settings offline"},
+	{"config check", "", "Check JSON, appearance, client references, required report masks, secret references and SSH settings offline"},
 	{"clients", "[NAME]", "List client workspaces, profiles, snippets and saved reports offline"},
 	{"doctor", "[--ping TARGET]", "Check configuration offline. To ping, choose --conn, --dsn, --sqlite or --demo"},
 	{"connections", "[list]", "List names without credentials"},
-	{"connections add", "NAME", "Save a --keyring, --env or --sqlite connection, optional --ssh for servers"},
+	{"connections add", "NAME", "Save a --keyring, --secret-ref, --env or --sqlite connection, optional --ssh for servers"},
 	{"connections migrate", "NAME --keyring --yes", "Move a saved server profile into the OS keyring"},
 	{"connections remove", "NAME --yes", "Remove a saved profile and its keyring entry"},
 	{"ping", "", "Verify the target and show its default schema"},
@@ -128,6 +129,7 @@ type options struct {
 	mask                                 export.Mask
 	input                                string
 	stats                                statsOptions
+	secretRef                            string
 	keyring                              bool
 	sshEndpoint, knownHosts              string
 	name, dsn, file, format, sqlite, env string
@@ -170,6 +172,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
 	f.BoolVar(&o.ping, "ping", false, "Check connectivity with doctor and one explicit target")
+	f.StringVar(&o.secretRef, "secret-ref", "", "Public reference to a server URL for connections add ("+strings.Join(secretref.Formats(), ", ")+")")
 	f.StringVar(&o.env, "env", "", "Variable name for connections add")
 	f.StringVar(&o.sshEndpoint, "ssh", "", "SSH agent jump host USER@HOST[:PORT] for connections add")
 	f.StringVar(&o.knownHosts, "ssh-known-hosts", "", "Absolute known_hosts file for --ssh (default ~/.ssh/known_hosts)")
@@ -356,7 +359,11 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		return errors.New("--ping requires doctor")
 	}
 	if cmd == "connections" && targets > 0 && !(o.sqlite != "" && f.Arg(1) == "add") {
-		return errors.New("use connections add NAME with --env, --keyring or --sqlite")
+		return errors.New("use connections add NAME with --env, --keyring, --secret-ref or --sqlite")
+	}
+	if f.Changed("secret-ref") && (cmd != "connections" || f.Arg(1) != "add" || o.secretRef == "" ||
+		f.Changed("env") || f.Changed("keyring") || targets > 0) {
+		return errors.New("use --secret-ref REF as the only source with connections add")
 	}
 	if f.Changed("keyring") && (cmd != "connections" || f.Arg(1) != "add" && f.Arg(1) != "migrate" || targets > 0 || f.Changed("env")) {
 		return errors.New("use --keyring alone with connections add or migrate")
@@ -369,8 +376,8 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	}
 	if f.Changed("ssh") || f.Changed("ssh-known-hosts") {
 		if cmd != "connections" || f.Arg(1) != "add" || f.NArg() != 3 || o.sshEndpoint == "" ||
-			o.sqlite != "" || (!o.keyring && o.env == "") || f.Changed("ssh-known-hosts") && o.knownHosts == "" {
-			return errors.New("use connections add NAME with --env or --keyring and --ssh USER@HOST[:PORT] [--ssh-known-hosts FILE]")
+			o.sqlite != "" || (!o.keyring && o.env == "" && o.secretRef == "") || f.Changed("ssh-known-hosts") && o.knownHosts == "" {
+			return errors.New("use connections add NAME with --env, --secret-ref or --keyring and --ssh USER@HOST[:PORT] [--ssh-known-hosts FILE]")
 		}
 	}
 	if o.yes && !(cmd == "connections" && (f.Arg(1) == "remove" || f.Arg(1) == "migrate")) {
@@ -554,6 +561,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
 	if err != nil {
+		if slices.ContainsFunc(args, func(a string) bool { return a == "--secret-ref" || strings.HasPrefix(a, "--secret-ref=") }) {
+			return fail(2, errors.New("invalid flag or missing value, see lazydb help connections add --json"))
+		}
 		if cmd == "clients" || cmd == "" && slices.Contains(args, "clients") {
 			return fail(2, errors.New("invalid clients flag or missing value, see lazydb --help"))
 		}
@@ -586,6 +596,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		fmt.Fprintln(out, "lazydb", version)
 		return 0
+	}
+	if f.Changed("secret-ref") && !o.help && cmd != "help" && (cmd == "" || duplicate != "") {
+		return fail(2, errors.New("use --secret-ref once with connections add NAME"))
 	}
 	if o.help || cmd == "help" || (cmd == "" && !o.dryRun && (machine || (!tty && o.format == ""))) {
 		if o.json || o.format == "json" {
@@ -681,6 +694,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(2, err)
 		}
 		for _, profile := range cfg.Connections {
+			if profile.SecretRef != "" && profile.Validate() != nil {
+				return fail(2, errcode.InvalidProfile.New("invalid secret reference profile"))
+			}
 			if profile.SSH != nil && profile.Validate() != nil {
 				return fail(2, errcode.InvalidProfile.New("invalid SSH database profile"))
 			}
@@ -784,8 +800,11 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		o.name = policy.Profile()
 		op.Target(o.name, false)
-		failTarget = func(code int, _ error) int {
-			return fail(code, errors.New("cannot resolve MCP policy profile"))
+		failTarget = func(code int, err error) int {
+			if expired := policy.CheckExpiry(); expired != nil {
+				return fail(1, expired)
+			}
+			return fail(code, errcode.Redact(err, "cannot resolve MCP policy profile"))
 		}
 	}
 	if template != nil || layout != nil {
@@ -805,6 +824,13 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "connections" {
 		return p.profiles(cfg, f.Args()[1:], o, in)
+	}
+	// Provider reads share the setup deadline, including MCP policy limits.
+	// The TUI and watch create a fresh context per connection attempt.
+	var cancel context.CancelFunc
+	if cmd != "" && cmd != "watch" {
+		ctx, cancel = policy.OperationContext(session, o.timeout)
+		defer cancel()
 	}
 	var ssh *sshtunnel.Config
 	switch {
@@ -834,12 +860,19 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if cmd == "" {
 			// Pass the selected profile to the TUI even when several names
 			// resolve to the same DSN. Preserve the missing-env diagnostic.
-			if c.Keyring == "" && ssh == nil && c.Env != "" && c.DSN() == "" {
+			if c.SecretRef == "" && c.Keyring == "" && ssh == nil && c.Env != "" && c.DSN() == "" {
 				return failTarget(2, fmt.Errorf("set %s to use this connection", c.Env))
 			}
 			break
 		}
-		o.dsn, err = c.ResolveDSN()
+		if cmd == "watch" && c.SecretRef != "" {
+			if err := c.Validate(); err != nil {
+				return failTarget(1, profileError(err))
+			}
+			o.secretRef = string(c.SecretRef)
+			break
+		}
+		o.dsn, err = c.ResolveDSNContext(ctx)
 		if err != nil {
 			return failTarget(1, profileError(err))
 		}
@@ -875,7 +908,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		return 0
 	}
-	if o.dsn == "" {
+	if o.dsn == "" && o.secretRef == "" {
 		return fail(2, errors.New("set LAZYDB_DSN or supply --conn, --dsn, --sqlite or --demo"))
 	}
 	if cmd == "explain" {
@@ -886,9 +919,6 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if cmd == "watch" {
 		return p.watch(ctx, in, sql, o, ssh)
 	}
-	// For MCP the deadline bounds connection setup and each tool call separately.
-	ctx, cancel := policy.OperationContext(session, o.timeout)
-	defer cancel()
 	pool, err := db.OpenWithSSH(ctx, o.dsn, true, ssh)
 	if err != nil {
 		err = databaseError(ctx, err, errcode.ConnectionFailed)
@@ -901,7 +931,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			}
 			return fail(1, errcode.Redact(err, "cannot open MCP database target"))
 		}
-		if o.name != "" && cfg.ActiveConnection().Keyring != "" && ssh == nil {
+		if c := cfg.ActiveConnection(); o.name != "" && (c.SecretRef != "" || c.Keyring != "") && ssh == nil {
 			return fail(1, errcode.Redact(err, "cannot open saved database connection"))
 		}
 		return failTarget(1, err)

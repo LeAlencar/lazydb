@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -1720,5 +1721,166 @@ func TestClientsOffline(t *testing.T) {
 	out, _ = run(t, "", 0, "--help", "--json")
 	if !strings.Contains(out, "clients [NAME] --json") {
 		t.Fatal("missing offline discovery guide")
+	}
+}
+
+const testSecretRef = "op://work/acme/database_url"
+
+func fakeOP(t *testing.T) string {
+	t.Helper()
+	return fakeSecretProvider(t, testSecretRef)
+}
+
+func fakeSecretProvider(t *testing.T, ref string) string {
+	t.Helper()
+	isolatedCLI(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX fake executable")
+	}
+	dir, err := filepath.Abs("../secretref/testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("PATH", dir)
+	t.Setenv("LAZYDB_FAKE_LOG", log)
+	t.Setenv("LAZYDB_FAKE_REF", ref)
+	t.Setenv("LAZYDB_FAKE_MODE", "")
+	t.Setenv("LAZYDB_FAKE_VALUE", "do_not_emit")
+	t.Setenv("LAZYDB_DSN", db.DemoDSN)
+	return log
+}
+
+func TestSecretRefOfflineCLI(t *testing.T) {
+	log := fakeOP(t)
+	out, _ := run(t, "", 0, "connections", "add", "acme-prod", "--secret-ref", testSecretRef, "--production", "--json")
+	if strings.TrimSpace(out) != `{"action":"add","name":"acme-prod"}` {
+		t.Fatal("unexpected profile receipt")
+	}
+	cfg, err := config.Load()
+	if err != nil || len(cfg.Connections) != 1 || cfg.Connections[0] != (config.Connection{Name: "acme-prod", SecretRef: testSecretRef, Production: true}) {
+		t.Fatal("expected only public metadata")
+	}
+	out, _ = run(t, "", 0, "connections", "--json")
+	if strings.TrimSpace(out) != `{"connections":["acme-prod"]}` {
+		t.Fatal("expected names only")
+	}
+	form := readCommandHelp(t, "connections add").Forms[0]
+	if form.Flags["secret-ref"] == nil || !strings.Contains(form.Flags["secret-ref"].Description, "op://") || !slices.Contains(form.ExactlyOne, "secret-ref") {
+		t.Fatal("missing secret reference in scoped help")
+	}
+	for _, args := range [][]string{
+		{"--help", "--json"}, {"config", "check"}, {"doctor"}, {"clients"}, {"completion", "bash"},
+		{"--conn", "acme-prod", "report", "SELECT 1", "--csv", "unused.csv", "--dry-run"},
+		{"--conn", "acme-prod", "sql", "SELECT 1"}, {"connections", "add", "local", "--env", "LAZYDB_DSN"},
+		{"--conn", "local", "ping"}, {"connections", "add", "tunnel", "--secret-ref", testSecretRef, "--ssh", "reader@jump.invalid"},
+	} {
+		run(t, "", 0, args...)
+	}
+	cfg, err = config.Load()
+	if err != nil || cfg.ActiveConnection().SSH == nil || cfg.ActiveConnection().SecretRef != testSecretRef {
+		t.Fatal("lost SSH settings")
+	}
+	before := readProfileConfig(t)
+	for _, args := range [][]string{
+		{"connections", "add", "acme-prod", "--secret-ref", testSecretRef},
+		{"--secret-ref", testSecretRef}, {"--secret-ref=do_not_emit"},
+		{"connections", "add", "bad", "--secret-ref", testSecretRef, "--production=do_not_emit"},
+		{"connections", "add", "bad", "--secret-ref", ""},
+		{"connections", "add", "bad", "--secret-ref", "op://work/do_not_emit"},
+		{"connections", "add", "bad", "--secret-ref", "postgres://u:do_not_emit@host/db"},
+		{"connections", "add", "bad", "--secret-ref", testSecretRef, "--keyring"},
+		{"connections", "add", "bad", "--secret-ref", testSecretRef, "--env", "LAZYDB_DSN"},
+		{"connections", "add", "bad", "--secret-ref", testSecretRef, "--sqlite", "unused.db"},
+		{"connections", "add", "bad", "--secret-ref", testSecretRef, "--secret-ref", testSecretRef},
+		{"connections", "migrate", "acme-prod", "--keyring", "--yes"},
+		{"connections", "remove", "acme-prod", "--secret-ref", testSecretRef, "--yes"},
+		{"ping", "--secret-ref", testSecretRef}, {"mcp", "--conn", "local", "--secret-ref", testSecretRef},
+	} {
+		_, msg := run(t, "", 2, args...)
+		if strings.Contains(msg, "do_not_emit") || readProfileConfig(t) != before {
+			t.Fatal("invalid arguments disclosed values or changed configuration")
+		}
+	}
+	run(t, "", 0, "connections", "remove", "acme-prod", "--yes")
+	path, _ := config.Path()
+	if err := os.WriteFile(path, []byte(`{"connections":[{"name":"bad","secret_ref":"op://work/do_not_emit","env":"LAZYDB_DSN"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runDoctor(t, "profile_secret_ref")
+	for _, args := range [][]string{{"config", "check"}, {"--conn", "bad", "ping"}} {
+		code := 2
+		if args[0] == "--conn" {
+			code = 1
+		}
+		if _, msg := run(t, "", code, args...); strings.Contains(msg, "do_not_emit") {
+			t.Fatal("invalid profile leaked")
+		}
+	}
+	if _, err := os.Stat(log); !os.IsNotExist(err) {
+		t.Fatal("offline command, unrelated target or invalid profile invoked op")
+	}
+}
+
+func TestSecretRefFailuresCLI(t *testing.T) {
+	checkProviderCLI(t, testSecretRef, "read "+testSecretRef)
+}
+
+func checkProviderCLI(t *testing.T, ref, call string) {
+	t.Helper()
+	log := fakeSecretProvider(t, ref)
+	scheme, _, _ := strings.Cut(ref, "://")
+	form := readCommandHelp(t, "connections add").Forms[0]
+	if flag := form.Flags["secret-ref"]; flag == nil || !strings.Contains(flag.Description, scheme+"://") {
+		t.Fatal("provider missing from offline help")
+	}
+	dir := filepath.Join(t.TempDir(), "audit")
+	t.Setenv("LAZYDB_AUDIT_DIR", dir)
+	run(t, "", 0, "connections", "add", "acme", "--secret-ref", ref)
+	run(t, "", 0, "connections", "add", "jump", "--secret-ref", ref, "--ssh", "reader@jump.invalid")
+	run(t, "", 0, "connections", "add", "other", "--secret-ref", "op://other/unused/url")
+	run(t, "", 0, "config", "check", "--json")
+	run(t, "", 0, "connections", "--json")
+	run(t, "", 0, "--conn", "acme", "report", "SELECT 1", "--csv", "unused.csv", "--dry-run")
+	if _, err := os.Stat(log); !os.IsNotExist(err) {
+		t.Fatal("offline operations invoked provider")
+	}
+	before := readProfileConfig(t)
+	t.Setenv("LAZYDB_FAKE_MODE", "locked")
+	t.Setenv("LAZYDB_FAKE_VALUE", "postgres://do_not_emit:do_not_emit@host/db")
+	for _, args := range [][]string{
+		{"--conn", "acme", "ping"}, {"--conn", "acme", "mcp"}, {"--conn", "acme", "query", "SELECT 1"},
+		{"diff", "--from", "acme", "--to", "other"},
+	} {
+		if _, msg := run(t, "", 1, args...); strings.Contains(msg, "do_not_emit") || !json.Valid([]byte(msg)) {
+			t.Fatal("provider failure leaked")
+		}
+	}
+	runDoctor(t, "secret_unavailable", "--ping", "--conn", "acme")
+	t.Setenv("LAZYDB_FAKE_MODE", "")
+	if _, msg := run(t, "", 1, "--conn", "jump", "ping"); !strings.Contains(msg, "known_hosts") || strings.Contains(msg, "do_not_emit") {
+		t.Fatal("missing or unsafe SSH setup error")
+	}
+	t.Setenv("LAZYDB_FAKE_VALUE", "mysql://do_not_emit:do_not_emit@host/db?invalid=do_not_emit")
+	if _, msg := run(t, "", 1, "--conn", "acme", "ping"); !strings.Contains(msg, "cannot open saved database connection") || strings.Contains(msg, "do_not_emit") {
+		t.Fatal("driver error was not redacted")
+	}
+	t.Setenv("LAZYDB_FAKE_VALUE", db.DemoDSN)
+	if _, msg := run(t, "", 1, "--conn", "acme", "ping"); !strings.Contains(msg, "server database URL") {
+		t.Fatal("invalid field did not fail closed")
+	}
+	calls, err := os.ReadFile(log)
+	if err != nil || string(calls) != strings.Repeat(call+"\n", 8) {
+		t.Fatal("unexpected provider arguments or lookup count")
+	}
+	t.Setenv("LAZYDB_FAKE_MODE", "slow")
+	if _, msg := run(t, "", 1, "--conn", "acme", "ping", "--timeout", "100ms"); !strings.Contains(msg, `"code":"timeout"`) {
+		t.Fatal("CLI deadline excluded provider")
+	}
+	t.Setenv("PATH", t.TempDir())
+	run(t, "", 1, "mcp", "--conn", "acme")
+	events, err := os.ReadFile(filepath.Join(dir, "audit.jsonl"))
+	if err != nil || bytes.Contains(events, []byte("do_not_emit")) || bytes.Contains(events, []byte(ref)) || readProfileConfig(t) != before {
+		t.Fatal("lookup left a value in the config or audit log")
 	}
 }

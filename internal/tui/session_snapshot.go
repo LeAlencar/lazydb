@@ -17,6 +17,14 @@ import (
 	"github.com/lealencar/lazydb/internal/tui/components/tableview"
 )
 
+func dsnID(dsn string) string {
+	if dsn == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(dsn))
+	return hex.EncodeToString(sum[:])
+}
+
 // Names alone can be reused, or an environment variable can change. Compare
 // the resolved target and SSH route before starting any connection command.
 func sessionTarget(name, dsn string, ssh *sshtunnel.Config) string {
@@ -41,8 +49,7 @@ func sessionTarget(name, dsn string, ssh *sshtunnel.Config) string {
 	if ssh != nil {
 		route = ssh.User + "@" + ssh.Address() + "\x00" + ssh.KnownHosts
 	}
-	sum := sha256.Sum256([]byte(name + "\x00" + route + "\x00" + dsn))
-	return hex.EncodeToString(sum[:])
+	return dsnID(name + "\x00" + route + "\x00" + dsn)
 }
 
 // Free-form SQL and filter operands still require explicit consent. Reject
@@ -141,7 +148,11 @@ func (w *workspace) snapshot(opts config.Session) savedTab {
 // SaveSession is called only on a clean terminal exit. Explicit targets and
 // runs that never opened a profile leave the previous session untouched.
 func (m Model) SaveSession() error {
-	if m.sessionPath == "" || !m.cfg.Session.Enabled || !m.openedProfile {
+	if m.sessionPath == "" || !m.cfg.Session.Enabled {
+		return nil
+	}
+	// A failed or cancelled lookup must not overwrite the last session.
+	if !m.openedProfile && !slices.ContainsFunc(m.tabs, func(w *workspace) bool { return w.secretID != "" }) {
 		return nil
 	}
 	s := savedSession{Version: sessionVersion, SavedAt: time.Now().UTC()}

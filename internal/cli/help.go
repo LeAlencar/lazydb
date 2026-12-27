@@ -210,11 +210,11 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 	case "connections add", "connections migrate", "connections remove":
 		_, action, _ := strings.Cut(cmd.Name, " ")
 		if action == "add" {
-			form.ExactlyOne = []string{"env", "keyring", "sqlite"}
+			form.ExactlyOne = []string{"env", "keyring", "secret-ref", "sqlite"}
 			add(form.ExactlyOne...)
 			add("production", "ssh", "ssh-known-hosts")
 			flags["ssh-known-hosts"].Requires = []string{"ssh"}
-			rule("--keyring reads a URL privately from stdin. --ssh requires --env or --keyring.")
+			rule("--keyring reads a URL privately from stdin. --secret-ref stores a public reference, resolved only on connection. --ssh requires --env, --secret-ref or --keyring.")
 			form.Example = "lazydb connections add dev --env DATABASE_URL --json"
 		} else {
 			add("yes")
