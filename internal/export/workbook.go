@@ -57,7 +57,7 @@ func Workbook(ctx context.Context, path string, sheets []Sheet) (result Workbook
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	f, err := createPrivate(path)
+	f, err := createPrivate(nil, path)
 	if err != nil {
 		return result, err
 	}

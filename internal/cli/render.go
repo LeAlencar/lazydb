@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/rowdata"
 )
@@ -19,7 +20,7 @@ func renderGuide() any {
 		"jsonl":               "one flat object per line, with the same fields on every row",
 		"csv":                 "UTF-8 with a header, all values are text",
 		"source":              "stdin or --file",
-		"outputs":             []string{"table", "json", "--csv", "--html", "--xlsx", "--interactive"},
+		"outputs":             []string{"table", "json", "--csv", "--pdf", "--html", "--xlsx", "--parquet", "--chart", "--interactive"},
 		"interactive":         "Browse all supplied rows by default, after --limit and --mask. Requires terminal output and a controlling terminal for piped input. Incompatible with JSON output and file destinations.",
 		"default_table_limit": defaultLimit,
 		"max_bytes":           rowdata.MaxBytes,
@@ -38,7 +39,7 @@ func (p printer) renderRows(ctx context.Context, o options, in io.Reader) int {
 	if o.file != "" && o.file != "-" {
 		f, err := os.Open(o.file)
 		if err != nil {
-			return fail(1, errors.New("cannot open render input file"))
+			return fail(1, errcode.Redact(err, "cannot open render input file"))
 		}
 		defer f.Close()
 		source = f
@@ -72,6 +73,12 @@ func (p printer) renderRows(ctx context.Context, o options, in io.Reader) int {
 	data, err = o.mask.Apply(data)
 	if err != nil {
 		return fail(1, err)
+	}
+	if o.chart.Kind != "" {
+		if err := p.printChart(data, o.chart); err != nil {
+			return fail(1, err)
+		}
+		return 0
 	}
 	if o.interactive {
 		return p.browseOffline(ctx, in, "render", newRenderView(data, o.input))

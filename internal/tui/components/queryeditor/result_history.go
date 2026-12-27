@@ -55,6 +55,7 @@ func (m *Model) AddBatch(query string, batch render.Grid, more bool) {
 	}
 	m.err = ""
 	m.loading, m.partial = more, more
+	m.results.Partial = more
 	r := m.resultSet
 	if more || r.results.Data == nil || len(r.results.Data.Columns) == 0 {
 		return

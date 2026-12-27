@@ -50,7 +50,7 @@ rows. The count excludes the header, which is present even for zero rows.
 Check `truncated` before sharing the result. A positive limit with more rows
 available or an upstream JSON result marked incomplete names the sheet
 `Results (truncated)`. Otherwise it is named `Results`. The optional `--title`
-applies only to HTML.
+applies to HTML and [PDF](pdf.md).
 
 ## Values and limits
 
