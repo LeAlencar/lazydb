@@ -33,7 +33,11 @@ environment. Ask it to list tables and describe the view. Only
 ## Choose a mode
 
 `profile`, `mode` and `tools` are required. The profile must match exactly
-one saved name. Other target flags are rejected and there is no fallback
+one saved name. Policies never expand [client aliases](clients.md).
+For example, `profile = "acme/prod"` requires a saved connection literally
+named `acme/prod`. If that spelling is only an alias for `acme-warehouse`,
+use `profile = "acme-warehouse"`. Changing an alias cannot redirect a grant.
+Other target flags are rejected and there is no fallback
 to `LAZYDB_DSN`. An environment-backed profile still uses its configured
 variable. Restart after changing a policy or profile. Invalid files, unknown
 tools or keys, duplicate grants and conflicting restrictions prevent startup.

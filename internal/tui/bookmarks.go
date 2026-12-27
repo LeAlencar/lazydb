@@ -78,7 +78,7 @@ func (m *Model) bookmarkStore() (bookmark.Store, bool) {
 		return bookmark.New(path, "demo"), true
 	}
 	identity := clientProfileKey(m.clientName, m.profileName)
-	target := sessionTarget(identity, m.dsn, m.ssh)
+	target := m.targetKey()
 	if m.dsn == db.DemoDSN {
 		// An environment-backed profile can also point at the demo.
 		target = fmt.Sprintf("demo:%x", sha256.Sum256([]byte(identity)))

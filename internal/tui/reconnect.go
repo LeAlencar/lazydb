@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -12,17 +13,18 @@ import (
 type openBackend func(context.Context, string, bool, *sshtunnel.Config) (db.Backend, error)
 
 type connectionMsg struct {
-	pool    db.Backend
-	latency time.Duration
-	err     error
-	claim   func() bool
+	secretID string
+	pool     db.Backend
+	latency  time.Duration
+	err      error
+	claim    func() bool
 }
 
 // Keep the tab slot, but retire its request owner. Even commands queued
 // before a database call (F5, follow, refresh) still point at the old owner.
-// Reuse the resolved target and route, never the current config selection.
+// Reuse the original target or reference and route, never the current selection.
 func (m *Model) reconnect() tea.Cmd {
-	if m.dsn == "" || m.cancelConnect != nil {
+	if !m.hasTarget() || m.cancelConnect != nil {
 		return nil
 	}
 	if m.cancelQuery != nil {
@@ -35,7 +37,10 @@ func (m *Model) reconnect() tea.Cmd {
 	w := newWorkspace(old.dsn, old.ssh)
 	w.clientName = old.clientName
 	w.profileName, w.production, w.keyring = old.profileName, old.production, old.keyring
-	w.skipCount, w.queries = old.skipCount, old.queries
+	w.skipCount, w.secretRef = old.skipCount, old.secretRef
+	if old.secretRef == "" {
+		w.queries = old.queries
+	}
 	w.queryeditor = old.queryeditor
 	w.queryeditor.SetTarget("offline")
 	w.showQuery, w.fullQuery, w.hideExplorer = old.showQuery, old.fullQuery, old.hideExplorer
@@ -52,10 +57,25 @@ func (m *Model) connectCmd() tea.Cmd {
 	m.beginWork(connectionWork)
 	owner, cancel := context.WithCancel(m.session)
 	m.cancelConnect = cancel
-	open, dsn, ssh := m.open, m.dsn, m.ssh
+	open, target, ssh := m.open, m.dsn, m.ssh
+	ref, restore := m.secretRef, m.restoreSecret
+	name := clientProfileKey(m.clientName, m.profileName)
 	return request(owner, 15*time.Second, func(ctx context.Context) tea.Msg {
 		if ctx.Err() != nil {
 			return connectionMsg{err: ctx.Err()}
+		}
+		dsn := target
+		var id string
+		if ref != "" {
+			resolved, err := ref.Resolve(ctx)
+			if err != nil {
+				return connectionMsg{err: err}
+			}
+			dsn = resolved
+			id = dsnID(dsn)
+			if restore != nil && sessionTarget(name, id, ssh) != restore.Target {
+				return connectionMsg{err: errors.New("saved connection changed, reopen the profile")}
+			}
 		}
 		// A driver can take time to unwind a dial. Bound the wait and
 		// leave cleanup of a late pool with the goroutine that opened it.
@@ -63,8 +83,11 @@ func (m *Model) connectCmd() tea.Cmd {
 		go func() {
 			start := time.Now()
 			pool, err := open(ctx, dsn, false, ssh)
+			if ref != "" && err != nil {
+				err = errors.New("cannot open saved database connection")
+			}
 			select {
-			case ready <- connectionMsg{pool: pool, latency: time.Since(start), err: err}:
+			case ready <- connectionMsg{secretID: id, pool: pool, latency: time.Since(start), err: err}:
 			case <-ctx.Done():
 				if pool != nil {
 					pool.Close()

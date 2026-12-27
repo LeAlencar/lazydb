@@ -1,0 +1,8 @@
+#!/bin/sh
+# The test replaces PATH with this directory alone.
+set -eu
+printf '%s\n' "$*" >> "$LAZYDB_FAKE_LOG"
+[ "$#" = 5 ] || exit 1
+[ "$1" = kv ] && [ "$2" = get ] && [ "$3" = -mount=secret ] && [ "$4" = -field=database_url ] || exit 1
+[ "vault://secret/$5#database_url" = "$LAZYDB_FAKE_REF" ] && [ "$VAULT_TOKEN" = synthetic-token ] || exit 1
+. "${0%/*}/response.sh"

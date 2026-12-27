@@ -8,6 +8,91 @@ direct access through the CLI, MCP or the database. Use separate credentials
 and database roles for access control. Treat names and labels as public
 metadata and keep secrets out of them.
 
+## Create a workspace offline
+
+Reserve a name before you have a database. These commands work with a
+fresh configuration and leave the active profile unchanged.
+
+```sh
+lazydb clients add acme --json
+lazydb clients acme --json
+```
+
+Creation returns `{"action":"add","name":"acme","profiles":[]}`.
+Discovery returns the workspace in the usual list, with empty arrays.
+
+```json
+{"clients":[{"name":"acme","profiles":[],"queries":[],"reports":[]}]}
+```
+
+To group existing profiles when creating a client, pass each exact name
+once. This example saves two environment references without reading their
+values or connecting to a database.
+
+```sh
+lazydb connections add west-dev --env WEST_DEV_URL
+lazydb connections add west-live --env WEST_LIVE_URL --production
+lazydb clients add west --profile west-dev --profile west-live --json
+lazydb clients west --format table
+lazydb help clients add --json
+```
+
+The receipt lists names in argument order, here
+`{"action":"add","name":"west","profiles":["west-dev","west-live"]}`.
+Lazydb checks all references before one save. A duplicate client name,
+a missing, ambiguous or invalid profile, or a profile repeated or already
+owned by another client leaves the configuration unchanged.
+
+To add a new profile to this workspace, use
+`lazydb connections add acme-dev --client acme --env ACME_DEV_URL`.
+For a batch, set `client` on each entry in the [import manifest](connections-import.md).
+Use **Ctrl+B**, then **s** to browse clients from a tab.
+
+The name `add` also works. Create it with `lazydb clients add add` and
+look it up with `lazydb clients add --json`.
+
+## Choose a profile with a short alias
+
+Add an optional `aliases` object to a client. Each key is a local short
+name. Its value must exactly match a saved connection listed in that
+client's `profiles`.
+
+```json
+{
+  "name": "acme",
+  "profiles": ["acme-warehouse", "acme/finance"],
+  "aliases": {"prod": "acme-warehouse", "erp": "acme/finance"}
+}
+```
+
+```sh
+lazydb config check
+lazydb clients acme --json
+lazydb doctor --ping --conn acme/prod --json
+lazydb --conn acme/erp
+```
+
+Use `--conn CLIENT/ALIAS` anywhere you would pass a saved profile to
+`--conn`. Another client can define its own `prod`. The bare name
+`--conn prod` selects only a saved connection literally named `prod`.
+There is no implicit shortcut for a client's first or only profile.
+
+- Names are case-sensitive. Start an alias with a letter, digit or
+  underscore. Later characters may also include dots and hyphens. Only the
+  last slash separates the client name from the short alias.
+- Use a single `aliases` object with unique keys. An alias cannot point to
+  another alias or another client's profile. A qualified alias that matches
+  a saved name is ambiguous. Rename the alias before using that selector.
+  Existing saved names with slashes still work.
+- The browser shows the saved profile and uses its production guard,
+  history, bookmarks and session identity. Reports use its required masks.
+  [Audit records](audit.md) and query page tokens use the same identity
+  whether you use the alias or the saved name. Renaming an alias leaves
+  that identity unchanged.
+- Use exact saved names for `connections` changes, schema diff targets
+  and the `profile` field in [MCP policies](mcp-policy.md). An alias
+  grants no access. Shell completion keeps local names private.
+
 ## Try two synthetic clients
 
 These Linux shell commands use a temporary configuration directory and two
@@ -51,12 +136,14 @@ the same local label.
     {
       "name": "North",
       "profiles": ["north-live"],
+      "aliases": {"orders": "north-live"},
       "queries": [{"name": "north-orders", "label": "Orders"}],
       "reports": [{"name": "order", "label": "By ID"}]
     },
     {
       "name": "South",
       "profiles": ["south-dev"],
+      "aliases": {"orders": "south-dev"},
       "queries": [{"name": "south-orders", "label": "Orders"}],
       "reports": [{"name": "order", "label": "By ID"}]
     }
@@ -96,13 +183,16 @@ lazydb report describe order --json
 The second command returns only North in the same envelope as the full list.
 
 ```json
-{"clients":[{"name":"North","profiles":[{"name":"north-live","production":true,"status":"ok"}],"queries":[{"name":"north-orders","label":"Orders","status":"ok"}],"reports":[{"name":"order","label":"By ID","status":"ok"}]}]}
+{"clients":[{"name":"North","profiles":[{"name":"north-live","aliases":["North/orders"],"production":true,"status":"ok"}],"queries":[{"name":"north-orders","label":"Orders","status":"ok"}],"reports":[{"name":"order","label":"By ID","status":"ok"}]}]}
 ```
 
-`clients` accepts only an optional exact name and output format. It ignores
+`clients [NAME]` accepts an optional exact name and output format. It ignores
 `LAZYDB_DSN` and the remembered profile, never unlocks the keyring and lists
 report filenames without opening the SQL files. No configured groups returns
-`{"clients":[]}`. Check each reference before using it.
+`{"clients":[]}`. Check each reference before using it. Only profiles
+with status `ok` and configured aliases include an `aliases` list. Each
+entry is ready to pass to `--conn`. In the browser's client picker, filter
+by an alias or the saved profile name.
 
 | Status | Meaning |
 | --- | --- |
@@ -114,12 +204,17 @@ report filenames without opening the SQL files. No configured groups returns
 
 `lazydb config check` fails for unresolved references. Correct them and
 restart the browser. A missing reference cannot open a different resource.
-Use the underlying `name` with CLI commands. For example, after reviewing
-the template and target, `lazydb --conn south-dev report preview order --param id=1 --json`
-runs a read-only preview against the South fixture and returns `34`.
+After reviewing the template and target, try the same alias on both clients.
+These read-only previews return `12` for North and `34` for South.
+
+```sh
+lazydb --conn North/orders report preview order --param id=1 --json
+lazydb --conn South/orders report preview order --param id=1 --json
+```
+
 Production prompts apply to the browser. Offline discovery shows the
 profile's own flag. A browser tab can also inherit the guard from another
-profile using the same connection. Mark every production alias.
+profile using the same connection. Mark every saved production profile.
 
 ## Add profiles to existing clients
 
@@ -139,7 +234,7 @@ Open `lazydb` to see **North / north-reports** marked **PROD** and
 **South / south-local** in Connections. Omitting `--client` leaves the
 client lists unchanged and omits `client` from the receipt.
 
-Use `--client` with `--env`, `--sqlite` or [`--keyring`](keyring.md).
+Use `--client` with `--env`, `--sqlite`, [`--secret-ref`](1password.md) or [`--keyring`](keyring.md).
 Server profiles can also use [`--ssh`](ssh.md). Lazydb checks the exact
 client name and profile ownership before prompting for a URL. An unknown
 client or a name reserved by another client fails without saving anything.
@@ -152,8 +247,8 @@ entry and reports any cleanup failure.
 
 ## Naming and persistence
 
-- Names are exact and case-sensitive. Each client needs a unique name and
-  at least one saved profile. A profile can belong to one client. Use
+- Names are exact and case-sensitive. Each client needs a unique name.
+  A profile can belong to one client. Use
   separate named profiles for different clients sharing a database.
 - Queries reference snippet names. Reports use the filename without
   `.sql`. Within each client and resource kind, names and display labels

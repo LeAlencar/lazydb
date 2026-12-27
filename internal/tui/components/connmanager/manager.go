@@ -57,6 +57,9 @@ func (i connItem) Title() string {
 }
 func (i connItem) Description() string {
 	c := i.conn
+	if c.SecretRef != "" {
+		return "Secret reference"
+	}
 	if c.Keyring != "" {
 		return "OS keyring"
 	}
@@ -214,9 +217,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 }
 
 func (m *Model) canConnect(c config.Connection) bool {
-	if m.cfg.ClientForProfile(c.Name) != "" {
+	if m.cfg.ClientForProfile(c.Name) != "" || c.SecretRef != "" {
 		if _, err := m.cfg.Find(c.Name); err != nil || c.Validate() != nil {
-			m.err = "Ambiguous or invalid client profile"
+			m.err = "Ambiguous or invalid profile"
 			return false
 		}
 	}
@@ -299,7 +302,13 @@ func (m Model) landing(width int) string {
 	keyStyle := lipgloss.NewStyle().Bold(theme.Bold).Foreground(theme.Active.Primary).Width(5)
 	row := func(key, label string) string { return keyStyle.Render(key) + label }
 	lines := []string{components.Title("lazydb") + components.Muted("   SQL workspace"), ""}
-	if width >= 46 && (m.height == 0 || m.height >= 16) {
+	if n := len(m.cfg.Clients); n > 0 {
+		label := fmt.Sprintf("%d clients · lazydb clients", n)
+		if n == 1 {
+			label = "Client  " + render.Cell(m.cfg.Clients[0].Name)
+		}
+		lines = append(lines, components.Title(label), components.Muted("Set profiles in config.json"), "")
+	} else if width >= 46 && (m.height == 0 || m.height >= 16) {
 		lines = append(lines,
 			components.Muted("PostgreSQL  ·  SQLite  ·  MySQL"),
 			components.Muted("MariaDB  ·  SQL Server  ·  Oracle"), "")
