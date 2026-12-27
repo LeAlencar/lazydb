@@ -464,6 +464,15 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 		return m.executeSQL(msg.Query)
 	case queryMsg:
+		if msg.err == nil {
+			m.queryeditor.AddBatch(msg.batch, msg.next != nil)
+			result, _ := m.queryeditor.SelectedResult()
+			if msg.next != nil {
+				m.statusbar.SetRunning(result.Summary() + " · ctrl+x cancel")
+				return msg.next
+			}
+			m.statusbar.SetStatus(result.Summary())
+		}
 		m.demoResults = m.dsn == db.DemoDSN && msg.err == nil && msg.query == db.DemoQuery
 		if m.cancelQuery != nil {
 			m.cancelQuery()
@@ -472,9 +481,6 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		if msg.err != nil {
 			m.statusbar.SetStatus("query failed")
 			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: msg.err, Query: msg.query})
-		} else {
-			m.statusbar.SetStatus(msg.result.Summary())
-			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryResultMsg{Result: msg.result, Query: msg.query})
 		}
 		if m.demoResults {
 			m.statusbar.SetStatus("")

@@ -41,7 +41,11 @@ func TestWorkspaceOwnsDelayedSQL(t *testing.T) {
 	for _, cmd := range run().(tea.BatchMsg) {
 		msg := cmd().(tabMsg)
 		if _, ok := msg.msg.(response); ok {
-			step(&m, msg)
+			next := step(&m, msg)
+			if next == nil || origin.cancelQuery == nil || m.cancelQuery != nil {
+				t.Fatal("first row must keep the background query active")
+			}
+			step(&m, next())
 		}
 	}
 	if !origin.unread || origin.cancelQuery != nil {

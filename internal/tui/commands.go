@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
 	"github.com/lealencar/lazydb/internal/tui/components/tableview"
 )
@@ -126,18 +127,52 @@ func countRowsCmd(owner context.Context, pool db.Backend, schema, table string, 
 }
 
 type queryMsg struct {
-	result   *db.QueryResult
+	batch    render.Grid
+	next     tea.Cmd
 	query    string
 	duration time.Duration
 	err      error
 }
 
 func executeUserQueryCmd(owner context.Context, pool db.Backend, query string) tea.Cmd {
-	return request(owner, 2*time.Minute, func(ctx context.Context) tea.Msg {
+	return func() tea.Msg {
+		if owner.Err() != nil {
+			return nil
+		}
+		ctx, cancel := context.WithTimeout(owner, 2*time.Minute)
 		start := time.Now()
-		result, err := pool.ExecuteQuery(ctx, query)
-		return queryMsg{result, query, time.Since(start), err}
-	})
+		// A single reader owns the cursor. Each response schedules only the
+		// next receive, so a slow terminal can't accumulate a queue of rows.
+		updates := make(chan queryMsg)
+		next := func() tea.Msg {
+			select {
+			case msg := <-updates:
+				return response{owner, msg}
+			case <-ctx.Done():
+				return response{owner, queryMsg{query: query, duration: time.Since(start), err: ctx.Err()}}
+			}
+		}
+		go func() {
+			defer cancel()
+			send := func(r *db.QueryResult, more tea.Cmd, err error) error {
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				msg := queryMsg{batch: render.NewGrid(r), next: more, query: query, duration: time.Since(start), err: err}
+				select {
+				case updates <- msg:
+					return nil
+				case <-ctx.Done():
+					return ctx.Err()
+				}
+			}
+			r, err := pool.ExecuteBatches(ctx, query, func(batch *db.QueryResult) error {
+				return send(batch, next, nil)
+			})
+			send(r, nil, err)
+		}()
+		return next()
+	}
 }
 
 type relatedMsg struct{ result *db.QueryResult }

@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 )
 
 const (
-	streamBatchSize  = 256
-	streamBatchBytes = 1 << 20 // Flush wide results sooner, always keeping a row intact.
+	streamBatchSize      = 256
+	streamBatchBytes     = 1 << 20 // Flush wide results sooner, always keeping a row intact.
+	interactiveLimit     = 1000
+	interactiveBatchSize = 128
 )
 
 // StreamRead executes one statement with the same protections as ReadQuery.
@@ -48,8 +51,12 @@ func StreamRead(ctx context.Context, b Backend, sql string, limit int, consume f
 }
 
 type readOptions struct {
+	// Interactive statements can write. Only the report consumer below
+	// permits database/sql to cancel instead of closing a truncated cursor.
+	progress func(*QueryResult) error
+
 	limit   int
-	consume func(*QueryResult) error // nil keeps all requested rows in one result
+	consume func(*QueryResult) error // read-only report batches
 	labels  []string                 // original labels for SQL Server's derived table
 }
 
@@ -62,6 +69,11 @@ func (o readOptions) limited() bool {
 // decodes only rows that will be delivered, never the lookahead row.
 func (o readOptions) scan(ctx context.Context, next func() bool, r *QueryResult, scanRow func(*QueryResult) error) (*QueryResult, error) {
 	remaining, size := o.limit, 0
+	emit, batchSize := o.consume, streamBatchSize
+	var last time.Time
+	if o.progress != nil {
+		emit, batchSize = o.progress, interactiveBatchSize
+	}
 	for next() {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -76,23 +88,31 @@ func (o readOptions) scan(ctx context.Context, next func() bool, r *QueryResult,
 		if remaining > 0 {
 			remaining--
 		}
-		if o.consume == nil {
+		if emit == nil {
 			continue
 		}
 		for _, v := range r.Rows[len(r.Rows)-1] {
 			size += len(v)
 		}
-		if len(r.Rows) < streamBatchSize && size < streamBatchBytes {
+		// Deliver the first row immediately, then also flush on a slow
+		// arrival so low-throughput queries needn't fill a whole batch.
+		due := o.progress != nil && (last.IsZero() || time.Since(last) >= 50*time.Millisecond)
+		if len(r.Rows) < batchSize && size < streamBatchBytes && !due {
 			continue
 		}
-		if err := o.consume(r); err != nil {
+		// SQLite can discover numeric columns as new values arrive. Detach
+		// mutable state before the consumer takes ownership of this batch.
+		batch := r
+		r = &QueryResult{Columns: batch.Columns, Numeric: slices.Clone(batch.Numeric)}
+		if err := emit(batch); err != nil {
 			return nil, err
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		// SQLite can discover numeric columns as new values arrive.
-		r = &QueryResult{Columns: r.Columns, Numeric: slices.Clone(r.Numeric)}
+		if o.progress != nil {
+			last = time.Now()
+		}
 		size = 0
 	}
 	return r, nil

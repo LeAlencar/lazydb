@@ -32,7 +32,7 @@ func (m Model) Completing() bool { return m.menu != nil }
 // the asynchronous metadata request. Never access the textarea from a goroutine.
 func (m *Model) BeginCompletion(parent context.Context) (context.Context, string, int) {
 	m.dismiss()
-	m.browsing = false
+	m.edit()
 	owner, cancel := context.WithCancel(parent)
 	sql := m.SQL()
 	m.menu = &completionMenu{owner: owner, cancel: cancel, source: sql, pending: true}

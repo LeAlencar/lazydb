@@ -248,6 +248,24 @@ func TestStreamReadIntegration(t *testing.T) {
 			for _, alias := range []string{"b", "c", "d", "e", "f"} {
 				stmt += " CROSS JOIN " + three + alias
 			}
+			t.Run("interactive", func(t *testing.T) {
+				editor, err := Open(ctx, dsn, false)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer editor.Close()
+				count := 0
+				tail, err := editor.ExecuteBatches(ctx, stmt, func(r *QueryResult) error {
+					if len(r.Rows) > interactiveBatchSize || !r.IsNull(0, 1) {
+						t.Fatalf("invalid batch: %s", r.Summary())
+					}
+					count += len(r.Rows)
+					return nil
+				})
+				if err != nil || count == 0 || count+len(tail.Rows) != 729 || tail.Truncated {
+					t.Fatalf("interactive: emitted=%d tail=%v err=%v", count, tail, err)
+				}
+			})
 			for _, tc := range []struct{ limit, want int }{{0, 729}, {1, 1}, {729, 729}} {
 				count, calls := 0, 0
 				truncated, err := StreamRead(ctx, b, stmt, tc.limit, func(r *QueryResult) error {

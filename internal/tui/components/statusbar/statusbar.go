@@ -14,6 +14,7 @@ import (
 type Model struct {
 	connection, status string
 	elapsed, latency   time.Duration
+	started            time.Time
 }
 
 func New() Model { return Model{connection: "offline", status: "ready"} }
@@ -26,6 +27,15 @@ func (m *Model) SetConnection(database, host string, latency time.Duration) {
 func (m *Model) SetStatus(s string) {
 	m.status = s
 	m.elapsed = 0
+	m.started = time.Time{}
+}
+
+// SetRunning refreshes the count without restarting the elapsed clock.
+func (m *Model) SetRunning(s string) {
+	if m.started.IsZero() {
+		m.started = time.Now()
+	}
+	m.status = s
 }
 
 func (m *Model) SetExecDuration(d time.Duration) { m.elapsed = d }
@@ -40,7 +50,9 @@ func (m Model) View() string {
 	if m.Failed() {
 		status = lipgloss.NewStyle().Foreground(theme.Active.Error).Render(status)
 	}
-	if m.elapsed > 0 {
+	if !m.started.IsZero() {
+		status += "  " + components.Muted(formatDuration(time.Since(m.started)))
+	} else if m.elapsed > 0 {
 		status += "  " + components.Muted(formatDuration(m.elapsed))
 	}
 	if m.status == "ready" && m.latency > 0 {
