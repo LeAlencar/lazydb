@@ -226,6 +226,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.openConnection(m.dsn, m.ssh)
 	case "connect":
 		return m.connections()
+	case "reconnect":
+		return m.reconnect()
 	case "sql":
 		return m.move("j")
 	case "theme":
@@ -240,6 +242,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.previewSQL()
 	case "result-sql":
 		m.previewResultSQL()
+	case "compare-results":
+		m.openComparison()
 	case "filters":
 		return m.manageFilters()
 	case "drop-filter":
@@ -293,6 +297,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Open SQL editor", detail: ":", action: "sql"},
 		paletteEntry{title: "New tab", detail: "ctrl+b c", action: "new"},
 		paletteEntry{title: "Connect to database", detail: "c", action: "connect"},
+		paletteEntry{title: "Reconnect this tab", detail: "F12", action: "reconnect", keyword: "reconnect"},
 		paletteEntry{title: "Toggle Explorer", detail: "ctrl+b b", action: "explorer"},
 		paletteEntry{title: "Zoom pane", detail: "ctrl+b z", action: "zoom"},
 		paletteEntry{title: "Reset splits", detail: "ctrl+b r", action: "reset"},
@@ -341,6 +346,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	}
 	if m.queryeditor.ResultSQL() != "" {
 		entries = append(entries, paletteEntry{title: "Show SQL for current result", action: "result-sql"})
+	}
+	if m.queryeditor.CanCompareResults() {
+		entries = append(entries, paletteEntry{title: "Compare SQL results", detail: "F11", action: "compare-results", keyword: "diff"})
 	}
 	for _, name := range slices.Sorted(maps.Keys(m.cfg.Snippets)) {
 		entries = append(entries, paletteEntry{title: "Snippet  " + name, action: "snippet", value: m.cfg.Snippets[name]})
@@ -436,6 +444,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " " + e.detail + " " + e.value
 		case "relationships":
 			labels[i] += " foreign keys graph"
+		case "compare-results":
+			labels[i] += " diff"
 		case "diagram":
 			labels[i] += " ERD entity relationship"
 		}

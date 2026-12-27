@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -239,4 +240,25 @@ func TestExportTruncatedAndEmptySQL(t *testing.T) {
 		checkExportFrames(t, m, "SQL results", tc.count, tc.status)
 		step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	}
+}
+
+func TestClosingTabWaitsForActiveExport(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		w := newWorkspace("", nil)
+		e := &exportDraft{}
+		e.writing.Lock()
+		w.dialog = &dialog{mode: savingDialog, export: e}
+		done := w.close()
+		synctest.Wait()
+		if w.session.Err() == nil || done == nil {
+			t.Fatal("expected immediate cancellation and pending cleanup")
+		}
+		select {
+		case <-done:
+			t.Fatal("closed before file cleanup")
+		default:
+		}
+		e.writing.Unlock()
+		<-done
+	})
 }

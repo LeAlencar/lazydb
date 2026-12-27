@@ -4,6 +4,8 @@ Focus SQL with **:**. Press **F8** for the previous result or **F9** for the nex
 
 Switching restores the selected cell, open record and scroll position. It leaves your draft, caret and text selection in place. It never reruns SQL. A new execution adds its result at the end, even if you were looking at an older grid.
 
+Press **F11** to [compare two retained results](compare-results.md) by key without changing the selected grid.
+
 ## Try it in the demo
 
 Run `lazydb --demo`, press **:** and **Ctrl+R**, then paste these two statements.

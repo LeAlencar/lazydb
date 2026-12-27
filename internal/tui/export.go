@@ -193,10 +193,10 @@ func (m *Model) saveExport(fields []export.Field) tea.Cmd {
 
 // Session cancellation precedes this barrier. A command still queued cannot
 // create a file, and a running command finishes cleanup before process exit.
-func (w *workspace) waitForExport() {
-	if d := w.dialog; d != nil && d.export != nil && d.mode == savingDialog {
-		d.export.writing.Lock()
-		d.export.writing.Unlock()
+func (e *exportDraft) waitForExport() {
+	if e != nil {
+		e.writing.Lock()
+		e.writing.Unlock()
 	}
 }
 
