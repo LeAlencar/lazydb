@@ -37,7 +37,7 @@ type command struct {
 
 var commands = []command{
 	{"diff", "BEFORE AFTER --key COLUMN", "Compare offline results by key, use - for one input on stdin"},
-	{"diff", "--from NAME --to NAME", "Compare default schema metadata on two saved connections, read-only"},
+	schemaDiffCommand,
 	{"drivers", "", "List database engines and URL examples"},
 	{"config path", "", "Locate config.json without opening it"},
 	{"config check", "", "Check JSON, appearance, required report masks and SSH settings offline"},
@@ -73,6 +73,7 @@ var commands = []command{
 }
 
 const defaultLimit = 200
+const maxQueryLimit = 10000
 
 // guide exposes the same commands and flags as the terminal help without
 // requiring a client to parse columns or know the installed version.
@@ -206,6 +207,7 @@ func usage(f *pflag.FlagSet) string {
 	for _, cmd := range commands {
 		fmt.Fprintf(&b, "  %-27s %s\n", cmd.Name+" "+cmd.Args, cmd.Description)
 	}
+	b.WriteString("\nUse lazydb help COMMAND [SUBCOMMAND] --json for flags and JSON schemas.\n")
 	b.WriteString("\n" + f.FlagUsages() + "\n" + auditHelp + "\n")
 	b.WriteString("Use lazydb drivers for URLs. Piped database results default to JSON.\n\n  lazydb --demo\n  lazydb --demo describe orders --json\n  lazydb --demo query 'SELECT * FROM orders' --limit 3\n  lazydb connections add dev --env DATABASE_URL\n  lazydb --conn dev tables --json\n  lazydb sql -f report.sql\n")
 	return b.String()
@@ -315,7 +317,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.timeout <= 0 || o.limit < 1 {
 		return errors.New("--timeout and --limit must be positive")
 	}
-	if cmd != "report" && cmd != "render" && cmd != "diff" && cmd != "stats" && cmd != "watch" && f.Changed("limit") && (o.limit > 10000 || cmd != "query" && cmd != "context" && cmd != "search") {
+	if cmd != "report" && cmd != "render" && cmd != "diff" && cmd != "stats" && cmd != "watch" && f.Changed("limit") && (o.limit > maxQueryLimit || cmd != "query" && cmd != "context" && cmd != "search") {
 		return errors.New("use --limit between 1 and 10000 on supported commands")
 	}
 	targets := 0
@@ -487,6 +489,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return f.Set(flag.Name, value)
 	})
 	cmd := f.Arg(0)
+	if cmd == "help" && err != nil {
+		// Even a malformed path or flag can contain credentials. Parsing may
+		// have stopped before --json, so don't echo the parser diagnostic.
+		return report(stderr, true, 2, errHelpUsage)
+	}
+	if cmd == "help" && !o.help && !o.version && f.NArg() > 1 && (o.json || o.format == "json") {
+		return scopedHelp(f, version, duplicate, out, stderr)
+	}
 	// Bubble Tea owns SIGINT in the browser. Its handler steps aside while
 	// an external editor has the terminal, so Ctrl+C cancels only the edit.
 	if cmd != "" {
