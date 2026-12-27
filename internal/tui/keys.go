@@ -130,7 +130,8 @@ func (m Model) helpLines() []string {
 	group := func(name string, keys []key.Binding) string {
 		return components.Title(name) + "\n" + h.FullHelpView([][]key.Binding{keys})
 	}
-	left := group("Navigation", m.labels(append(globalKeys, hint("ctrl+k", "command palette")))) + "\n\n" + group("Explorer", m.labels(explorerKeys)) + "\n\n" + group("After ctrl+b", workspaceKeys)
+	navigation := append(globalKeys, hint("ctrl+k", "command palette"), hint("*", "favorites in palette"), hint("ctrl+s", "star/unstar table or view"))
+	left := group("Navigation", m.labels(navigation)) + "\n\n" + group("Explorer", m.labels(explorerKeys)) + "\n\n" + group("After ctrl+b", workspaceKeys)
 	right := group("Rows and columns", m.resultKeys()) + "\n\n" + group("Query Editor", append(sqlKeys(), hint("ctrl+z", "undo format"))) + "\n\n" + group("Table", m.labels(tableKeys))
 	if m.width >= 68 {
 		return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(m.width/2-2).Render(left), right), "\n")

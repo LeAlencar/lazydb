@@ -168,6 +168,48 @@ func TestFilterAndHelpOwnInput(t *testing.T) {
 	}
 }
 
+func TestFavoriteViewKeyboardFocusAndWidths(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "APPDATA"} {
+		t.Setenv(name, dir)
+	}
+	m, dispatch := demoApp(t)
+	esc := tea.KeyPressMsg{Code: tea.KeyEscape}
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	step(m, esc)
+	step(m, tea.KeyPressMsg{Code: tea.KeyDown})
+	dispatch(step(m, controlKey('s')))
+	if m.activePanel != panelSidebar || m.currentTable().Table != "orders" {
+		t.Fatal("starring the Explorer selection opened it")
+	}
+	typeText(m, ":")
+	m.queryeditor.SetQuery("draft")
+	step(m, controlKey('k'))
+	typeText(m, "search favorites")
+	dispatch(step(m, enter))
+	typeText(m, "pnd")
+	if rows := m.matches(); len(rows) != 1 || rows[0].detail != "view" || rows[0].table.Table != "pending_orders" {
+		t.Fatal("wrong favorite", rows)
+	}
+	for _, width := range []int{32, 48, 68, 120} {
+		screen := checkFrame(t, m, width, 12)
+		if !strings.Contains(screen, "Favorites") || !strings.Contains(screen, "ctrl+s remove") {
+			t.Fatalf("missing favorites controls at %d columns\n%s", width, screen)
+		}
+	}
+	late := step(m, enter)
+	step(m, esc)
+	dispatch(late)
+	if m.picker != nil || m.activePanel != panelQuery || m.queryeditor.SQL() != "draft" || m.currentTable().Table != "orders" {
+		t.Fatal("cancelled check moved focus or changed draft")
+	}
+	showFavorites(m, dispatch, "pnd")
+	dispatch(step(m, enter))
+	if m.activePanel != panelMain || !m.tableview.DataActive() || m.currentTable().Table != "pending_orders" {
+		t.Fatal("favorite did not open the view")
+	}
+}
+
 func TestStaleResponseIgnored(t *testing.T) {
 	m := testApp(t)
 	ctx, cancel := context.WithCancel(t.Context())

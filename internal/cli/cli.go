@@ -564,8 +564,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return failTarget(2, errors.New("invalid MCP policy profile"))
 		}
 		ssh = c.SSH
-		if cmd == "" && (c.Keyring != "" || ssh != nil) {
-			// The TUI resolves the selected profile and retains its production flag.
+		if cmd == "" {
+			// Pass the selected profile to the TUI even when several names
+			// resolve to the same DSN. Preserve the missing-env diagnostic.
+			if c.Keyring == "" && ssh == nil && c.Env != "" && c.DSN() == "" {
+				return failTarget(2, fmt.Errorf("set %s to use this connection", c.Env))
+			}
 			break
 		}
 		o.dsn, err = c.ResolveDSN()
