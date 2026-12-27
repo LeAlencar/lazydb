@@ -11,6 +11,7 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/lealencar/lazydb/internal/catalog"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -122,8 +123,13 @@ const errTooLarge = toolError("result exceeds 1 MiB, request less data")
 
 func (e toolError) Error() string { return string(e) }
 
-func failure(message toolError) *mcp.CallToolResult {
-	r := &mcp.CallToolResult{}
+// Discard the original error before the SDK creates text content.
+func (e toolError) causedBy(err error) error {
+	return errcode.Classify(err, errcode.Failed).Wrap(e)
+}
+
+func failure(message toolError, code errcode.Code) *mcp.CallToolResult {
+	r := &mcp.CallToolResult{Meta: mcp.Meta{"error": code.Fields()}}
 	r.SetError(message)
 	return r
 }
@@ -143,23 +149,26 @@ func toolCalls(parent context.Context, timeout time.Duration) mcp.Middleware {
 
 			result, err := next(ctx, method, req)
 			if ctx.Err() == context.DeadlineExceeded {
-				return failure("database operation timed out"), nil
+				return failure("database operation timed out", errcode.Timeout), nil
 			}
 			if ctx.Err() == context.Canceled {
-				return failure("database operation cancelled"), nil
+				return failure("database operation cancelled", errcode.Cancelled), nil
 			}
 			if err != nil {
-				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "unknown tool or invalid request"}
+				data, _ := json.Marshal(errcode.InvalidInput.Fields())
+				return nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "unknown tool or invalid request", Data: data}
 			}
 			r := result.(*mcp.CallToolResult)
 			if r.IsError {
-				if _, ok := r.GetError().(toolError); !ok {
-					return failure("invalid tool arguments, check the input schema"), nil
+				message, ok := errors.AsType[toolError](r.GetError())
+				if !ok {
+					return failure("invalid tool arguments, check the input schema", errcode.InvalidInput), nil
 				}
+				return failure(message, errcode.Classify(r.GetError(), errcode.InvalidInput)), nil
 			}
 			// AddTool has already encoded the validated result as JSON.
 			if data, ok := r.StructuredContent.(json.RawMessage); ok && len(data) > maxBytes {
-				return failure(errTooLarge), nil
+				return failure(errTooLarge, errcode.InvalidInput), nil
 			}
 			return r, nil
 		}

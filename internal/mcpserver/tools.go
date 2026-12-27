@@ -46,7 +46,7 @@ type schemaList struct {
 func (t tools) schemas(ctx context.Context, args page) (schemaList, error) {
 	names, err := t.pool.ListSchemas(ctx)
 	if err != nil {
-		return schemaList{}, errCatalog
+		return schemaList{}, errCatalog.causedBy(err)
 	}
 	names, more := window(args, names)
 	return schemaList{names, more}, nil
@@ -65,7 +65,7 @@ type tableList struct {
 func (t tools) tables(ctx context.Context, args tableArgs) (tableList, error) {
 	tables, err := t.pool.ListTables(ctx, args.Schema)
 	if err != nil {
-		return tableList{}, errCatalog
+		return tableList{}, errCatalog.causedBy(err)
 	}
 	tables, more := window(args.page, tables)
 	return tableList{tables, more}, nil
@@ -93,15 +93,15 @@ func (t tools) describe(ctx context.Context, args describeArgs) (description, er
 	}
 	cols, err := t.pool.DescribeTable(ctx, args.Schema, args.Table)
 	if err != nil || len(cols) == 0 {
-		return description{}, errCatalog
+		return description{}, errCatalog.causedBy(err)
 	}
 	indexes, err := t.pool.ListIndexes(ctx, args.Schema, args.Table)
 	if err != nil {
-		return description{}, errCatalog
+		return description{}, errCatalog.causedBy(err)
 	}
 	keys, err := t.pool.ListForeignKeys(ctx, args.Schema, args.Table)
 	if err != nil {
-		return description{}, errCatalog
+		return description{}, errCatalog.causedBy(err)
 	}
 	return description{args.Schema, args.Table, cols, indexes, keys}, nil
 }
@@ -128,7 +128,7 @@ func (t tools) query(ctx context.Context, args queryArgs) (queryResult, error) {
 	}
 	r, err := t.pool.ReadQuery(ctx, args.SQL, args.Limit)
 	if err != nil {
-		return queryResult{}, toolError("read-only query failed, check syntax, names and permissions")
+		return queryResult{}, toolError("read-only query failed, check syntax, names and permissions").causedBy(err)
 	}
 	// Reject large cells before the SDK copies and validates the JSON.
 	remaining := maxBytes

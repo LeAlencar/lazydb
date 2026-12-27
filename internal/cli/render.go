@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/rowdata"
 )
@@ -38,7 +39,7 @@ func (p printer) renderRows(ctx context.Context, o options, in io.Reader) int {
 	if o.file != "" && o.file != "-" {
 		f, err := os.Open(o.file)
 		if err != nil {
-			return fail(1, errors.New("cannot open render input file"))
+			return fail(1, errcode.Redact(err, "cannot open render input file"))
 		}
 		defer f.Close()
 		source = f

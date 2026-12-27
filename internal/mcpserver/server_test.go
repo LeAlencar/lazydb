@@ -239,8 +239,12 @@ func testCancellation(t *testing.T, name string, in args) {
 			go func() {
 				defer close(done)
 				r, err := s.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: in})
-				if mode == "timeout" && (err != nil || !r.IsError || !strings.Contains(r.Content[0].(*mcp.TextContent).Text, "timed out")) {
-					t.Errorf("timeout: %+v, %v", r, err)
+				if mode == "timeout" {
+					if err != nil || !r.IsError || !strings.Contains(r.Content[0].(*mcp.TextContent).Text, "timed out") {
+						t.Errorf("timeout: %+v, %v", r, err)
+					} else if fields, ok := r.Meta["error"].(map[string]any); !ok || fields["code"] != "timeout" {
+						t.Error("missing timeout code")
+					}
 				}
 			}()
 			select {
