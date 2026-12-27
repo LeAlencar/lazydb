@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 )
 
 const redacted = "[REDACTED]"
@@ -32,9 +33,26 @@ func ParseMask(lists []string) (Mask, error) {
 	return m, nil
 }
 
-// Apply checks every selector, even for zero rows. Matching all occurrences
-// avoids exposing a second column returned under the same name by a JOIN.
-// Keep the database or caller's batch unchanged.
+// Match validates every selector, even for zero rows. Match all occurrences
+// so a JOIN cannot expose a second column returned under the same name.
+func (m Mask) Match(columns []string) ([]bool, error) {
+	hide := make([]bool, len(columns))
+	for i, name := range m.names {
+		found := false
+		for j, label := range columns {
+			if strings.EqualFold(name, strings.TrimSpace(label)) {
+				hide[j] = true
+				found = true
+			}
+		}
+		if !found {
+			return nil, errcode.InvalidInput.Wrap(fmt.Errorf("mask entry %d did not match any output column", i+1))
+		}
+	}
+	return hide, nil
+}
+
+// Apply keeps the database or caller's batch unchanged.
 func (m Mask) Apply(src *db.QueryResult) (*db.QueryResult, error) {
 	if len(m.names) == 0 {
 		return src, nil
@@ -42,20 +60,12 @@ func (m Mask) Apply(src *db.QueryResult) (*db.QueryResult, error) {
 	if src == nil {
 		return nil, errors.New("no result to mask")
 	}
-	hide := make([]bool, len(src.Columns))
-	for i, name := range m.names {
-		found := false
-		for j, label := range src.Columns {
-			if strings.EqualFold(name, strings.TrimSpace(label)) {
-				hide[j] = true
-				found = true
-			}
-		}
-		if !found {
-			return nil, fmt.Errorf("mask entry %d did not match any output column", i+1)
-		}
+	hide, err := m.Match(src.Columns)
+	if err != nil {
+		return nil, err
 	}
 	out := *src
+	out.ClearBinaryColumns(hide)
 	out.Numeric = slices.Clone(src.Numeric)
 	for i, selected := range hide {
 		if selected && i < len(out.Numeric) {

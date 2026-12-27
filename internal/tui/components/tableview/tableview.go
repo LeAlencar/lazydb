@@ -98,13 +98,18 @@ func (m *Model) SelectTab(tab int) { m.activeTab = tab }
 func (m Model) ActiveTab() int     { return m.activeTab }
 func (m Model) ShowingLinks() bool { return m.activeTab == TabLinks }
 
-// BrowseGrid exposes the current grid only while its cells are on screen.
-func (m *Model) BrowseGrid() *grid.Model {
+// ActiveGrid includes the Columns and Indexes tabs when their rows are visible.
+func (m *Model) ActiveGrid() *grid.Model {
 	if m.Blocked() || m.ShowingLinks() || m.activeTab == TabIndexes && (m.metadataLoading || m.indexError != "") {
 		return nil
 	}
-	g := &m.grids[m.activeTab]
-	if g.ColumnCount() == 0 || g.Detail() {
+	return &m.grids[m.activeTab]
+}
+
+// BrowseGrid exposes the current grid only while its cells are on screen.
+func (m *Model) BrowseGrid() *grid.Model {
+	g := m.ActiveGrid()
+	if g == nil || g.ColumnCount() == 0 || g.Detail() {
 		return nil
 	}
 	return g
@@ -220,6 +225,9 @@ func (m Model) canAdvance() bool {
 
 // Update implements tea.Model.
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
+	if g := m.ActiveGrid(); g != nil && g.FieldInput(msg) {
+		return m, nil
+	}
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		switch msg.String() {
@@ -244,7 +252,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			}
 			return m, nil
 		case "p":
-			if m.activeTab != TabData || m.loading {
+			if m.activeTab != TabData || m.loading || m.grids[TabData].Detail() {
 				return m, nil
 			}
 			if m.schema != "" && m.tableName != "" && m.currentPage > 0 {
@@ -414,7 +422,7 @@ func (m Model) ViewWithPageKey(next string) string {
 			page := fmt.Sprintf("Showing %d–%d of %d rows", first, end, m.totalRows)
 			if m.totalRows < end {
 				page = fmt.Sprintf("%d–%d", first, end)
-				if g.Data.Truncated {
+				if g.Data.Truncated && !g.Detail() {
 					page += "  " + next + " next"
 				}
 			} else if m.query.Active() || ansi.StringWidth(page) > w-1 {

@@ -29,6 +29,14 @@ type columnPicker struct {
 	filter, warning string
 }
 
+// Record navigation also applies to the read-only Columns and Indexes grids.
+func (m Model) activeGrid() *grid.Model {
+	if m.activePanel == panelMain {
+		return m.tableview.ActiveGrid()
+	}
+	return m.columnGrid()
+}
+
 func (m Model) columnGrid() *grid.Model {
 	switch m.activePanel {
 	case panelMain:

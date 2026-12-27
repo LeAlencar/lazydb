@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "brand": "Harbor & Field",
+  "logo": "harbor.png",
+  "primary": "#173653",
+  "accent": "#ed7849",
+  "title": "Order totals by city",
+  "subtitle": "All order statuses, ranked by gross sales in USD",
+  "footer": "Harbor & Field · Operations review · Internal use only"
+}

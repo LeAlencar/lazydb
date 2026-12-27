@@ -20,9 +20,12 @@ import (
 )
 
 type switcher struct {
+	relationships    *relationshipMap
 	title, note      string
+	sparklineSource  *db.QueryResult
 	cancel           context.CancelFunc
 	history, loading bool
+	favorites        bool
 	filter           string
 	row              int
 	matched          string
@@ -34,7 +37,13 @@ type switcher struct {
 
 func (p *switcher) commands() bool { return p.title == "" && !p.history }
 
-func (m *Model) closePicker() {
+func (w *workspace) invalidateCommands() {
+	if p := w.picker; p != nil && p.commands() {
+		p.source, p.entries, p.labels = nil, nil, nil
+	}
+}
+
+func (m *workspace) closePicker() {
 	if m.picker != nil && m.picker.cancel != nil {
 		m.picker.cancel()
 	}
@@ -60,6 +69,10 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, true
 		}
 		switch key {
+		case "ctrl+s":
+			if entries := m.matches(); m.picker.row < len(entries) {
+				return m.starEntry(entries[m.picker.row]), true
+			}
 		case "esc", "ctrl+k":
 			m.closePicker()
 		case "up":
@@ -74,7 +87,7 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 			return m.filterPicker(""), true
 		case "backspace":
 			r := []rune(m.picker.filter)
-			if len(r) == 0 && m.picker.catalog {
+			if len(r) == 0 && (m.picker.catalog || m.picker.favorites) {
 				m.closePicker()
 				m.picker = &switcher{row: m.current}
 				return nil, true
@@ -127,12 +140,16 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 type paletteEntry struct {
 	relation             *db.ForeignKey
 	title, detail, value string
-	action               string
+	action, keyword      string
 	tab                  int
 	table                sidebar.TableSelectedMsg
+	isView               bool
 }
 
 func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
+	if m.picker != nil && m.picker.favorites && e.action == "table" {
+		return m.checkFavorite(e.object())
+	}
 	m.closePicker()
 	switch e.action {
 	case "snippet", "restore":
@@ -154,8 +171,20 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.useAppearance(m.cfg.AppearanceProfiles[e.value])
 	case "history":
 		return m.openHistory()
+	case "favorites":
+		return m.openFavorites("")
+	case "star":
+		return m.starEntry(e)
 	case "columns":
 		m.openColumns()
+	case "sparkline":
+		m.toggleSparkline()
+	case "sparkline-order":
+		m.showSparkline(e.tab)
+	case "record", "record-field":
+		if g := m.activeGrid(); g != nil {
+			return g.Key(e.value, 0, 0)
+		}
 	case "vim":
 		m.vimEnabled = !m.vimEnabled
 	case "json":
@@ -164,6 +193,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.runStatement()
 	case "format":
 		return m.previewFormat()
+	case "external-editor":
+		return m.editExternally()
 	case "plan":
 		return m.showPlan()
 	case "complete":
@@ -209,6 +240,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.followRecord()
 	case "children":
 		return m.showChildren()
+	case "relationships":
+		return m.showRelationships()
 	case "child":
 		return m.followChild(*e.relation)
 	case "trail":
@@ -231,7 +264,9 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		m.tableview.SelectTab(e.tab)
 		return m.move("right")
 	case "refresh":
-		return m.loadTable(m.tableview.Schema(), m.tableview.TableName(), m.tableview.CurrentPage(), true)
+		return m.refreshTable()
+	case "refresh-catalog":
+		return m.loadSchemas()
 	}
 	return nil
 }
@@ -254,6 +289,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	entries = append(entries,
 		paletteEntry{title: "Search columns and indexes", detail: "#", action: "catalog"},
 		paletteEntry{title: "Complete SQL", detail: "F2", action: "complete"},
+		paletteEntry{title: "Edit SQL in external editor", detail: "ctrl+g", action: "external-editor"},
 		paletteEntry{title: "Search SQL history", detail: "F3", action: "history"},
 		paletteEntry{title: "Explain query plan", detail: "F4", action: "plan"})
 	if !m.queryeditor.Browsing() && m.pool != nil && strings.TrimSpace(m.queryeditor.SQL()) != "" {
@@ -262,8 +298,23 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			entries = append(entries, paletteEntry{title: "Format SQL", detail: "F10", action: "format"})
 		}
 	}
-	if m.columnGrid() != nil {
+	if g := m.columnGrid(); g != nil {
 		entries = append(entries, paletteEntry{title: "Choose columns", detail: "F7", action: "columns"})
+		if !g.Detail() && len(g.Data.Rows) > 0 {
+			title := "Show sparkline"
+			if g.Sparkline != nil {
+				title = "Hide sparkline"
+			}
+			entries = append(entries, paletteEntry{title: title, action: "sparkline"})
+		}
+	}
+	if g := m.activeGrid(); g != nil && g.Data != nil && len(g.Data.Rows) > 0 {
+		if g.Detail() {
+			entries = append(entries, paletteEntry{title: "Find field in record", detail: "/", action: "record-field", value: "/"},
+				paletteEntry{title: "Return to grid", detail: "enter", action: "record", value: "enter"})
+		} else {
+			entries = append(entries, paletteEntry{title: "View record", detail: "enter", action: "record", value: "enter"})
+		}
 	}
 	vim := "Enable Vim navigation"
 	if m.vimEnabled {
@@ -316,6 +367,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			entries = append(entries, paletteEntry{title: "Open parent record", detail: "o", action: "follow"})
 		}
 	}
+	if m.pool != nil && m.tableview.TableName() != "" {
+		entries = append(entries, paletteEntry{title: "Relationship map", detail: "foreign keys", action: "relationships", keyword: "map"})
+	}
 	if len(m.tableview.Bookmark().Query.Filters) > 0 {
 		entries = append(entries, paletteEntry{title: "Remove a filter", detail: "F", action: "filters"})
 	}
@@ -332,18 +386,28 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			entries = append(entries, paletteEntry{title: name, detail: key, action: "view", tab: i})
 		}
 	}
+	entries = append(entries, paletteEntry{title: "Search favorites", detail: "*", action: "favorites"})
+	if object, ok := m.focusedObject(); ok {
+		title := "Add to favorites"
+		if m.favorites.stars[object] {
+			title = "Remove from favorites"
+		}
+		e := objectEntry(object)
+		e.title, e.detail, e.action = title, e.title, "star"
+		entries = append(entries, e)
+	}
+	if m.pool != nil {
+		entries = append(entries, paletteEntry{title: "Refresh catalog", action: "refresh-catalog"})
+	}
 	for _, s := range m.sidebar.Schemas() {
 		for _, t := range s.Tables {
-			kind := "table"
-			if t.IsView {
-				kind = "view"
-			}
-			entries = append(entries, paletteEntry{title: render.Cell(s.Name + "." + t.Name), detail: kind, action: "table", table: sidebar.TableSelectedMsg{Schema: s.Name, Table: t.Name}})
+			t.Schema = s.Name
+			entries = append(entries, objectEntry(t))
 		}
 	}
 	labels := make([]string, len(entries))
 	for i, e := range entries {
-		if k, ok := m.keyLabel[e.detail]; ok && e.action != "tab" {
+		if k, ok := m.keyLabel[e.detail]; ok && e.action != "tab" && e.action != "record-field" {
 			entries[i].detail = k
 		}
 		labels[i] = e.title
@@ -352,6 +416,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " " + e.detail
 		case "preset":
 			labels[i] += " " + e.detail + " " + e.value
+		case "relationships":
+			labels[i] += " foreign keys graph"
 		}
 	}
 	return entries, labels
@@ -376,9 +442,15 @@ func (m Model) matches() []paletteEntry {
 		return entries
 	}
 	matches := fuzzy.Find(p.filter, p.labels)
-	p.entries = make([]paletteEntry, len(matches))
-	for i, hit := range matches {
-		p.entries[i] = entries[hit.Index]
+	p.entries = make([]paletteEntry, 0, len(matches))
+	for _, hit := range matches {
+		e := entries[hit.Index]
+		// An exact command keyword beats scattered letters in a table name.
+		if e.keyword != "" && strings.EqualFold(p.filter, e.keyword) {
+			p.entries = slices.Insert(p.entries, 0, e)
+		} else {
+			p.entries = append(p.entries, e)
+		}
 	}
 	return p.entries
 }
@@ -392,6 +464,9 @@ func (m Model) switcherSize() (w, h, first int, entries []paletteEntry) {
 }
 
 func (m Model) switcherView(background string) string {
+	if m.picker.relationships != nil {
+		return m.relationshipView(background)
+	}
 	w, h, start, entries := m.switcherSize()
 	t := theme.Active
 	title, placeholder, hint := "Command palette", "Search tabs, tables and commands", "↑↓ move   enter select   esc close"
@@ -405,10 +480,24 @@ func (m Model) switcherView(background string) string {
 		}
 	}
 	if m.picker.commands() {
-		placeholder, hint = "Tabs, tables and commands", "# catalog   @ SQL history   enter select   esc close"
+		placeholder, hint = "Tabs, tables and commands", "* favorites  # catalog  @ SQL history  enter select  esc close"
+		if w < 44 {
+			hint = "* stars  # catalog  @ SQL"
+		}
 	}
 	if m.picker.catalog {
 		placeholder = "Table, view, column or index name"
+	}
+	if m.picker.favorites {
+		placeholder, hint = "Search tables and views", "enter open  ctrl+s remove  esc close"
+		if m.cfg.History {
+			placeholder = "Search tables, views and SQL"
+		}
+	} else if m.picker.row < len(entries) && entries[m.picker.row].action == "table" {
+		hint = "ctrl+s star   enter open   esc close"
+		if m.favorites.stars[entries[m.picker.row].object()] {
+			hint = "ctrl+s unstar   enter open   esc close"
+		}
 	}
 	query := m.picker.filter + components.Title(theme.Symbol("▏", "_"))
 	if m.picker.filter == "" {
@@ -439,6 +528,9 @@ func (m Model) switcherView(background string) string {
 			icon = " "
 		case "table":
 			icon = components.Muted(theme.Symbol("▦", "#"))
+		}
+		if m.picker.favorites || e.action == "table" && m.favorites.stars[e.object()] {
+			icon = theme.Symbol("★", "*")
 		}
 		line := components.Across(w-9, title, detail)
 		style := lipgloss.NewStyle().Width(w - 7).Foreground(t.Fg)

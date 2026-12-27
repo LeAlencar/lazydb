@@ -31,7 +31,7 @@ func (m Model) Completing() bool { return m.menu != nil }
 // BeginCompletion snapshots the draft and logical rune position for use by
 // the asynchronous metadata request. Never access the textarea from a goroutine.
 func (m *Model) BeginCompletion(parent context.Context) (context.Context, string, int) {
-	m.dismiss()
+	m.DismissCompletion()
 	m.edit()
 	owner, cancel := context.WithCancel(parent)
 	sql := m.SQL()
@@ -39,7 +39,7 @@ func (m *Model) BeginCompletion(parent context.Context) (context.Context, string
 	return owner, sql, utf8.RuneCountInString(sql[:m.caretByte(sql)])
 }
 
-func (m *Model) dismiss() {
+func (m *Model) DismissCompletion() {
 	if m.menu != nil {
 		m.menu.cancel()
 		m.menu = nil
@@ -49,7 +49,7 @@ func (m *Model) dismiss() {
 func (m *Model) accept() {
 	menu := m.menu
 	if len(menu.matches.Items) == 0 || menu.owner.Err() != nil || menu.source != m.SQL() {
-		m.dismiss()
+		m.DismissCompletion()
 		return
 	}
 	replace := menu.matches
@@ -78,7 +78,7 @@ func (m *Model) moveSuggestion(delta int) {
 func (m *Model) completionKey(key string) bool {
 	switch key {
 	case "esc", "ctrl+enter", "f5":
-		m.dismiss()
+		m.DismissCompletion()
 	case "tab", "enter":
 		m.accept()
 	case "up", "shift+tab":
@@ -90,7 +90,7 @@ func (m *Model) completionKey(key string) bool {
 	case "pgdown":
 		m.moveSuggestion(m.suggestionHeight())
 	default:
-		m.dismiss()
+		m.DismissCompletion()
 		return false
 	}
 	return true

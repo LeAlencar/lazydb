@@ -5,7 +5,7 @@ import "strings"
 // Move handles only cursor motions. A count never replays a key event or
 // invokes commands such as copy, edit or page loading.
 func (m *Model) Move(key string, count, width int) bool {
-	if m.detail || m.ColumnCount() == 0 {
+	if m.Detail() || m.ColumnCount() == 0 {
 		return false
 	}
 	row, col := m.Cursor()
@@ -40,7 +40,7 @@ func (m *Model) Move(key string, count, width int) bool {
 // at most count hits so even a large repeat scans the loaded cells only once.
 func (m *Model) Find(term string, backward bool, count, width int) bool {
 	cols := m.ColumnCount()
-	if m.detail || cols == 0 || len(m.Data.Rows) == 0 || term == "" {
+	if m.Detail() || cols == 0 || len(m.Data.Rows) == 0 || term == "" {
 		return false
 	}
 	needle := strings.ToLower(term)

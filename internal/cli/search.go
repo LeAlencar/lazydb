@@ -18,6 +18,7 @@ func (p printer) search(ctx context.Context, pool db.Backend, args []string, lim
 	if err != nil {
 		return err
 	}
+	p.audit.Result(len(result.Matches), result.Truncated)
 	if p.machine {
 		return json.NewEncoder(p.out).Encode(result)
 	}

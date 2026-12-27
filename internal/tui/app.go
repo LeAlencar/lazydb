@@ -59,6 +59,7 @@ type Model struct {
 	relatedPreview              bool
 	prefix, confirming          bool
 	drag                        divider
+	editor                      *externalEditor
 }
 
 type workspace struct {
@@ -67,6 +68,7 @@ type workspace struct {
 	ssh                                                     *sshtunnel.Config
 	production, skipCount, keyring                          bool
 	queries                                                 history.Store
+	favorites                                               objectFavorites
 	dialog                                                  *dialog
 	tree                                                    *jsonview.Model
 	preview                                                 previewRequest
@@ -79,6 +81,9 @@ type workspace struct {
 	restoreTable                                            *savedTable
 	dsn                                                     string
 	pool                                                    db.Backend
+	catalog                                                 *db.CatalogCache
+	catalogCtx                                              context.Context
+	cancelCatalog                                           context.CancelFunc
 	session, selection                                      context.Context
 	cancelSession, cancelSelection, cancelPage, cancelQuery context.CancelFunc
 	activePanel                                             panel
@@ -148,6 +153,7 @@ func (m Model) Close() {
 
 func (w *workspace) close() {
 	w.cancelSession()
+	w.discardCatalog()
 	w.queryeditor.ClearResults()
 	if w.pool != nil {
 		w.pool.Close()
@@ -304,12 +310,16 @@ func (m *Model) loadTable(schema, table string, page int, recount bool) tea.Cmd 
 }
 
 func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount bool) tea.Cmd {
+	if m.picker != nil && m.picker.relationships != nil && (schema != m.tableview.Schema() || table != m.tableview.TableName()) {
+		m.closePicker()
+	}
 	m.restoreTable = nil
 	m.jump = objectFocus{}
 	if m.pool == nil {
 		m.statusbar.SetStatus("not connected")
 		return nil
 	}
+	catalog := m.metadata()
 	var count, metadata tea.Cmd
 	if recount || m.selection == nil {
 		if m.cancelSelection != nil {
@@ -317,7 +327,7 @@ func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount 
 		}
 		m.startSelection()
 		m.tableview.StartMetadata()
-		metadata = loadMetadataCmd(m.selection, m.pool, schema, table)
+		metadata = loadMetadataCmd(m.selection, catalog, schema, table)
 		if !m.skipCount {
 			count = countRowsCmd(m.selection, m.pool, schema, table, view.Query)
 		}
@@ -332,7 +342,7 @@ func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount 
 	if m.cancelQuery == nil {
 		m.statusbar.SetStatus("")
 	}
-	page, delay := loadTableCmds(ctx, m.pool, schema, table, view, m.dsn == db.DemoDSN)
+	page, delay := loadTableCmds(ctx, catalog, schema, table, view, m.dsn == db.DemoDSN)
 	return tea.Batch(page, metadata, count, delay)
 }
 
@@ -399,6 +409,14 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			m.statusbar.SetStatus("connection failed · c to retry")
 			return nil
 		}
+		m.discardCatalog()
+		if m.pool != nil {
+			m.tableview = tableview.New()
+			m.tableview.SetFocused(m.activePanel == panelMain)
+			m.sidebar.SetSchemas(nil)
+			m.back = nil
+			m.layout()
+		}
 		m.pool = msg.pool
 		driver := config.Connection{Driver: m.pool.Driver()}.Engine().Name
 		m.statusbar.SetConnection(driver+"  ·  "+m.pool.Database(), m.pool.Host(), msg.latency)
@@ -410,12 +428,10 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.demoResults = false
 		m.queryeditor.SetTarget(target)
 		m.statusbar.SetStatus("loading schema…")
-		cmd = m.loadSchemas()
+		cmd = tea.Batch(m.loadSchemas(), m.initFavorites())
 	case schemasMsg:
 		m.finishWork(schemaWork, msg.err != nil)
-		if m.picker != nil && m.picker.commands() && m.workspace == m.tabs[m.current] {
-			m.picker.entries, m.picker.source, m.picker.labels = nil, nil, nil
-		}
+		m.invalidateCommands()
 		m.sidebar.SetSchemas(msg.entries)
 		if msg.err != nil {
 			m.finishPage()
@@ -427,13 +443,21 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			m.layout()
 			m.statusbar.SetStatus("schema error")
 		} else {
-			m.statusbar.SetStatus("ready")
+			if !msg.afterSQL && m.cancelQuery == nil {
+				m.statusbar.SetStatus("ready")
+			}
 			if m.restoreTable != nil {
 				return m.resumeTable()
 			}
 			if m.dsn == db.DemoDSN && m.tableview.TableName() == "" {
 				m.sidebar.SelectTable("main", "orders")
-				cmd = tea.Batch(m.loadTable("main", "orders", 0, true), m.queryeditor.Run())
+				cmd = m.loadTable("main", "orders", 0, true)
+				// The draft can change before the initial catalog arrives.
+				if m.queryeditor.SQL() == db.DemoQuery {
+					cmd = tea.Batch(cmd, m.queryeditor.Run())
+				}
+			} else {
+				cmd = m.resumeSelection()
 			}
 		}
 	case checkedTable:
@@ -448,7 +472,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 	case tableview.RefreshMsg:
 		if msg.Schema == m.tableview.Schema() && msg.Table == m.tableview.TableName() {
-			cmd = m.loadTable(msg.Schema, msg.Table, m.tableview.CurrentPage(), true)
+			cmd = m.refreshTable()
 		}
 	case tableview.CopiedMsg:
 		m.statusbar.SetStatus("copied to clipboard")
@@ -464,6 +488,9 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 	case tableMsg:
 		m.finishPage()
+		if msg.changed {
+			return m.refreshTable()
+		}
 		m.demoCities = msg.cities
 		m.finishWork(pageWork, msg.err != nil)
 		if msg.err != nil {
@@ -493,10 +520,18 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 	case queryeditor.CompletionMsg:
 		m.queryeditor, cmd = m.queryeditor.Update(msg)
+	case editorDone:
+		return m.finishEditor(msg)
 	case dialogResult:
 		return m.finishDialog(msg)
 	case historyResult:
 		return m.finishHistory(msg)
+	case favoritesResult:
+		m.finishFavorites(msg)
+	case favoriteChange:
+		return m.finishFavoriteChange(msg)
+	case checkedFavorite:
+		return m.finishFavoriteCheck(msg)
 	case queryeditor.ExecuteQueryMsg:
 		if m.pool == nil {
 			m.statusbar.SetStatus("not connected")
@@ -520,6 +555,9 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			if msg.next != nil {
 				m.statusbar.SetRunning(result.Summary() + " · ctrl+x cancel")
 				return msg.next
+			}
+			if queryeditor.ChangesCatalog(msg.query, m.pool.Driver()) {
+				cmd = m.reloadCatalog(true)
 			}
 			m.statusbar.SetStatus(result.Summary())
 		}
@@ -614,6 +652,9 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	if isKey && k == "f6" && m.activePanel == panelQuery && !m.queryeditor.Browsing() {
 		return m.runStatement()
 	}
+	if isKey && k == "ctrl+g" && m.activePanel == panelQuery && !m.queryeditor.Browsing() {
+		return m.editExternally()
+	}
 	if isKey && k == "f10" && m.activePanel == panelQuery && m.queryeditor.CanFormat() {
 		return m.previewFormat()
 	}
@@ -664,6 +705,12 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 			}
 		}
 		if !typing {
+			if k == "ctrl+s" {
+				if object, ok := m.focusedObject(); ok {
+					return m.starEntry(objectEntry(object))
+				}
+				return nil
+			}
 			if m.activePanel == panelMain && k == "F" && len(m.tableview.Bookmark().Query.Filters) > 0 {
 				return m.manageFilters()
 			}

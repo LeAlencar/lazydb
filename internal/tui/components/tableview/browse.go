@@ -27,7 +27,7 @@ func (m Model) Bookmark() Bookmark {
 	if m.pending != nil {
 		return *m.pending
 	}
-	row, col := m.grids[TabData].Cursor()
+	row, col := m.grids[TabData].GridCursor()
 	return Bookmark{
 		Query: m.query, Cursor: m.cursor, Page: m.currentPage, Row: row, Column: col,
 		Pin: m.pinned, City: m.filter, projection: m.grids[TabData].Projection(),

@@ -7,6 +7,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/export"
 )
 
 func renderPress(m *renderView, code rune) tea.Cmd {
@@ -64,6 +65,69 @@ func TestRenderViewSearch(t *testing.T) {
 	renderPress(m, tea.KeyEsc)
 	if m.query != "" || len(m.matches) > 0 || renderPress(m, 'q') == nil {
 		t.Fatal("clear search then quit")
+	}
+}
+
+func TestRenderRecordSearchAfterMask(t *testing.T) {
+	t.Setenv("LAZYDB_MOUSE", "1")
+	mask, err := export.ParseMask([]string{"note"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := mask.Apply(&db.QueryResult{
+		Columns: []string{"city", "note", "note"},
+		Rows:    [][]string{{"東京", "private1", "private2"}, {"Porto", "private3", ""}},
+		Nulls:   [][]bool{nil, {false, false, true}}, Truncated: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := newRenderView(data, "json")
+	m.Update(tea.WindowSizeMsg{Width: 24, Height: 5})
+	check := func(row, col int, want string) {
+		t.Helper()
+		v := ansi.Strip(m.View().Content)
+		if r, c := m.grid.Cursor(); r != row || c != col || !m.grid.Detail() || !strings.Contains(v, want) ||
+			strings.Contains(v, "private") || !strings.Contains(v, "truncated") || strings.Count(v, "\n") != 4 {
+			t.Fatalf("want %d,%d %q: %s", row, col, want, v)
+		}
+	}
+	m.find("東京")
+	renderPress(m, 'P')
+	renderPress(m, tea.KeyEnter)
+	renderPress(m, '/')
+	if renderPress(m, 'q') != nil {
+		t.Fatal("q in field input quit offline viewer")
+	}
+	m.Update(tea.MouseWheelMsg{Y: 2, Button: tea.MouseWheelRight})
+	check(0, 0, "/ Field  q")
+	renderPress(m, tea.KeyEsc)
+	renderPress(m, '/')
+	m.Update(tea.PasteMsg{Content: "note"})
+	renderPress(m, tea.KeyEnter)
+	check(0, 1, "[REDACTED]")
+	renderPress(m, 'n')
+	check(0, 2, "2/2")
+	m.Update(tea.MouseClickMsg{X: 3, Y: 2, Button: tea.MouseLeft})
+	m.Update(tea.MouseWheelMsg{X: 24, Y: 2, Button: tea.MouseWheelRight})
+	m.Update(tea.MouseWheelMsg{Y: 3, Button: tea.MouseWheelRight})
+	check(0, 2, "Row 1 · #3 note")
+	renderPress(m, tea.KeyRight)
+	check(1, 2, "│ NULL")
+	m.Update(tea.MouseWheelMsg{Y: 2, Button: tea.MouseWheelUp})
+	check(1, 1, "│ [REDACTED]")
+	if got, ok := m.grid.Selected(); !ok || got != "[REDACTED]" {
+		t.Fatal("copy source lost mask")
+	}
+	m.Update(tea.MouseWheelMsg{Y: 2, Button: tea.MouseWheelLeft})
+	check(0, 1, "Row 1 · #2 note")
+	renderPress(m, tea.KeyEsc)
+	if m.grid.Detail() || m.query != "東京" || m.pinned != 0 {
+		t.Fatal("field lookup replaced cell search or pin")
+	}
+	renderPress(m, 'n')
+	if r, c := m.grid.Cursor(); r != 0 || c != 0 {
+		t.Fatal("cell search did not resume")
 	}
 }
 

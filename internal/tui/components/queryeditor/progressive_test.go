@@ -68,4 +68,12 @@ func TestProgressiveRecordKeepsOffset(t *testing.T) {
 	if !m.Browsing() || !m.results.Detail() || m.results.View(33, 5) != scrolled || m.Results().Command != "SELECT 2" {
 		t.Fatal("completion reset the open record")
 	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyRight})
+	if !m.results.Detail() || !strings.Contains(m.results.View(33, 5), "other") {
+		t.Fatal("record could not step into the appended batch")
+	}
+	m, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if _, row, col := m.SelectedCell(); row != 1 || col != 0 || !strings.Contains(m.results.View(33, 5), "other") {
+		t.Fatal("the frozen viewport hid the new selection")
+	}
 }
