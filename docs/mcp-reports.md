@@ -91,8 +91,37 @@ or directory path. Check `truncated` before assuming the result is complete.
   a receipt with truncation when another row exists. Exceeding the byte
   budget fails the entire run. A session runs one report at a time. Each
   call has its own `--timeout` (default 15 seconds).
-- Request cancellation, shutdown, timeouts and write or query failures
-  trigger cleanup of the files created for that run. Keep a retention
-  policy or disk quota for successful exports. These limits do not bound
-  the database's scan cost, the size of a single decoded row or the number
-  of calls over the session.
+- [Cancellation and shutdown](#cancellation-and-shutdown), timeouts and
+  write or query failures trigger cleanup of the files created for that run.
+  Keep a retention policy or disk quota for successful exports. These limits
+  do not bound the database's scan cost, the size of a single decoded row or
+  the number of calls over the session.
+
+## Cancellation and shutdown
+
+Cancelling a request or reaching the tool deadline leaves the session open.
+The deadline returns a `timeout` tool error. Server shutdown ends the session.
+In all three cases, lazydb signals the database to stop. Cleanup runs when
+the query returns, so a client can finish cancelling before the files disappear.
+The timeout cannot guarantee when a driver will stop executing SQL.
+
+During [#167](https://github.com/LeAlencar/lazydb/issues/167), a stack dump
+about 172 seconds into a race test showed SQLite still in `sqlite3_step` for
+a billion-row aggregate. The test requested shutdown as soon as the files
+appeared. The exporter reserves those files before it starts the query.
+The dump does not establish why execution continued past the five-second
+deadline or whether SQLite received the interrupt.
+
+The [regression test](../internal/mcpserver/report_cancellation_test.go)
+pauses SQLite on the first of seven demo orders. It checks that the aggregate
+stops before the second row, the partial files disappear and the workers exit.
+This exposed a separate issue in the demo. An interrupted connection could
+be replaced with an empty database with `query_only` off. The demo now loads
+its data and enables read-only mode on every new connection.
+
+Run the focused checks with the race detector and a wall-clock limit.
+
+```sh
+GOFLAGS=-p=2 GOMAXPROCS=2 go test -race -timeout 45s -count=1 \
+  -run '^(TestReportCancellation|TestDemoReplacementConnection)$' ./internal/db ./internal/mcpserver
+```
