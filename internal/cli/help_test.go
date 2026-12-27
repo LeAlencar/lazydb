@@ -47,7 +47,7 @@ func checkHelpSchema(t *testing.T, s *schema, data string, valid bool) {
 func TestCommandHelpSelection(t *testing.T) {
 	for path, want := range map[string][]string{
 		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "run"},
-		"connections": {"list", "add", "migrate", "remove"}, "stats": {"query"},
+		"connections": {"list", "add", "import", "migrate", "remove"}, "stats": {"query"},
 	} {
 		doc := readCommandHelp(t, path)
 		if !slices.Equal(doc.Subcommands, want) || (len(doc.Forms) == 0) != (path == "config") {
@@ -132,6 +132,8 @@ func prepareHelpExample(t *testing.T, path string) {
 		}
 	}
 	switch path {
+	case "connections import":
+		write("profiles.json", `{"version":1,"profiles":[{"name":"dev","env":"DEMO_URL"}]}`)
 	case "connections migrate", "connections remove":
 		cfg := &config.Config{}
 		cfg.AddConnection(config.Connection{Name: "dev", Host: "host.invalid", Port: 5432, Database: "example", Username: "dummy", SSLMode: "verify-full"})

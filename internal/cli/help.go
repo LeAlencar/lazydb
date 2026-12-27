@@ -207,6 +207,15 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			key = "presets"
 		}
 		form.Result = object(properties{key: schemas.of([]string{})})
+	case "connections import":
+		add("file", "dry-run", "apply")
+		flags["file"].Required = true
+		form.ExactlyOne = []string{"dry-run", "apply"}
+		rule(fmt.Sprintf("Use a version 1 JSON object with a profiles array (1–%d entries, %d bytes maximum). Use --file - for stdin.", config.MaxImportProfiles, config.MaxImportBytes))
+		rule("Each new name needs one env variable name or sqlite file path. Optional fields are production (boolean) and client (existing name).")
+		rule("Review --dry-run first. --apply validates again and saves the entire batch without resolving secrets or opening databases.")
+		form.Result = schemas.of(importResult{})
+		form.Example = "lazydb connections import --file profiles.json --dry-run --json"
 	case "connections add", "connections migrate", "connections remove":
 		_, action, _ := strings.Cut(cmd.Name, " ")
 		if action == "add" {

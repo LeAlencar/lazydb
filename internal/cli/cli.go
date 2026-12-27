@@ -46,6 +46,7 @@ var commands = []command{
 	{"doctor", "[--ping TARGET]", "Check configuration offline. To ping, choose --conn, --dsn, --sqlite or --demo"},
 	{"connections", "[list]", "List names without credentials"},
 	{"connections add", "NAME", "Save a --keyring, --env or --sqlite connection, optional --ssh for servers"},
+	{"connections import", "--file FILE (--dry-run | --apply)", "Plan or save new profiles from a version 1 JSON manifest offline. Use - for stdin"},
 	{"connections migrate", "NAME --keyring --yes", "Move a saved server profile into the OS keyring"},
 	{"connections remove", "NAME --yes", "Remove a saved profile and its keyring entry"},
 	{"ping", "", "Verify the target and show its default schema"},
@@ -149,7 +150,7 @@ type options struct {
 	interactive                          bool
 	interval, timeout                    time.Duration
 	json, help, version                  bool
-	dryRun                               bool
+	dryRun, apply                        bool
 	params                               []string
 	presetName                           string
 	outputDir                            string
@@ -176,7 +177,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.keyring, "keyring", false, "Use the OS keyring for connections add or migrate")
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
 	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal or migration")
-	f.StringVarP(&o.file, "file", "f", "", "Workbook plan, SQL, render or stats input or dashboard layout file (stdin via - for SQL or render)")
+	f.StringVarP(&o.file, "file", "f", "", "Workbook plan, SQL, render or stats input, dashboard layout or connections import manifest (stdin via - for SQL, render or import)")
 	f.StringVar(&o.input, "input", "json", "Row format for render, stats or both diff inputs (json, jsonl or csv)")
 	f.StringArrayVar(&o.stats.columns, "column", nil, "Exact stats column label (repeatable, defaults to all)")
 	f.StringArrayVar(&o.stats.metrics, "metrics", nil, "Comma-separated stats metrics (default all except distribution): "+strings.Join(statsMetrics, ", "))
@@ -202,7 +203,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal. Enter opens a record, left/right change rows and / finds a field")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
-	f.BoolVar(&o.dryRun, "dry-run", false, "Plan report or report run offline without connecting or writing files. Use report preview for a live sample")
+	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, report or report run offline without connecting or writing files. Use report preview for a live sample")
+	f.BoolVar(&o.apply, "apply", false, "Save the complete validated batch for connections import")
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report run or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
 	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for new report run files (requires --preset or --output-format, excludes explicit file paths)")
@@ -232,8 +234,14 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if reportDiscovery(f) {
 		cmd += " " + f.Arg(1)
 	}
+	if cmd == "connections" && f.Arg(1) == "import" {
+		return o.validateProfileImport(f)
+	}
+	if f.Changed("apply") {
+		return errors.New("--apply requires connections import")
+	}
 	if f.Changed("dry-run") && (cmd != "report" || f.Arg(1) == "preview") {
-		return errors.New("--dry-run requires report or report run")
+		return errors.New("--dry-run requires connections import, report or report run")
 	}
 	if f.Changed("policy") && (cmd != "mcp" || o.policyPath == "" || o.policyPath == "-" ||
 		f.Changed("conn") || f.Changed("dsn") || f.Changed("sqlite") || f.Changed("demo")) {
@@ -519,9 +527,15 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if cmd == "help" && !o.help && !o.version && f.NArg() > 1 && (o.json || o.format == "json") {
 		return scopedHelp(f, version, duplicate, out, stderr)
 	}
-	if err != nil || cmd == "report" && !o.dryRun {
-		if requested, format := dryRunFlags(f, args); requested {
-			// Fail before audit setup even if parsing stopped before --dry-run.
+	importing := cmd == "connections" && f.Arg(1) == "import"
+	if err != nil || (cmd == "report" || importing) && !o.dryRun {
+		// Fail before audit setup even if parsing stopped before --dry-run.
+		requested, format := dryRunFlags(f, args)
+		if importing && requested || err != nil && slices.Contains(args, "connections") && slices.Contains(args, "import") {
+			machine := format == "json" || format == "" && !isTerminal(out)
+			return report(stderr, machine, 2, errProfileImportUsage)
+		}
+		if requested {
 			machine := format == "json" || format == "" && !isTerminal(out)
 			return report(stderr, machine, 2, errors.New("invalid report flag or missing value, see lazydb --help"))
 		}
@@ -594,7 +608,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (o.dryRun || f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
+	if duplicate != "" && (o.dryRun || importing || f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	preset, err := o.preparePreset(f)
@@ -643,6 +657,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	p := printer{audit: op, out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
+	if importing {
+		return p.importProfiles(ctx, o, in)
+	}
 	if cmd == "workbook" {
 		return p.workbook(ctx, o)
 	}

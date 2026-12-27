@@ -113,3 +113,24 @@ func TestAuditStatsAndPages(t *testing.T) {
 		t.Fatal("missing audit counts")
 	}
 }
+
+func TestAuditProfileImport(t *testing.T) {
+	isolatedCLI(t)
+	dir := filepath.Join(t.TempDir(), "audit")
+	t.Setenv(audit.Environment, dir)
+	const raw = `{"version":1,"profiles":[{"name":"private","env":"PRIVATE_URL"}]}`
+	run(t, raw, 0, "connections", "import", "-f", "-", "--dry-run")
+	run(t, raw+"x", 2, "connections", "import", "-f", "-", "--dry-run")
+	run(t, raw, 2, "connections", "import", "--private", "--dry-run")
+	run(t, raw, 2, "connections", "import", "-f", "--dry-run", "--apply")
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("dry run created an audit directory")
+	}
+	run(t, raw, 0, "connections", "import", "-f", "-", "--apply")
+	data, err := os.ReadFile(filepath.Join(dir, "audit.jsonl"))
+	if err != nil || !json.Valid(data) || strings.Contains(strings.ToLower(string(data)), "private") ||
+		!bytes.Contains(data, []byte(`"action":"connections import","profile":"none"`)) ||
+		!bytes.Contains(data, []byte(`"status":"ok","count":1`)) {
+		t.Fatal("missing or unsafe import audit event", err)
+	}
+}

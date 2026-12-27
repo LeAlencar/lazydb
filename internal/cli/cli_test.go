@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -1720,5 +1721,229 @@ func TestClientsOffline(t *testing.T) {
 	out, _ = run(t, "", 0, "--help", "--json")
 	if !strings.Contains(out, "clients [NAME] --json") {
 		t.Fatal("missing offline discovery guide")
+	}
+}
+
+func TestConnectionsImportCLI(t *testing.T) {
+	isolatedKeyringCLI(t)
+	t.Chdir(t.TempDir())
+	// No matching keyring entry, valid database URL or SQLite database
+	// exists. Validation only needs the profile shapes and file metadata.
+	t.Setenv("PRIVATE_POSTGRES_URL", "postgres://user:never_print@invalid:bad/db")
+	t.Setenv("PRIVATE_MYSQL_URL", "mysql://user:never_print@invalid:bad/db")
+	t.Setenv("PRIVATE_ORACLE_URL", "")
+	cfg := &config.Config{
+		Connections: []config.Connection{{Name: "locked", Keyring: "dsn-0123456789abcdef0123456789abcdef"}},
+		Clients:     []config.Client{{Name: "North", Profiles: []string{"locked"}}},
+		History:     true,
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	before := readProfileConfig(t)
+	const manifest = `{"version":1,"profiles":[
+		{"name":"orders","env":"PRIVATE_POSTGRES_URL","production":true,"client":"North"},
+		{"name":"analytics","env":"PRIVATE_MYSQL_URL","client":"North"},
+		{"name":"archive","env":"PRIVATE_ORACLE_URL"},
+		{"name":"São Paulo","sqlite":"private fixture.db","production":false}
+	]}`
+	for name, data := range map[string]string{"private fixture.db": "synthetic fixture", "profiles.json": manifest} {
+		if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	doc := readCommandHelp(t, "connections import")
+	form := doc.Forms[0]
+	if !form.Flags["file"].Required || !slices.Equal(form.ExactlyOne, []string{"dry-run", "apply"}) || form.Flags["dsn"] != nil {
+		t.Fatal("incorrect import flags")
+	}
+	plan, _ := run(t, "", 0, "connections", "import", "--file", "profiles.json", "--dry-run", "--json")
+	const want = `{"dry_run":true,"count":4,"production_count":1,"assigned_count":2,"profiles":[{"name":"orders","source":"env","production":true,"client":"North"},{"name":"analytics","source":"env","production":false,"client":"North"},{"name":"archive","source":"env","production":false},{"name":"São Paulo","source":"sqlite","production":false}]}`
+	if strings.TrimSpace(plan) != want {
+		t.Fatal("unexpected plan", plan)
+	}
+	checkHelpSchema(t, form.Result, plan, true)
+	table, _ := run(t, manifest, 0, "--dry-run", "connections", "import", "-f", "-", "--format=table")
+	if !strings.Contains(table, "Dry run") || !strings.Contains(table, "São Paulo") || strings.Contains(strings.ToLower(table), "private") || readProfileConfig(t) != before {
+		t.Fatal("dry run changed settings or exposed inputs", table)
+	}
+	receipt, _ := run(t, manifest, 0, "connections", "import", "--file=-", "--apply", "--json")
+	checkHelpSchema(t, form.Result, receipt, true)
+	if receipt != strings.Replace(plan, `"dry_run":true`, `"dry_run":false`, 1) {
+		t.Fatal("receipt differs from plan", receipt)
+	}
+	abs, err := filepath.Abs("private fixture.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Connections = append(cfg.Connections,
+		config.Connection{Name: "orders", Env: "PRIVATE_POSTGRES_URL", Production: true},
+		config.Connection{Name: "analytics", Env: "PRIVATE_MYSQL_URL"},
+		config.Connection{Name: "archive", Env: "PRIVATE_ORACLE_URL"},
+		config.Connection{Name: "São Paulo", Driver: "sqlite", Database: abs},
+	)
+	cfg.Clients[0].Profiles = append(cfg.Clients[0].Profiles, "orders", "analytics")
+	if got, err := config.Load(); err != nil || !reflect.DeepEqual(got, cfg) || strings.Contains(readProfileConfig(t), "never_print") {
+		t.Fatal("unexpected configuration after import", err)
+	}
+	after := readProfileConfig(t)
+	for _, mode := range []string{"--apply", "--dry-run"} {
+		_, msg := run(t, "", 2, "connections", "import", "-f", "profiles.json", mode, "--json")
+		checkHelpSchema(t, doc.ErrorSchema, msg, true)
+		if !strings.Contains(msg, "profiles[0]") || strings.Contains(msg, "orders") || readProfileConfig(t) != after {
+			t.Fatal("repeat import changed settings or exposed values", msg)
+		}
+	}
+}
+
+func TestConnectionsImportFailureCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(t.TempDir())
+	const valid = `{"version":1,"profiles":[{"name":"dev","env":"PRIVATE_URL"}]}`
+	if err := os.WriteFile("--dry-run", []byte(valid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"-f", "-"}, {"--apply"}, {"--dry-run"}, {"-f", "-", "--yes"},
+		{"-f", "-", "--apply", "--dry-run"}, {"-f", "-", "--apply=false"},
+		{"-f", "-", "--apply", "--dry-run=false"}, {"-f", "-", "--dry-run", "--apply=false"},
+		{"-f", "-", "--apply", "--apply"}, {"-f", "-", "--file", "-", "--apply"},
+		{"-f", "-", "--apply", "--conn", "private"}, {"-f", "-", "--apply", "--keyring"},
+		{"-f", "-", "--apply", "--demo=false"}, {"-f", "-", "--apply", "--timeout", "1s"},
+		{"-f", "-", "--apply", "--format=csv"}, {"-f", "-", "--apply", "--format=table"},
+		{"-f", "-", "--apply", "private"}, {"--apply=private"}, {"--private=value"},
+		{"--file", "--dry-run", "--apply"}, {"--file", "private", "--apply"}, {"-f", ".", "--dry-run"},
+	} {
+		_, msg := run(t, valid, 2, append(append([]string{"connections", "import"}, args...), "--json")...)
+		if strings.Contains(msg, "private") || !json.Valid([]byte(msg)) {
+			t.Fatalf("failed to redact %v: %s", args, msg)
+		}
+	}
+	run(t, "", 2, "connections", "list", "--apply")
+	run(t, "", 2, "report", "--apply", "--dry-run", "--csv", "x.csv", "SELECT 1")
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Fatal("invalid flags created a configuration directory")
+	}
+	run(t, valid, 0, "connections", "import", "-f", "-", "--apply")
+	if cfg, err := config.Load(); err != nil || cfg.ActiveConnIndex != -1 {
+		t.Fatal("first import selected a target", err)
+	}
+	before := readProfileConfig(t)
+	const prefix = `{"version":1,"profiles":[{"name":"new","env":"NEW_URL"},`
+	for _, bad := range []string{
+		prefix + `{"name":"broken","password":"private"}]}`,
+		prefix + `{"name":"broken","secret_ref":"op://private/db/url"}]}`,
+		prefix + `{"name":"broken","env":"URL","client":"private"}]}`,
+		prefix + `{"name":"broken","sqlite":"private.db"}]}`,
+		prefix + `{"name":"broken","env":"postgres://private@host/db"}]}`,
+		prefix + `{"name":"dev","env":"URL"}]}`,
+		valid + strings.Repeat(" ", config.MaxImportBytes),
+	} {
+		_, msg := run(t, bad, 2, "connections", "import", "-f", "-", "--apply", "--json")
+		if strings.Contains(msg, "private") || !json.Valid([]byte(msg)) || readProfileConfig(t) != before {
+			t.Fatal("invalid batch modified configuration or leaked input", msg)
+		}
+	}
+}
+
+func TestConnectionsImportUnsafeConfigCLI(t *testing.T) {
+	isolatedCLI(t)
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const valid = `{"version":1,"profiles":[{"name":"new","env":"URL"}]}`
+	for _, tc := range []struct {
+		raw  string
+		code int
+	}{
+		{`null`, 1}, {`{"connections":private}`, 1},
+		{`{"private":1}`, 1}, {`{"connections":[],"Connections":[]}`, 1},
+		{`{"connections":[{"name":"old","env":"X","private":true}]}`, 1},
+		{`{"active_conn_index":12}`, 2}, {`{"appearance_profile":"private"}`, 2},
+		{`{"clients":[{"name":"A","profiles":["old"]},{"name":"B","profiles":["old"]}]}`, 2},
+		{`{"connections":[{"name":"old","env":"X"},{"name":"old","env":"Y"}]}`, 2},
+		{`{"connections":[{"name":"old","keyring":"private"}]}`, 2},
+		{`{"clients":[{"name":"A","profiles":["new"]}]}`, 2},
+	} {
+		if err := os.WriteFile(path, []byte(tc.raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, msg := run(t, valid, tc.code, "connections", "import", "-f", "-", "--apply", "--json")
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") || readProfileConfig(t) != tc.raw {
+			t.Fatal("unsafe configuration was overwritten or exposed", msg)
+		}
+	}
+}
+
+func TestConnectionsImportCommitCLI(t *testing.T) {
+	isolatedCLI(t)
+	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "profiles.example.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("archive.db", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Save(&config.Config{History: true, ActiveConnIndex: -1}); err != nil {
+		t.Fatal(err)
+	}
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := readProfileConfig(t)
+	args := []string{"connections", "import", "-f", "-", "--apply", "--json"}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var out, stderr bytes.Buffer
+	code := Run(ctx, "test", args, bytes.NewReader(raw), &out, &stderr)
+	if code != 1 || out.Len() != 0 || !strings.Contains(stderr.String(), "cancelled") || readProfileConfig(t) != before {
+		t.Fatal("cancelled apply changed configuration or wrote a receipt", stderr.String())
+	}
+
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		dir := filepath.Dir(path)
+		if err := os.Chmod(dir, 0500); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(dir, 0700)
+		run(t, string(raw), 0, "connections", "import", "-f", "-", "--dry-run", "--json")
+		_, msg := run(t, string(raw), 1, args...)
+		if !strings.Contains(msg, "permission_denied") || strings.Contains(msg, dir) || readProfileConfig(t) != before {
+			t.Fatal("failed save changed configuration or exposed paths", msg)
+		}
+		if err := os.Chmod(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A closed output stream after the atomic save must not suggest retrying
+	// a batch that has already been committed.
+	closed, err := os.CreateTemp(t.TempDir(), "private")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := closed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	stderr.Reset()
+	code = Run(t.Context(), "test", args, bytes.NewReader(raw), closed, &stderr)
+	if code != 1 || !strings.Contains(stderr.String(), "profiles saved") || strings.Contains(stderr.String(), "private") {
+		t.Fatal("ambiguous save result", stderr.String())
+	}
+	if got, err := config.Load(); err != nil || len(got.Connections) != 3 || !got.History || got.ActiveConnIndex != -1 {
+		t.Fatal("missing committed example profiles or lost preferences", err)
+	}
+	if info, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+		t.Fatal("expected a private configuration file", err)
 	}
 }
