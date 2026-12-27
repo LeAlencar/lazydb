@@ -23,6 +23,11 @@ when validation fails. A successful `connections import --apply` records
 the batch size with profile `none`. Offline commands such as `render` still
 need no profile.
 
+In [MCP discovery mode](mcp-discovery.md), each recognized connection uses
+the hash of its saved profile. The session, `list_connections` and requests
+without a recognized selection use `none`. The listing count includes only
+the returned public names.
+
 ## Read a record
 
 Each line is one JSON object. For example, the first command above produces

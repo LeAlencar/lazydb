@@ -11,13 +11,11 @@ import (
 
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/reporttemplate"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const errReport = toolError("approved report unavailable or invalid parameters")
 
 type reportService struct {
-	registry
 	templates map[string]*reporttemplate.Template
 	root      *os.Root
 	running   sync.Mutex
@@ -25,12 +23,11 @@ type reportService struct {
 
 // Only opted-in sessions open templates. Pin their contents so subsequent
 // edits cannot change a reviewed query or its parameter contract mid-session.
-func (r registry) addReports() (*os.Root, error) {
-	p := r.policy
+func (p *Policy) loadReports() (*reportService, error) {
 	if p == nil || !(p.tools["list_reports"] || p.tools["describe_report"] || p.tools["run_report"]) {
 		return nil, nil
 	}
-	s := &reportService{registry: r, templates: make(map[string]*reporttemplate.Template)}
+	s := &reportService{templates: make(map[string]*reporttemplate.Template)}
 	names, err := reporttemplate.List()
 	if err != nil {
 		return nil, errPolicy
@@ -41,7 +38,8 @@ func (r registry) addReports() (*os.Root, error) {
 			return nil, errPolicy
 		}
 		t, err := reporttemplate.Load(name)
-		if err != nil || !queryStart.MatchString(t.SQL(r.pool.Driver())) {
+		// Only bind markers vary by driver. Check the first keyword offline.
+		if err != nil || !queryStart.MatchString(t.SQL("")) {
 			return nil, errPolicy
 		}
 		s.templates[name] = t
@@ -52,33 +50,21 @@ func (r registry) addReports() (*os.Root, error) {
 			return nil, err
 		}
 	}
-	addReportTool(r, "list_reports", "List approved report names for this connection.", s.list)
-	addReportTool(r, "describe_report", "Show required parameters and types without the statement.", s.describe)
-	addReportTool(r, "run_report", "Create new masked files in the configured directory. Returns file IDs, row count, query completeness, policy limits and zero-based masked column indexes.", s.run)
-	return s.root, nil
+	return s, nil
 }
 
-func addReportTool[In, Out any](r registry, name, description string, run func(context.Context, In) (Out, error)) {
-	if !r.policy.tools[name] {
-		return
+func (s *reportService) close() {
+	if s != nil && s.root != nil {
+		s.root.Close()
 	}
-	tool := &mcp.Tool{
-		Name: name, Description: description,
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: name != "run_report", DestructiveHint: new(false)},
-	}
-	mcp.AddTool(r.server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
-		out, err := run(ctx, in)
-		auditResult(ctx, out)
-		return nil, out, err
-	})
 }
 
 type reportList struct {
 	Reports []string `json:"reports"`
 }
 
-func (s *reportService) list(context.Context, struct{}) (reportList, error) {
-	return reportList{Reports: slices.Sorted(maps.Keys(s.templates))}, nil
+func (t tools) listReports(context.Context, struct{}) (reportList, error) {
+	return reportList{Reports: slices.Sorted(maps.Keys(t.reports.templates))}, nil
 }
 
 type reportName struct {
@@ -90,12 +76,12 @@ type reportDescription struct {
 	Parameters []reporttemplate.Parameter `json:"parameters"`
 }
 
-func (s *reportService) describe(_ context.Context, in reportName) (reportDescription, error) {
-	t := s.templates[in.Name]
-	if t == nil {
+func (t tools) describeReport(_ context.Context, in reportName) (reportDescription, error) {
+	template := t.reports.templates[in.Name]
+	if template == nil {
 		return reportDescription{}, errReport
 	}
-	return reportDescription{t.Name, t.Parameters}, nil
+	return reportDescription{template.Name, template.Parameters}, nil
 }
 
 type runReportArgs struct {
@@ -106,14 +92,15 @@ type runReportArgs struct {
 // Each call owns its files until the middleware accepts the encoded receipt.
 type reportKey struct{}
 
-func (s *reportService) run(ctx context.Context, in runReportArgs) (export.Summary, error) {
-	t := s.templates[in.Name]
-	mask, approved := s.policy.masks[in.Name]
+func (t tools) runReport(ctx context.Context, in runReportArgs) (export.Summary, error) {
+	template := t.reports.templates[in.Name]
+	s := t.reports
+	mask, approved := t.policy.masks[in.Name]
 	pending, _ := ctx.Value(reportKey{}).(*export.PendingReport)
-	if t == nil || !approved || s.root == nil || pending == nil {
+	if template == nil || !approved || s.root == nil || pending == nil {
 		return export.Summary{}, errReport
 	}
-	args, err := t.Args(in.Params)
+	args, err := template.Args(in.Params)
 	if err != nil {
 		return export.Summary{}, errReport
 	}
@@ -122,7 +109,7 @@ func (s *reportService) run(ctx context.Context, in runReportArgs) (export.Summa
 	}
 	defer s.running.Unlock()
 
-	o := s.policy.output
+	o := t.policy.output
 	opts := export.Options{Root: s.root, Mask: mask, Limit: o.MaxRows, MaxBytes: o.MaxBytes, Args: args, Pending: pending}
 	id := rand.Text()
 	for _, format := range o.Formats {
@@ -135,7 +122,7 @@ func (s *reportService) run(ctx context.Context, in runReportArgs) (export.Summa
 			opts.XLSX = id + ".xlsx"
 		}
 	}
-	result, err := export.Report(ctx, s.pool, t.SQL(s.pool.Driver()), opts)
+	result, err := export.Report(ctx, t.pool, template.SQL(t.pool.Driver()), opts)
 	if errors.Is(err, export.ErrByteLimit) {
 		return export.Summary{}, errOutputLimit
 	}

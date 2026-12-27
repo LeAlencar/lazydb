@@ -27,11 +27,13 @@ GOFLAGS=-p=2 GOMAXPROCS=2 go test -count=1 -v ./cmd/lazydb -run '^TestAgentSkill
 
 The [test client](../cmd/lazydb/skill_test.go) reads `--help --json` before
 setup. It creates a temporary home, a saved `reader` profile for the in-memory
-demo, and two MCP policies. It deletes the fixtures and exports after the run.
+demo, two additional demo profiles and three MCP policies. It deletes the
+fixtures and exports after the run.
 
 | Demo task | What the test verifies |
 | --- | --- |
 | Inspect `reader` and read the first two orders by ID. Recover from a zero limit. | The client checks the catalog, reads `invalid_input` and `correct_input` from stderr, then gets two ordered rows with duplicate labels, a null and `truncated=true`. |
+| Choose between two approved connections using the [discovery example](mcp-discovery.example.toml). | The client sees only two public names, lists one approved view on `catalog` and gets a capped query result on `sales`. |
 | Mask both `item` columns in that result offline. | `render` redacts both positions and preserves nulls and upstream truncation. |
 | Run the approved `orders` report for shipped orders. | The client discovers the name and typed parameter. The receipt identifies one CSV with one row and more available. The test checks the effective limits and masked column position. The fixture operator verifies the actual `customer_id` mask in the file. |
 | Request the same export with discovery tools only. | The client checks the session's tools and stops without a receipt or file when `run_report` is absent. |

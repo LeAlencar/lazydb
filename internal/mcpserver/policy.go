@@ -15,7 +15,7 @@ import (
 	"github.com/lealencar/lazydb/internal/reporttemplate"
 )
 
-// Policy is an immutable, per-process grant. Only a nil policy selects the
+// Policy is an immutable grant for one saved profile. Only a nil policy selects the
 // legacy tool set. Empty allowlists never mean "all".
 type Policy struct {
 	profile   string
@@ -45,34 +45,54 @@ var errPolicy = errors.New("cannot read or validate MCP policy")
 
 // LoadPolicy never includes a path, TOML excerpt or grant in an error.
 func LoadPolicy(path string) (*Policy, error) {
+	var file policyFile
+	if err := decodePolicy(path, &file); err != nil {
+		return nil, err
+	}
+	p, err := file.compile()
+	if err != nil {
+		return nil, err
+	}
+	if err := p.CheckExpiry(); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+func decodePolicy(path string, file any) error {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, errPolicy
+		return errPolicy
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
 	if err != nil || len(data) > maxBytes {
-		return nil, errPolicy
+		return errPolicy
 	}
-	var file policyFile
-	meta, err := toml.NewDecoder(bytes.NewReader(data)).Decode(&file)
+	meta, err := toml.NewDecoder(bytes.NewReader(data)).Decode(file)
 	if err != nil || len(meta.Undecoded()) != 0 {
-		return nil, errPolicy
+		return errPolicy
 	}
 	// The decoder also matches struct fields case-insensitively. Reject
 	// aliases so two spellings cannot grant conflicting permissions.
 	for _, key := range meta.Keys() {
 		for _, part := range key {
 			if strings.Trim(part, "abcdefghijklmnopqrstuvwxyz_") != "" {
-				return nil, errPolicy
+				return errPolicy
 			}
 		}
 	}
-	if config.ValidateConnectionName(file.Profile) != nil || !meta.IsDefined("tools") {
+	return nil
+}
+
+// Validate each grant independently. TOML metadata paths cannot distinguish
+// array elements, so use nil slices and pointers to detect omitted fields.
+func (file policyFile) compile() (*Policy, error) {
+	if config.ValidateConnectionName(file.Profile) != nil || file.Tools == nil {
 		return nil, errPolicy
 	}
 	p := &Policy{profile: file.Profile, tools: make(map[string]bool), reports: make(map[string]bool)}
-	if err := p.configureLimits(file, meta); err != nil {
+	if err := p.configureLimits(file); err != nil {
 		return nil, err
 	}
 	switch file.Mode {
@@ -86,7 +106,7 @@ func LoadPolicy(path string) (*Policy, error) {
 			p.catalog[n] = true
 		}
 	case "reports-only", "database-role":
-		if meta.IsDefined("catalog") {
+		if file.Catalog != nil {
 			return nil, errPolicy
 		}
 	default:

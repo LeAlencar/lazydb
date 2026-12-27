@@ -31,7 +31,12 @@ func (c Connection) ResolveDSN() (string, error) {
 	return c.ResolveDSNContext(context.Background())
 }
 
+// ResolveDSNContext keeps the caller's deadline during profile resolution.
+// OS keyring reads cannot be interrupted, so discard a late result.
 func (c Connection) ResolveDSNContext(ctx context.Context) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
 	if c.Keyring != "" || c.SecretRef != "" || c.SSH != nil {
 		if err := c.Validate(); err != nil {
 			return "", err
@@ -44,6 +49,9 @@ func (c Connection) ResolveDSNContext(ctx context.Context) (string, error) {
 		return c.DSN(), nil
 	}
 	value, err := keyring.Get(keyringService, c.Keyring)
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
 	if errors.Is(err, keyring.ErrNotFound) {
 		return "", errMissingSecret
 	}

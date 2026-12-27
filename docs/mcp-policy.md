@@ -4,7 +4,9 @@ Start one process per client with `lazydb mcp --policy FILE`. The operator
 controls the command, environment and TOML file. A client that can change
 these, run shell commands or read the same keyring can bypass this boundary.
 Keep profiles, policies and database access under a separate trusted account.
-Without the flag, the [usual MCP tools](mcp.md) are unchanged.
+The [usual MCP tools](mcp.md) remain the default. To choose a connection per
+call, use a separate [discovery policy](mcp-discovery.md) with explicit grants
+for each profile.
 
 ## Try a catalog grant
 

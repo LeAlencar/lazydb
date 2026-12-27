@@ -32,6 +32,8 @@ func auditResult(ctx context.Context, result any) {
 		return
 	}
 	switch r := result.(type) {
+	case connectionList:
+		op.Result(len(r.Connections), false)
 	case reportList:
 		op.Result(len(r.Reports), false)
 	case reportDescription:

@@ -2478,3 +2478,35 @@ func TestClientsAddRejectsPartialChanges(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPDiscoveryCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("LAZYDB_DSN", db.DemoDSN)
+	path := filepath.Join(t.TempDir(), "private_value.toml")
+	const body = "[[connections]]\nname='shop'\nprofile='private_value'\nmode='catalog'\ntools=['ping']"
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"mcp", "--policy", path}, {"mcp", "--policy", path, "--discovery", path},
+		{"mcp", "--discovery", path, "--conn", "private_value"}, {"mcp", "--discovery", path, "--demo=false"},
+		{"mcp", "--discovery", path, "--sqlite", "private_value"}, {"mcp", "--discovery", path, "--dsn", "private_value"},
+		{"mcp", "--discovery", path, "--timeout", "private_value"}, {"mcp", "--discovery", ""},
+		{"mcp", "--discovery", path + ".missing"}, {"mcp", "--discovery", path, "--discovery", path},
+		{"mcp", "--discovery", "-"}, {"mcp", "--discovery", path, "--json"}, {"query", "--discovery", path, "SELECT private_value"},
+	} {
+		if _, msg := run(t, "", 2, args...); !json.Valid([]byte(msg)) || strings.Contains(msg, "private_value") {
+			t.Fatal(msg)
+		}
+	}
+	t.Setenv("LAZYDB_DSN", "invalid")
+	if out, _ := run(t, "", 0, "mcp", "--discovery", path); out != "" {
+		t.Fatal("unexpected discovery output before initialization")
+	}
+	for _, args := range [][]string{{"--help"}, {"--help", "--json"}, {"help", "mcp", "--json"}, {"completion", "bash"}, {"completion", "zsh"}, {"completion", "fish"}} {
+		out, _ := run(t, "", 0, args...)
+		if !strings.Contains(out, "discovery") || slices.Contains(args, "--json") && !strings.Contains(out, "list_connections") {
+			t.Fatalf("missing discovery guide for %v", args)
+		}
+	}
+}

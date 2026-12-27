@@ -38,12 +38,19 @@ func connectPolicy(t *testing.T, pool db.Backend, timeout time.Duration, policy 
 }
 func connectContext(t *testing.T, parent context.Context, pool db.Backend, timeout time.Duration, policy *Policy) (*mcp.ClientSession, context.CancelFunc) {
 	t.Helper()
+	return connectStdio(t, parent, func(ctx context.Context, in io.Reader, out io.Writer) error {
+		return Serve(ctx, pool, "test", timeout, in, out, policy)
+	})
+}
+
+func connectStdio(t *testing.T, parent context.Context, serve func(context.Context, io.Reader, io.Writer) error) (*mcp.ClientSession, context.CancelFunc) {
+	t.Helper()
 	stdin, toServer := io.Pipe()
 	fromServer, stdout := io.Pipe()
 	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	done := make(chan error, 1)
 	go func() {
-		err := Serve(ctx, pool, "test", timeout, stdin, stdout, policy)
+		err := serve(ctx, stdin, stdout)
 		stdout.Close()
 		done <- err
 	}()
@@ -187,6 +194,7 @@ func TestToolErrors(t *testing.T) {
 	}
 	call(t, s, "schemas", args{"offset": -1}, true)
 	call(t, s, "ping", args{"conn": "private_value"}, true)
+	call(t, s, "ping", args{"connection": "private_value"}, true)
 	call(t, s, "describe", args{"table": "private_value"}, true)
 	if _, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "private_value"}); err == nil || strings.Contains(err.Error(), "private_value") {
 		t.Fatalf("unexpected unknown tool error: %v", err)

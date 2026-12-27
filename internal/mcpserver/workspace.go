@@ -1,0 +1,100 @@
+package mcpserver
+
+import (
+	"context"
+	"sync"
+
+	"github.com/lealencar/lazydb/internal/config"
+	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
+)
+
+// A workspace is private to one grant in one session. The gate serializes
+// first use only. Independent calls can run and be cancelled concurrently.
+type workspace struct {
+	policy  *Policy
+	reports *reportService
+	exports sync.RWMutex
+	gate    chan struct{}
+	closed  bool
+	target  tools
+}
+
+func (w *workspace) open(ctx context.Context) (tools, error) {
+	select {
+	case w.gate <- struct{}{}:
+		defer func() { <-w.gate }()
+	case <-ctx.Done():
+		return tools{}, ctx.Err()
+	}
+	if w.closed || ctx.Err() != nil || w.policy.CheckExpiry() != nil {
+		return tools{}, errcode.PermissionDenied.Wrap(errDenied)
+	}
+	if w.target.pool != nil {
+		return w.target, nil
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		return tools{}, errcode.PermissionDenied.Wrap(errDenied)
+	}
+	index, err := cfg.Find(w.policy.profile)
+	if err != nil {
+		return tools{}, errcode.PermissionDenied.Wrap(errDenied)
+	}
+	c := cfg.Connections[index]
+	bound, err := w.policy.WithProfile(c)
+	if err != nil || ctx.Err() != nil || bound.CheckExpiry() != nil {
+		return tools{}, errcode.PermissionDenied.Wrap(errDenied)
+	}
+	dsn, err := c.ResolveDSNContext(ctx)
+	if err != nil || dsn == "" || ctx.Err() != nil || bound.CheckExpiry() != nil {
+		return tools{}, errcode.PermissionDenied.Wrap(errDenied)
+	}
+	pool, err := db.OpenWithSSH(ctx, dsn, true, c.SSH)
+	if err != nil {
+		return tools{}, errcode.ConnectionFailed.Wrap(toolError("cannot open MCP database target"))
+	}
+	if ctx.Err() != nil || bound.CheckExpiry() != nil {
+		pool.Close()
+		return tools{}, errcode.PermissionDenied.Wrap(errDenied)
+	}
+	w.target = newTools(pool, bound, w.reports)
+	return w.target, nil
+}
+
+func (w *workspace) close() {
+	w.gate <- struct{}{}
+	w.closed = true
+	pool := w.target.pool
+	w.target = tools{}
+	<-w.gate
+	if pool != nil {
+		pool.Close() // Interrupt blocked SSH I/O before waiting for calls.
+	}
+	// Keep the directory pinned until late denials discard pending files.
+	w.exports.Lock()
+	defer w.exports.Unlock()
+	w.reports.close()
+}
+
+// One public schema serves several grants. The SDK checks 1..200, so zero
+// here means omitted. Apply the selected grant before any database work.
+func (p *Policy) applyLimit(args any) bool {
+	var limit *int
+	switch a := args.(type) {
+	case *page:
+		limit = &a.Limit
+	case *tableArgs:
+		limit = &a.Limit
+	case *contextArgs:
+		limit = &a.Limit
+	case *queryArgs:
+		limit = &a.Limit
+	default:
+		return true
+	}
+	if *limit == 0 {
+		*limit = p.rowLimit(20)
+	}
+	return *limit <= p.rowLimit(db.MaxPageSize)
+}

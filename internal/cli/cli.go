@@ -59,7 +59,7 @@ var commands = []command{
 	{"search", "[schema] TERM", "Find tables, views, columns and indexes"},
 	{"context", "[schema]", "List tables and keys or explore --table NAME --depth N"},
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
-	{"mcp", "[--policy FILE]", "Serve read-only MCP tools and optionally export approved reports"},
+	{"mcp", "[--policy FILE | --discovery FILE]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
 	{"report list", "", "List saved report names offline"},
@@ -116,6 +116,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"templates":   templateGuide(),
 		"mcp": map[string]any{
 			"policy":              "mcp --policy FILE requires an exact saved profile name and explicit tool grants. Client aliases are not expanded.",
+			"discovery":           "mcp --discovery FILE enables offline list_connections. Pass an exact public name as connection on every other call and use only its listed tools.",
 			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report"},
 			"run_report":          "Use an approved name and params as NAME=VALUE strings. The operator sets masks, files and limits.",
 		},
@@ -137,7 +138,7 @@ type options struct {
 	client                               string
 	sshEndpoint, knownHosts              string
 	name, dsn, file, format, sqlite, env string
-	policyPath                           string
+	policyPath, discoveryPath            string
 	pdfPath                              string
 	csvPath, htmlPath, xlsxPath, title   string
 	reportThemePath                      string
@@ -172,6 +173,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in report, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name or explicit CLIENT/ALIAS from lazydb clients --json")
 	f.StringArrayVar(&o.clientProfiles, "profile", []string{}, "Exact ungrouped connection name for clients add (repeatable)")
+	f.StringVar(&o.discoveryPath, "discovery", "", "MCP only: TOML allowlist of public connection names and separate grants for each saved profile")
 	f.StringVar(&o.policyPath, "policy", "", "MCP only: TOML policy fixing the saved profile, tools, catalog and report names")
 	f.StringVar(&o.dsn, "dsn", "", "Database URL (or set LAZYDB_DSN)")
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
@@ -250,6 +252,10 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	}
 	if f.Changed("dry-run") && (cmd != "report" || f.Arg(1) == "preview") {
 		return errors.New("--dry-run requires connections import, report or report run")
+	}
+	if f.Changed("discovery") && (cmd != "mcp" || o.discoveryPath == "" || o.discoveryPath == "-" ||
+		f.Changed("policy") || f.Changed("conn") || f.Changed("dsn") || f.Changed("sqlite") || f.Changed("demo")) {
+		return errors.New("use mcp --discovery FILE without --policy or other database targets")
 	}
 	if f.Changed("policy") && (cmd != "mcp" || o.policyPath == "" || o.policyPath == "-" ||
 		f.Changed("conn") || f.Changed("dsn") || f.Changed("sqlite") || f.Changed("demo")) {
@@ -595,7 +601,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if cmd == "clients" || cmd == "" && slices.Contains(args, "clients") {
 			return fail(2, errors.New("invalid clients flag or missing value, see lazydb --help"))
 		}
-		if slices.ContainsFunc(args, func(a string) bool { return a == "--policy" || strings.HasPrefix(a, "--policy=") }) {
+		if slices.ContainsFunc(args, func(a string) bool {
+			return a == "--policy" || strings.HasPrefix(a, "--policy=") || a == "--discovery" || strings.HasPrefix(a, "--discovery=")
+		}) {
 			return fail(2, errors.New("invalid MCP flag or missing value, see lazydb --help"))
 		}
 		if cmd == "dashboard" || cmd == "" && slices.Contains(args, "dashboard") {
@@ -642,7 +650,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (duplicate == "conn" || o.dryRun || f.Changed("client") || f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
+	if duplicate != "" && (duplicate == "conn" || o.dryRun || f.Changed("client") || f.Changed("from") || f.Changed("to") || f.Changed("policy") || f.Changed("discovery") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	preset, err := o.preparePreset(f)
@@ -822,6 +830,16 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if err != nil {
 			return fail(2, err)
 		}
+	}
+	if o.discoveryPath != "" {
+		discovery, err := mcpserver.LoadDiscovery(o.discoveryPath)
+		if err != nil {
+			return fail(2, err)
+		}
+		if err := discovery.Serve(op.Context(session), version, o.timeout, in, out); err != nil && session.Err() == nil {
+			return fail(1, err)
+		}
+		return 0
 	}
 	var policy *mcpserver.Policy
 	failTarget := fail

@@ -285,9 +285,10 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb --demo join orders customers --json"
 	case "mcp":
 		add(targets...)
-		add("timeout", "policy")
-		form.AtMostOne = append(targets, "policy")
-		rule("Use a single target, LAZYDB_DSN or a policy file. --policy requires an exact saved profile name and never expands aliases.")
+		add("timeout", "policy", "discovery")
+		form.AtMostOne = append(targets, "policy", "discovery")
+		rule("Use a single target, LAZYDB_DSN or one policy file. --policy requires an exact saved profile name and never expands aliases.")
+		rule("--discovery enables offline list_connections. Pass an exact public name as connection on every other call. Neither policy falls back to LAZYDB_DSN.")
 		form.Outputs = []string{"mcp_stdio"}
 		form.Example = "lazydb --demo mcp"
 	case "completion":
