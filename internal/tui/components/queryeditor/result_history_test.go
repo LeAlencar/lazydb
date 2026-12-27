@@ -108,6 +108,10 @@ func TestResultByteBudget(t *testing.T) {
 	if m.Results() != over.Data || !strings.Contains(view, "live only") || !strings.Contains(view, "truncated") {
 		t.Fatal("oversized grid lost its export or warning", view)
 	}
+	if results := m.ComparisonResults(); len(results) != 2 || results[0].Query != "small" || results[1].Query != "new" ||
+		results[1].Result != m.recent[1].results.Data || m.Results() != over.Data {
+		t.Fatal("comparison copied rows, moved the cursor or offered an evicted or live-only result")
+	}
 	if len(m.recent) != 2 || !m.MoveResult(-1) || m.ResultSQL() != "new" || m.MoveResult(1) {
 		t.Fatal("oversized result displaced or entered history")
 	}
