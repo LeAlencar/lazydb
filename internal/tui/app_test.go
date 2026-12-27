@@ -60,6 +60,92 @@ func TestEditorOwnsPrintableKeys(t *testing.T) {
 	}
 }
 
+func TestFormatSQLPreviewFocus(t *testing.T) {
+	m, _ := demoApp(t)
+	m.production = true
+	m.relatedPreview = false
+	const draft = "select  [city],count(*) from customers where name <> '東京,  João' group by city order by city;"
+	const formatted = "select [city], count(*)\nfrom customers\nwhere name <> '東京,  João'\ngroup by city\norder by city;"
+	m.queryeditor.SetQuery(draft)
+	data := m.queryeditor.Results()
+	press := func(k tea.KeyPressMsg) {
+		t.Helper()
+		if cmd := step(m, k); cmd != nil {
+			t.Fatalf("unexpected command for %s", k.String())
+		}
+	}
+	f10 := tea.KeyPressMsg{Code: tea.KeyF10}
+	press(f10)
+	if m.dialog != nil || m.activePanel != panelMain {
+		t.Fatal("F10 took focus outside the editor")
+	}
+	typeText(m, ":")
+	press(f10)
+	if m.dialog == nil || m.dialog.mode != formatDialog || m.dialog.edit.SQL() != formatted || m.queryeditor.SQL() != draft {
+		t.Fatal("expected a SQLite preview without replacing the draft")
+	}
+	for _, width := range []int{32, 43, 68, 120} {
+		view := checkFrame(t, m, width, 12)
+		for _, hint := range []string{"Format SQL", "enter apply", "esc"} {
+			if !strings.Contains(view, hint) {
+				t.Fatalf("missing %q at width %d\n%s", hint, width, view)
+			}
+		}
+	}
+	press(tea.KeyPressMsg{Code: tea.KeyEnd})
+	if m.dialog.offset == 0 {
+		t.Fatal("cannot scroll formatted SQL")
+	}
+	press(tea.KeyPressMsg{Code: tea.KeyF5})
+	press(tea.KeyPressMsg{Code: tea.KeyF6})
+	press(controlKey(tea.KeyEnter))
+	press(controlKey('y'))
+	step(m, tea.PasteMsg{Content: "changed"})
+	press(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.dialog != nil || m.activePanel != panelQuery || m.queryeditor.SQL() != draft || m.queryeditor.CanUndoFormat() {
+		t.Fatal("cancel or execution keys changed the original draft or focus")
+	}
+	press(f10)
+	press(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.dialog != nil || m.activePanel != panelQuery || m.queryeditor.SQL() != formatted || !strings.Contains(checkFrame(t, m, 80, 24), "undo format") {
+		t.Fatal("apply lost editor focus, undo hint or exact SQL")
+	}
+	press(controlKey('z'))
+	if m.activePanel != panelQuery || m.queryeditor.SQL() != draft || m.queryeditor.Results() != data || m.cancelQuery != nil {
+		t.Fatal("undo changed the SQL, results or execution state")
+	}
+	press(controlKey('o'))
+	press(f10)
+	if !m.queryeditor.Browsing() || m.dialog != nil {
+		t.Fatal("format took focus while browsing results")
+	}
+}
+
+func TestFormatSQLPaletteAndRefusal(t *testing.T) {
+	m, _ := demoApp(t)
+	m.queryeditor.SetQuery("select 1,2 from customers")
+	step(m, controlKey('k'))
+	typeText(m, "format sql")
+	step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.picker != nil || m.dialog == nil || m.dialog.mode != formatDialog || m.activePanel != panelQuery {
+		t.Fatal("palette did not focus the SQL preview")
+	}
+	step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.queryeditor.SQL() != "select 1, 2\nfrom customers" || m.cancelQuery != nil {
+		t.Fatal("unexpected result of applying the preview")
+	}
+	m.queryeditor.SetQuery("SELECT 'unfinished")
+	step(m, tea.KeyPressMsg{Code: tea.KeyF10})
+	if m.dialog == nil || m.dialog.mode != messageDialog || !strings.Contains(checkFrame(t, m, 80, 24), "Close quoted text") {
+		t.Fatal("missing formatting refusal")
+	}
+	step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	typeText(m, "'")
+	if m.activePanel != panelQuery || m.queryeditor.SQL() != "SELECT 'unfinished'" || m.queryeditor.CanUndoFormat() {
+		t.Fatal("format refusal lost focus, changed text or kept a stale undo")
+	}
+}
+
 func TestFilterAndHelpOwnInput(t *testing.T) {
 	m := testApp(t)
 	typeText(&m, "/cust")
