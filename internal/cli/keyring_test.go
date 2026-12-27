@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -185,4 +186,40 @@ func TestKeyringCLIFailures(t *testing.T) {
 		t.Fatal("a missing keyring entry must not use the environment fallback")
 	}
 	run(t, "", 0, "connections", "remove", "client", "--yes")
+}
+
+func TestConnectionsAddClientRollback(t *testing.T) {
+	isolatedKeyringCLI(t)
+	const dsn = "postgres://user:never_print@host.invalid/db"
+	cfg := &config.Config{Clients: []config.Client{{Name: "North", Profiles: []string{"dev"}}}}
+	if err := cfg.AddKeyring("dev", false, dsn); err != nil {
+		t.Fatal(err)
+	}
+	dev := *cfg.ActiveConnection()
+	// Block the final rename even when running as root.
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path, path+".bak"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []options{{client: "North", keyring: true}, {client: "North", env: "STAGE_URL"}} {
+		var out, stderr bytes.Buffer
+		p := printer{out: &out, err: &stderr, machine: true}
+		if code := p.profiles(cfg, []string{"add", "stage"}, o, strings.NewReader(dsn)); code != 1 ||
+			out.Len() != 0 || !json.Valid(stderr.Bytes()) || strings.Contains(stderr.String(), "never_print") {
+			t.Fatal("expected a safe save failure")
+		}
+		if cfg.ActiveConnIndex != 0 || !slices.Equal(cfg.Connections, []config.Connection{dev}) ||
+			!slices.Equal(cfg.Clients[0].Profiles, []string{"dev"}) {
+			t.Fatal("failed save changed profiles or membership")
+		}
+		if users, err := keyring.ListUsers("lazydb"); err != nil || !slices.Equal(users, []string{dev.Keyring}) {
+			t.Fatal("failed save left an orphan or deleted a working keyring entry")
+		}
+	}
 }

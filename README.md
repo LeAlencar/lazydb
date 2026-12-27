@@ -141,7 +141,11 @@ Set `LAZYDB_AUDIT_DIR` to a private absolute directory to [log CLI and MCP opera
 
 Run `lazydb` and press **a** to add a profile or **s** to try the demo. For scripts, supply a single explicit target or set `LAZYDB_DSN`. A flag overrides the environment. Only the interactive browser can reopen the last active ungrouped profile automatically.
 
-Use [client workspaces](docs/clients.md) to group profiles, snippets and saved reports by name. Press **Ctrl+B**, then **s** to browse clients or run `lazydb clients --json` for offline discovery. Opening a client list leaves your current target and draft in place.
+Use [client workspaces](docs/clients.md) to group profiles, snippets and saved reports. Create an empty workspace with `lazydb clients add acme` or group existing profiles with `lazydb clients add north --profile staging --profile live`.
+
+To add a profile to an existing client, run `lazydb connections add acme-prod --client acme --env ACME_PROD_URL --production`. See the [two-client example](docs/clients.md#add-profiles-to-existing-clients) for a complete walkthrough.
+
+Use `lazydb clients --json` for offline discovery or press **Ctrl+B**, then **s** to browse clients without changing the active tab. After you [define an alias](docs/clients.md#choose-a-profile-with-a-short-alias), open it with `lazydb --conn acme/prod`.
 
 Run [`lazydb doctor`](docs/doctor.md) to check configuration, file permissions and saved profiles offline. To test connectivity, use `lazydb doctor --ping --conn staging --json` with your saved name. Doctor never falls back to `LAZYDB_DSN`.
 
@@ -156,9 +160,15 @@ lazydb --sqlite ./reports.db
 lazydb connections remove reports --yes
 ```
 
-Mark a profile with `--production` when adding it, or add `"production": true` to its existing connection object. The browser displays **PROD** on the active connection and previews every SQL editor submission, including reads. Review the target and scroll through the statement with the arrow keys. **Ctrl+Y** executes it and **Esc** cancels. Duplicating a guarded tab keeps the confirmation. Mark each production profile, including aliases. The database role still controls permissions.
+Mark a profile with `--production` when adding it, or add `"production": true` to its existing connection object. The browser displays **PROD** on the active connection and previews every SQL editor submission, including reads. Review the target and scroll through the statement with the arrow keys. **Ctrl+Y** executes it and **Esc** cancels. Duplicating a guarded tab keeps the confirmation. Mark each saved production profile. Client aliases inherit its guard. The database role still controls permissions.
 
 An environment profile saves only the variable name. A file profile stores an absolute path. Removing a profile leaves the database intact. The connection form saves new server credentials in the [OS keyring](docs/keyring.md). Existing inline credentials stay in your configuration until you explicitly move them with `lazydb connections migrate NAME --keyring --yes`. Keep passwords out of command arguments. Temporary targets are never saved.
+
+For [Bitwarden Password Manager](docs/bitwarden.md), use `--secret-ref bw://<item-uuid>/password` with the exact UUID of a Login item. The `bw` CLI reads the database URL from its password field.
+
+Keep a complete server URL in a [1Password field](docs/1password.md) with `lazydb connections add acme-prod --secret-ref op://work/acme/database_url --production`. The profile stores the public reference. Each new connection reads the current field using the official `op` CLI. See the guide for private sign-in and unattended MCP setup.
+
+For [HashiCorp Vault KV](docs/vault.md), use `--secret-ref 'vault://secret/clients/acme/orders#database_url'`. The `vault` CLI reads the named field from a KV v1 or v2 secret.
 
 ### Connect by profile name
 
@@ -170,6 +180,13 @@ lazydb --conn acme ping --json
 ```
 
 A profile name keeps credentials out of prompts. Access to the same unlocked OS account can still grant access to its keyring. To constrain an agent to one database, expose only the [read-only MCP tools](docs/mcp.md) for that profile and keep shell and keyring access separate.
+
+To [import several profiles offline](docs/connections-import.md), adapt the [version 1 JSON manifest](docs/profiles.example.json). Review the plan before saving. The import can assign new profiles to existing clients and never replaces a saved name.
+
+```sh
+lazydb connections import --file profiles.json --dry-run --json
+lazydb connections import --file profiles.json --apply --json
+```
 
 ### Supported engines
 

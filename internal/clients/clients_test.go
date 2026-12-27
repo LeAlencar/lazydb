@@ -21,11 +21,22 @@ func TestStaleAndAmbiguousClientReferences(t *testing.T) {
 			{Name: "Beta", Profiles: []string{"safe"}},
 		},
 	}
+	cfg.Clients[0].Aliases = config.ClientAliases{"deleted": "gone", "duplicate": "alias", "bad": "broken"}
 	groups, err := List(cfg, "")
 	if err != nil || len(groups) != 2 {
 		t.Fatal(groups, err)
 	}
 	a := groups[0]
+	for _, profile := range a.Profiles {
+		if len(profile.Aliases) > 0 {
+			t.Fatal("advertised an unusable alias", profile)
+		}
+	}
+	for alias := range cfg.Clients[0].Aliases {
+		if _, err := cfg.ResolveConnection("Alpha/" + alias); err == nil {
+			t.Fatal("resolved an unavailable profile", alias)
+		}
+	}
 	if a.Profiles[0].Status != "missing" || a.Profiles[1].Status != "ambiguous" || !a.Profiles[1].Production ||
 		a.Profiles[2].Status != "invalid" || a.Queries[0].Status != "missing" || a.Reports[0].Status != "missing" ||
 		groups[1].Profiles[0].Status != "ok" || Check(cfg) == nil {

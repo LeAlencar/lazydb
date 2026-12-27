@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -285,5 +286,45 @@ func TestDiscoveryReports(t *testing.T) {
 		if err != nil || len(records) == 0 || !reflect.DeepEqual(records[1:], tc.rows) {
 			t.Fatalf("unexpected report: %q %v", data, err)
 		}
+	}
+}
+
+func TestDiscoveryFirstUseCancelsExternalLookup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX fake provider")
+	}
+	isolatedDiscovery(t)
+	const ref = "op://work/acme/url"
+	dir, err := filepath.Abs("../secretref/testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("PATH", dir)
+	t.Setenv("LAZYDB_FAKE_LOG", log)
+	t.Setenv("LAZYDB_FAKE_REF", ref)
+	t.Setenv("LAZYDB_FAKE_MODE", "slow")
+	cfg := &config.Config{Connections: []config.Connection{{Name: "acme", SecretRef: ref}}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	w := workspace{policy: &Policy{profile: "acme"}, gate: make(chan struct{}, 1)}
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	now := time.Now()
+	_, err = w.open(ctx)
+	if err == nil || w.target.pool != nil || ctx.Err() == nil || time.Since(now) > 3*time.Second {
+		t.Fatal("first-use deadline ignored")
+	}
+	if got, err := os.ReadFile(log); err != nil || string(got) != "read "+ref+"\n" {
+		t.Fatal("incorrect lookup count")
+	}
+	t.Setenv("LAZYDB_FAKE_MODE", "locked")
+	t.Setenv("LAZYDB_FAKE_VALUE", "do_not_emit")
+	if _, err := w.open(t.Context()); err == nil || w.target.pool != nil {
+		t.Fatal("retry should also fail closed")
+	}
+	if got, _ := os.ReadFile(log); string(got) != "read "+ref+"\nread "+ref+"\n" {
+		t.Fatal("cancelled call blocked retry")
 	}
 }

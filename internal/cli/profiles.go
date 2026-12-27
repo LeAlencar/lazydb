@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/term"
@@ -15,6 +16,7 @@ import (
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/render"
+	"github.com/lealencar/lazydb/internal/secretref"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 )
 
@@ -31,30 +33,39 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 		return 0
 	}
 	if len(args) != 2 {
-		return fail(2, errors.New("usage: connections add NAME (--keyring | --env VAR | --sqlite FILE), migrate NAME --keyring --yes or remove NAME --yes"))
+		return fail(2, errors.New("usage: connections add NAME [--client NAME] (--keyring | --secret-ref REF | --env VAR | --sqlite FILE), migrate NAME --keyring --yes or remove NAME --yes"))
 	}
 	action, name := args[0], args[1]
 	if err := config.ValidateConnectionName(name); err != nil {
 		return fail(2, err)
 	}
+	if cfg.IsClientAlias(name) {
+		return fail(2, errors.New("client aliases are only for --conn, use a saved connection name"))
+	}
 	p.audit.Target(name, false)
 	switch action {
 	case "add":
 		sources := 0
-		for _, set := range []bool{o.keyring, o.env != "", o.sqlite != ""} {
+		for _, set := range []bool{o.keyring, o.secretRef != "", o.env != "", o.sqlite != ""} {
 			if set {
 				sources++
 			}
 		}
 		if sources != 1 {
-			return fail(2, errors.New("choose one of --keyring, --env VARIABLE or --sqlite FILE"))
+			return fail(2, errors.New("choose one of --keyring, --secret-ref REF, --env VARIABLE or --sqlite FILE"))
 		}
 		for _, c := range cfg.Connections {
 			if c.Name == name {
 				return fail(2, fmt.Errorf("connection %q already exists", name))
 			}
 		}
-		c := config.Connection{Name: name, Env: o.env, Production: o.production}
+		next := *cfg
+		if o.client != "" {
+			if err := next.AddClientProfile(o.client, name); err != nil {
+				return fail(2, err)
+			}
+		}
+		c := config.Connection{Name: name, Env: o.env, SecretRef: secretref.Reference(o.secretRef), Production: o.production}
 		if o.sshEndpoint != "" {
 			ssh, err := sshtunnel.Parse(o.sshEndpoint, o.knownHosts)
 			if err != nil {
@@ -65,7 +76,7 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 		if o.keyring {
 			dsn, err := readProfileDSN(in, p.err)
 			if err == nil {
-				err = cfg.AddKeyringProfile(c, dsn)
+				err = next.AddKeyringProfile(c, dsn)
 			}
 			if errors.Is(err, config.ErrInvalidDSN) {
 				return fail(2, profileError(err))
@@ -73,6 +84,7 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 			if err != nil {
 				return fail(1, err)
 			}
+			*cfg = next
 			break
 		}
 		if o.sqlite != "" {
@@ -92,10 +104,12 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 		if err := c.Validate(); err != nil {
 			return fail(2, profileError(err))
 		}
-		cfg.AddConnection(c)
-		if err := config.Save(cfg); err != nil {
+		next.Connections = slices.Clip(cfg.Connections)
+		next.AddConnection(c)
+		if err := config.Save(&next); err != nil {
 			return fail(1, err)
 		}
+		*cfg = next
 	case "migrate":
 		if !o.keyring || !o.yes {
 			return fail(2, errors.New("pass --keyring --yes to migrate an inline server profile"))
@@ -122,10 +136,18 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 			return fail(1, err)
 		}
 	default:
-		return fail(2, errors.New("expected connections list, add, migrate or remove"))
+		return fail(2, errors.New("expected connections list, add, import, migrate or remove"))
 	}
 	if p.machine {
-		return output(p.out, p.err, map[string]string{"action": action, "name": name})
+		receipt := map[string]string{"action": action, "name": name}
+		if o.client != "" {
+			receipt["client"] = o.client
+		}
+		return output(p.out, p.err, receipt)
+	}
+	if o.client != "" {
+		fmt.Fprintln(p.out, "Saved", render.Cell(name), "for client", render.Cell(o.client))
+		return 0
 	}
 	fmt.Fprintln(p.out, map[string]string{"add": "Saved", "migrate": "Migrated", "remove": "Removed"}[action], render.Cell(name))
 	return 0

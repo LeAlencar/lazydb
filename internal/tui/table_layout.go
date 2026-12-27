@@ -4,19 +4,20 @@ import (
 	"slices"
 
 	"github.com/lealencar/lazydb/internal/config"
+	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/tui/components/tableview"
 )
 
 // Never infer a saved profile from a DSN. Two names can resolve to the same
 // server, and a one-off connection must never inherit either user's layout.
 func (m Model) tableLayoutStore() (layoutStore, error) {
-	if !m.cfg.RememberLayouts || m.pool == nil || m.profileName == "" {
+	if !m.cfg.RememberLayouts || m.pool == nil || m.profileName == "" || m.dsn == db.DemoDSN {
 		return layoutStore{}, nil
 	}
 	if _, ok := m.savedProfile(m.profileName); !ok {
 		return layoutStore{}, nil
 	}
-	target := sessionTarget(clientProfileKey(m.clientName, m.profileName), m.dsn, m.ssh)
+	target := m.targetKey()
 	t := m.currentTable()
 	if target == "" || t.Schema == "" || t.Table == "" {
 		return layoutStore{}, nil

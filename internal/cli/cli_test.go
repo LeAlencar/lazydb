@@ -7,15 +7,19 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
+	"github.com/lealencar/lazydb/internal/tui/components/connmanager"
+	"github.com/zalando/go-keyring"
 )
 
 func run(t *testing.T, input string, wantCode int, args ...string) (string, string) {
@@ -112,6 +116,264 @@ func TestConnectionNamesOnly(t *testing.T) {
 	_, msg := run(t, "", 2, "tables", "--conn", "missing")
 	if !json.Valid([]byte(msg)) || strings.Contains(msg, "secret") {
 		t.Fatal(msg)
+	}
+}
+
+func TestConnectionsImportCLI(t *testing.T) {
+	isolatedKeyringCLI(t)
+	t.Chdir(t.TempDir())
+	// No matching keyring entry, valid database URL or SQLite database
+	// exists. Validation only needs the profile shapes and file metadata.
+	t.Setenv("PRIVATE_POSTGRES_URL", "postgres://user:never_print@invalid:bad/db")
+	t.Setenv("PRIVATE_MYSQL_URL", "mysql://user:never_print@invalid:bad/db")
+	t.Setenv("PRIVATE_ORACLE_URL", "")
+	cfg := &config.Config{
+		Connections: []config.Connection{{Name: "locked", Keyring: "dsn-0123456789abcdef0123456789abcdef"}},
+		Clients:     []config.Client{{Name: "North", Profiles: []string{"locked"}}},
+		History:     true,
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	before := readProfileConfig(t)
+	const manifest = `{"version":1,"profiles":[
+		{"name":"orders","env":"PRIVATE_POSTGRES_URL","production":true,"client":"North"},
+		{"name":"analytics","env":"PRIVATE_MYSQL_URL","client":"North"},
+		{"name":"archive","env":"PRIVATE_ORACLE_URL"},
+		{"name":"São Paulo","sqlite":"private fixture.db","production":false}
+	]}`
+	for name, data := range map[string]string{"private fixture.db": "synthetic fixture", "profiles.json": manifest} {
+		if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	doc := readCommandHelp(t, "connections import")
+	form := doc.Forms[0]
+	if !form.Flags["file"].Required || !slices.Equal(form.ExactlyOne, []string{"dry-run", "apply"}) || form.Flags["dsn"] != nil {
+		t.Fatal("incorrect import flags")
+	}
+	plan, _ := run(t, "", 0, "connections", "import", "--file", "profiles.json", "--dry-run", "--json")
+	const want = `{"dry_run":true,"count":4,"production_count":1,"assigned_count":2,"profiles":[{"name":"orders","source":"env","production":true,"client":"North"},{"name":"analytics","source":"env","production":false,"client":"North"},{"name":"archive","source":"env","production":false},{"name":"São Paulo","source":"sqlite","production":false}]}`
+	if strings.TrimSpace(plan) != want {
+		t.Fatal("unexpected plan", plan)
+	}
+	checkHelpSchema(t, form.Result, plan, true)
+	table, _ := run(t, manifest, 0, "--dry-run", "connections", "import", "-f", "-", "--format=table")
+	if !strings.Contains(table, "Dry run") || !strings.Contains(table, "São Paulo") || strings.Contains(strings.ToLower(table), "private") || readProfileConfig(t) != before {
+		t.Fatal("dry run changed settings or exposed inputs", table)
+	}
+	receipt, _ := run(t, manifest, 0, "connections", "import", "--file=-", "--apply", "--json")
+	checkHelpSchema(t, form.Result, receipt, true)
+	if receipt != strings.Replace(plan, `"dry_run":true`, `"dry_run":false`, 1) {
+		t.Fatal("receipt differs from plan", receipt)
+	}
+	abs, err := filepath.Abs("private fixture.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Connections = append(cfg.Connections,
+		config.Connection{Name: "orders", Env: "PRIVATE_POSTGRES_URL", Production: true},
+		config.Connection{Name: "analytics", Env: "PRIVATE_MYSQL_URL"},
+		config.Connection{Name: "archive", Env: "PRIVATE_ORACLE_URL"},
+		config.Connection{Name: "São Paulo", Driver: "sqlite", Database: abs},
+	)
+	cfg.Clients[0].Profiles = append(cfg.Clients[0].Profiles, "orders", "analytics")
+	if got, err := config.Load(); err != nil || !reflect.DeepEqual(got, cfg) || strings.Contains(readProfileConfig(t), "never_print") {
+		t.Fatal("unexpected configuration after import", err)
+	}
+	after := readProfileConfig(t)
+	for _, mode := range []string{"--apply", "--dry-run"} {
+		_, msg := run(t, "", 2, "connections", "import", "-f", "profiles.json", mode, "--json")
+		checkHelpSchema(t, doc.ErrorSchema, msg, true)
+		if !strings.Contains(msg, "profiles[0]") || strings.Contains(msg, "orders") || readProfileConfig(t) != after {
+			t.Fatal("repeat import changed settings or exposed values", msg)
+		}
+	}
+}
+
+func TestConnectionsImportSecretRefCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("PATH", t.TempDir())
+	const ref = "op://private/item/database_url"
+	const manifest = `{"version":1,"profiles":[
+		{"name":"dev","env":"DEV_URL"},
+		{"name":"prod","secret_ref":"` + ref + `","production":true}
+	]}`
+	add := readCommandHelp(t, "connections add").Forms[0]
+	for _, mode := range []string{"--dry-run", "--apply"} {
+		args := []string{"connections", "import", "-f", "-", mode, "--json"}
+		if add.Flags["secret-ref"] == nil {
+			_, msg := run(t, manifest, 2, args...)
+			if !strings.Contains(msg, "profiles[1]") || strings.Contains(msg, "private") {
+				t.Fatal("unsupported secret reference did not fail safely")
+			}
+			continue
+		}
+		out, _ := run(t, manifest, 0, args...)
+		if strings.Contains(out, "private") || !strings.Contains(out, `"name":"prod","source":"secret_ref","production":true`) {
+			t.Fatal("expected only the public source type")
+		}
+		if mode == "--apply" && !strings.Contains(readProfileConfig(t), ref) {
+			t.Fatal("reference was not preserved")
+		}
+	}
+}
+
+func TestConnectionsImportFailureCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(t.TempDir())
+	const valid = `{"version":1,"profiles":[{"name":"dev","env":"PRIVATE_URL"}]}`
+	if err := os.WriteFile("--dry-run", []byte(valid), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"-f", "-"}, {"--apply"}, {"--dry-run"}, {"-f", "-", "--yes"},
+		{"-f", "-", "--apply", "--dry-run"}, {"-f", "-", "--apply=false"},
+		{"-f", "-", "--apply", "--dry-run=false"}, {"-f", "-", "--dry-run", "--apply=false"},
+		{"-f", "-", "--apply", "--apply"}, {"-f", "-", "--file", "-", "--apply"},
+		{"-f", "-", "--apply", "--conn", "private"}, {"-f", "-", "--apply", "--keyring"},
+		{"-f", "-", "--apply", "--demo=false"}, {"-f", "-", "--apply", "--timeout", "1s"},
+		{"-f", "-", "--apply", "--format=csv"}, {"-f", "-", "--apply", "--format=table"},
+		{"-f", "-", "--apply", "private"}, {"--apply=private"}, {"--private=value"},
+		{"--file", "--dry-run", "--apply"}, {"--file", "private", "--apply"}, {"-f", ".", "--dry-run"},
+	} {
+		_, msg := run(t, valid, 2, append(append([]string{"connections", "import"}, args...), "--json")...)
+		if strings.Contains(msg, "private") || !json.Valid([]byte(msg)) {
+			t.Fatalf("failed to redact %v: %s", args, msg)
+		}
+	}
+	for _, flag := range []string{"--apply", "--apply=false"} {
+		_, msg := run(t, valid, 2, flag, "--json")
+		if !strings.Contains(msg, `"code":"invalid_input"`) {
+			t.Fatal("unscoped apply must be a usage error")
+		}
+	}
+	run(t, "", 2, "connections", "list", "--apply")
+	run(t, "", 2, "report", "--apply", "--dry-run", "--csv", "x.csv", "SELECT 1")
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Fatal("invalid flags created a configuration directory")
+	}
+	run(t, valid, 0, "connections", "import", "-f", "-", "--apply")
+	if cfg, err := config.Load(); err != nil || cfg.ActiveConnIndex != -1 {
+		t.Fatal("first import selected a target", err)
+	}
+	before := readProfileConfig(t)
+	const prefix = `{"version":1,"profiles":[{"name":"new","env":"NEW_URL"},`
+	for _, bad := range []string{
+		prefix + `{"name":"broken","password":"private"}]}`,
+		prefix + `{"name":"broken","secret_ref":"op://private/db/url?invalid"}]}`,
+		prefix + `{"name":"broken","env":"URL","client":"private"}]}`,
+		prefix + `{"name":"broken","sqlite":"private.db"}]}`,
+		prefix + `{"name":"broken","env":"postgres://private@host/db"}]}`,
+		prefix + `{"name":"dev","env":"URL"}]}`,
+		valid + strings.Repeat(" ", config.MaxImportBytes),
+	} {
+		_, msg := run(t, bad, 2, "connections", "import", "-f", "-", "--apply", "--json")
+		if strings.Contains(msg, "private") || !json.Valid([]byte(msg)) || readProfileConfig(t) != before {
+			t.Fatal("invalid batch modified configuration or leaked input", msg)
+		}
+	}
+}
+
+func TestConnectionsImportUnsafeConfigCLI(t *testing.T) {
+	isolatedCLI(t)
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const valid = `{"version":1,"profiles":[{"name":"new","env":"URL"}]}`
+	for _, tc := range []struct {
+		raw  string
+		code int
+	}{
+		{`null`, 1}, {`{"connections":private}`, 1},
+		{`{"private":1}`, 1}, {`{"connections":[],"Connections":[]}`, 1},
+		{`{"connections":[{"name":"old","env":"X","private":true}]}`, 1},
+		{`{"active_conn_index":12}`, 2}, {`{"appearance_profile":"private"}`, 2},
+		{`{"clients":[{"name":"A","profiles":["old"]},{"name":"B","profiles":["old"]}]}`, 2},
+		{`{"connections":[{"name":"old","env":"X"},{"name":"old","env":"Y"}]}`, 2},
+		{`{"connections":[{"name":"old","keyring":"private"}]}`, 2},
+		{`{"clients":[{"name":"A","profiles":["new"]}]}`, 2},
+	} {
+		if err := os.WriteFile(path, []byte(tc.raw), 0600); err != nil {
+			t.Fatal(err)
+		}
+		_, msg := run(t, valid, tc.code, "connections", "import", "-f", "-", "--apply", "--json")
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") || readProfileConfig(t) != tc.raw {
+			t.Fatal("unsafe configuration was overwritten or exposed", msg)
+		}
+	}
+}
+
+func TestConnectionsImportCommitCLI(t *testing.T) {
+	isolatedCLI(t)
+	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "profiles.example.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("archive.db", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Save(&config.Config{History: true, ActiveConnIndex: -1}); err != nil {
+		t.Fatal(err)
+	}
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := readProfileConfig(t)
+	args := []string{"connections", "import", "-f", "-", "--apply", "--json"}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var out, stderr bytes.Buffer
+	code := Run(ctx, "test", args, bytes.NewReader(raw), &out, &stderr)
+	if code != 1 || out.Len() != 0 || !strings.Contains(stderr.String(), "cancelled") || readProfileConfig(t) != before {
+		t.Fatal("cancelled apply changed configuration or wrote a receipt", stderr.String())
+	}
+
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		dir := filepath.Dir(path)
+		if err := os.Chmod(dir, 0500); err != nil {
+			t.Fatal(err)
+		}
+		defer os.Chmod(dir, 0700)
+		run(t, string(raw), 0, "connections", "import", "-f", "-", "--dry-run", "--json")
+		_, msg := run(t, string(raw), 1, args...)
+		if !strings.Contains(msg, "permission_denied") || strings.Contains(msg, dir) || readProfileConfig(t) != before {
+			t.Fatal("failed save changed configuration or exposed paths", msg)
+		}
+		if err := os.Chmod(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A closed output stream after the atomic save must not suggest retrying
+	// a batch that has already been committed.
+	closed, err := os.CreateTemp(t.TempDir(), "private")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := closed.Close(); err != nil {
+		t.Fatal(err)
+	}
+	stderr.Reset()
+	code = Run(t.Context(), "test", args, bytes.NewReader(raw), closed, &stderr)
+	if code != 1 || !strings.Contains(stderr.String(), "profiles saved") || strings.Contains(stderr.String(), "private") {
+		t.Fatal("ambiguous save result", stderr.String())
+	}
+	if got, err := config.Load(); err != nil || len(got.Connections) != 3 || !got.History || got.ActiveConnIndex != -1 {
+		t.Fatal("missing committed example profiles or lost preferences", err)
+	}
+	if info, err := os.Stat(path); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0600 {
+		t.Fatal("expected a private configuration file", err)
 	}
 }
 
@@ -1672,6 +1934,153 @@ func TestReportDryRunHelp(t *testing.T) {
 	}
 }
 
+func TestConnectionsAddClient(t *testing.T) {
+	isolatedKeyringCLI(t)
+	const dsn = "postgres://user:never_print@database.invalid/db"
+	t.Setenv("ACME_PROD_URL", dsn)
+	file := filepath.Join(t.TempDir(), "local.db")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{
+		History:     true,
+		Connections: []config.Connection{{Name: "dev", Env: "DEV_URL"}, {Name: "Dev", Env: "OTHER_URL"}},
+		Clients: []config.Client{
+			{Name: "Acme", Profiles: []string{"Dev"}},
+			{Name: "acme", Profiles: []string{"dev"}, Queries: []config.ClientResource{{Name: "orders"}}},
+		},
+		Snippets: map[string]string{"orders": "SELECT 1"},
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	form := readCommandHelp(t, "connections add").Forms[0]
+	if flag := form.Flags["client"]; flag == nil || flag.Required || flag.Repeatable || flag.Type != "string" {
+		t.Fatal("missing optional client name")
+	}
+	for _, path := range []string{"connections list", "connections migrate", "connections remove", "clients"} {
+		if readCommandHelp(t, path).Forms[0].Flags["client"] != nil {
+			t.Errorf("%s advertises --client", path)
+		}
+	}
+	out, _ := run(t, "", 0, "connections", "add", "acme-prod", "--client", "acme", "--env", "ACME_PROD_URL", "--production", "--json")
+	checkHelpSchema(t, form.Result, out, true)
+	if strings.TrimSpace(out) != `{"action":"add","client":"acme","name":"acme-prod"}` {
+		t.Fatal("expected only public names and action")
+	}
+	out, _ = run(t, "", 0, "connections", "add", "local", "--sqlite", file, "--client=Acme", "--format", "table")
+	if strings.TrimSpace(out) != "Saved local for client Acme" {
+		t.Fatal(out)
+	}
+	out, _ = run(t, dsn, 0, "connections", "add", "remote", "--client", "acme", "--keyring", "--ssh", "reader@jump.invalid", "--json")
+	if strings.TrimSpace(out) != `{"action":"add","client":"acme","name":"remote"}` || strings.Contains(readProfileConfig(t), "never_print") {
+		t.Fatal("unexpected keyring receipt or saved credentials")
+	}
+	saved, err := config.Load()
+	if err != nil || len(saved.Connections) != 5 || saved.ActiveConnIndex != 4 || !saved.History ||
+		!reflect.DeepEqual(saved.Connections[:2], cfg.Connections) || !reflect.DeepEqual(saved.Snippets, cfg.Snippets) {
+		t.Fatal("missing profile or changed unrelated configuration")
+	}
+	cfg.Clients[0].Profiles = []string{"Dev", "local"}
+	cfg.Clients[1].Profiles = []string{"dev", "acme-prod", "remote"}
+	if !reflect.DeepEqual(saved.Clients, cfg.Clients) || saved.Connections[2].Env != "ACME_PROD_URL" ||
+		saved.Connections[3].Database != file || saved.ActiveConnection().SSH == nil || saved.ActiveConnection().Keyring == "" {
+		t.Fatal("wrong ownership or lost source settings")
+	}
+	if got, err := saved.ActiveConnection().ResolveDSN(); err != nil || got != dsn {
+		t.Fatal("keyring entry was not saved")
+	}
+	run(t, "", 0, "config", "check", "--json")
+	out, _ = run(t, "", 0, "clients", "acme", "--json")
+	if !strings.Contains(out, `{"name":"acme-prod","production":true,"status":"ok"},{"name":"remote","production":false,"status":"ok"}`) ||
+		strings.Contains(out, "local") || strings.Contains(out, "never_print") {
+		t.Fatal("client discovery disagrees with saved membership")
+	}
+	browser := connmanager.New(saved)
+	browser.SetSize(100, 36)
+	browser.SetActive(true)
+	view := ansi.Strip(browser.View())
+	for _, label := range []string{"PROD  acme / acme-prod", "Acme / local", "SSH  acme / remote"} {
+		if !strings.Contains(view, label) {
+			t.Errorf("connection browser missing %q", label)
+		}
+	}
+	out, _ = run(t, "", 0, "connections", "add", "standalone", "--env", "STANDALONE_URL", "--json")
+	checkHelpSchema(t, form.Result, out, true)
+	saved, err = config.Load()
+	if err != nil || strings.TrimSpace(out) != `{"action":"add","name":"standalone"}` || !reflect.DeepEqual(saved.Clients, cfg.Clients) {
+		t.Fatal("adding without --client changed client memberships or receipt")
+	}
+}
+
+func TestConnectionsAddClientValidatesBeforeInput(t *testing.T) {
+	isolatedKeyringCLI(t)
+	const dsn = "postgres://user:never_print@host.invalid/db"
+	run(t, "", 2, "connections", "add", "new", "--env", "DEV_URL", "--client", "North")
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("missing client must not create a config")
+	}
+	cfg := &config.Config{
+		Connections: []config.Connection{{Name: "dev", Env: "DEV_URL"}},
+		Clients:     []config.Client{{Name: "North", Profiles: []string{"dev"}}, {Name: "South", Profiles: []string{"reserved"}}},
+	}
+	reject := func(args ...string) {
+		t.Helper()
+		if err := config.Save(cfg); err != nil {
+			t.Fatal(err)
+		}
+		before := readProfileConfig(t)
+		in := strings.NewReader(dsn)
+		var out, stderr bytes.Buffer
+		code := Run(t.Context(), "test", append([]string{"--json"}, args...), in, &out, &stderr)
+		if code != 2 || in.Len() != len(dsn) || out.Len() != 0 || !json.Valid(stderr.Bytes()) ||
+			strings.Contains(stderr.String(), "never_print") || readProfileConfig(t) != before {
+			t.Errorf("%v: expected a safe usage error before input or save", args)
+		}
+	}
+	for _, args := range [][]string{
+		{"new", "--client", "north"}, {"new", "--client", " North"}, {"new", "--client="}, {"new", "--client"},
+		{"new", "--client", dsn}, {dsn, "--client", "North"}, {" new", "--client", "North"},
+		{"dev", "--client", "North"}, {"reserved", "--client", "North"},
+		{"new", "--client", "North", "--client", "South"}, {"new", "--client", "North", "--production=" + dsn},
+	} {
+		reject(append([]string{"connections", "add", "--keyring"}, args...)...)
+	}
+	reject("connections", "add", "new", "--env", dsn, "--client", "North")
+	reject("connections", "list", "--client", "North")
+	reject("connections", "remove", "dev", "--yes", "--client", "North")
+	reject("connections", "migrate", "dev", "--keyring", "--yes", "--client", "North")
+	reject("clients", "--client", "North")
+	reject("--demo", "ping", "--client", "North")
+	reject("--client", "North")
+	for _, invalid := range []config.Client{
+		{Name: "North", Profiles: []string{"other"}},
+		{Name: "Other", Profiles: []string{"dev"}},
+		{Name: "Other", Profiles: []string{dsn}},
+	} {
+		cfg.Clients = append(cfg.Clients[:2], invalid)
+		reject("connections", "add", "new", "--client", "North", "--keyring")
+	}
+	if users, err := keyring.ListUsers("lazydb"); err != nil || len(users) != 0 {
+		t.Fatal("invalid client assignment provisioned a secret")
+	}
+	// A reference left by a removal can be restored in place by its owner.
+	cfg.Clients = cfg.Clients[:2]
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	run(t, "", 0, "connections", "add", "reserved", "--client", "South", "--env", "SOUTH_URL")
+	run(t, "", 0, "config", "check")
+	saved, err := config.Load()
+	if err != nil || !reflect.DeepEqual(saved.Clients, cfg.Clients) {
+		t.Fatal("duplicated or reassigned an existing reference")
+	}
+}
+
 func TestClientsOffline(t *testing.T) {
 	isolatedCLI(t)
 	if out, _ := run(t, "", 0, "clients", "--json"); strings.TrimSpace(out) != `{"clients":[]}` {
@@ -1687,7 +2096,7 @@ func TestClientsOffline(t *testing.T) {
 		Snippets: map[string]string{"lookup": "SELECT 'private'"},
 		Clients: []config.Client{
 			{Name: "North", Profiles: []string{"north-prod"}, Queries: []config.ClientResource{{Name: "lookup", Label: "Orders"}}, Reports: []config.ClientResource{{Name: "sales"}}},
-			{Name: "South", Profiles: []string{"south-dev"}},
+			{Name: "South", Profiles: []string{"south-dev"}, Aliases: config.ClientAliases{"erp": "south-dev", "dev": "south-dev"}},
 		},
 	}
 	if err := config.Save(cfg); err != nil {
@@ -1704,8 +2113,18 @@ func TestClientsOffline(t *testing.T) {
 	}
 	for _, format := range []string{"table", "json"} {
 		out, _ = run(t, "", 0, "clients", "--format", format)
-		if !strings.Contains(out, "South") || !strings.Contains(out, "North") || strings.Contains(strings.ToLower(out), "private") || strings.Contains(out, ref) || strings.Contains(out, "SELECT") {
+		if !strings.Contains(out, "South/dev") || !strings.Contains(out, "South/erp") || !strings.Contains(out, "North") || strings.Contains(strings.ToLower(out), "private") || strings.Contains(out, ref) || strings.Contains(out, "SELECT") {
 			t.Fatal(out)
+		}
+	}
+	checkHelpSchema(t, readCommandHelp(t, "clients").Forms[0].Result, out, true)
+	if !strings.Contains(out, `"aliases":["South/dev","South/erp"]`) {
+		t.Fatal("expected sorted, qualified aliases", out)
+	}
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		script, _ := run(t, "", 0, "completion", shell)
+		if strings.Contains(script, "South/") || strings.Contains(script, "south-dev") {
+			t.Fatal("completion disclosed a local target")
 		}
 	}
 	for _, args := range [][]string{
@@ -1718,8 +2137,345 @@ func TestClientsOffline(t *testing.T) {
 		}
 	}
 	out, _ = run(t, "", 0, "--help", "--json")
-	if !strings.Contains(out, "clients [NAME] --json") {
+	if !strings.Contains(out, "clients [NAME] --json") || !strings.Contains(out, "--conn acme/prod") ||
+		!strings.Contains(readCommandHelp(t, "doctor").Forms[0].Flags["conn"].Description, "CLIENT/ALIAS") {
 		t.Fatal("missing offline discovery guide")
+	}
+}
+
+const testSecretRef = "op://work/acme/database_url"
+
+func fakeOP(t *testing.T) string {
+	t.Helper()
+	return fakeSecretProvider(t, testSecretRef)
+}
+
+func fakeSecretProvider(t *testing.T, ref string) string {
+	t.Helper()
+	isolatedCLI(t)
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX fake executable")
+	}
+	dir, err := filepath.Abs("../secretref/testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(t.TempDir(), "calls")
+	t.Setenv("PATH", dir)
+	t.Setenv("LAZYDB_FAKE_LOG", log)
+	t.Setenv("LAZYDB_FAKE_REF", ref)
+	t.Setenv("LAZYDB_FAKE_MODE", "")
+	t.Setenv("LAZYDB_FAKE_VALUE", "do_not_emit")
+	t.Setenv("LAZYDB_DSN", db.DemoDSN)
+	return log
+}
+
+func TestSecretRefOfflineCLI(t *testing.T) {
+	log := fakeOP(t)
+	out, _ := run(t, "", 0, "connections", "add", "acme-prod", "--secret-ref", testSecretRef, "--production", "--json")
+	if strings.TrimSpace(out) != `{"action":"add","name":"acme-prod"}` {
+		t.Fatal("unexpected profile receipt")
+	}
+	cfg, err := config.Load()
+	if err != nil || len(cfg.Connections) != 1 || cfg.Connections[0] != (config.Connection{Name: "acme-prod", SecretRef: testSecretRef, Production: true}) {
+		t.Fatal("expected only public metadata")
+	}
+	out, _ = run(t, "", 0, "connections", "--json")
+	if strings.TrimSpace(out) != `{"connections":["acme-prod"]}` {
+		t.Fatal("expected names only")
+	}
+	form := readCommandHelp(t, "connections add").Forms[0]
+	if form.Flags["secret-ref"] == nil || !strings.Contains(form.Flags["secret-ref"].Description, "op://") || !slices.Contains(form.ExactlyOne, "secret-ref") {
+		t.Fatal("missing secret reference in scoped help")
+	}
+	for _, args := range [][]string{
+		{"--help", "--json"}, {"config", "check"}, {"doctor"}, {"clients"}, {"completion", "bash"},
+		{"--conn", "acme-prod", "report", "SELECT 1", "--csv", "unused.csv", "--dry-run"},
+		{"--conn", "acme-prod", "sql", "SELECT 1"}, {"connections", "add", "local", "--env", "LAZYDB_DSN"},
+		{"--conn", "local", "ping"}, {"connections", "add", "tunnel", "--secret-ref", testSecretRef, "--ssh", "reader@jump.invalid"},
+	} {
+		run(t, "", 0, args...)
+	}
+	cfg, err = config.Load()
+	if err != nil || cfg.ActiveConnection().SSH == nil || cfg.ActiveConnection().SecretRef != testSecretRef {
+		t.Fatal("lost SSH settings")
+	}
+	before := readProfileConfig(t)
+	for _, args := range [][]string{
+		{"connections", "add", "acme-prod", "--secret-ref", testSecretRef},
+		{"--secret-ref", testSecretRef}, {"--secret-ref=do_not_emit"},
+		{"connections", "add", "bad", "--secret-ref", testSecretRef, "--production=do_not_emit"},
+		{"connections", "add", "bad", "--secret-ref", ""},
+		{"connections", "add", "bad", "--secret-ref", "op://work/do_not_emit"},
+		{"connections", "add", "bad", "--secret-ref", "postgres://u:do_not_emit@host/db"},
+		{"connections", "add", "bad", "--secret-ref", testSecretRef, "--keyring"},
+		{"connections", "add", "bad", "--secret-ref", testSecretRef, "--env", "LAZYDB_DSN"},
+		{"connections", "add", "bad", "--secret-ref", testSecretRef, "--sqlite", "unused.db"},
+		{"connections", "add", "bad", "--secret-ref", testSecretRef, "--secret-ref", testSecretRef},
+		{"connections", "migrate", "acme-prod", "--keyring", "--yes"},
+		{"connections", "remove", "acme-prod", "--secret-ref", testSecretRef, "--yes"},
+		{"ping", "--secret-ref", testSecretRef}, {"mcp", "--conn", "local", "--secret-ref", testSecretRef},
+	} {
+		_, msg := run(t, "", 2, args...)
+		if strings.Contains(msg, "do_not_emit") || readProfileConfig(t) != before {
+			t.Fatal("invalid arguments disclosed values or changed configuration")
+		}
+	}
+	run(t, "", 0, "connections", "remove", "acme-prod", "--yes")
+	path, _ := config.Path()
+	if err := os.WriteFile(path, []byte(`{"connections":[{"name":"bad","secret_ref":"op://work/do_not_emit","env":"LAZYDB_DSN"}]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	runDoctor(t, "profile_secret_ref")
+	for _, args := range [][]string{{"config", "check"}, {"--conn", "bad", "ping"}} {
+		code := 2
+		if args[0] == "--conn" {
+			code = 1
+		}
+		if _, msg := run(t, "", code, args...); strings.Contains(msg, "do_not_emit") {
+			t.Fatal("invalid profile leaked")
+		}
+	}
+	if _, err := os.Stat(log); !os.IsNotExist(err) {
+		t.Fatal("offline command, unrelated target or invalid profile invoked op")
+	}
+}
+
+func TestSecretRefFailuresCLI(t *testing.T) {
+	checkProviderCLI(t, testSecretRef, "read "+testSecretRef)
+}
+
+func checkProviderCLI(t *testing.T, ref, call string) {
+	t.Helper()
+	log := fakeSecretProvider(t, ref)
+	scheme, _, _ := strings.Cut(ref, "://")
+	form := readCommandHelp(t, "connections add").Forms[0]
+	if flag := form.Flags["secret-ref"]; flag == nil || !strings.Contains(flag.Description, scheme+"://") {
+		t.Fatal("provider missing from offline help")
+	}
+	dir := filepath.Join(t.TempDir(), "audit")
+	t.Setenv("LAZYDB_AUDIT_DIR", dir)
+	run(t, "", 0, "connections", "add", "acme", "--secret-ref", ref)
+	run(t, "", 0, "connections", "add", "jump", "--secret-ref", ref, "--ssh", "reader@jump.invalid")
+	run(t, "", 0, "connections", "add", "other", "--secret-ref", "op://other/unused/url")
+	run(t, "", 0, "config", "check", "--json")
+	run(t, "", 0, "connections", "--json")
+	run(t, "", 0, "--conn", "acme", "report", "SELECT 1", "--csv", "unused.csv", "--dry-run")
+	if _, err := os.Stat(log); !os.IsNotExist(err) {
+		t.Fatal("offline operations invoked provider")
+	}
+	before := readProfileConfig(t)
+	t.Setenv("LAZYDB_FAKE_MODE", "locked")
+	t.Setenv("LAZYDB_FAKE_VALUE", "postgres://do_not_emit:do_not_emit@host/db")
+	for _, args := range [][]string{
+		{"--conn", "acme", "ping"}, {"--conn", "acme", "mcp"}, {"--conn", "acme", "query", "SELECT 1"},
+		{"diff", "--from", "acme", "--to", "other"},
+	} {
+		if _, msg := run(t, "", 1, args...); strings.Contains(msg, "do_not_emit") || !json.Valid([]byte(msg)) {
+			t.Fatal("provider failure leaked")
+		}
+	}
+	runDoctor(t, "secret_unavailable", "--ping", "--conn", "acme")
+	t.Setenv("LAZYDB_FAKE_MODE", "")
+	if _, msg := run(t, "", 1, "--conn", "jump", "ping"); !strings.Contains(msg, "known_hosts") || strings.Contains(msg, "do_not_emit") {
+		t.Fatal("missing or unsafe SSH setup error")
+	}
+	t.Setenv("LAZYDB_FAKE_VALUE", "mysql://do_not_emit:do_not_emit@host/db?invalid=do_not_emit")
+	if _, msg := run(t, "", 1, "--conn", "acme", "ping"); !strings.Contains(msg, "cannot open saved database connection") || strings.Contains(msg, "do_not_emit") {
+		t.Fatal("driver error was not redacted")
+	}
+	t.Setenv("LAZYDB_FAKE_VALUE", db.DemoDSN)
+	if _, msg := run(t, "", 1, "--conn", "acme", "ping"); !strings.Contains(msg, "server database URL") {
+		t.Fatal("invalid field did not fail closed")
+	}
+	calls, err := os.ReadFile(log)
+	if err != nil || string(calls) != strings.Repeat(call+"\n", 8) {
+		t.Fatal("unexpected provider arguments or lookup count")
+	}
+	t.Setenv("LAZYDB_FAKE_MODE", "slow")
+	if _, msg := run(t, "", 1, "--conn", "acme", "ping", "--timeout", "100ms"); !strings.Contains(msg, `"code":"timeout"`) {
+		t.Fatal("CLI deadline excluded provider")
+	}
+	t.Setenv("PATH", t.TempDir())
+	run(t, "", 1, "mcp", "--conn", "acme")
+	events, err := os.ReadFile(filepath.Join(dir, "audit.jsonl"))
+	if err != nil || bytes.Contains(events, []byte("do_not_emit")) || bytes.Contains(events, []byte(ref)) || readProfileConfig(t) != before {
+		t.Fatal("lookup left a value in the config or audit log")
+	}
+}
+
+func TestClientAliasSelection(t *testing.T) {
+	isolatedCLI(t)
+	schemaFile(t, "north", "CREATE TABLE t(id INT); INSERT INTO t VALUES (11)")
+	schemaFile(t, "south", "CREATE TABLE t(id INT); INSERT INTO t VALUES (22)")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Connections[0].Name = "legacy/north"
+	cfg.Clients = []config.Client{
+		{Name: "acme", Profiles: []string{"legacy/north"}, Aliases: config.ClientAliases{"prod": "legacy/north"}},
+		{Name: "beta", Profiles: []string{"south"}, Aliases: config.ClientAliases{"prod": "south"}},
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	before := readProfileConfig(t)
+	for name, want := range map[string]string{"acme/prod": "11", "beta/prod": "22", "legacy/north": "11"} {
+		out, _ := run(t, "", 0, "--conn", name, "query", "SELECT id FROM t", "--json")
+		if !strings.Contains(out, `"rows":[["`+want+`"]]`) {
+			t.Fatal("selected the wrong profile", name, out)
+		}
+	}
+	runDoctor(t, "", "--ping", "--conn", "acme/prod")
+	run(t, "", 0, "mcp", "--conn", "acme/prod")
+	if out, _ := run(t, "", 0, "connections", "--json"); strings.Contains(out, "prod") {
+		t.Fatal("alias listed as a saved profile")
+	}
+	policy := filepath.Join(t.TempDir(), "policy.toml")
+	for name, code := range map[string]int{"acme/prod": 2, "legacy/north": 0} {
+		if err := os.WriteFile(policy, []byte("profile='"+name+"'\nmode='catalog'\ntools=['ping']"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, msg := run(t, "", code, "mcp", "--policy", policy); strings.Contains(msg, name) {
+			t.Fatal("exposed policy selector", msg)
+		}
+	}
+	for _, args := range [][]string{
+		{"ping", "--conn", "acme/prod", "--conn", "beta/prod", "--json", "--json"},
+		{"connections", "remove", "acme/prod", "--yes"},
+		{"connections", "migrate", "acme/prod", "--keyring", "--yes"},
+		{"connections", "add", "acme/prod", "--env", "OTHER"},
+		{"diff", "--from", "acme/prod", "--to", "south"},
+	} {
+		run(t, "", 2, args...)
+	}
+	if readProfileConfig(t) != before {
+		t.Fatal("selector mutated config.json")
+	}
+}
+
+func TestClientAliasFailsClosed(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("LAZYDB_DSN", db.DemoDSN)
+	t.Setenv("DB_FIXTURE", db.DemoDSN)
+	for _, tc := range []struct {
+		target string
+		saved  []string
+	}{
+		{"other", []string{"owned", "other"}},
+		{"owned", []string{"other"}},
+		{"owned", []string{"owned", "owned", "other"}},
+		{"owned", []string{"owned", "acme/prod", "other"}},
+		{"postgres://private@host/db", []string{"owned", "other"}},
+	} {
+		cfg := &config.Config{Clients: []config.Client{
+			{Name: "acme", Profiles: []string{"owned"}, Aliases: config.ClientAliases{"prod": tc.target}},
+			{Name: "beta", Profiles: []string{"other"}},
+		}}
+		for _, name := range tc.saved {
+			cfg.AddConnection(config.Connection{Name: name, Env: "DB_FIXTURE"})
+		}
+		if err := config.Save(cfg); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"config", "check"}, {"--conn", "acme/prod", "ping"}, {"--conn", "prod", "ping"}} {
+			_, msg := run(t, "", 2, append(args, "--json")...)
+			if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") {
+				t.Fatal("unsafe alias diagnostic", msg)
+			}
+		}
+		_, msg := run(t, "", 1, "doctor", "--ping", "--conn", "acme/prod", "--json")
+		if !strings.Contains(msg, `"name":"ping","status":"skipped"`) || strings.Contains(msg, "private") {
+			t.Fatal(msg)
+		}
+	}
+}
+
+func TestClientsAddEmptyAndLiteralAdd(t *testing.T) {
+	isolatedCLI(t)
+	list := readCommandHelp(t, "clients")
+	add := readCommandHelp(t, "clients add").Forms[0]
+	if !slices.Equal(list.Subcommands, []string{"add"}) || list.Forms[0].Flags["profile"] != nil ||
+		len(add.Flags) != 3 || add.Flags["profile"] == nil || !add.Flags["profile"].Repeatable || add.Flags["profile"].Required {
+		t.Fatal("incorrect scoped client flags")
+	}
+	out, _ := run(t, "", 0, "clients", "add", "add", "--json")
+	checkHelpSchema(t, add.Result, out, true)
+	if strings.TrimSpace(out) != `{"action":"add","name":"add","profiles":[]}` {
+		t.Fatal(out)
+	}
+	run(t, "", 0, "config", "check", "--json")
+	out, _ = run(t, "", 0, "clients", "add", "--json")
+	checkHelpSchema(t, list.Forms[0].Result, out, true)
+	if strings.TrimSpace(out) != `{"clients":[{"name":"add","profiles":[],"queries":[],"reports":[]}]}` {
+		t.Fatal(out)
+	}
+	for _, args := range [][]string{{"clients", "add", "acme"}, {"clients"}, {"clients", "acme"}} {
+		out, _ = run(t, "", 0, append(args, "--format", "table")...)
+		if !strings.Contains(out, "acme") || !strings.Contains(out, "No profiles") || !strings.Contains(out, "config.json") {
+			t.Fatal(out)
+		}
+	}
+}
+
+func TestClientsAddProfilesOffline(t *testing.T) {
+	isolatedKeyringCLI(t)
+	cfg := &config.Config{
+		ActiveConnIndex: 1, History: true, Snippets: map[string]string{"lookup": "SELECT 'private'"},
+		Connections: []config.Connection{
+			{Name: "live", Env: "UNSET_DEMO_URL"},
+			{Name: "Live", Production: true, Keyring: "dsn-0123456789abcdef0123456789abcdef"},
+			{Name: "demo, local", Driver: "sqlite", Database: filepath.Join(t.TempDir(), "private-missing.db")},
+		},
+		Clients: []config.Client{{Name: "North", Profiles: []string{"live"}, Queries: []config.ClientResource{{Name: "lookup"}}}},
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := run(t, "", 0, "clients", "add", "north", "--profile", "demo, local", "--profile=Live", "--json")
+	checkHelpSchema(t, readCommandHelp(t, "clients add").Forms[0].Result, out, true)
+	if strings.TrimSpace(out) != `{"action":"add","name":"north","profiles":["demo, local","Live"]}` {
+		t.Fatal(out)
+	}
+	cfg.Clients = append(cfg.Clients, config.Client{Name: "north", Profiles: []string{"demo, local", "Live"}})
+	if got, err := config.Load(); err != nil || !reflect.DeepEqual(got, cfg) {
+		t.Fatal("client creation changed unrelated settings or profile order", err)
+	}
+	run(t, "", 0, "config", "check")
+}
+
+func TestClientsAddRejectsPartialChanges(t *testing.T) {
+	isolatedCLI(t)
+	cfg := &config.Config{
+		Connections: []config.Connection{
+			{Name: "free", Env: "FREE_URL"}, {Name: "owned", Env: "OWNED_URL"},
+			{Name: "twice", Env: "A"}, {Name: "twice", Env: "B"},
+			{Name: "broken", Host: "host.invalid", Port: 5432, Database: "fixture", Username: "reader", SSLMode: "private"},
+		},
+		Clients: []config.Client{{Name: "taken", Profiles: []string{"owned"}}},
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	before := readProfileConfig(t)
+	invalid := [][]string{
+		{"clients", "add", "taken"}, {"clients", "add", ""}, {"clients", "add", " space"}, {"clients", "add", "bad\x1b"},
+		{"clients", "add", "postgres://private@host/db"}, {"clients", "add", "new", "extra"},
+		{"clients", "add", "new", "--profile"}, {"clients", "add", "new", "--dsn", "private"},
+		{"clients", "add", "new", "--demo=false"}, {"clients", "add", "new", "--json"},
+		{"clients", "add", "--profile", "free"}, {"clients", "taken", "--profile", "free"},
+		{"connections", "add", "new", "--env", "A", "--profile", "free"}, {"drivers", "--profile", "free"},
+		{"--profile", "free"}, {"--profile=private"},
+	}
+	for _, name := range []string{"", "free", "FREE", "missing", "owned", "twice", "broken", "postgres://private@host/db"} {
+		invalid = append(invalid, []string{"clients", "add", "new", "--profile", "free", "--profile", name})
+	}
+	for _, args := range invalid {
+		_, msg := run(t, "", 2, append([]string{"--json"}, args...)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") || readProfileConfig(t) != before {
+			t.Fatalf("%v exposed input or changed the config: %s", args, msg)
+		}
 	}
 }
 

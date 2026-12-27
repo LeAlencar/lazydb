@@ -37,10 +37,13 @@ func (c Connection) ResolveDSNContext(ctx context.Context) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if c.Keyring != "" || c.SSH != nil {
+	if c.Keyring != "" || c.SecretRef != "" || c.SSH != nil {
 		if err := c.Validate(); err != nil {
 			return "", err
 		}
+	}
+	if c.SecretRef != "" {
+		return c.SecretRef.Resolve(ctx)
 	}
 	if c.Keyring == "" {
 		return c.DSN(), nil
@@ -107,7 +110,7 @@ func (cfg *Config) MigrateKeyring(index int) error {
 		return errors.New("invalid connection index")
 	}
 	c := cfg.Connections[index]
-	if c.Keyring != "" || c.Env != "" || c.Driver == "sqlite" || c.Validate() != nil {
+	if c.Keyring != "" || c.SecretRef != "" || c.Env != "" || c.Driver == "sqlite" || c.Validate() != nil {
 		return ErrNotMigratable
 	}
 	return cfg.saveKeyring(index, Connection{

@@ -24,7 +24,10 @@ lazydb doctor --ping --conn staging --timeout 5s --json
 ```
 
 - `--conn NAME` uses that profile's environment variable, [keyring](keyring.md)
-  entry or inline settings and preserves its [SSH route](ssh.md).
+  entry, [1Password reference](1password.md) or inline settings and preserves
+  its [SSH route](ssh.md).
+  A [client alias](clients.md) such as `--conn acme/prod` selects the same
+  saved profile as its exact name.
 - `--sqlite FILE` opens an existing file read-only. `--demo` uses memory.
 - `--dsn URL` accepts a database URL. Prefer saved profiles to keep secrets
   out of shell history and process listings. For server connections,
@@ -33,7 +36,8 @@ lazydb doctor --ping --conn staging --timeout 5s --json
   overrides in the query string are rejected.
 
 Doctor never selects the active profile or falls back to `LAZYDB_DSN`.
-Offline checks leave environment references and keyring entries unresolved.
+Offline checks leave environment variables, keyring entries and secret
+references unresolved.
 A failed offline check skips the ping. Otherwise the driver opens the target,
 checks the connection or reads session metadata and closes it. The default
 connection deadline is 15 seconds. Doctor never reads application tables.
@@ -52,7 +56,8 @@ Piped output defaults to JSON. Use `--json` to request it in a terminal.
 The report has `ok`, an ordered `checks` array and a `driver` ID when
 selected. Each check has a `name`, a `status` of `ok`, `skipped` or `error`,
 and a `message`. Failed checks include a `code` such as `config_permissions`,
-`profile_driver`, `environment_missing` or `timeout`. A `profile_index` points
+`profile_driver`, `profile_secret_ref`, `secret_unavailable`, `environment_missing`
+or `timeout`. A `profile_index` points
 to a zero-based entry in `connections`. Diagnostics omit profile names,
 paths, database details, credentials and raw server messages.
 
