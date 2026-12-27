@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
 	"os"
 	"strings"
@@ -301,17 +300,18 @@ func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount 
 			count = countRowsCmd(m.selection, m.pool, schema, table, view.Query)
 		}
 	}
-	if m.cancelPage != nil {
-		m.cancelPage()
-	}
+	m.finishPage()
 	ctx, cancel := context.WithCancel(m.selection)
 	m.cancelPage = cancel
 	m.beginTableLoad(metadata != nil, count != nil)
 	m.tableview.SetLoading(schema, table)
 	m.tableview.Begin(view, recount)
 	m.layout()
-	m.statusbar.SetStatus(fmt.Sprintf("loading %s.%s…", schema, table))
-	return tea.Batch(loadTableCmd(ctx, m.pool, schema, table, view, m.dsn == db.DemoDSN), metadata, count, m.tableview.Init())
+	if m.cancelQuery == nil {
+		m.statusbar.SetStatus("")
+	}
+	page, delay := loadTableCmds(ctx, m.pool, schema, table, view, m.dsn == db.DemoDSN)
+	return tea.Batch(page, metadata, count, delay)
 }
 
 func (m *Model) process(msg tea.Msg) tea.Cmd {
@@ -353,11 +353,10 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			cmd = animTick()
 		}
 	case spinner.TickMsg:
-		var a, b tea.Cmd
+		var a tea.Cmd
 		m.sidebar, a = m.sidebar.Update(msg)
-		m.tableview, b = m.tableview.Update(msg)
 		m.queryeditor, cmd = m.queryeditor.Update(msg)
-		cmd = tea.Batch(a, b, cmd)
+		cmd = tea.Batch(a, cmd)
 	case connmanager.ConnectionSavedMsg:
 		cmd = m.openProfile(msg.Conn)
 	case connmanager.ConnectionSelectedMsg:
@@ -395,6 +394,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 		m.sidebar.SetSchemas(msg.entries)
 		if msg.err != nil {
+			m.finishPage()
 			m.tableview.SetError(msg.err.Error())
 			if m.cancelSelection != nil {
 				m.cancelSelection()
@@ -429,7 +429,12 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.tableview.SetRelated(msg.result)
 	case pickerResult:
 		m.finishPicker(msg)
+	case slowTableMsg:
+		if msg.owner.Err() == nil {
+			m.tableview.ShowSkeleton(msg.columns)
+		}
 	case tableMsg:
+		m.finishPage()
 		m.demoCities = msg.cities
 		m.finishWork(pageWork, msg.err != nil)
 		if msg.err != nil {
@@ -541,6 +546,10 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 		m.statusbar.SetStatus("query cancelled")
 		m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Query cancelled")})
 		return cmd
+	}
+	if isKey && k == "ctrl+x" && m.activePanel == panelMain && m.cancelPage != nil {
+		m.cancelTable()
+		return nil
 	}
 	if cmd, handled := m.completionInput(msg); handled {
 		return cmd

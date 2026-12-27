@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/tree"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -44,6 +43,7 @@ type CopiedMsg = grid.CopiedMsg
 type CopyErrMsg = grid.CopyErrMsg
 
 type Model struct {
+	loadState
 	grids           [3]grid.Model
 	links           *tree.Model
 	keys            []db.ForeignKey
@@ -62,8 +62,6 @@ type Model struct {
 	focused         bool
 	width           int
 	height          int
-	loading         bool
-	err             string
 
 	// Pagination
 	columns     []db.ColumnInfo
@@ -71,18 +69,12 @@ type Model struct {
 	currentPage int
 	totalRows   int
 
-	// Spinner
-	spinner spinner.Model
-
 	// Copy feedback
 	copyMsg string
 }
 
 // New creates a new tableview model.
-func New() Model {
-	s := spinner.New(spinner.WithSpinner(spinner.Dot))
-	return Model{spinner: s}
-}
+func New() Model { return Model{} }
 
 func (m *Model) SetSize(w, h int) {
 	if m.width == w && m.height == h {
@@ -96,7 +88,7 @@ func (m *Model) SetSize(w, h int) {
 }
 
 func (m Model) Record() (grid.Model, []db.ForeignKey) {
-	if m.loading || m.err != "" {
+	if m.Blocked() {
 		return grid.Model{}, nil
 	}
 	return m.grids[TabData], m.keys
@@ -113,7 +105,13 @@ func (m *Model) SetFocused(focused bool) {
 // SetLoading marks the view as loading new data.
 func (m *Model) SetLoading(schema, tableName string) {
 	m.pending = nil
+	if m.cancelled || m.err != "" {
+		// Retrying a failed page must not redisplay old rows.
+		m.source, m.grids[TabData] = nil, grid.Model{}
+	}
 	if m.schema != schema || m.tableName != tableName {
+		m.grids = [3]grid.Model{}
+		m.source, m.related = nil, nil
 		m.totalRows, m.currentPage = 0, 0
 		m.columns, m.cursor = nil, db.PageCursor{}
 		m.filter = ""
@@ -123,13 +121,12 @@ func (m *Model) SetLoading(schema, tableName string) {
 	}
 	m.schema = schema
 	m.tableName = tableName
-	m.loading = true
-	m.err = ""
+	m.loadState = loadState{loading: true}
 	m.copyMsg = ""
 }
 
 func (m *Model) SetData(result *db.QueryResult) {
-	m.loading = false
+	m.loadState = loadState{}
 	m.pending = nil
 	m.source = result
 	m.filter = ""
@@ -169,8 +166,7 @@ func (m *Model) SetPage(page int) {
 
 // SetError displays an error message.
 func (m *Model) SetError(err string) {
-	m.loading = false
-	m.err = err
+	m.loadState = loadState{err: err}
 }
 
 // Schema returns the current schema name.
@@ -209,22 +205,8 @@ func (m Model) canAdvance() bool {
 	return m.currentPage < m.TotalPages()-1
 }
 
-// Init implements tea.Model.
-func (m Model) Init() tea.Cmd {
-	return m.spinner.Tick
-}
-
 // Update implements tea.Model.
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
-	// Always update spinner
-	if m.loading {
-		var cmd tea.Cmd
-		m.spinner, cmd = m.spinner.Update(msg)
-		if cmd != nil {
-			return m, cmd
-		}
-	}
-
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		switch msg.String() {
@@ -235,7 +217,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			m.TogglePin()
 			return m, nil
 		case "n":
-			if m.activeTab != TabData || m.loading || m.err != "" {
+			if m.activeTab != TabData || m.Blocked() {
 				return m, nil
 			}
 			if m.schema != "" && m.tableName != "" && m.canAdvance() {
@@ -273,7 +255,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			}
 			return m, nil
 		default:
-			if m.loading || m.err != "" || (m.metadataLoading && m.activeTab >= TabIndexes) {
+			if m.Blocked() || (m.metadataLoading && m.activeTab >= TabIndexes) {
 				return m, nil
 			}
 			if m.ShowingLinks() {
@@ -333,7 +315,7 @@ func (m *Model) Click(x, y int) {
 		}
 		return
 	}
-	if m.loading || m.err != "" || y < 1 || y >= m.height-1 {
+	if m.Blocked() || y < 1 || y >= m.height-1 {
 		return
 	}
 	if m.ShowingLinks() {
@@ -348,7 +330,7 @@ func (m *Model) Click(x, y int) {
 func (m Model) header() string {
 	tabs := strings.Join(m.tabs(), " ")
 	right := render.Cell(m.schema + "." + m.tableName)
-	if d := m.grids[TabData].Data; d != nil && !m.loading && m.err == "" && m.activeTab == TabData {
+	if d := m.grids[TabData].Data; d != nil && !m.Blocked() && m.activeTab == TabData {
 		count := d.Summary()
 		if m.totalRows > 1 {
 			count = db.RowCountLabel(m.totalRows)
@@ -387,7 +369,9 @@ func (m Model) View() string {
 	var body, footer string
 	switch {
 	case m.loading:
-		body = m.spinner.View() + " Loading..."
+		body, footer = m.loadingView(w, h)
+	case m.cancelled:
+		body = components.Muted(" Table load cancelled")
 	case m.err != "":
 		body = lipgloss.NewStyle().Foreground(t.Error).Render(ansi.Hardwrap("Error: "+render.Cell(m.err), w, true))
 	case m.activeTab >= TabIndexes && m.metadataLoading:
@@ -431,7 +415,7 @@ func (m Model) View() string {
 			footer = theme.Symbol("× ", "x ") + render.Cell(m.filter) + "   esc clear"
 		}
 	}
-	if m.query.Active() && m.activeTab == TabData {
+	if !m.loading && m.query.Active() && m.activeTab == TabData {
 		footer = m.criteriaFooter(w-1, footer)
 	}
 	return m.header() + "\n" + components.Surface(m.width, h, t.Bg, body) + "\n" + components.Surface(m.width, 1, t.Bg, " "+components.Muted(footer))
@@ -440,7 +424,7 @@ func (m Model) View() string {
 // FilterOrders links the two fixed datasets in the read-only demo. Never infer
 // a join from arbitrary editor output or run SQL when clicking a result.
 func (m *Model) FilterOrders(cities map[string]string, city string) bool {
-	if m.loading || m.err != "" || m.source == nil || m.tableName != "orders" {
+	if m.Blocked() || m.source == nil || m.tableName != "orders" {
 		return false
 	}
 	m.activeTab = TabData
@@ -467,7 +451,7 @@ func (m *Model) FilterOrders(cities map[string]string, city string) bool {
 }
 
 func (m *Model) ClearFilter() bool {
-	if m.loading || m.err != "" || m.filter == "" {
+	if m.Blocked() || m.filter == "" {
 		return false
 	}
 	m.filter = ""
@@ -487,17 +471,23 @@ func (m *Model) replaceFilteredRows(data *db.QueryResult) {
 
 func (m *Model) replaceRows(data *db.QueryResult) {
 	g := grid.New(data)
-	if data != nil && m.query.Sort != "" {
-		g.SetSort(slices.Index(data.Columns, m.query.Sort), m.query.Desc)
-	}
-	if data != nil && m.pinned != "" {
-		g.Pin(slices.Index(data.Columns, m.pinned))
-	}
+	m.applyColumns(&g.Grid)
 	m.grids[TabData] = g
 }
 
+func (m Model) applyColumns(g *render.Grid) {
+	index := func(name string) int {
+		if name == "" || g.Data == nil {
+			return -1
+		}
+		return slices.Index(g.Data.Columns, name)
+	}
+	g.SetSort(index(m.query.Sort), m.query.Desc)
+	g.Pin(index(m.pinned))
+}
+
 func (m Model) DataActive() bool {
-	return m.activeTab == TabData && m.err == "" && !m.loading && m.source != nil && len(m.source.Columns) > 0
+	return m.activeTab == TabData && !m.Blocked() && m.source != nil && len(m.source.Columns) > 0
 }
 
 func (m *Model) ColumnGrid() *grid.Model {

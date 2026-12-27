@@ -92,6 +92,9 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	} else if m.activePanel == panelSidebar && (m.width < 68 || m.zoomed) {
 		target = panelSidebar
 	}
+	if target == panelMain && y > 0 && m.tableview.Loading() {
+		return nil
+	}
 	if wheel {
 		delta, code := 1, tea.KeyDown
 		if e.Button == tea.MouseWheelUp {

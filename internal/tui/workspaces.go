@@ -37,7 +37,7 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 			for i, c := range v {
 				v[i] = bind(tab, c)
 			}
-		case response, animTickMsg, spinner.TickMsg, sidebar.TableSelectedMsg,
+		case response, slowTableMsg, animTickMsg, spinner.TickMsg, sidebar.TableSelectedMsg,
 			tableview.RequestPageMsg, tableview.RefreshMsg, tableview.FollowMsg,
 			tableview.CopiedMsg, tableview.CopyErrMsg, queryeditor.ExecuteQueryMsg:
 			return tabMsg{tab, msg}
