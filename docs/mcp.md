@@ -30,6 +30,10 @@ profile uses an environment variable, make it available to the child process.
 Keep credentials out of command arguments and client configuration. Tools
 cannot select another connection or enumerate saved profiles.
 
+To grant a subset of tools on a fixed saved profile, use
+[`mcp --policy FILE`](mcp-policy.md). The policy can restrict catalog discovery
+to specific tables and views and disable arbitrary SQL.
+
 ## Tools
 
 | Name | Example arguments | Result |

@@ -318,6 +318,44 @@ func TestSessionSettingsStayOffline(t *testing.T) {
 	}
 }
 
+func TestMCPPolicyProfile(t *testing.T) {
+	isolatedCLI(t)
+	path := filepath.Join(t.TempDir(), "private_value.toml")
+	const policy = "profile='private_value'\nmode='catalog'\ntools=['ping']"
+	if err := os.WriteFile(path, []byte(policy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LAZYDB_DSN", db.DemoDSN)
+	for _, args := range [][]string{
+		{"mcp", "--policy", path}, {"mcp", "--policy", path, "--policy", path},
+		{"mcp", "--policy", path, "--conn", "private_value"}, {"mcp", "--policy", path, "--demo"},
+		{"mcp", "--policy", path, "--sqlite", "private_value"}, {"mcp", "--policy", path, "--dsn", "private_value"},
+		{"mcp", "--policy", path, "--timeout", "private_value"}, {"mcp", "--policy", ""},
+		{"mcp", "--policy", path + ".missing"}, {"query", "--policy", path, "SELECT private_value"},
+	} {
+		_, msg := run(t, "", 2, args...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private_value") {
+			t.Fatal(msg)
+		}
+	}
+	t.Setenv("LAZYDB_DSN", "invalid")
+	t.Setenv("PRIVATE_VALUE_ENV", "")
+	run(t, "", 0, "connections", "add", "private_value", "--env", "PRIVATE_VALUE_ENV")
+	if _, msg := run(t, "", 2, "mcp", "--policy", path); strings.Contains(strings.ToLower(msg), "private_value") {
+		t.Fatal(msg)
+	}
+	t.Setenv("PRIVATE_VALUE_ENV", db.DemoDSN)
+	if out, _ := run(t, "", 0, "mcp", "--policy", path); out != "" {
+		t.Fatal("unexpected protocol output")
+	}
+	for _, args := range [][]string{{"--help"}, {"--help", "--json"}, {"completion", "bash"}, {"completion", "zsh"}, {"completion", "fish"}} {
+		out, _ := run(t, "", 0, args...)
+		if !strings.Contains(out, "policy") {
+			t.Fatal("policy missing from guide or completion")
+		}
+	}
+}
+
 func TestAgentEntrypoints(t *testing.T) {
 	t.Setenv("LAZYDB_DSN", "")
 	out, _ := run(t, "", 0, "context", "main", "--demo", "--limit", "1")
