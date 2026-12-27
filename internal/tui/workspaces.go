@@ -122,7 +122,11 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	return bind(m.workspace, cmd)
 }
 
-func (m *Model) addWorkspace(dsn string, ssh *sshtunnel.Config) {
+func (m *Model) addWorkspace(dsn string) {
+	m.addWorkspaceWithSSH(dsn, nil)
+}
+
+func (m *Model) addWorkspaceWithSSH(dsn string, ssh *sshtunnel.Config) {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &workspace{dsn: dsn, ssh: ssh, session: ctx, cancelSession: cancel, sidebar: sidebar.New(), tableview: tableview.New(), queryeditor: queryeditor.New(), statusbar: statusbar.New()}
 	w.skipCount = m.cfg.SkipCount
@@ -209,7 +213,7 @@ func (m *Model) openConnection(dsn string, ssh *sshtunnel.Config) tea.Cmd {
 		m.workspace.close()
 		m.tabs = slices.Delete(m.tabs, m.current, m.current+1)
 	}
-	m.addWorkspace(dsn, ssh)
+	m.addWorkspaceWithSSH(dsn, ssh)
 	return connectCmd(m.session, dsn, ssh)
 }
 

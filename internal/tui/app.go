@@ -110,13 +110,11 @@ func NewWithDSN(cfg *config.Config, dsn string) Model {
 	if err != nil {
 		m.connmanager.SetError(err.Error())
 	}
-	var ssh *sshtunnel.Config
-	if profile != nil {
-		ssh = profile.SSH
-	}
-	m.addWorkspace(dsn, ssh)
 	if profile != nil && dsn != "" {
+		m.addWorkspaceWithSSH(dsn, profile.SSH)
 		m.applyProfile(*profile)
+	} else {
+		m.addWorkspace(dsn)
 	}
 	return m
 }
