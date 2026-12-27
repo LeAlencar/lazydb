@@ -41,6 +41,7 @@ var commands = []command{
 	{"diff", "BEFORE AFTER --key COLUMN", "Compare offline results by key, use - for one input on stdin"},
 	schemaDiffCommand,
 	{"drivers", "", "List database engines and URL examples"},
+	{"update", "[--apply]", "Check GitHub for a stable standalone release. Only --apply installs it"},
 	{"config path", "", "Locate config.json without opening it"},
 	{"config check", "", "Check JSON, appearance, client references, required report masks, secret references and SSH settings offline"},
 	{"clients", "[NAME]", "List client workspaces, profiles, aliases, snippets and saved reports offline"},
@@ -214,7 +215,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
 	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, report or report run offline without connecting or writing files. Use report preview for a live sample")
-	f.BoolVar(&o.apply, "apply", false, "Save the complete validated batch for connections import")
+	f.BoolVar(&o.apply, "apply", false, "Save the validated connections import batch or install a verified standalone update")
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report run or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
 	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for new report run files (requires --preset or --output-format, excludes explicit file paths)")
@@ -589,12 +590,18 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
 	// A misplaced --apply must not fall through to implicit help and exit 0.
-	if f.Changed("apply") && !o.help && !o.version && cmd != "help" {
-		if !importing || duplicate != "" {
+	if f.Changed("apply") && !o.help && !o.version && cmd != "help" && cmd != "update" {
+		if !importing {
+			return fail(2, errors.New("--apply requires connections import or update"))
+		}
+		if duplicate != "" {
 			return fail(2, errProfileImportUsage)
 		}
 	}
 	if err != nil {
+		if cmd == "update" || cmd == "" && slices.Contains(args, "update") {
+			return fail(2, errUpdateUsage)
+		}
 		if slices.ContainsFunc(args, func(a string) bool { return a == "--secret-ref" || strings.HasPrefix(a, "--secret-ref=") }) {
 			return fail(2, errors.New("invalid flag or missing value, see lazydb help connections add --json"))
 		}
@@ -652,6 +659,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if duplicate != "" && (duplicate == "conn" || o.dryRun || f.Changed("client") || f.Changed("from") || f.Changed("to") || f.Changed("policy") || f.Changed("discovery") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
+	}
+	if cmd == "update" {
+		return o.update(ctx, f, duplicate, version, printer{out: out, err: stderr, machine: machine})
 	}
 	preset, err := o.preparePreset(f)
 	if err != nil {

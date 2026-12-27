@@ -18,6 +18,8 @@ lazydb --demo
 
 The screenshots and walkthrough follow `main`. If you use v0.1.0, you can run the demo right away. Build from source to try the MCP server and newer shortcuts such as **o** to follow a foreign key. Check `lazydb --help --json` for installed commands and **F1** for shortcuts.
 
+On standalone releases that include [`lazydb update`](docs/update.md), run it to check GitHub for a newer stable version. Installation requires `lazydb update --apply` and a supported user-owned copy on Linux or macOS. Other installations use the original install method.
+
 <details>
 <summary>Build from source with Go 1.26 or newer</summary>
 

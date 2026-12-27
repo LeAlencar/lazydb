@@ -132,6 +132,8 @@ func prepareHelpExample(t *testing.T, path string) {
 		}
 	}
 	switch path {
+	case "update":
+		fakeUpdate(t)
 	case "connections add":
 		if err := config.Save(&config.Config{
 			Connections: []config.Connection{{Name: "acme-dev", Env: "ACME_DEV_URL"}},
