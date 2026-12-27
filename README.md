@@ -171,6 +171,13 @@ lazydb --conn acme ping --json
 
 A profile name keeps credentials out of prompts. Access to the same unlocked OS account can still grant access to its keyring. To constrain an agent to one database, expose only the [read-only MCP tools](docs/mcp.md) for that profile and keep shell and keyring access separate.
 
+To [import several profiles offline](docs/connections-import.md), adapt the [version 1 JSON manifest](docs/profiles.example.json). Review the plan before saving. The import can assign new profiles to existing clients and never replaces a saved name.
+
+```sh
+lazydb connections import --file profiles.json --dry-run --json
+lazydb connections import --file profiles.json --apply --json
+```
+
 ### Supported engines
 
 | Engine | URL for `LAZYDB_DSN` or `--dsn` | Default schema and connection notes |
