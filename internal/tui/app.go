@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
@@ -73,6 +74,7 @@ type workspace struct {
 	queries                                                 history.Store
 	favorites                                               objectFavorites
 	dialog                                                  *dialog
+	reportWrite                                             sync.Mutex
 	pendingEdit                                             *db.CellEdit
 	tree                                                    *jsonview.Model
 	preview                                                 previewRequest
@@ -409,6 +411,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			m.statusbar.SetStatus("connect failed")
 			return nil
 		}
+		m.invalidateReport()
 		m.discardCatalog()
 		if m.pool != nil {
 			m.tableview = tableview.New()
@@ -544,6 +547,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		return m.finishEditor(msg)
 	case dialogResult:
 		return m.finishDialog(msg)
+	case reportResult:
+		return m.finishReport(msg)
 	case historyResult:
 		return m.finishHistory(msg)
 	case favoritesResult:
@@ -826,6 +831,8 @@ func (m Model) View() tea.View {
 		v.Content = m.connmanager.View()
 	case m.showHelp:
 		v.Content = m.helpView()
+	case m.dialog != nil && m.dialog.mode == reportDialog:
+		v.Content = m.reportView()
 	case m.comparison != nil:
 		bar, _ := m.workspaceBar()
 		v.Content = bar + "\n" + m.comparison.view(m.width, m.height-1)

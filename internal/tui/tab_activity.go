@@ -11,7 +11,7 @@ import (
 
 // A selection can have three independent replies. Page changes replace only
 // the page request, while a new selection cancels the entire group.
-type tabWork uint8
+type tabWork uint16
 
 const (
 	schemaWork tabWork = 1 << iota
@@ -22,6 +22,7 @@ const (
 	searchWork
 	exportWork
 	connectionWork
+	reportWork
 )
 
 type tabActivity struct {
@@ -107,6 +108,8 @@ func (w *workspace) activityLabel() string {
 		label = "SQL"
 	case work&exportWork != 0:
 		label = "Export"
+	case work&reportWork != 0:
+		label = "Report"
 	case work&searchWork != 0:
 		label = "Search"
 	case work&pageWork != 0:

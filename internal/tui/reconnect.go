@@ -110,7 +110,7 @@ func (w *workspace) close() <-chan struct{} {
 	if d := w.dialog; d != nil && d.mode == savingDialog {
 		writer = d.export
 	}
-	if pool == nil && writer == nil {
+	if pool == nil && writer == nil && w.running&reportWork == 0 {
 		return nil
 	}
 	w.pool = nil
@@ -118,6 +118,9 @@ func (w *workspace) close() <-chan struct{} {
 	go func() {
 		defer close(done)
 		writer.waitForExport()
+		// Allow a cancelled report to discard incomplete files before shutdown.
+		w.reportWrite.Lock()
+		w.reportWrite.Unlock()
 		if pool != nil {
 			pool.Close()
 		}
