@@ -232,3 +232,79 @@ func TestProductionProfileFlag(t *testing.T) {
 		t.Fatal(msg)
 	}
 }
+
+func TestRenderOffline(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("LAZYDB_DSN", "invalid://must-not-connect")
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("invalid config"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	result, _ := run(t, "", 0, "--demo", "query", "SELECT 42 AS n, NULL AS n, '' AS e, 'NULL' AS v FROM orders", "--limit", "2", "--json")
+	out, _ := run(t, result, 0, "render", "--json")
+	if out != result {
+		t.Fatal(out, result)
+	}
+	out, _ = run(t, `[{"city":"São Paulo","id":1},{"id":2,"city":"Belém"}]`, 0, "render", "--format", "table", "--limit", "1")
+	if !strings.Contains(out, "São Paulo") || !strings.Contains(out, "truncated") || strings.Contains(out, "Belém") || strings.Contains(out, "0s") {
+		t.Fatal(out)
+	}
+	out, _ = run(t, `[{"name":"a\u001b[31m\nn"}]`, 0, "render", "--format", "table")
+	if strings.Contains(out, "\x1b") || !strings.Contains(out, "␛[31m↵n") {
+		t.Fatal(out)
+	}
+	out, _ = run(t, "", 0, "--help", "--json")
+	if !strings.Contains(out, `"offline":true`) || !strings.Contains(out, `"name":"render"`) {
+		t.Fatal(out)
+	}
+}
+
+func TestRenderFiles(t *testing.T) {
+	dir := t.TempDir()
+	input, html, csv := filepath.Join(dir, "input.json"), filepath.Join(dir, "r.html"), filepath.Join(dir, "r.csv")
+	if err := os.WriteFile(input, []byte(`{"rows":[[null,"","<city>"]],"columns":["a","a","b"],"truncated":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := run(t, "", 0, "render", "-f", input, "--csv", csv, "--html", html, "--title", "A & B", "--json")
+	if !strings.Contains(out, `"truncated":true`) || !strings.Contains(out, `"row_count":1`) || strings.Contains(out, "city") {
+		t.Fatal(out)
+	}
+	h, err := os.ReadFile(html)
+	if err != nil || !bytes.Contains(h, []byte("Truncated.")) || !bytes.Contains(h, []byte("A &amp; B")) || !bytes.Contains(h, []byte("&lt;city&gt;")) {
+		t.Fatal(err, string(h))
+	}
+	c, err := os.ReadFile(csv)
+	if err != nil || string(c) != "\"a\",\"a\",\"b\"\n\\N,\"\",\"<city>\"\n" {
+		t.Fatal(err, string(c))
+	}
+	run(t, "", 1, "render", "--file", input, "--csv", csv, "--json")
+	out, _ = run(t, "col,n\n\"a,b\",007\n", 0, "render", "--input", "csv", "--json")
+	if !strings.Contains(out, `"rows":[["a,b","007"]]`) {
+		t.Fatal(out)
+	}
+	out, _ = run(t, `{"columns":["name"],"rows":[]}`, 0, "render", "--json")
+	if !strings.Contains(out, `"rows":[]`) {
+		t.Fatal(out)
+	}
+}
+
+func TestRenderRejectsInvalidInput(t *testing.T) {
+	newFile := filepath.Join(t.TempDir(), "new.csv")
+	for _, args := range [][]string{{"--demo"}, {"--dsn", "sqlite:foo"}, {"--conn", "bad"}, {"--sqlite", "bad"}, {"sql"}, {"--timeout", "3s"}, {"--input", "other"}, {"--limit", "0"}, {"--csv", ""}, {"--title", "x"}} {
+		run(t, `[{"x":1}]`, 2, append([]string{"render", "--json"}, args...)...)
+	}
+	_, msg := run(t, "{\"id\":1}\n{\"private\":2}", 2, "render", "--input", "jsonl", "--json", "--limit", "1", "--csv", newFile)
+	if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") {
+		t.Fatal(msg)
+	}
+	if _, err := os.Stat(newFile); !os.IsNotExist(err) {
+		t.Fatal("invalid input wrote a file")
+	}
+	run(t, "", 2, "query", "--input", "csv", "--json")
+}

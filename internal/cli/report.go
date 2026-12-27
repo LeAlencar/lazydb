@@ -11,10 +11,23 @@ import (
 	"github.com/lealencar/lazydb/internal/render"
 )
 
+func (o options) writesFiles() bool {
+	return o.csvPath != "" || o.htmlPath != ""
+}
+
+func (o options) reportOptions() export.Options {
+	return export.Options{
+		CSV:   o.csvPath,
+		HTML:  o.htmlPath,
+		Title: o.title,
+		Limit: o.limit,
+	}
+}
+
 // Keep stdout machine-readable. Only an interactive session receives progress,
 // and no result values or connection details appear in the receipt.
 func (p printer) reportFiles(ctx context.Context, pool db.Backend, sql string, o options) error {
-	opts := export.Options{CSV: o.csvPath, HTML: o.htmlPath, Title: o.title, Limit: o.limit}
+	opts := o.reportOptions()
 	if !p.machine && isTerminal(p.err) {
 		last := time.Now()
 		opts.Progress = func(rows int) {
@@ -28,12 +41,16 @@ func (p printer) reportFiles(ctx context.Context, pool db.Backend, sql string, o
 	if err != nil {
 		return err
 	}
+	return p.receipt(result, "truncated by --limit")
+}
+
+func (p printer) receipt(result export.Summary, truncated string) error {
 	if p.machine {
 		return json.NewEncoder(p.out).Encode(result)
 	}
 	status := "complete"
 	if result.Truncated {
-		status = "truncated by --limit"
+		status = truncated
 	}
 	if _, err := fmt.Fprintf(p.out, "%d rows · %s\n", result.RowCount, status); err != nil {
 		return err

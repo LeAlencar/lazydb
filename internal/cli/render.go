@@ -1,0 +1,83 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/lealencar/lazydb/internal/export"
+	"github.com/lealencar/lazydb/internal/rowdata"
+)
+
+func renderGuide() any {
+	return map[string]any{
+		"offline":             true,
+		"input":               []string{"json", "jsonl", "csv"},
+		"json":                "query --json result or array of flat objects, preserve field order from the first row",
+		"jsonl":               "one flat object per line, with the same fields on every row",
+		"csv":                 "UTF-8 with a header, all values are text",
+		"source":              "stdin or --file",
+		"outputs":             []string{"table", "json", "--csv", "--html"},
+		"default_table_limit": defaultLimit,
+		"max_bytes":           rowdata.MaxBytes,
+		"max_rows":            rowdata.MaxRows,
+		"max_cells":           rowdata.MaxCells,
+		"max_columns":         rowdata.MaxColumns,
+		"max_label_bytes":     rowdata.MaxLabelBytes,
+	}
+}
+
+// Handle data before any config, keyring or database access. Parsing finishes
+// before output starts, including when --limit hides trailing input rows.
+func (p printer) renderRows(ctx context.Context, o options, in io.Reader) int {
+	fail := func(code int, err error) int { return report(p.err, p.machine, code, err) }
+	if o.file != "" && o.file != "-" {
+		f, err := os.Open(o.file)
+		if err != nil {
+			return fail(1, errors.New("cannot open render input file"))
+		}
+		defer f.Close()
+		in = f
+	} else if o.file == "" && isTerminal(in) {
+		return fail(2, errors.New("pipe data to render or supply --file PATH"))
+	}
+	data, err := rowdata.Read(ctx, in, o.input)
+	if err != nil {
+		if ctx.Err() != nil {
+			return fail(1, ctx.Err())
+		}
+		return fail(2, err)
+	}
+	if o.limit > 0 && len(data.Rows) > o.limit {
+		data.Rows = data.Rows[:o.limit]
+		if len(data.Nulls) > o.limit {
+			data.Nulls = data.Nulls[:o.limit]
+		}
+		data.Truncated = true
+	}
+	if o.writesFiles() {
+		result, err := export.Snapshot(ctx, data, o.reportOptions())
+		if err != nil {
+			return fail(1, err)
+		}
+		if err := p.receipt(result, "truncated"); err != nil {
+			return fail(1, err)
+		}
+		return 0
+	}
+	if p.machine {
+		if err := export.WriteJSON(p.out, data); err != nil {
+			return fail(1, err)
+		}
+		return 0
+	}
+	if err := p.table(data); err != nil {
+		return fail(1, err)
+	}
+	if _, err := fmt.Fprintf(p.out, "\n%s\n", data.Summary()); err != nil {
+		return fail(1, err)
+	}
+	return 0
+}

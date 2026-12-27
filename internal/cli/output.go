@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/render"
 )
 
@@ -138,19 +139,7 @@ func (p printer) query(sql string, r *db.QueryResult, elapsed time.Duration) err
 		return nil
 	}
 	if p.machine {
-		// Positional arrays retain duplicate column labels and column order.
-		rows := make([][]*string, len(r.Rows))
-		for i, row := range r.Rows {
-			rows[i] = make([]*string, len(row))
-			for j := range row {
-				if !r.IsNull(i, j) {
-					rows[i][j] = &row[j]
-				}
-			}
-		}
-		return json.NewEncoder(p.out).Encode(map[string]any{
-			"columns": r.Columns, "rows": rows, "row_count": len(rows), "truncated": r.Truncated,
-		})
+		return export.WriteJSON(p.out, r)
 	}
 	lines, _ := render.SQL(sql, p.width, p.colors, -1, 0)
 	fmt.Fprintln(p.out, strings.Join(lines, "\n"))
