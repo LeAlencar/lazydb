@@ -226,7 +226,7 @@ func (m Model) workspaceBar() (string, []tabHit) {
 	if len(m.tabs) == 1 {
 		left += m.indicator() + "  "
 		room := m.width - ansi.StringWidth(left) - 5
-		left += ansi.Truncate(m.title(), room, "…")
+		left += m.breadcrumbs(room)
 		x := ansi.StringWidth(left) + 1
 		left += " " + components.Title(" + ")
 		right := m.statusbar.View()
@@ -251,7 +251,7 @@ func (m Model) workspaceBar() (string, []tabHit) {
 	for i := start; i < start+count; i++ {
 		w := m.tabs[i]
 		x := ansi.StringWidth(left)
-		label := fmt.Sprintf(" %d %s ", i+1, ansi.Truncate(w.title(), min(22, max(3, space/count-6)), "…"))
+		label := fmt.Sprintf(" %d %s ", i+1, w.breadcrumbs(min(22, max(3, space/count-6))))
 		if i == m.current {
 			label = lipgloss.NewStyle().Background(t.Selected).Foreground(t.Fg).Bold(theme.Bold).Render(label)
 		} else {

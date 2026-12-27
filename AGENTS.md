@@ -30,8 +30,8 @@ When interacting with Cloudflare, use the cf CLI unless the project has a Wrangl
 | SQL lexer, Unicode widths, result display | `internal/render/` |
 | Bubble Tea state, layout and events | `internal/tui/app.go` |
 | Async requests, cancellation and tab routing | `internal/tui/commands.go`, `internal/tui/workspaces.go` |
-| Command palette and mouse events | `internal/tui/switcher.go`, `internal/tui/mouse.go` |
-| Foreign key previews | `internal/db/related.go`, `internal/tui/commands.go`, `internal/tui/components/tableview/inspector.go` |
+| Command palette and mouse events | `internal/tui/switcher.go`, `internal/tui/navigation.go`, `internal/tui/mouse.go` |
+| Foreign key previews | `internal/db/related.go`, `internal/db/incoming.go`, `internal/tui/commands.go`, `internal/tui/components/tableview/inspector.go` |
 | Help, colors and individual panels | `internal/tui/keys.go`, `internal/theme/`, `internal/tui/components/` |
 
 ## Verifying changes

@@ -1,6 +1,6 @@
 # lazydb
 
-Explore databases in the terminal with a keyboard or mouse. Keep a table open while you write SQL, follow a foreign key to its parent, or switch databases while a query runs. The same binary gives scripts and AI agents a JSON CLI and a [read-only MCP server](docs/mcp.md).
+Explore databases in the terminal with a keyboard or mouse. Keep a table open while you write SQL, follow foreign keys in either direction, or switch databases while a query runs. The same binary gives scripts and AI agents a JSON CLI and a [read-only MCP server](docs/mcp.md).
 
 ## Try it
 
@@ -15,7 +15,7 @@ The default install directory is `~/.local/bin`. To run without installing, use 
 
 The demo opens an in-memory, read-only SQLite database. Move down to order 102 to see João and Belém in the inspector. Click **Belém** in the query results to see both orders from that city. Click again or press **Esc** to clear the filter. With the keyboard, press **:** then **Ctrl+O**, choose a city and press **f**. This shortcut only links the built-in join to the demo orders.
 
-On order 102, press **o** or click **Related** to open João's customer record. **Backspace** returns to the same order and column. To browse all customers, use **4** followed by **Enter**. Press **:** to focus SQL and **F5** to run a query.
+On order 102, press **o** or click **Related** to open João's customer record. Press **O** and choose `main.orders` to see his orders 102 and 107. **Backspace** returns one step at a time. **Ctrl+B** then **Backspace** opens the navigation history for this tab. To browse all customers, use **4** followed by **Enter**. Press **:** to focus SQL and **F5** to run a query.
 
 ```sql
 SELECT city, COUNT(*) AS orders, SUM(total) AS revenue
@@ -88,7 +88,8 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Explorer | `j k` / `h l` / `r` | Move / fold or open / reload catalog |
 | Table | `1 2 3 4` | Data / columns / indexes / foreign keys |
 | Links | `Enter` | Browse the full referenced table |
-| Table | `o` / `Backspace` | Open the matching parent row / return to the previous cell |
+| Table | `o` / `O` | [Open the parent or choose a child relationship](docs/relationships.md) |
+| Table | `Backspace` / `Ctrl+B` then `Backspace` | Return to the previous cell / jump back several steps |
 | Table | `n p` / `r` | Page forward or back by 200 rows / refresh |
 | Table | `e` | [Edit one cell](docs/edit.md), preview the row key and change, then confirm with Ctrl+Y |
 | Table | `P` | Pin the selected column on the left or unpin it. Also available in Ctrl+K |
@@ -175,7 +176,7 @@ Use **Ctrl+K** to try a named appearance for the session. Set `appearance_profil
 }
 ```
 
-The bindable actions are `editor`, `find`, `connect`, `theme`, `explorer`, `sort`, `filter`, `match`, `parent`, `pin` and `edit`. Choose a single printable ASCII character other than space. Navigation keys, quit, help and the four table tabs are reserved. Run `lazydb config check` to catch conflicts before restarting. **F1** shows the active bindings.
+Browser shortcuts include `editor`, `find`, `connect`, `theme`, `explorer`, `sort`, `filter`, `match`, `parent`, `children`, `pin` and `edit`. Choose a single printable ASCII character other than space. Navigation keys, quit, help and the four table tabs are reserved. Run `lazydb config check` to catch conflicts before restarting. **F1** shows the active bindings.
 
 To keep [SQL history and favorites](docs/history.md) across restarts, enable `"history": true`. It is off by default. The history file contains plain-text queries, including any sensitive literals.
 
