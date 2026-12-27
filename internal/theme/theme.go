@@ -9,12 +9,12 @@ import (
 	"github.com/lealencar/lazydb/internal/config"
 )
 
-type Name int
+type Name string
 
 const (
-	Dark Name = iota
-	Light
-	Terminal
+	Dark     Name = "dark"
+	Light    Name = "light"
+	Terminal Name = "terminal"
 )
 
 type Theme struct {
@@ -22,6 +22,9 @@ type Theme struct {
 	Primary, Secondary, Success, Warning, Error   color.Color
 	Muted, Bg, Fg, Border, Selected, Bar, Sidebar color.Color
 }
+
+// IsDark selects widget defaults. Terminal keeps its existing native styling.
+func (t Theme) IsDark() bool { return t.Name != Light && t.Name != Terminal }
 
 var darkTheme = Theme{
 	Name:    Dark,
@@ -67,18 +70,9 @@ func Configure(a config.Appearance) bool {
 	Italic = a.Italic == nil || *a.Italic
 	Icons = a.Icons == nil || *a.Icons
 	overrides = a.Colors
-	switch a.Theme {
-	case "dark":
-		Set(Dark)
-	case "light":
-		Set(Light)
-	case "terminal":
-		Set(Terminal)
-	default:
-		Set(Dark)
-		return false
-	}
-	return true
+	name := Name(a.Theme)
+	Set(name)
+	return Active.Name == name
 }
 
 // Revision identifies the applied palette, including user overrides.
@@ -91,6 +85,13 @@ func Set(name Name) {
 		t = lightTheme
 	case Terminal:
 		t = terminalTheme
+	default:
+		for _, preset := range Presets {
+			if name == preset.Name {
+				t = preset.Theme
+				break
+			}
+		}
 	}
 	fields := map[string]*color.Color{
 		"accent": &t.Primary, "secondary": &t.Secondary, "background": &t.Bg, "foreground": &t.Fg,
@@ -114,7 +115,7 @@ func Symbol(icon, fallback string) string {
 }
 
 func Toggle() Name {
-	if Active.Name == Dark {
+	if Active.IsDark() {
 		Set(Light)
 	} else {
 		Set(Dark)

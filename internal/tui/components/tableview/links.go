@@ -63,7 +63,7 @@ func (m *Model) Restyle() {
 		return
 	}
 	t := theme.Active
-	s := tree.DefaultStyles(t.Name == theme.Dark)
+	s := tree.DefaultStyles(t.IsDark())
 	s.RootNodeStyle = lipgloss.NewStyle().Bold(theme.Bold).Foreground(t.Secondary)
 	s.ParentNodeStyle = lipgloss.NewStyle().Foreground(t.Fg).Bold(theme.Bold)
 	s.NodeStyle = lipgloss.NewStyle().Foreground(t.Muted)
