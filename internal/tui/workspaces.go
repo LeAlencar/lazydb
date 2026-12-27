@@ -92,8 +92,7 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	}
 	if paste, ok := msg.(tea.PasteMsg); ok && (m.picker != nil || m.confirming || m.prefix) {
 		if m.picker != nil {
-			m.picker.filter += render.Cell(paste.Content)
-			m.picker.row = 0
+			return bind(m.workspace, m.filterPicker(m.picker.filter+render.Cell(paste.Content)))
 		}
 		return nil
 	}

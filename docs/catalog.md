@@ -13,6 +13,24 @@ lazydb --demo context --format table
 
 The default limit is 200 tables and views. Use `--limit` from 1 to 10,000 to control how many objects receive detailed lookups. Compare `total_tables` with the array length and check `truncated` before assuming an object is absent. The first example returns customers and orders with `truncated` set to true. A foreign key can point to a table outside the snapshot. Run `describe SCHEMA TABLE` for a specific object, including its indexes and default expressions.
 
+## Explore nearby tables
+
+```sh
+lazydb --demo context main --table customers --json
+lazydb --demo context --table orders --depth 0 --format table
+lazydb --demo context --table customers --depth 2 --limit 1 --json
+```
+
+`--table` takes the exact table or view name, including any dots. Supply the schema separately. The first example returns `customers` and its referencing table `orders`. The second returns only `orders`, including its outgoing key to `customers`.
+
+`--depth` requires `--table` and accepts 0 through 3, defaulting to 1. Each hop follows declared foreign keys in both directions within the selected schema. The root comes first, followed by progressively more distant tables. Cycles and multiple keys to the same table never duplicate a table. Each table retains its own outgoing keys in constraint order.
+
+The result records the root and requested depth in `scope`. Check these fields before inferring that a relationship is absent.
+
+- `total_tables` counts the visible tables discovered in this neighborhood, including the root.
+- `truncated` means more tables were found than `--limit` permits. Only returned tables receive detailed lookups.
+- `partial` appears when a relationship points outside the visible schema or the table limit stops expansion before the requested depth. In this case `total_tables` is a lower bound. The last example returns only `customers` and sets both flags. Increase `--limit` or start at the omitted table to investigate further.
+
 ## Follow declared relationships
 
 ```sh

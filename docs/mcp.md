@@ -38,6 +38,8 @@ cannot select another connection or enumerate saved profiles.
 | `schemas` | `{"limit":20}` | Visible user schemas |
 | `tables` | `{"schema":"main","offset":0}` | Tables and views, across visible schemas if omitted |
 | `describe` | `{"schema":"main","table":"orders"}` | Columns, indexes and foreign keys. Omitting the schema uses the default |
+| `context` | `{"table":"customers","depth":1,"limit":20}` | Columns and foreign keys for a schema or the tables around one root |
+| `join` | `{"from":"orders","to":"customers"}` | Shortest foreign key paths and quoted SQL templates |
 | `query` | `{"sql":"SELECT id, total FROM orders ORDER BY total DESC","limit":2}` | Ordered columns, rows, `row_count` and `truncated` |
 
 Successful calls return structured JSON and the same JSON as text. Preserve
@@ -46,12 +48,29 @@ the entry at the same position in `target_columns`. Map query rows to column
 names by position, even when labels repeat. SQL NULL becomes JSON `null`.
 Other values are strings, including numbers, empty strings and literal `"NULL"`.
 
+## Discover relationships
+
+`context` and `join` use the same [catalog discovery and JSON formats](catalog.md)
+as the CLI. They read metadata only. They never sample rows or execute suggested SQL.
+
+- `context` uses the default schema unless you set `schema`. Omit `table` for
+  the whole schema. With an exact `table` name, `depth` defaults to 1 and
+  accepts 0 through 3. Each hop follows both incoming and outgoing keys
+  inside the visible schema. Use 0 to inspect only the root. Check
+  `truncated` and `partial` before assuming a relationship is absent.
+- `join` accepts `from` and `to` as table names or `schema.table`. Provide
+  `schema` separately to treat both names literally, including dots.
+  Inspect `ambiguous` before choosing a path. Each step pairs `columns` with
+  `target_columns` by position, even when traversing a key in reverse.
+  At most eight shortest paths are returned. `truncated` indicates others exist.
+
 ## Limits and permissions
 
-- `schemas`, `tables` and `query` return up to 20 items by default. Set `limit`
-  from 1 to 200. When `truncated` is true, increase `offset` by the number of
-  returned items for catalog listings. For SQL, narrow the query or page with
-  a deterministic `ORDER BY`.
+- `schemas`, `tables`, `context` and `query` return up to 20 items by default.
+  Set `limit` from 1 to 200. When `truncated` is true, increase `offset` by the
+  number of returned items for `schemas` and `tables`. For `context`, increase
+  `limit` or choose a new root. For SQL, narrow the query or page with a
+  deterministic `ORDER BY`.
 - Start a single statement with `SELECT`, `WITH` or `VALUES`. The driver's
   [read-only restrictions](../README.md#read-only-query-limits) also apply.
 - The server limits incoming messages and individual structured results to

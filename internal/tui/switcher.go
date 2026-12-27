@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -19,13 +20,25 @@ import (
 )
 
 type switcher struct {
+	title, note      string
+	cancel           context.CancelFunc
 	history, loading bool
 	filter           string
 	row              int
 	matched          string
+	catalog          bool
 	entries          []paletteEntry
 	source           []paletteEntry
 	labels           []string
+}
+
+func (p *switcher) commands() bool { return p.title == "" && !p.history }
+
+func (m *Model) closePicker() {
+	if m.picker != nil && m.picker.cancel != nil {
+		m.picker.cancel()
+	}
+	m.picker = nil
 }
 
 func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
@@ -46,7 +59,7 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 		switch key {
 		case "esc", "ctrl+k":
-			m.picker = nil
+			m.closePicker()
 		case "up":
 			m.picker.row = max(0, m.picker.row-1)
 		case "down":
@@ -56,16 +69,18 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 				return m.chooseEntry(entries[m.picker.row]), true
 			}
 		case "ctrl+u":
-			m.picker.filter = ""
-			m.picker.row = 0
+			return m.filterPicker(""), true
 		case "backspace":
 			r := []rune(m.picker.filter)
-			m.picker.filter = string(r[:max(0, len(r)-1)])
-			m.picker.row = 0
+			if len(r) == 0 && m.picker.catalog {
+				m.closePicker()
+				m.picker = &switcher{row: m.current}
+				return nil, true
+			}
+			return m.filterPicker(string(r[:max(0, len(r)-1)])), true
 		default:
 			if k.Text != "" {
-				m.picker.filter += render.Cell(k.Text)
-				m.picker.row = 0
+				return m.filterPicker(m.picker.filter + render.Cell(k.Text)), true
 			}
 		}
 		return nil, true
@@ -121,7 +136,7 @@ type paletteEntry struct {
 }
 
 func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
-	m.picker = nil
+	m.closePicker()
 	switch e.action {
 	case "snippet", "restore":
 		cmd := m.move("j")
@@ -151,6 +166,10 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		m.activate(e.tab)
 	case "table":
 		return m.openTable(e.table)
+	case "catalog":
+		return m.openCatalog("")
+	case "index", "column":
+		return m.openObject(e)
 	case "new":
 		return m.openConnection(m.dsn)
 	case "connect":
@@ -206,6 +225,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Keyboard shortcuts", detail: "F1", action: "help"},
 	)
 	entries = append(entries,
+		paletteEntry{title: "Search columns and indexes", detail: "#", action: "catalog"},
 		paletteEntry{title: "Complete SQL", detail: "F2", action: "complete"},
 		paletteEntry{title: "Search SQL history", detail: "F3", action: "history"},
 		paletteEntry{title: "Explain query plan", detail: "F4", action: "plan"})
@@ -277,6 +297,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 func (m Model) matches() []paletteEntry {
 	// Cache the ranked list while the cursor moves or a spinner redraws.
 	p := m.picker
+	if p.catalog {
+		return p.source
+	}
 	if p.entries != nil && p.matched == p.filter {
 		return p.entries
 	}
@@ -309,17 +332,29 @@ func (m Model) switcherView(background string) string {
 	w, h, start, entries := m.switcherSize()
 	t := theme.Active
 	title, placeholder, hint := "Command palette", "Search tabs, tables and commands", "↑↓ move   enter select   esc close"
+	if m.picker.title != "" {
+		title, placeholder, hint = m.picker.title, "Filter choices", "↑↓ move   enter select   esc close"
+	}
 	if m.picker.history {
 		title, placeholder, hint = "SQL history", "Search this connection", "enter open   ctrl+s star   ctrl+d delete   esc close"
 		if w < 58 {
 			hint = "enter open  ^S star  ^D del"
 		}
 	}
+	if m.picker.commands() {
+		placeholder, hint = "Tabs, tables and commands", "# catalog   @ SQL history   enter select   esc close"
+	}
+	if m.picker.catalog {
+		placeholder = "Table, view, column or index name"
+	}
 	query := m.picker.filter + components.Title(theme.Symbol("▏", "_"))
 	if m.picker.filter == "" {
 		query += components.Muted(placeholder)
 	}
-	lines := []string{components.Title(title), components.Title("/ ") + query}
+	if m.picker.note != "" {
+		hint = m.picker.note
+	}
+	lines := []string{components.Title(ansi.Truncate(title, w-4, "…")), components.Title("/ ") + ansi.Truncate(query, w-6, "…")}
 	for j := start; j < min(start+h-5, len(entries)); j++ {
 		e := entries[j]
 		title, detail := e.title, e.detail
@@ -347,7 +382,7 @@ func (m Model) switcherView(background string) string {
 	}
 	if m.picker.loading {
 		lines = append(lines, components.Muted("Loading…"))
-	} else if len(entries) == 0 {
+	} else if len(entries) == 0 && m.picker.note == "" {
 		lines = append(lines, components.Muted("No matches"))
 	}
 	for len(lines) < h-3 {

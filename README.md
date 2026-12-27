@@ -81,7 +81,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Focus | Keys | Action |
 | --- | --- | --- |
 | Browser | `?` or `F1` | Show shortcuts. F1 works while typing SQL |
-| Browser | `Ctrl+K` | Search tabs, tables and commands from any pane |
+| Browser | `Ctrl+K` | Search tabs, tables and commands. Prefix with `#` for [catalog objects](docs/search.md) or `@` for saved SQL |
 | Browser | `Tab` / `Shift+Tab` | Next / previous pane |
 | Browser | `c` / `t` / `q` | Connect in a new tab / change theme / quit |
 | Browser | `/` then type | Find tables across schemas. Arrows select, Enter opens, Esc clears |
@@ -187,7 +187,9 @@ Discover commands, flags, engine restrictions and the result contract with `lazy
 lazydb --demo ping --json
 lazydb --demo databases --json
 lazydb --demo schemas --json
+lazydb --demo search customer_id --json
 lazydb --demo context main --limit 10 --json
+lazydb --demo context main --table customers --depth 1 --json
 lazydb --demo join orders customers --json
 lazydb --demo tables main --json
 lazydb --demo describe main orders --json
@@ -199,7 +201,7 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 ```
 
 - [`context` and `join`](docs/catalog.md) inspect catalog metadata. Use `context` for a schema snapshot and `join` for shortest paths over declared foreign keys. Inspect `ambiguous` and `truncated` before choosing a path. Generated SQL is returned for review.
-- [`lazydb mcp --demo`](docs/mcp.md) starts a single-target MCP server over stdio. The tools are `ping`, `schemas`, `tables`, `describe` and `query`.
+- [`lazydb mcp --demo`](docs/mcp.md) starts a single-target MCP server over stdio. The tools are `ping`, `schemas`, `tables`, `describe`, `context`, `join` and `query`.
 - [`lazydb completion bash|zsh|fish`](docs/completion.md) generates a completion script offline. Choose one shell.
 - `tables` lists visible tables and views. Pass schema and table as separate arguments for names containing dots. `describe` includes types, nullability, defaults, primary keys, indexes and outgoing foreign keys. Pair `columns` and `target_columns` by index within each foreign key.
 - Each result row is an array in column order, preserving duplicate labels. SQL NULL becomes JSON `null`. Other values are strings. Numeric formatting depends on the driver. Oracle NUMBER can omit trailing fractional zeros.
