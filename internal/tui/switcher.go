@@ -255,7 +255,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	if !m.queryeditor.Browsing() && m.pool != nil && strings.TrimSpace(m.queryeditor.SQL()) != "" {
 		entries = append(entries, paletteEntry{title: "Run selection or current statement", detail: "F6", action: "statement"})
 		if m.queryeditor.CanFormat() {
-			entries = append(entries, paletteEntry{title: "Format SQL", detail: "F7", action: "format"})
+			entries = append(entries, paletteEntry{title: "Format SQL", detail: "F10", action: "format"})
 		}
 	}
 	if m.tableview.DataActive() || m.activePanel == panelQuery && m.queryeditor.Browsing() {

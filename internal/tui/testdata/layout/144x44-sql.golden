@@ -41,4 +41,4 @@
 
 
 
- F1 help  F5 run all  F6 run selection/statement  F2 complete  F3 search history  F4 plan  ctrl+o results  ctrl+f expand  esc close
+ F1 help  F5 run all  F6 run selection/statement  F10 format SQL  F2 complete  F3 search history  F4 plan  ctrl+o results  ctrl+f expand

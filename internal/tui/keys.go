@@ -29,9 +29,8 @@ func (m Model) resultKeys() []key.Binding {
 }
 
 func sqlKeys() []key.Binding {
-	keys := []key.Binding{hint("F5", "run all"), hint("F6", "run selection/statement")}
-	keys = append(keys, editorKeys[1:]...)
-	return append(keys, hint("F7", "format SQL"))
+	keys := []key.Binding{hint("F5", "run all"), hint("F6", "run selection/statement"), hint("F10", "format SQL")}
+	return append(keys, editorKeys[1:]...)
 }
 
 func helpModel() help.Model {
@@ -73,11 +72,10 @@ func (m Model) shortHelp() string {
 			keys = append(keys, hint("ctrl+o", "browse"))
 		}
 		keys = append(keys, hint("ctrl+f", "expand"), hint("esc", "close"), hint("F1", "help"))
+	case m.activePanel == panelQuery && m.queryeditor.CanUndoFormat():
+		keys = append([]key.Binding{hint("ctrl+z", "undo format"), hint("F1", "help")}, sqlKeys()...)
 	case m.activePanel == panelQuery:
 		keys = append([]key.Binding{hint("F1", "help")}, sqlKeys()...)
-		if m.queryeditor.CanUndoFormat() {
-			keys = append([]key.Binding{hint("ctrl+z", "undo format")}, keys...)
-		}
 	case m.activePanel == panelMain:
 		keys = []key.Binding{showKeys, hint("ctrl+k", "palette"), hint("/", "find"), hint(":", "SQL")}
 		if len(m.back) > 0 && !m.tableview.ShowingLinks() {
@@ -119,7 +117,7 @@ func (m Model) helpLines() []string {
 		return components.Title(name) + "\n" + h.FullHelpView([][]key.Binding{keys})
 	}
 	left := group("Navigation", m.labels(append(globalKeys, hint("ctrl+k", "command palette")))) + "\n\n" + group("Explorer", m.labels(explorerKeys)) + "\n\n" + group("After ctrl+b", workspaceKeys)
-	right := group("Query Editor", append(sqlKeys(), hint("ctrl+z", "undo format"))) + "\n\n" + group("Rows and columns", m.resultKeys()) + "\n\n" + group("Table", m.labels(tableKeys))
+	right := group("Rows and columns", m.resultKeys()) + "\n\n" + group("Query Editor", append(sqlKeys(), hint("ctrl+z", "undo format"))) + "\n\n" + group("Table", m.labels(tableKeys))
 	if m.width >= 68 {
 		return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(m.width/2-2).Render(left), right), "\n")
 	}

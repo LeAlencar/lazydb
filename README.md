@@ -204,7 +204,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Browser | `F4` | [Inspect the estimated query plan](docs/explain.md) on PostgreSQL or SQLite |
 | SQL | `F5` or `Ctrl+Enter` | Execute SQL against the target named above the editor |
 | SQL | `F6` | [Run the selection or current statement](docs/statements.md). Shift+arrows select text |
-| SQL | `F7` | [Preview SQL formatting](docs/format.md). Enter applies, Esc cancels and Ctrl+Z undoes |
+| SQL | `F10` | [Preview SQL formatting](docs/format.md). Enter applies, Esc cancels and Ctrl+Z undoes |
 | SQL | `Ctrl+O` / `Ctrl+F` | Browse results / expand editor |
 | SQL | `Ctrl+P / Ctrl+N` / `Ctrl+R` | Previous or next query / clear input |
 | SQL | `Ctrl+X` / `Esc` | Cancel running query / leave results or close editor |

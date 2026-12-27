@@ -1,6 +1,6 @@
 # Format SQL
 
-Press **F7** in the SQL editor or choose **Format SQL** from **Ctrl+K**. The preview uses the current tab's database dialect. It works locally and leaves your draft, results and query history in place.
+Press **F10** in the SQL editor or choose **Format SQL** from **Ctrl+K**. The preview uses the current tab's database dialect. It works locally and leaves your draft, results and query history in place.
 
 - Scroll with **↑** and **↓**, **PgUp** and **PgDn**, or **Home** and **End**.
 - Press **Esc** to cancel or **Enter** to apply the preview to the whole draft. Both return to the editor. Execution keys are inactive in the preview.
@@ -8,7 +8,7 @@ Press **F7** in the SQL editor or choose **Format SQL** from **Ctrl+K**. The pre
 
 ## Try it
 
-Run `lazydb --demo`, press **:** to focus SQL and **Ctrl+R** to clear the demo draft. Paste this query and press **F7**.
+Run `lazydb --demo`, press **:** to focus SQL and **Ctrl+R** to clear the demo draft. Paste this query and press **F10**.
 
 ```sql
 select  city,count(*) as orders from orders join customers using (customer_id) group by city order by orders desc;

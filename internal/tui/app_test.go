@@ -74,13 +74,13 @@ func TestFormatSQLPreviewFocus(t *testing.T) {
 			t.Fatalf("unexpected command for %s", k.String())
 		}
 	}
-	f7 := tea.KeyPressMsg{Code: tea.KeyF7}
-	press(f7)
+	f10 := tea.KeyPressMsg{Code: tea.KeyF10}
+	press(f10)
 	if m.dialog != nil || m.activePanel != panelMain {
-		t.Fatal("F7 took focus outside the editor")
+		t.Fatal("F10 took focus outside the editor")
 	}
 	typeText(m, ":")
-	press(f7)
+	press(f10)
 	if m.dialog == nil || m.dialog.mode != formatDialog || m.dialog.edit.SQL() != formatted || m.queryeditor.SQL() != draft {
 		t.Fatal("expected a SQLite preview without replacing the draft")
 	}
@@ -105,7 +105,7 @@ func TestFormatSQLPreviewFocus(t *testing.T) {
 	if m.dialog != nil || m.activePanel != panelQuery || m.queryeditor.SQL() != draft || m.queryeditor.CanUndoFormat() {
 		t.Fatal("cancel or execution keys changed the original draft or focus")
 	}
-	press(f7)
+	press(f10)
 	press(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if m.dialog != nil || m.activePanel != panelQuery || m.queryeditor.SQL() != formatted || !strings.Contains(checkFrame(t, m, 80, 24), "undo format") {
 		t.Fatal("apply lost editor focus, undo hint or exact SQL")
@@ -115,7 +115,7 @@ func TestFormatSQLPreviewFocus(t *testing.T) {
 		t.Fatal("undo changed the SQL, results or execution state")
 	}
 	press(controlKey('o'))
-	press(f7)
+	press(f10)
 	if !m.queryeditor.Browsing() || m.dialog != nil {
 		t.Fatal("format took focus while browsing results")
 	}
@@ -135,7 +135,7 @@ func TestFormatSQLPaletteAndRefusal(t *testing.T) {
 		t.Fatal("unexpected result of applying the preview")
 	}
 	m.queryeditor.SetQuery("SELECT 'unfinished")
-	step(m, tea.KeyPressMsg{Code: tea.KeyF7})
+	step(m, tea.KeyPressMsg{Code: tea.KeyF10})
 	if m.dialog == nil || m.dialog.mode != messageDialog || !strings.Contains(checkFrame(t, m, 80, 24), "Close quoted text") {
 		t.Fatal("missing formatting refusal")
 	}
