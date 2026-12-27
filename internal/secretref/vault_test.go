@@ -92,3 +92,8 @@ func checkInvalidVaultRef(t *testing.T, ref string) {
 		t.Fatal("expected no arguments and a fixed error without reference details")
 	}
 }
+
+func TestVaultProvider(t *testing.T) {
+	t.Setenv("VAULT_TOKEN", "synthetic-token")
+	checkProvider(t, "vault://secret/clients/acme/orders#database_url", "kv get -mount=secret -field=database_url clients/acme/orders")
+}
