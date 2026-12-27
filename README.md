@@ -123,6 +123,8 @@ For a real database, use a restricted database role. Save an environment profile
 
 Run `lazydb` and press **a** to add a profile or **s** to try the demo. For scripts, supply a single explicit target or set `LAZYDB_DSN`. A flag overrides the environment. Only the interactive browser can reopen the last active profile automatically.
 
+Run [`lazydb doctor`](docs/doctor.md) to check configuration, file permissions and saved profiles offline. To test connectivity, use `lazydb doctor --ping --conn staging --json` with your saved name. Doctor never falls back to `LAZYDB_DSN`.
+
 ```sh
 lazydb drivers
 lazydb connections add staging --env STAGING_DATABASE_URL

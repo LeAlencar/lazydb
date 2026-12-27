@@ -287,6 +287,54 @@ func TestConfigCommands(t *testing.T) {
 	run(t, "", 2, "config", "edit")
 }
 
+func TestDoctorCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("LAZYDB_DSN", "unsupported://do_not_emit")
+	out, _ := run(t, "", 0, "doctor")
+	if !strings.Contains(out, `"ok":true`) || !strings.Contains(out, `"name":"ping","status":"skipped"`) || strings.Contains(out, "do_not_emit") {
+		t.Fatal("expected offline JSON by default")
+	}
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("doctor created configuration")
+	}
+	out, _ = run(t, "", 0, "--demo", "doctor", "--ping", "--format", "table")
+	if !strings.Contains(out, "sqlite") || !strings.Contains(out, "Connection succeeded") || strings.Contains(out, "orders") {
+		t.Fatal("expected the driver and ping result only")
+	}
+	for _, format := range []string{"table", "json"} {
+		_, msg := run(t, "", 1, "doctor", "--ping", "--dsn", "postgres://user:do_not_emit@host:badport/db", "--format", format)
+		if strings.Contains(msg, "do_not_emit") || !strings.Contains(msg, "lazydb drivers") || json.Valid([]byte(msg)) != (format == "json") {
+			t.Fatal("missing or unsafe driver diagnostic")
+		}
+	}
+	for _, args := range [][]string{
+		{"doctor", "--ping"}, {"doctor", "ping"}, {"doctor", "--demo"}, {"doctor", "--timeout", "1s"},
+		{"doctor", "--ping", "--conn", ""}, {"doctor", "--ping", "--conn", "work", "--demo"},
+		{"doctor", "--ping", "--dsn", "do_not_emit", "--dsn", "demo:"}, {"doctor", "--ping=do_not_emit"},
+		{"doctor", "--timeout=do_not_emit"}, {"doctor", "--format", "csv"}, {"ping", "--ping", "--demo"},
+	} {
+		_, msg := run(t, "", 2, append([]string{"--json"}, args...)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "do_not_emit") {
+			t.Fatal("expected a safe usage error")
+		}
+	}
+	out, _ = run(t, "", 0, "--help", "--json")
+	var guide struct {
+		Doctor struct {
+			Offline bool `json:"offline_by_default"`
+			Targets []string
+		}
+		Flags map[string]any
+	}
+	if json.Unmarshal([]byte(out), &guide) != nil || !guide.Doctor.Offline || len(guide.Doctor.Targets) != 4 || guide.Flags["ping"] == nil || !strings.Contains(out, `"name":"doctor"`) {
+		t.Fatal("missing doctor discovery")
+	}
+}
+
 func TestSessionSettingsStayOffline(t *testing.T) {
 	isolatedCLI(t)
 	cfg := &config.Config{Session: config.Session{Enabled: true, Drafts: true, FilterValues: true}}

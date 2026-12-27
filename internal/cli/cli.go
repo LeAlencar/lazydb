@@ -37,6 +37,7 @@ var commands = []command{
 	{"drivers", "", "List database engines and URL examples"},
 	{"config path", "", "Locate config.json without opening it"},
 	{"config check", "", "Check JSON, appearance and SSH settings offline"},
+	{"doctor", "[--ping TARGET]", "Check configuration offline. To ping, choose --conn, --dsn, --sqlite or --demo"},
 	{"connections", "[list]", "List names without credentials"},
 	{"connections add", "NAME", "Save a --keyring, --env or --sqlite connection, optional --ssh for servers"},
 	{"connections migrate", "NAME --keyring --yes", "Move a saved server profile into the OS keyring"},
@@ -72,6 +73,7 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
 		"query_read_only": true, "default_limit": defaultLimit,
+		"doctor":       doctorGuide(),
 		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--html", "--xlsx"}, "result": []string{"row_count", "truncated", "files"}},
 		"render":       renderGuide(),
 		"diff":         diffGuide(),
@@ -92,6 +94,7 @@ type options struct {
 	name, dsn, file, format, sqlite, env string
 	csvPath, htmlPath, xlsxPath, title   string
 	demo, yes, production                bool
+	ping                                 bool
 	limit                                int
 	table                                string
 	depth                                int
@@ -110,6 +113,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.dsn, "dsn", "", "Database URL (or set LAZYDB_DSN)")
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
+	f.BoolVar(&o.ping, "ping", false, "Check connectivity with doctor and one explicit target")
 	f.StringVar(&o.env, "env", "", "Variable name for connections add")
 	f.StringVar(&o.sshEndpoint, "ssh", "", "SSH agent jump host USER@HOST[:PORT] for connections add")
 	f.StringVar(&o.knownHosts, "ssh-known-hosts", "", "Absolute known_hosts file for --ssh (default ~/.ssh/known_hosts)")
@@ -233,6 +237,9 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if targets > 1 {
 		return errors.New("choose one target from --conn, --dsn, --sqlite or --demo")
 	}
+	if f.Changed("ping") && cmd != "doctor" {
+		return errors.New("--ping requires doctor")
+	}
 	if cmd == "connections" && targets > 0 && !(o.sqlite != "" && f.Arg(1) == "add") {
 		return errors.New("use connections add NAME with --env, --keyring or --sqlite")
 	}
@@ -275,6 +282,10 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	case "config":
 		if targets > 0 || f.NArg() != 2 || (f.Arg(1) != "path" && f.Arg(1) != "check") {
 			return errors.New("usage: lazydb config path|check")
+		}
+	case "doctor":
+		if f.NArg() != 1 || o.ping != (targets == 1) || !o.ping && f.Changed("timeout") {
+			return errors.New("use doctor offline or doctor --ping with exactly one of --conn, --dsn, --sqlite or --demo and optional --timeout")
 		}
 	case "connections":
 	case "drivers", "ping", "databases", "schemas":
@@ -360,6 +371,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	machine := o.json || o.format == "json" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
 	if err != nil {
+		if cmd == "doctor" || cmd == "" && slices.Contains(args, "doctor") {
+			return fail(2, errors.New("invalid doctor flag or missing value, see lazydb --help"))
+		}
 		if cmd == "report" || cmd == "" && slices.Contains(args, "report") {
 			return fail(2, errors.New("invalid report flag or missing value, see lazydb --help"))
 		}
@@ -385,7 +399,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && cmd == "report" && (reportDiscovery(f) || f.Arg(1) == "run") {
+	if duplicate != "" && (cmd == "doctor" || cmd == "report" && (reportDiscovery(f) || f.Arg(1) == "run")) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	if err := o.validate(f, tty && isTerminal(in)); err != nil {
@@ -415,6 +429,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			o.limit = 0
 		}
 		return p.renderRows(ctx, o, in)
+	}
+	if cmd == "doctor" {
+		return p.doctor(ctx, o)
 	}
 	if cmd == "config" {
 		path, err := config.Path()
