@@ -86,6 +86,8 @@ printf '%s\n' '[{"city":"Belém","orders":2},{"city":"Porto","orders":1}]' |
   lazydb render --format table
 ```
 
+Use [`lazydb stats`](docs/stats.md) to check NULLs, exact totals and distributions before opening a wide result. It accepts the same offline data as `render`. For a live report, try `lazydb --demo stats query 'SELECT total FROM orders' --metrics sum,mean --format table`.
+
 For a grid you can navigate, pipe a result into `lazydb render --interactive`. Try the demo, press **/** to find a value, **Enter** to inspect a row and **q** to quit.
 
 ```sh

@@ -57,6 +57,8 @@ var commands = []command{
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"report", "[SQL]", "Stream all rows to any combination of --csv, --html and --xlsx. Use --limit to cap rows"},
 	{"render", "", "Display or export JSON, JSON Lines or CSV from stdin or --file without a database"},
+	{"stats", "", "Summarize columns from stdin or --file offline with --column and --metrics"},
+	{"stats query", "[SQL]", "Stream column statistics from one read-only statement, optionally capped by --limit"},
 	{"sql", "[SQL]", "Read SQL with highlighting and line numbers, without connecting"},
 }
 
@@ -74,6 +76,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"query_read_only": true, "default_limit": defaultLimit,
 		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--html", "--xlsx"}, "result": []string{"row_count", "truncated", "files"}},
 		"render":       renderGuide(),
+		"stats":        statsGuide(),
 		"diff":         diffGuide(),
 		"workflow":     []string{"ping", "schemas", "tables SCHEMA", "describe SCHEMA TABLE", "query --limit 20"},
 		"foreign_keys": "Pair columns with target_columns by index. Preserve object names and case from the catalog.",
@@ -87,6 +90,7 @@ type options struct {
 	maskArgs                             []string
 	mask                                 export.Mask
 	input                                string
+	stats                                statsOptions
 	keyring                              bool
 	sshEndpoint, knownHosts              string
 	name, dsn, file, format, sqlite, env string
@@ -105,7 +109,7 @@ type options struct {
 func (o *options) flags() *pflag.FlagSet {
 	f := pflag.NewFlagSet("lazydb", pflag.ContinueOnError)
 	f.SetOutput(io.Discard)
-	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact all matching report or render columns by name (comma-separated, repeatable, case-insensitive)")
+	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact report or render columns, omit from stats (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name")
 	f.StringVar(&o.dsn, "dsn", "", "Database URL (or set LAZYDB_DSN)")
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
@@ -116,8 +120,10 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.keyring, "keyring", false, "Use the OS keyring for connections add or migrate")
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
 	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal or migration")
-	f.StringVarP(&o.file, "file", "f", "", "SQL or render input file, or - for stdin")
-	f.StringVar(&o.input, "input", "json", "Row format for render or both diff inputs (json, jsonl or csv)")
+	f.StringVarP(&o.file, "file", "f", "", "SQL, render or stats input file, or - for stdin")
+	f.StringVar(&o.input, "input", "json", "Row format for render, stats or both diff inputs (json, jsonl or csv)")
+	f.StringArrayVar(&o.stats.columns, "column", nil, "Exact stats column label (repeatable, defaults to all)")
+	f.StringArrayVar(&o.stats.metrics, "metrics", nil, "Comma-separated stats metrics (default all except distribution): "+strings.Join(statsMetrics, ", "))
 	f.StringVar(&o.csvPath, "csv", "", "New CSV file for report or render")
 	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report or render")
 	f.StringVar(&o.xlsxPath, "xlsx", "", "New XLSX workbook with literal text cells for report or render")
@@ -160,8 +166,11 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.json && o.format != "" && o.format != "json" {
 		return errors.New("--json conflicts with --format")
 	}
-	if f.Changed("input") && cmd != "render" && cmd != "diff" {
-		return errors.New("--input requires render or diff")
+	if f.Changed("input") && cmd != "render" && cmd != "diff" && cmd != "stats" {
+		return errors.New("--input requires render, stats or diff")
+	}
+	if cmd != "stats" && (f.Changed("column") || f.Changed("metrics")) {
+		return errors.New("--column and --metrics require stats")
 	}
 	if f.Changed("input") && o.input != "json" && o.input != "jsonl" && o.input != "csv" {
 		return errors.New("expected --input json, jsonl or csv")
@@ -210,7 +219,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.timeout <= 0 || o.limit < 1 {
 		return errors.New("--timeout and --limit must be positive")
 	}
-	if cmd != "report" && cmd != "render" && cmd != "diff" && f.Changed("limit") && (o.limit > 10000 || cmd != "query" && cmd != "context" && cmd != "search") {
+	if cmd != "report" && cmd != "render" && cmd != "diff" && cmd != "stats" && f.Changed("limit") && (o.limit > 10000 || cmd != "query" && cmd != "context" && cmd != "search") {
 		return errors.New("use --limit between 1 and 10000 on supported commands")
 	}
 	targets := 0
@@ -254,8 +263,8 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.yes && !(cmd == "connections" && (f.Arg(1) == "remove" || f.Arg(1) == "migrate")) {
 		return errors.New("--yes requires connections remove or migrate")
 	}
-	if o.file != "" && cmd != "sql" && cmd != "query" && cmd != "report" && cmd != "render" {
-		return errors.New("--file requires sql, query, report or render")
+	if o.file != "" && cmd != "sql" && cmd != "query" && cmd != "report" && cmd != "render" && cmd != "stats" {
+		return errors.New("--file requires sql, query, report, render or stats")
 	}
 	if f.Changed("param") && !(cmd == "report" && f.Arg(1) == "run") {
 		return errors.New("--param requires report run")
@@ -264,6 +273,17 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	case "":
 		if o.format != "" || !interactive {
 			return errors.New("specify a command, or use --help")
+		}
+	case "stats":
+		if f.Changed("file") && o.file == "" {
+			return errors.New("--file cannot be empty")
+		}
+		if f.Arg(1) == "query" {
+			if f.Changed("input") || f.NArg() > 3 || f.NArg() == 3 && (o.file != "" || strings.TrimSpace(f.Arg(2)) == "") {
+				return errors.New("use stats query with one SQL argument, --file or stdin and no --input")
+			}
+		} else if f.NArg() != 1 || targets != 0 || f.Changed("timeout") {
+			return errors.New("stats reads offline data, use stats query for SQL with a database target")
 		}
 	case "render":
 		if o.interactive && fileFlags {
@@ -394,9 +414,17 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if o.interactive && !tty {
 		return fail(2, errors.New("--interactive requires terminal output"))
 	}
+	if cmd == "stats" {
+		if err := o.stats.validate(); err != nil {
+			return fail(2, err)
+		}
+		if !f.Changed("limit") {
+			o.limit = 0
+		}
+	}
 	if f.Changed("mask") {
-		if cmd != "report" && cmd != "render" {
-			return fail(2, errors.New("--mask requires report or render"))
+		if cmd != "report" && cmd != "render" && cmd != "stats" {
+			return fail(2, errors.New("--mask requires report, render or stats"))
 		}
 		o.mask, err = export.ParseMask(o.maskArgs)
 		if err != nil {
@@ -410,11 +438,11 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	p := printer{out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
-	if cmd == "render" {
+	if cmd == "render" || cmd == "stats" && f.NArg() == 1 {
 		if !f.Changed("limit") && (machine || o.writesFiles() || o.interactive) {
 			o.limit = 0
 		}
-		return p.renderRows(ctx, o, in)
+		return p.offlineRows(ctx, cmd, o, in)
 	}
 	if cmd == "config" {
 		path, err := config.Path()
@@ -467,7 +495,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	var sql string
 	var template *boundReport
-	if cmd == "query" || cmd == "sql" || cmd == "report" {
+	if cmd == "query" || cmd == "sql" || cmd == "report" || cmd == "stats" {
 		if reportDiscovery(f) {
 			return p.discoverReports(f.Arg(1), f.Arg(2))
 		}
@@ -476,6 +504,8 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		if cmd == "report" && f.Arg(1) == "run" {
 			template, err = bindReport(f.Arg(2), o.params)
+		} else if cmd == "stats" {
+			sql, err = readSQL(f.Arg(2), o.file, in)
 		} else {
 			sql, err = readSQL(f.Arg(1), o.file, in)
 		}
@@ -588,6 +618,11 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		stop := context.AfterFunc(lifetime, pool.Close)
 		defer stop()
+	}
+	if cmd == "stats" {
+		return p.stats(ctx, o, func(consume func(*db.QueryResult) error) (bool, error) {
+			return db.StreamRead(ctx, pool, sql, o.limit, consume)
+		})
 	}
 	if cmd == "report" {
 		var reportArgs []any

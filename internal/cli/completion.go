@@ -48,6 +48,8 @@ func completion(shell string) (string, error) {
 				fishFlags.WriteString(" -r -F")
 			case "input":
 				fishFlags.WriteString(" -x -a 'json jsonl csv'")
+			case "metrics":
+				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(statsMetrics, " "))
 			case "format":
 				fishFlags.WriteString(" -x -a 'table json csv'")
 			case "ssh-known-hosts":
@@ -78,7 +80,7 @@ func completion(shell string) (string, error) {
 		if shell == "zsh" {
 			start, files, end = zshStart, "_files", zshEnd
 		}
-		return start + fmt.Sprintf(completionBody, strings.Join(values, "|"), files,
+		return start + fmt.Sprintf(completionBody, strings.Join(values, "|"), strings.Join(statsMetrics, " "), files,
 			strings.Join(flags, " "), strings.Join(names, " "), cases.String()) + end, nil
 	default:
 		return "", errors.New("usage: lazydb completion bash|zsh|fish")
@@ -126,6 +128,8 @@ const completionBody = `    local word cmd='' pending=''
     done
     if [[ $pending == --input ]]; then
         candidates=(json jsonl csv)
+    elif [[ $pending == --metrics ]]; then
+        candidates=(%s)
     elif [[ $pending == --format ]]; then
         candidates=(table json)
         if [[ $cmd == query || -z $cmd ]]; then candidates+=(csv); fi

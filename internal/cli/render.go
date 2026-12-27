@@ -2,11 +2,11 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 
+	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/rowdata"
 )
@@ -32,18 +32,18 @@ func renderGuide() any {
 
 // Handle data before any config, keyring or database access. Parsing finishes
 // before output starts, including when --limit hides trailing input rows.
-func (p printer) renderRows(ctx context.Context, o options, in io.Reader) int {
+func (p printer) offlineRows(ctx context.Context, cmd string, o options, in io.Reader) int {
 	fail := func(code int, err error) int { return report(p.err, p.machine, code, err) }
 	source := in
 	if o.file != "" && o.file != "-" {
 		f, err := os.Open(o.file)
 		if err != nil {
-			return fail(1, errors.New("cannot open render input file"))
+			return fail(1, fmt.Errorf("cannot open %s input file", cmd))
 		}
 		defer f.Close()
 		source = f
 	} else if (o.file == "" || o.interactive) && isTerminal(in) {
-		return fail(2, errors.New("pipe data to render or supply --file PATH"))
+		return fail(2, fmt.Errorf("pipe data to %s or supply --file PATH", cmd))
 	}
 	data, err := rowdata.Read(ctx, source, o.input)
 	if err != nil {
@@ -58,6 +58,11 @@ func (p printer) renderRows(ctx context.Context, o options, in io.Reader) int {
 			data.Nulls = data.Nulls[:o.limit]
 		}
 		data.Truncated = true
+	}
+	if cmd == "stats" {
+		return p.stats(ctx, o, func(consume func(*db.QueryResult) error) (bool, error) {
+			return data.Truncated, consume(data)
+		})
 	}
 	if o.writesFiles() {
 		result, err := export.Snapshot(ctx, data, o.reportOptions())

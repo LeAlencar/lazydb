@@ -413,6 +413,25 @@ func TestRenderOffline(t *testing.T) {
 	}
 }
 
+func TestStatsOfflineOutput(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("LAZYDB_DSN", "invalid://must-not-connect")
+	const input = `{"columns":["secret","amount"," SECRET ","id"],"rows":[["private",12.5,42,9007199254740993],[null,"-3.25","other",3]],"truncated":true}`
+	out, _ := run(t, input, 0, "stats", "--column", "id", "--column", "secret", "--column", "amount", "--mask", "SECRET", "--metrics", "sum,mean", "--limit", "2", "--json")
+	if strings.TrimSpace(out) != `{"row_count":2,"truncated":true,"columns":[{"name":"id","metrics":{"mean":"4503599627370498","sum":"9007199254740996"}},{"name":"amount","metrics":{"mean":"4.625","sum":"9.25"}}]}` {
+		t.Fatal(out)
+	}
+	out, _ = run(t, input, 0, "stats", "--format", "table", "--mask", "secret,id", "--metrics", "distribution,null_count,sum")
+	if strings.Contains(strings.ToLower(out), "secret") || strings.Contains(out, "private") || !strings.Contains(out, "9.25") ||
+		!strings.Contains(out, `"-3.25"`) || !strings.Contains(out, "2 rows · truncated") {
+		t.Fatal(out)
+	}
+	_, msg := run(t, "{\"x\":1}\n{\"private\":2}", 2, "stats", "--input", "jsonl", "--limit", "1", "--json")
+	if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") {
+		t.Fatal(msg)
+	}
+}
+
 func TestRenderFiles(t *testing.T) {
 	dir := t.TempDir()
 	input, html, csv := filepath.Join(dir, "input.json"), filepath.Join(dir, "r.html"), filepath.Join(dir, "r.csv")
