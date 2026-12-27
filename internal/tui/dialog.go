@@ -56,6 +56,7 @@ type dialog struct {
 type dialogResult struct {
 	owner *dialog
 	lines []string
+	edit  *db.CellEdit
 	err   error
 }
 
@@ -176,13 +177,11 @@ func (m *Model) beginSave(d *dialog) tea.Cmd {
 	d.offset = 0
 	d.lines = []string{"Saving…"}
 	return request(m.session, 30*time.Second, func(ctx context.Context) tea.Msg {
-		var err error
 		if d.format != "" {
-			err = export.Write(path, d.format, d.data)
-		} else {
-			err = db.EditCell(ctx, pool, d.schema, d.table, d.data, d.row, d.col, d.value)
+			return dialogResult{owner: d, err: export.Write(path, d.format, d.data)}
 		}
-		return dialogResult{owner: d, err: err}
+		edit, err := db.EditCellReturning(ctx, pool, d.schema, d.table, d.data, d.row, d.col, d.value)
+		return dialogResult{owner: d, edit: edit, err: err}
 	})
 }
 
@@ -212,7 +211,9 @@ func (m *Model) finishDialog(result dialogResult) tea.Cmd {
 	default:
 		m.dialog = nil
 		if m.tableview.Schema() == d.schema && m.tableview.TableName() == d.table {
-			return m.loadTable(d.schema, d.table, m.tableview.CurrentPage(), true)
+			cmd := m.loadTable(d.schema, d.table, m.tableview.CurrentPage(), true)
+			m.pendingEdit = result.edit
+			return cmd
 		}
 	}
 	return nil

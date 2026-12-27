@@ -70,6 +70,7 @@ type workspace struct {
 	queries                                                 history.Store
 	favorites                                               objectFavorites
 	dialog                                                  *dialog
+	pendingEdit                                             *db.CellEdit
 	tree                                                    *jsonview.Model
 	preview                                                 previewRequest
 	columns                                                 *columnPicker
@@ -486,7 +487,10 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		if msg.owner.Err() == nil {
 			m.tableview.ShowSkeleton(msg.columns)
 		}
+	case tableview.EditExpiredMsg:
+		m.tableview.ExpireEdit(msg)
 	case tableMsg:
+		edit := m.pendingEdit
 		m.finishPage()
 		if msg.changed {
 			return m.refreshTable()
@@ -505,6 +509,13 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.focusObject("column")
 		m.layout()
 		m.statusbar.SetStatus("")
+		if edit != nil {
+			if m.reducedMotion {
+				m.statusbar.SetStatus("cell saved")
+			} else {
+				cmd = m.tableview.HighlightEdit(edit)
+			}
+		}
 	case metadataMsg:
 		m.finishWork(metadataWork, msg.indexErr != nil || msg.linkErr != nil)
 		m.tableview.SetIndexes(msg.indexes)

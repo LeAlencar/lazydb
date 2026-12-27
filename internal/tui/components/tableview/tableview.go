@@ -123,6 +123,7 @@ func (m *Model) SetFocused(focused bool) {
 // SetLoading marks the view as loading new data.
 func (m *Model) SetLoading(schema, tableName string) {
 	m.pending = nil
+	m.grids[TabData].EditHighlight = nil
 	if m.cancelled || m.err != "" {
 		// Retrying a failed page must not redisplay old rows.
 		m.source, m.grids[TabData] = nil, grid.Model{}
