@@ -20,13 +20,13 @@ func TestCellHighlightOnlyStylesVisibleSourceCell(t *testing.T) {
 			window := func(g Grid) string { return g.window(48, 4, cursor, 1, active) }
 			plain := window(g)
 			marked := g
-			marked.Highlight = &CellHighlight{Row: 1, Column: 1}
+			marked.EditHighlight = &CellHighlight{Row: 1, Column: 1}
 			styled := window(marked)
 			if plain == styled || ansi.Strip(plain) != ansi.Strip(styled) ||
 				strings.Split(plain, "\n")[1] != strings.Split(styled, "\n")[1] {
 				t.Fatal("a mark must style its own cell without changing the text or layout")
 			}
-			marked.Highlight = &CellHighlight{Row: 1, Column: 0}
+			marked.EditHighlight = &CellHighlight{Row: 1, Column: 0}
 			if window(marked) != plain {
 				t.Fatal("hidden column mark leaked onto another field")
 			}

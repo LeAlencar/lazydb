@@ -94,7 +94,18 @@ func TestEditHighlightOnlyOnSuccessfulRefresh(t *testing.T) {
 						t.Fatal(err)
 					}
 				}
-				if step(m, page()) != nil {
+				next := step(m, page())
+				if scenario == "error" {
+					// Dropping a table invalidates the cached columns. A catalog
+					// refresh can follow, but must not confirm the edit.
+					if m.pendingEdit != nil || next != nil && !m.tableview.Loading() {
+						t.Fatal("failed page retained the edit or scheduled a highlight")
+					}
+					dispatch(next)
+					if !m.tableview.Blocked() {
+						t.Fatal("expected a table error after dropping the table")
+					}
+				} else if next != nil {
 					t.Fatal("scheduled an unexpected highlight timer")
 				}
 				if scenario == "reduced" && m.statusbar.View() != "cell saved" {
@@ -102,7 +113,7 @@ func TestEditHighlightOnlyOnSuccessfulRefresh(t *testing.T) {
 				}
 			}
 			g, _ := m.tableview.Record()
-			if m.pendingEdit != nil || g.Highlight != nil || m.tableview.Loading() {
+			if m.pendingEdit != nil || g.EditHighlight != nil || m.tableview.Loading() {
 				t.Fatal("edit confirmation leaked beyond its own refresh")
 			}
 		})
@@ -121,22 +132,22 @@ func TestEditHighlightTimersStayWithTheirPageAndTab(t *testing.T) {
 		m.tableview.ColumnGrid().SetCursor(0, 2)
 		expireSecond := step(m, editRefresh(t, m, "second")())
 		expireFirst := step(m, page)
-		firstMark := first.tableview.ColumnGrid().Highlight
-		if expireFirst == nil || expireSecond == nil || firstMark == nil || second.tableview.ColumnGrid().Highlight == nil || m.workspace != second {
+		firstMark := first.tableview.ColumnGrid().EditHighlight
+		if expireFirst == nil || expireSecond == nil || firstMark == nil || second.tableview.ColumnGrid().EditHighlight == nil || m.workspace != second {
 			t.Fatal("refresh did not confirm independently in each workspace")
 		}
 		expireNew := step(m, editRefresh(t, m, "third")())
 		start := time.Now()
 		step(m, expireSecond())
-		if first.tableview.ColumnGrid().Highlight != firstMark || second.tableview.ColumnGrid().Highlight == nil {
+		if first.tableview.ColumnGrid().EditHighlight != firstMark || second.tableview.ColumnGrid().EditHighlight == nil {
 			t.Fatal("an older timer cleared a newer edit or the other tab")
 		}
 		step(m, expireFirst())
-		if first.tableview.ColumnGrid().Highlight != nil || second.tableview.ColumnGrid().Highlight == nil || m.workspace != second {
+		if first.tableview.ColumnGrid().EditHighlight != nil || second.tableview.ColumnGrid().EditHighlight == nil || m.workspace != second {
 			t.Fatal("background expiry missed its owner")
 		}
 		m.focus(panelSidebar)
-		if step(m, expireNew()) != nil || m.tableview.ColumnGrid().Highlight != nil || time.Since(start) != 750*time.Millisecond {
+		if step(m, expireNew()) != nil || m.tableview.ColumnGrid().EditHighlight != nil || time.Since(start) != 750*time.Millisecond {
 			t.Fatal("highlight did not clear once while the grid was unfocused")
 		}
 	})

@@ -48,11 +48,19 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.dispatch(msg)
+	if m.motion.source != nil {
+		m.checkMotion(msg)
+	}
 	// Appended batches keep the same result. Errors and replacement pages
 	// invalidate a draft, even if the next result has identical labels.
 	if m.columns != nil {
 		if g := m.columnGrid(); g == nil || g.Data != m.columns.source {
 			m.columns = nil
+		}
+	}
+	if m.picker != nil && m.picker.sparklineSource != nil {
+		if g := m.columnGrid(); g == nil || g.Data != m.picker.sparklineSource {
+			m.closePicker()
 		}
 	}
 	return m, tea.Batch(cmd, bind(m.workspace, m.syncPreview()))
@@ -119,6 +127,19 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 			m.filter = nil
 			return nil
 		case tea.MouseMsg:
+			return nil
+		}
+	}
+	if m.picker != nil && m.picker.relationships != nil {
+		switch v := msg.(type) {
+		case tea.KeyPressMsg:
+			return bind(m.workspace, m.relationshipKey(v.String()))
+		case tea.KeyMsg, tea.MouseMsg, tea.PasteMsg:
+			return nil
+		}
+	}
+	if !m.connmanager.Active() && !m.showHelp && m.picker == nil && !m.confirming && !m.prefix {
+		if g := m.activeGrid(); g != nil && g.FieldInput(msg) {
 			return nil
 		}
 	}

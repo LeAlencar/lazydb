@@ -18,14 +18,14 @@ func (m *Model) HighlightEdit(edit *db.CellEdit) tea.Cmd {
 		return nil
 	}
 	mark := &render.CellHighlight{Row: row, Column: col}
-	g.Highlight = mark
+	g.EditHighlight = mark
 	return tea.Tick(750*time.Millisecond, func(time.Time) tea.Msg {
 		return EditExpiredMsg{mark}
 	})
 }
 
 func (m *Model) ExpireEdit(msg EditExpiredMsg) {
-	if g := &m.grids[TabData]; g.Highlight == msg.mark {
-		g.Highlight = nil
+	if g := &m.grids[TabData]; g.EditHighlight == msg.mark {
+		g.EditHighlight = nil
 	}
 }

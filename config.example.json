@@ -24,6 +24,7 @@
       "icons": false
     }
   },
+  "vim_navigation": false,
   "keybindings": {
     "pin": "P",
     "edit": "e"

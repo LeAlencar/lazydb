@@ -38,7 +38,7 @@ lazydb render --input csv --file sales.csv --interactive
 | --- | --- |
 | Select a cell | Arrow keys, **h j k l** or click |
 | Browse records | **PgUp**, **PgDn**, **g** for first, **G** for last or mouse wheel |
-| Read a full row | **Enter**, then **↑ ↓** to scroll and **Enter** or **Esc** to return |
+| [Compare records](records.md) | **Enter**, then **← →** for rows, **↑ ↓** for lines, **/** to find a field and **Enter** or **Esc** to return |
 | Find text in cells | **/**, type a term, **Enter** to search, **n** or **N** to cycle, **Esc** to clear |
 | Pin or unpin a column | **P** on the selected column |
 | Copy the selected value | **y** |
@@ -57,6 +57,9 @@ file exports. Scripts can keep using the existing non-interactive defaults.
 
 ## Produce files from the same input
 
+For a [paginated report](pdf.md), use `--pdf FILE` alone or alongside the
+other file destinations. The same `--title` applies to PDF and HTML.
+
 ```sh
 printf '%s\n' '{"id":"0007","total":12.50}' '{"id":"0008","total":null}' |
   lazydb render --input jsonl --csv sales.csv --html sales.html --title Sales --json
@@ -65,6 +68,7 @@ printf '%s\n' '{"id":"0007","total":12.50}' '{"id":"0008","total":null}' |
 This writes two new [report files](reports.md). Stdout contains only the
 receipt with `row_count`, `truncated` and `files`. Existing paths are protected.
 Treat reports as private data. Import raw CSV fields as text in spreadsheets.
+Add `--report-theme FILE` to [customize the HTML](report-themes.md) offline.
 
 ## Choose the input shape
 

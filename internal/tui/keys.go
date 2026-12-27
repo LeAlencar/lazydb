@@ -33,7 +33,8 @@ func (m Model) resultKeys() []key.Binding {
 
 func sqlKeys() []key.Binding {
 	keys := []key.Binding{hint("F5", "run all"), hint("F6", "run selection/statement"), hint("F10", "format SQL")}
-	return append(keys, editorKeys[1:]...)
+	keys = append(keys, editorKeys[1:]...)
+	return append(keys, hint("ctrl+g", "external editor"))
 }
 
 func helpModel() help.Model {
@@ -60,10 +61,18 @@ func (m Model) shortHelp() string {
 	if m.confirming {
 		return " " + ansi.Truncate(components.Title("Close tab and discard draft?")+"  y yes   esc cancel", m.width-2, "…")
 	}
+	if g := m.activeGrid(); g != nil && g.Detail() && !m.prefix {
+		return " " + components.Title(g.RecordHint(m.width-2))
+	}
 	h := helpModel()
 	h.SetWidth(m.width - 2)
 	var keys []key.Binding
 	switch {
+	case m.vimGrid() != nil:
+		if pending := m.motionHelp(); pending != "" {
+			return pending
+		}
+		keys = m.vimHints()
 	case m.prefix:
 		keys = workspaceKeys
 	case m.sidebar.Filtering():
@@ -126,12 +135,31 @@ func (m Model) shortHelp() string {
 
 func (m Model) helpLines() []string {
 	tableKeys := append(tableKeys, hint("O", "child records"))
+	navigation := m.labels(append(globalKeys, hint("ctrl+k", "command palette"), hint("*", "favorites in palette"), hint("ctrl+s", "star/unstar table or view")))
+	if m.vimEnabled {
+		navigation[0] = hint("?", "help outside grids")
+		for i, binding := range tableKeys {
+			switch binding.Help().Key {
+			case "1–4":
+				tableKeys[i] = hint("alt+1–4", "switch grid view")
+			case "n/p":
+				tableKeys[i] = hint("ctrl+n/p", "next/prev page")
+			}
+		}
+	}
 	h := helpModel()
 	group := func(name string, keys []key.Binding) string {
 		return components.Title(name) + "\n" + h.FullHelpView([][]key.Binding{keys})
 	}
-	left := group("Navigation", m.labels(append(globalKeys, hint("ctrl+k", "command palette")))) + "\n\n" + group("Explorer", m.labels(explorerKeys)) + "\n\n" + group("After ctrl+b", workspaceKeys)
+	left := group("Navigation", navigation) + "\n\n" + group("Explorer", m.labels(explorerKeys)) + "\n\n" + group("After ctrl+b", workspaceKeys)
+	left += "\n\n" + group("Open record", []key.Binding{
+		hint("←/→ or h/l", "previous/next row"), hint("↑/↓ or j/k", "scroll lines"),
+		hint("/", "find field"), hint("n/N", "next/previous match"), hint("enter", "return to grid"),
+	})
 	right := group("Rows and columns", m.resultKeys()) + "\n\n" + group("Query Editor", append(sqlKeys(), hint("ctrl+z", "undo format"))) + "\n\n" + group("Table", m.labels(tableKeys))
+	if m.vimEnabled {
+		right = group("Vim grids", m.vimKeys()) + "\n\n" + right
+	}
 	if m.width >= 68 {
 		return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(m.width/2-2).Render(left), right), "\n")
 	}

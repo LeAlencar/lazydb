@@ -20,6 +20,9 @@ func newDiffView(table *db.QueryResult, summary string) diffView {
 func (m diffView) Init() tea.Cmd { return nil }
 
 func (m diffView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.grid.FieldInput(msg) {
+		return m, nil
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -45,7 +48,7 @@ func (m diffView) View() tea.View {
 	}
 	hint := "q quit · ↑↓←→ move · enter detail · " + m.grid.Position()
 	if m.grid.Detail() {
-		hint = "q quit · " + m.grid.Position()
+		hint = m.grid.RecordHint(m.width)
 	}
 	v.Content = ansi.Truncate(m.summary, m.width, "…") + "\n" +
 		m.grid.View(m.width, m.height-2) + "\n" +

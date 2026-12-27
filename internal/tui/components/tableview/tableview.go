@@ -98,6 +98,23 @@ func (m *Model) SelectTab(tab int) { m.activeTab = tab }
 func (m Model) ActiveTab() int     { return m.activeTab }
 func (m Model) ShowingLinks() bool { return m.activeTab == TabLinks }
 
+// ActiveGrid includes the Columns and Indexes tabs when their rows are visible.
+func (m *Model) ActiveGrid() *grid.Model {
+	if m.Blocked() || m.ShowingLinks() || m.activeTab == TabIndexes && (m.metadataLoading || m.indexError != "") {
+		return nil
+	}
+	return &m.grids[m.activeTab]
+}
+
+// BrowseGrid exposes the current grid only while its cells are on screen.
+func (m *Model) BrowseGrid() *grid.Model {
+	g := m.ActiveGrid()
+	if g == nil || g.ColumnCount() == 0 || g.Detail() {
+		return nil
+	}
+	return g
+}
+
 // SetFocused sets whether the tableview has focus.
 func (m *Model) SetFocused(focused bool) {
 	m.focused = focused
@@ -106,7 +123,7 @@ func (m *Model) SetFocused(focused bool) {
 // SetLoading marks the view as loading new data.
 func (m *Model) SetLoading(schema, tableName string) {
 	m.pending = nil
-	m.grids[TabData].Highlight = nil
+	m.grids[TabData].EditHighlight = nil
 	if m.cancelled || m.err != "" {
 		// Retrying a failed page must not redisplay old rows.
 		m.source, m.grids[TabData] = nil, grid.Model{}
@@ -209,6 +226,9 @@ func (m Model) canAdvance() bool {
 
 // Update implements tea.Model.
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
+	if g := m.ActiveGrid(); g != nil && g.FieldInput(msg) {
+		return m, nil
+	}
 	switch msg := msg.(type) {
 	case tea.KeyMsg:
 		switch msg.String() {
@@ -233,7 +253,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			}
 			return m, nil
 		case "p":
-			if m.activeTab != TabData || m.loading {
+			if m.activeTab != TabData || m.loading || m.grids[TabData].Detail() {
 				return m, nil
 			}
 			if m.schema != "" && m.tableName != "" && m.currentPage > 0 {
@@ -357,7 +377,9 @@ func (m Model) header() string {
 	return components.Surface(m.width, 1, theme.Active.Bar, components.Across(m.width-1, tabs, components.Muted(right)))
 }
 
-func (m Model) View() string {
+func (m Model) View() string { return m.ViewWithPageKey("n") }
+
+func (m Model) ViewWithPageKey(next string) string {
 	w, h := max(1, m.width-1), max(1, m.height-2)
 	t := theme.Active
 	if m.schema == "" && m.err == "" && !m.loading {
@@ -401,8 +423,8 @@ func (m Model) View() string {
 			page := fmt.Sprintf("Showing %d–%d of %d rows", first, end, m.totalRows)
 			if m.totalRows < end {
 				page = fmt.Sprintf("%d–%d", first, end)
-				if g.Data.Truncated {
-					page += "  n next"
+				if g.Data.Truncated && !g.Detail() {
+					page += "  " + next + " next"
 				}
 			} else if m.query.Active() || ansi.StringWidth(page) > w-1 {
 				page = fmt.Sprintf("%d–%d/%d", first, end, m.totalRows)

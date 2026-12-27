@@ -26,7 +26,7 @@ func TestCellEditLocate(t *testing.T) {
 		{"ambiguous field", func(p *QueryResult, _ []ColumnInfo) { p.Columns = append(p.Columns, "Note") }},
 		{"changed key", func(_ *QueryResult, c []ColumnInfo) { c[1].IsPrimary = false }},
 		{"NULL key", func(p *QueryResult, _ []ColumnInfo) { p.Nulls[1][1] = true }},
-		{"binary key", func(p *QueryResult, _ []ColumnInfo) { p.binary = [][]bool{nil, {false, true}} }},
+		{"binary key", func(p *QueryResult, _ []ColumnInfo) { p.binary = [][]binaryEncoding{nil, {0, rawBytes}} }},
 		{"empty string", func(p *QueryResult, _ []ColumnInfo) { p.Nulls[1][0] = false }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
