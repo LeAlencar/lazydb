@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -19,6 +20,8 @@ import (
 )
 
 type switcher struct {
+	title, note      string
+	cancel           context.CancelFunc
 	history, loading bool
 	filter           string
 	row              int
@@ -26,6 +29,15 @@ type switcher struct {
 	entries          []paletteEntry
 	source           []paletteEntry
 	labels           []string
+}
+
+func (p *switcher) commands() bool { return p.title == "" && !p.history }
+
+func (m *Model) closePicker() {
+	if m.picker != nil && m.picker.cancel != nil {
+		m.picker.cancel()
+	}
+	m.picker = nil
 }
 
 func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
@@ -46,7 +58,7 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 		switch key {
 		case "esc", "ctrl+k":
-			m.picker = nil
+			m.closePicker()
 		case "up":
 			m.picker.row = max(0, m.picker.row-1)
 		case "down":
@@ -121,7 +133,7 @@ type paletteEntry struct {
 }
 
 func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
-	m.picker = nil
+	m.closePicker()
 	switch e.action {
 	case "snippet", "restore":
 		cmd := m.move("j")
@@ -165,6 +177,12 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.sortColumn()
 	case "filter":
 		return m.startFilter()
+	case "preview":
+		return m.previewSQL()
+	case "filters":
+		return m.manageFilters()
+	case "drop-filter":
+		return m.removeFilter(e.tab)
 	case "match":
 		return m.filterSelected()
 	case "follow":
@@ -237,11 +255,15 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		entries = append(entries,
 			paletteEntry{title: "Pin or unpin column", detail: "P", action: "pin"},
 			paletteEntry{title: "Sort column", detail: "s", action: "sort"},
+			paletteEntry{title: "Preview table SQL", detail: "V", action: "preview"},
 			paletteEntry{title: "Filter column", detail: "f", action: "filter"},
 			paletteEntry{title: "Filter by selected cell", detail: "=", action: "match"})
 		if _, keys := m.tableview.Record(); len(keys) > 0 {
 			entries = append(entries, paletteEntry{title: "Open parent record", detail: "o", action: "follow"})
 		}
+	}
+	if len(m.tableview.Bookmark().Query.Filters) > 0 {
+		entries = append(entries, paletteEntry{title: "Remove a filter", detail: "F", action: "filters"})
 	}
 	if m.tableview.Bookmark().Query.Active() {
 		entries = append(entries, paletteEntry{title: "Clear filters and sorting", detail: "esc", action: "clear"})
@@ -309,6 +331,9 @@ func (m Model) switcherView(background string) string {
 	w, h, start, entries := m.switcherSize()
 	t := theme.Active
 	title, placeholder, hint := "Command palette", "Search tabs, tables and commands", "↑↓ move   enter select   esc close"
+	if m.picker.title != "" {
+		title, placeholder, hint = m.picker.title, "Filter choices", "↑↓ move   enter select   esc close"
+	}
 	if m.picker.history {
 		title, placeholder, hint = "SQL history", "Search this connection", "enter open   ctrl+s star   ctrl+d delete   esc close"
 		if w < 58 {
@@ -319,7 +344,10 @@ func (m Model) switcherView(background string) string {
 	if m.picker.filter == "" {
 		query += components.Muted(placeholder)
 	}
-	lines := []string{components.Title(title), components.Title("/ ") + query}
+	if m.picker.note != "" {
+		hint = m.picker.note
+	}
+	lines := []string{components.Title(ansi.Truncate(title, w-4, "…")), components.Title("/ ") + ansi.Truncate(query, w-6, "…")}
 	for j := start; j < min(start+h-5, len(entries)); j++ {
 		e := entries[j]
 		title, detail := e.title, e.detail
@@ -347,7 +375,7 @@ func (m Model) switcherView(background string) string {
 	}
 	if m.picker.loading {
 		lines = append(lines, components.Muted("Loading…"))
-	} else if len(entries) == 0 {
+	} else if len(entries) == 0 && m.picker.note == "" {
 		lines = append(lines, components.Muted("No matches"))
 	}
 	for len(lines) < h-3 {

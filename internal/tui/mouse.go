@@ -36,7 +36,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 			left, top := (m.width-w)/2, (m.height-h)/2
 			row := e.Y - top - 3 + start
 			if x < left || x >= left+w || e.Y < top || e.Y >= top+h {
-				m.picker = nil
+				m.closePicker()
 			} else if e.Y >= top+3 && e.Y < top+h-2 && row < len(entries) {
 				return m.chooseEntry(entries[row])
 			}

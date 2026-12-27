@@ -10,6 +10,7 @@ import (
 // SQL editor keep their native shortcuts.
 var browserKeys = map[string]string{
 	"editor": ":", "find": "/", "connect": "c", "theme": "t", "explorer": "b",
+	"filters": "F", "preview": "V",
 	"sort": "s", "filter": "f", "match": "=", "parent": "o", "pin": "P", "edit": "e",
 }
 

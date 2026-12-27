@@ -47,7 +47,10 @@ func RelatedRow(ctx context.Context, b Backend, key ForeignKey, values []string)
 	if len(fields) == 0 {
 		return nil, nil
 	}
-	from, args := d.from(key.Schema, key.Table, v.Filters)
+	from, args, err := d.from(key.Schema, key.Table, v.Filters)
+	if err != nil {
+		return nil, err
+	}
 	prefix, suffix := "SELECT ", " LIMIT 1"
 	switch d.driver {
 	case "sqlserver":

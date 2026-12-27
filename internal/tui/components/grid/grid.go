@@ -69,6 +69,16 @@ func (m *Model) Click(x, y, w, h int) bool {
 	return ok
 }
 
+// Copy keeps clipboard IO off the event loop and reports to the owning tab.
+func Copy(value string) tea.Cmd {
+	return func() tea.Msg {
+		if err := clipboard.WriteAll(value); err != nil {
+			return CopyErrMsg{Err: err}
+		}
+		return CopiedMsg{Value: value}
+	}
+}
+
 func (m *Model) Key(key string, w, h int) tea.Cmd {
 	if m.Data == nil || len(m.Data.Columns) == 0 {
 		return nil
@@ -91,12 +101,7 @@ func (m *Model) Key(key string, w, h int) tea.Cmd {
 	}
 	if key == "y" {
 		value, _ := m.Selected()
-		return func() tea.Msg {
-			if err := clipboard.WriteAll(value); err != nil {
-				return CopyErrMsg{Err: err}
-			}
-			return CopiedMsg{Value: value}
-		}
+		return Copy(value)
 	}
 	line, last := &m.row, len(m.Data.Rows)-1
 	if m.detail {

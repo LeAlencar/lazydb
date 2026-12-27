@@ -362,7 +362,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.statusbar.SetStatus("loading schema…")
 		cmd = tea.Batch(loadSchemasCmd(m.session, m.pool), m.sidebar.StartLoading())
 	case schemasMsg:
-		if m.picker != nil && !m.picker.history {
+		if m.picker != nil && m.picker.commands() && m.workspace == m.tabs[m.current] {
 			m.picker.entries, m.picker.source, m.picker.labels = nil, nil, nil
 		}
 		m.sidebar.SetSchemas(msg.entries)
@@ -557,6 +557,9 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 			}
 		}
 		if !typing {
+			if m.activePanel == panelMain && k == "F" && len(m.tableview.Bookmark().Query.Filters) > 0 {
+				return m.manageFilters()
+			}
 			if m.activePanel == panelMain && m.tableview.DataActive() {
 				switch k {
 				case "e":
@@ -567,6 +570,8 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 					return m.sortColumn()
 				case "f":
 					return m.startFilter()
+				case "V":
+					return m.previewSQL()
 				case "=":
 					return m.filterSelected()
 				}
