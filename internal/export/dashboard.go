@@ -48,7 +48,7 @@ func Dashboard(ctx context.Context, path, title string, sections []DashboardSect
 	if err := ctx.Err(); err != nil {
 		return DashboardSummary{}, err
 	}
-	f, err := createPrivate(path)
+	f, err := createPrivate(nil, path)
 	if errors.Is(err, os.ErrExist) {
 		return DashboardSummary{}, errors.New("dashboard destination already exists")
 	}

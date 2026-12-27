@@ -12,7 +12,7 @@ import (
 )
 
 func (o options) writesFiles() bool {
-	return o.csvPath != "" || o.htmlPath != "" || o.xlsxPath != ""
+	return o.outputDir != "" || o.csvPath != "" || o.htmlPath != "" || o.xlsxPath != ""
 }
 
 func (o options) reportOptions() export.Options {

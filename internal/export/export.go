@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 )
 
 // Write creates a new private file. Exclusive creation protects existing files
@@ -23,7 +24,7 @@ func Write(path, format string, result *db.QueryResult) error {
 	if err := validateBatch(result, format != "csv", 0); err != nil {
 		return err
 	}
-	f, err := createPrivate(path)
+	f, err := createPrivate(nil, path)
 	if err != nil {
 		return err
 	}
@@ -37,23 +38,37 @@ func Write(path, format string, result *db.QueryResult) error {
 type privateFile struct {
 	*os.File
 	original os.FileInfo
+	root     *os.Root
+	path     string
 }
 
-func createPrivate(path string) (*privateFile, error) {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+func createPrivate(root *os.Root, path string) (*privateFile, error) {
+	open, remove := os.OpenFile, os.Remove
+	if root != nil {
+		open, remove = root.OpenFile, root.Remove
+	}
+	f, err := open(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			err = errcode.ExportConflict.Wrap(err)
+		}
 		return nil, err
 	}
 	info, err := f.Stat()
 	if err != nil {
-		return nil, errors.Join(err, f.Close(), os.Remove(path))
+		return nil, errors.Join(err, f.Close(), remove(path))
 	}
-	return &privateFile{f, info}, nil
+	return &privateFile{f, info, root, path}, nil
 }
 
-// A path can be replaced while a long-running query is streaming.
+// A path can be replaced while a long-running query is streaming. Use the
+// same directory handle for exclusive creation, identity checks and cleanup.
 func (f *privateFile) discard() error {
-	current, err := os.Lstat(f.Name())
+	lstat, remove := os.Lstat, os.Remove
+	if f.root != nil {
+		lstat, remove = f.root.Lstat, f.root.Remove
+	}
+	current, err := lstat(f.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -61,9 +76,9 @@ func (f *privateFile) discard() error {
 		return err
 	}
 	if !os.SameFile(f.original, current) {
-		return fmt.Errorf("skipped cleanup of replaced export %q", f.Name())
+		return fmt.Errorf("skipped cleanup of replaced export %q", f.path)
 	}
-	return os.Remove(f.Name())
+	return remove(f.path)
 }
 
 // CSV preserves raw bytes. The other formats require valid UTF-8.
