@@ -2,6 +2,7 @@ package db
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 )
@@ -19,6 +20,30 @@ func TestLimitedResultPreservesSource(t *testing.T) {
 	}
 	if again, cut := first.Limited(1); cut || !again.Truncated {
 		t.Fatal("exact fit must preserve upstream truncation without a local cut")
+	}
+}
+
+func TestGridBinaryMetadata(t *testing.T) {
+	for _, tc := range []struct{ env, query string }{
+		{"LAZYDB_TEST_DSN", "SELECT '123'::bytea, '123'::text"},
+		{"LAZYDB_TEST_MYSQL_DSN", "SELECT ST_GeomFromText('POINT(0 0)'), '123'"},
+		{"LAZYDB_TEST_MARIADB_DSN", "SELECT ST_GeomFromText('POINT(0 0)'), '123'"},
+	} {
+		t.Run(tc.env, func(t *testing.T) {
+			dsn := os.Getenv(tc.env)
+			if dsn == "" {
+				t.Skip("set " + tc.env + " to a disposable test database")
+			}
+			b, err := Open(t.Context(), dsn, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer b.Close()
+			r, err := b.ExecuteQuery(t.Context(), tc.query)
+			if err != nil || !r.IsBinary(0, 0) || r.IsBinary(0, 1) {
+				t.Fatalf("interactive query lost binary metadata: %v", err)
+			}
+		})
 	}
 }
 

@@ -3,10 +3,12 @@ package tui
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -1120,5 +1122,50 @@ func TestClientIdentityAtNarrowWidths(t *testing.T) {
 			}
 		}
 		m.addWorkspace(m.dsn)
+	}
+}
+
+func TestColumnProfileTableFocusAndResize(t *testing.T) {
+	cfg := &config.Config{Appearance: config.Appearance{Icons: new(false), Bold: new(false)}}
+	m, _ := configuredApp(t, cfg, db.DemoDSN)
+	m.production = true
+	m.vimEnabled = true
+	const draft = "SELECT 'draft'"
+	m.queryeditor.SetQuery(draft)
+	label := "東京👩‍💻Cafe\u0301\n\x1b[31m"
+	value := "東京\tCafe\u0301\n\x1b[31m"
+	m.tableview.SetPage(1)
+	m.tableview.SetData(&db.QueryResult{
+		Columns: []string{"id", label}, Truncated: true,
+		Rows: [][]string{{"1", value}, {"2", value}, {"3", strings.Repeat("大", 1000)}},
+	})
+	typeText(m, "ljP")
+	before := m.tableview.Bookmark()
+	step(m, tea.KeyPressMsg{Code: tea.KeyF1})
+	if help := ansi.Strip(m.View().Content); !strings.Contains(help, "ctrl+k") || !strings.Contains(help, "stats") || !strings.Contains(help, "column profile in palette") {
+		t.Fatal(help)
+	}
+	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	profileCommand(t, m, "stats")
+	for _, w := range []int{32, 37, 48, 67, 68, 81, 120} {
+		view := checkFrame(t, m, w, 12)
+		for _, want := range []string{"PROD", "#2", "Table page 2", "truncated", "Sample", "3 rows loaded", "esc close"} {
+			if !utf8.ValidString(view) || !strings.Contains(view, want) {
+				t.Fatalf("missing %q at width %d\n%s", want, w, view)
+			}
+		}
+	}
+	if step(m, tea.KeyPressMsg{Code: tea.KeyPgDown}) != nil || m.dialog.offset == 0 {
+		t.Fatal("page down should scroll the profile without scheduling any work")
+	}
+	step(m, tea.KeyPressMsg{Code: tea.KeyEnd})
+	if v := checkFrame(t, m, 80, 24); !strings.Contains(v, "東京👩‍💻Cafe\u0301↵␛[31m") ||
+		!strings.Contains(v, "2  \"東京\\tCafe\u0301\\n\\x1b[31m\"") || !strings.Contains(v, "1  Other") {
+		t.Fatal(v)
+	}
+	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.dialog != nil || m.activePanel != panelMain || m.queryeditor.SQL() != draft ||
+		!reflect.DeepEqual(m.tableview.Bookmark(), before) || before.Column != 1 || before.Row != 1 || before.Pin != label {
+		t.Fatal("profile changed focus, SQL draft, selection or pin")
 	}
 }
