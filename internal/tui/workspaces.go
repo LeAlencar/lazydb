@@ -37,7 +37,7 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 			for i, c := range v {
 				v[i] = bind(tab, c)
 			}
-		case response, slowTableMsg, animTickMsg, spinner.TickMsg, sidebar.TableSelectedMsg,
+		case response, slowTableMsg, animTickMsg, *recordMove, spinner.TickMsg, sidebar.TableSelectedMsg,
 			tableview.RequestPageMsg, tableview.RefreshMsg, tableview.FollowMsg,
 			tableview.CopiedMsg, tableview.CopyErrMsg, tableview.EditExpiredMsg, queryeditor.ExecuteQueryMsg:
 			return tabMsg{tab, msg}
@@ -67,6 +67,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.WindowSizeMsg:
+		m.recordMove = nil
+	}
 	if event, ok := msg.(tabMsg); ok {
 		if event.tab.session.Err() != nil {
 			if r, ok := event.msg.(response); ok {

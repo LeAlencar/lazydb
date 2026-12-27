@@ -262,7 +262,7 @@ The database applies the criteria before pagination. Filters use `AND`. Differen
 
 ### Record inspector
 
-The sidebar follows the selected data row. Move across a wide table to bring the selected field into view. **Related** shows the foreign key under the cursor, or the first relationship when another column is selected. Click the target or press **o** to match all columns of the key. Press **Esc** to remove the filter and browse the full table. **Backspace** reloads the previous page with its filters, order, pin and cursor position. Changes made by other clients may move rows between visits.
+The sidebar follows the selected data row. Move across a wide table to bring the selected field into view. **Related** shows the foreign key under the cursor, or the first relationship when another column is selected. Click the target or press **o** to match all columns of the key. Press **Esc** to remove the filter and browse the full table. **Backspace** reloads the previous page with its filters, order and pin, then looks for the original cell. A [brief arrow in the table header](docs/record-motion.md) shows the direction of travel.
 
 After the cursor rests for 120 ms, the visible inspector reads the target column metadata and up to two non-key fields from one matching row. It binds each value of a composite key separately. A NULL key skips the lookup. If a preview is unavailable, the inspector keeps the key mapping. Set `related_preview` to `false` to avoid these extra reads.
 

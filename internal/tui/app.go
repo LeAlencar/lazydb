@@ -95,6 +95,7 @@ type workspace struct {
 	queryeditor                                             queryeditor.Model
 	statusbar                                               statusbar.Model
 	back                                                    []location
+	recordMove                                              *recordMove
 	customWidth, customHeight                               int
 	explorerWidth, explorerVelocity                         float64
 	queryHeight, queryVelocity                              float64
@@ -369,6 +370,10 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.width, m.height = msg.Width, msg.Height
 		m.connmanager.SetSize(m.width, m.height)
 		m.snapLayout()
+	case *recordMove:
+		if m.recordMove == msg {
+			return m.advanceRecordMove(msg)
+		}
 	case animTickMsg:
 		if !m.animating {
 			return nil
@@ -466,7 +471,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	case sidebar.TableSelectedMsg:
 		cmd = m.openTable(msg)
 	case tableview.FollowMsg:
-		cmd = m.openTable(sidebar.TableSelectedMsg(msg))
+		cmd = m.navigate(location{target: sidebar.TableSelectedMsg(msg)}, followLink)
 	case tableview.RequestPageMsg:
 		if msg.Schema == m.tableview.Schema() && msg.Table == m.tableview.TableName() && m.tableview.DataActive() {
 			cmd = m.loadTable(msg.Schema, msg.Table, msg.Page, false)
@@ -491,6 +496,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.tableview.ExpireEdit(msg)
 	case tableMsg:
 		edit := m.pendingEdit
+		move := m.recordMove
 		m.finishPage()
 		if msg.changed {
 			return m.refreshTable()
@@ -505,7 +511,11 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 		m.tableview.SetData(msg.result)
 		m.tableview.SetStructure(msg.columns)
-		m.tableview.Restore(msg.view, msg.cities)
+		if !m.tableview.Restore(msg.view, msg.cities) {
+			m.tableview.SetError("Previous record unavailable on this page. Press r to reload.")
+			m.layout()
+			return nil
+		}
 		m.focusObject("column")
 		m.layout()
 		m.statusbar.SetStatus("")
@@ -516,6 +526,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 				cmd = m.tableview.HighlightEdit(edit)
 			}
 		}
+		cmd = tea.Batch(cmd, m.advanceRecordMove(move))
 	case metadataMsg:
 		m.finishWork(metadataWork, msg.indexErr != nil || msg.linkErr != nil)
 		m.tableview.SetIndexes(msg.indexes)
@@ -811,7 +822,7 @@ func (m Model) View() tea.View {
 			if (m.zoomed && m.activePanel == panelSidebar) || (m.width < 68 && m.activePanel == panelSidebar) {
 				body = m.sidebar.View()
 			} else {
-				body = m.tableview.ViewWithPageKey(m.nextPageKey())
+				body = m.tableview.ViewWithNavigation(m.nextPageKey(), m.recordMove.marker())
 			}
 		}
 		if q > 0 {

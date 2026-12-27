@@ -23,4 +23,4 @@ SQLite checks the tables in the selected database for references. It identifies 
 
 ## Return to a previous row
 
-The tab heading shows recent table names as space allows. Press **Ctrl+B** then **Backspace**, or search for **Jump back** in the command palette. Select a table to restore its page, criteria, sort order, pinned column and cursor. Each tab remembers up to 100 previous views. Rows are read again from the database, so a concurrent change may move a record.
+The tab heading shows recent table names as space allows. Press **Ctrl+B** then **Backspace**, or search for **Jump back** in the command palette. Select a table to restore its page, criteria, sort order, pinned column and cursor. Each tab remembers up to 100 previous views. Rows are read again from the database. See [record transitions](record-motion.md) for how lazydb handles a row that moved or disappeared.

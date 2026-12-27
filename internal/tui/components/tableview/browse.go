@@ -21,11 +21,14 @@ type Bookmark struct {
 	Page, Row, Column int
 	Pin, City         string
 	projection        *render.Projection
+	record            *recordIdentity
 }
 
 func (m Model) Bookmark() Bookmark {
 	if m.pending != nil {
-		return *m.pending
+		view := *m.pending
+		view.record = nil // filters and new pages don't target the historical row
+		return view
 	}
 	row, col := m.grids[TabData].GridCursor()
 	return Bookmark{
@@ -59,12 +62,16 @@ func (m *Model) Begin(view Bookmark, recount bool) {
 	}
 }
 
-func (m *Model) Restore(view Bookmark, cities map[string]string) {
+func (m *Model) Restore(view Bookmark, cities map[string]string) bool {
 	if view.City != "" && cities != nil {
 		m.FilterOrders(cities, view.City)
 	}
 	m.grids[TabData].SetProjection(view.projection)
+	if view.record != nil && !m.locateRecord(&view) {
+		return false
+	}
 	m.grids[TabData].SetCursor(view.Row, view.Column)
+	return true
 }
 
 func (m *Model) SelectHeader(x int) bool {
