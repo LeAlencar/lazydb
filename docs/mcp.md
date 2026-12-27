@@ -69,8 +69,9 @@ as the CLI. They read metadata only. They never sample rows or execute suggested
 - `schemas`, `tables`, `context` and `query` return up to 20 items by default.
   Set `limit` from 1 to 200. When `truncated` is true, increase `offset` by the
   number of returned items for `schemas` and `tables`. For `context`, increase
-  `limit` or choose a new root. For SQL, narrow the query or page with a
-  deterministic `ORDER BY`.
+  `limit` or choose a new root. For a single-table `query`, [start paging](query-paging.md)
+  with `"page":true` and end `ORDER BY` with the full primary key. Continue
+  with the same SQL and the returned `next_page_token` as `page_token`.
 - Start a single statement with `SELECT`, `WITH` or `VALUES`. The driver's
   [read-only restrictions](../README.md#read-only-query-limits) also apply.
 - The server limits incoming messages and individual structured results to

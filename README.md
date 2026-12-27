@@ -334,7 +334,8 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 - [`lazydb completion bash|zsh|fish`](docs/completion.md) generates a completion script offline. Choose one shell.
 - `tables` lists visible tables and views. Pass schema and table as separate arguments for names containing dots. `describe` includes types, nullability, defaults, primary keys, indexes and outgoing foreign keys. Pair `columns` and `target_columns` by index within each foreign key.
 - Each result row is an array in column order, preserving duplicate labels. SQL NULL becomes JSON `null`. Other values are strings. Numeric formatting depends on the driver. Oracle NUMBER can omit trailing fractional zeros.
-- `row_count` counts returned rows. The default `query` limit is 200, adjustable with `--limit` from 1 to 10,000. When `truncated` is true, narrow the query or page with deterministic ordering. The default `--timeout 15s` covers connection and database work.
+- `row_count` counts returned rows. The default `query` limit is 200, adjustable with `--limit` from 1 to 10,000. The default `--timeout 15s` covers connection and database work.
+- For a single table, [`query --page --limit 20`](docs/query-paging.md) returns JSON and a `next_page_token` when truncated. End `ORDER BY` with the complete primary key and repeat the SQL with `--page-token` to continue.
 - Database commands default to JSON on redirected stdout and a table on a terminal. Use `--json` or `--format table` to pin the format. JSON contains no terminal styling. Use `NO_COLOR=1` for plain CLI text.
 - Exit codes are **0** for success, **1** for runtime errors and **2** for invalid usage. In JSON mode errors appear on stderr as one object, such as `{"error":{"message":"division by zero","sqlstate":"22012"}}`. PostgreSQL errors include position and hint when available.
 
@@ -367,7 +368,7 @@ Use a restricted database account for automation. The `query` command is intende
 - PostgreSQL uses a read-only transaction and the extended protocol.
 - SQLite opens files read-only, enables `query_only` and accepts `SELECT`, `WITH`, `VALUES` or `EXPLAIN`.
 - MySQL and MariaDB use a read-only transaction, restrict statement types and reject file exports and executable comments.
-- SQL Server runs a single `SELECT` as a derived table and rolls the transaction back. Leading CTEs, `INTO`, remote rowsets and sequence calls are unsupported. Use a login limited to the required reads.
+- SQL Server runs a single `SELECT` as a derived table and rolls the transaction back. Paging generates a catalog-checked `SELECT` with an outermost `ORDER BY` in the same rollback mode. Leading CTEs, `INTO`, remote rowsets and sequence calls are unsupported. Use a login limited to the required reads.
 - Oracle requires a `SELECT` in a read-only transaction. The CLI rejects `SYS`, leading `WITH`, locking reads, `INTO` and `NEXTVAL`.
 
 </details>

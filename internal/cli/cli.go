@@ -78,8 +78,14 @@ func guide(f *pflag.FlagSet, version string) any {
 		"workflow":     []string{"ping", "schemas", "tables SCHEMA", "describe SCHEMA TABLE", "query --limit 20"},
 		"foreign_keys": "Pair columns with target_columns by index. Preserve object names and case from the catalog.",
 		"query_result": map[string]string{"columns": "ordered names", "rows": "arrays of text or null", "row_count": "returned rows", "truncated": "more rows exist"},
-		"exit_codes":   map[string]string{"0": "success", "1": "runtime error", "2": "usage error"},
-		"templates":    templateGuide(),
+		"query_paging": map[string]any{
+			"start": "--page", "continue": "--page-token", "result": "next_page_token when truncated",
+			"max_limit": db.MaxPageSize, "lifetime_seconds": int(db.PageLifetime.Seconds()),
+			"shape":   "SELECT columns FROM schema.table ORDER BY columns ending with the full non-null primary key. No other clauses.",
+			"example": "lazydb --demo query --page --limit 2 'SELECT id, status FROM orders ORDER BY status, id'",
+		},
+		"exit_codes": map[string]string{"0": "success", "1": "runtime error", "2": "usage error"},
+		"templates":  templateGuide(),
 	}
 }
 
@@ -93,6 +99,8 @@ type options struct {
 	csvPath, htmlPath, xlsxPath, title   string
 	demo, yes, production                bool
 	limit                                int
+	page                                 bool
+	pageToken                            string
 	table                                string
 	depth                                int
 	keys                                 []string
@@ -125,6 +133,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
 	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows or catalog results (1–10000 unless otherwise specified)")
+	f.BoolVar(&o.page, "page", false, "Page a single-table SELECT in JSON with ORDER BY ending in the full primary key (--limit 1–200)")
+	f.StringVar(&o.pageToken, "page-token", "", "Continue query with next_page_token, identical SQL and connection within 15 minutes (implies --page)")
 	f.DurationVar(&o.timeout, "timeout", 15*time.Second, "CLI connection and query deadline")
 	f.StringVar(&o.table, "table", "", "Start context at this exact table name")
 	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
@@ -159,6 +169,14 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	}
 	if o.json && o.format != "" && o.format != "json" {
 		return errors.New("--json conflicts with --format")
+	}
+	if f.Changed("page") || f.Changed("page-token") {
+		if cmd != "query" || o.format != "" && o.format != "json" || o.limit < 1 || o.limit > db.MaxPageSize {
+			return errors.New("use --page or --page-token with query, JSON output and --limit between 1 and 200")
+		}
+		if f.Changed("page-token") && (o.pageToken == "" || !o.page) {
+			return errors.New("provide a non-empty --page-token without --page=false")
+		}
 	}
 	if f.Changed("input") && cmd != "render" && cmd != "diff" {
 		return errors.New("--input requires render or diff")
@@ -357,7 +375,10 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	})
 	tty := isTerminal(out)
 	cmd := f.Arg(0)
-	machine := o.json || o.format == "json" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
+	if f.Changed("page-token") && !f.Changed("page") {
+		o.page = true
+	}
+	machine := o.json || o.format == "json" || o.page && cmd == "query" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
 	if err != nil {
 		if cmd == "report" || cmd == "" && slices.Contains(args, "report") {
@@ -570,6 +591,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	defer cancel()
 	pool, err := db.OpenWithSSH(ctx, o.dsn, true, ssh)
 	if err != nil {
+		if o.page {
+			return fail(1, errors.New("cannot open query database target"))
+		}
 		if cmd == "mcp" {
 			return fail(1, errors.New("cannot open MCP database target"))
 		}
@@ -605,6 +629,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if cmd == "mcp" {
 		cancel()
 		if err := mcpserver.Serve(session, pool, version, o.timeout, in, out); err != nil && session.Err() == nil {
+			return fail(1, err)
+		}
+		return 0
+	}
+	if o.page {
+		if err := p.queryPage(ctx, pool, sql, o, ssh); err != nil {
 			return fail(1, err)
 		}
 		return 0

@@ -224,6 +224,53 @@ func TestResultFormats(t *testing.T) {
 	}
 }
 
+func TestQueryPagingCLI(t *testing.T) {
+	isolatedCLI(t)
+	const sql = "SELECT status, id FROM orders ORDER BY status, id"
+	guide, _ := run(t, "", 0, "--help", "--json")
+	for _, name := range []string{"query_paging", "page-token", "next_page_token"} {
+		if !strings.Contains(guide, name) {
+			t.Errorf("missing paging help for %s", name)
+		}
+	}
+	out, _ := run(t, sql, 0, "query", "--demo", "--limit", "2")
+	if strings.Contains(out, "next_page_token") || !strings.Contains(out, `"truncated":true`) {
+		t.Fatal("unpaged query contract changed")
+	}
+	out, _ = run(t, sql, 0, "query", "--demo", "--page", "--limit", "2")
+	var first struct {
+		Token     string `json:"next_page_token"`
+		Count     int    `json:"row_count"`
+		Truncated bool   `json:"truncated"`
+	}
+	if json.Unmarshal([]byte(out), &first) != nil || first.Token == "" || first.Count != 2 || !first.Truncated {
+		t.Fatal("missing first query page")
+	}
+	out, _ = run(t, "", 0, "query", "--demo", "--page-token", first.Token, "--json", sql)
+	if out != `{"columns":["status","id"],"row_count":5,"rows":[["paid","104"],["paid","106"],["pending","105"],["shipped","103"],["shipped","107"]],"truncated":false}`+"\n" {
+		t.Fatal("unexpected last query page")
+	}
+	for _, args := range [][]string{
+		{"query", "--page-token", ""}, {"query", "--page", "--limit", "201"},
+		{"query", "--page", "--format", "table"}, {"query", "--page", "--format", "csv"},
+		{"tables", "--page"}, {"mcp", "--page-token", "private_value"},
+	} {
+		_, msg := run(t, sql, 2, append([]string{"--demo"}, args...)...)
+		if strings.Contains(msg, "private_value") {
+			t.Error("usage error echoed page token")
+		}
+	}
+	for _, args := range [][]string{
+		{"--page", "SELECT status FROM orders ORDER BY status"},
+		{"--page-token", first.Token, sql + " DESC"}, {"--page-token", "private_value", sql},
+	} {
+		_, msg := run(t, "", 1, append([]string{"query", "--demo"}, args...)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, first.Token) || strings.Contains(msg, "private_value") {
+			t.Error("unsafe paging error")
+		}
+	}
+}
+
 func TestCLIWithPostgres(t *testing.T) {
 	dsn := os.Getenv("LAZYDB_TEST_DSN")
 	if dsn == "" {

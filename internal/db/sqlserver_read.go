@@ -162,6 +162,12 @@ func (s *sqlServer) readQuery(ctx context.Context, statement string, out readOpt
 	}
 	defer tx.Rollback()
 
+	if out.orderedPage {
+		// Only the catalog-quoted page builder sets this flag. Its SELECT
+		// must keep ORDER BY on the outermost query to guarantee row order.
+		return out.sqlResult(ctx, tx, false, query)
+	}
+
 	// SQL Server requires unique, non-empty derived column names. Ask the
 	// server for metadata without running the statement, then restore its
 	// original labels after fetching the rows through generated aliases.
