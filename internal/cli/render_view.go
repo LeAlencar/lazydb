@@ -19,9 +19,9 @@ import (
 	"github.com/lealencar/lazydb/internal/tui/components/grid"
 )
 
-// When stdin supplied rows, let Bubble Tea open the controlling terminal for
-// keys. Never attach a file of row data to the terminal event decoder.
-func (p printer) browseOffline(ctx context.Context, in io.Reader, name string, model tea.Model) int {
+// When stdin supplied data, let Bubble Tea open the controlling terminal for
+// keys. Never attach a data file to the terminal event decoder.
+func (p printer) browseTerminal(ctx context.Context, in io.Reader, name string, model tea.Model) int {
 	opts := []tea.ProgramOption{tea.WithContext(ctx), tea.WithOutput(p.out)}
 	if isTerminal(in) {
 		opts = append(opts, tea.WithInput(in))

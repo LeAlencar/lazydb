@@ -15,6 +15,13 @@ var (
 	dollarQuote  = regexp.MustCompile(`^\$(?:[\pL_][\pL\pN_]*)?\$`)
 )
 
+// IsQuery screens SQL for the same single, read-only query shape as EXPLAIN.
+// This is a preflight check. Always use the driver's read-only execution path.
+func IsQuery(src, driver string) bool {
+	_, err := singleQuery(src, driver)
+	return err == nil
+}
+
 // singleQuery admits a query, never caller-supplied EXPLAIN options. Check
 // the entire input, including CTE bodies, before asking ReadQuery to plan it.
 // Keep quoted content intact and strip only an optional final terminator.

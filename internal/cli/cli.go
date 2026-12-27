@@ -61,6 +61,7 @@ var commands = []command{
 	{"report describe", "NAME", "Show required parameters offline"},
 	{"report preview", "NAME", fmt.Sprintf("Show a read-only sample on an explicit target, no files (--limit 1–%d, default %d)", maxPreviewLimit, defaultPreviewLimit)},
 	{"report run", "NAME", "Run a saved report with repeatable --param NAME=VALUE. Choose new files or --output-dir DIR with --output-format"},
+	{"watch", "--interval DURATION --key COLUMN [-f PATH]", "Review and watch a read-only query from a file or stdin in a terminal"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"explain", "[SQL]", "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)"},
 	{"report", "[SQL]", "Stream all rows to any combination of --csv, --pdf, --html, --xlsx and --parquet. Use --limit to cap rows"},
@@ -91,6 +92,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"workbook":     workbookGuide(),
 		"stats":        statsGuide(),
 		"diff":         diffGuide(),
+		"watch":        watchGuide(),
 		"workflow":     []string{"ping", "schemas", "tables SCHEMA", "describe SCHEMA TABLE", "query --limit 20"},
 		"foreign_keys": "Pair columns with target_columns by index. Preserve object names and case from the catalog.",
 		"query_result": map[string]string{"columns": "ordered names", "rows": "arrays of text or null", "row_count": "returned rows", "truncated": "more rows exist"},
@@ -139,7 +141,7 @@ type options struct {
 	keys                                 []string
 	from, to                             string
 	interactive                          bool
-	timeout                              time.Duration
+	interval, timeout                    time.Duration
 	json, help, version                  bool
 	params                               []string
 	outputDir                            string
@@ -185,7 +187,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.DurationVar(&o.timeout, "timeout", 15*time.Second, "CLI connection and query deadline")
 	f.StringVar(&o.table, "table", "", "Start context at this exact table name")
 	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
-	f.StringArrayVar(&o.keys, "key", nil, "Exact diff key column, repeat for a composite key")
+	f.StringArrayVar(&o.keys, "key", nil, "Exact diff or watch key column, repeat for a composite key")
+	f.DurationVar(&o.interval, "interval", 0, "Required watch delay after each refresh (1s to 1h)")
 	f.StringVar(&o.from, "from", "", "Source connection name for schema diff")
 	f.StringVar(&o.to, "to", "", "Destination connection name for schema diff")
 	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal")
@@ -251,8 +254,11 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if f.Changed("input") && o.input != "json" && o.input != "jsonl" && o.input != "csv" {
 		return errors.New("expected --input json, jsonl or csv")
 	}
-	if f.Changed("key") && cmd != "diff" {
-		return errors.New("--key requires diff")
+	if f.Changed("interval") && cmd != "watch" {
+		return errors.New("--interval requires watch")
+	}
+	if f.Changed("key") && cmd != "diff" && cmd != "watch" {
+		return errors.New("--key requires diff or watch")
 	}
 	if f.Changed("interactive") && cmd != "diff" && cmd != "render" {
 		return errors.New("--interactive requires render or diff")
@@ -309,7 +315,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.timeout <= 0 || o.limit < 1 {
 		return errors.New("--timeout and --limit must be positive")
 	}
-	if cmd != "report" && cmd != "render" && cmd != "diff" && cmd != "stats" && f.Changed("limit") && (o.limit > 10000 || cmd != "query" && cmd != "context" && cmd != "search") {
+	if cmd != "report" && cmd != "render" && cmd != "diff" && cmd != "stats" && cmd != "watch" && f.Changed("limit") && (o.limit > 10000 || cmd != "query" && cmd != "context" && cmd != "search") {
 		return errors.New("use --limit between 1 and 10000 on supported commands")
 	}
 	targets := 0
@@ -356,8 +362,8 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.yes && !(cmd == "connections" && (f.Arg(1) == "remove" || f.Arg(1) == "migrate")) {
 		return errors.New("--yes requires connections remove or migrate")
 	}
-	if o.file != "" && cmd != "sql" && cmd != "query" && cmd != "explain" && cmd != "report" && cmd != "render" && cmd != "stats" {
-		return errors.New("--file requires sql, query, explain, report, render, workbook, dashboard or stats")
+	if o.file != "" && cmd != "sql" && cmd != "query" && cmd != "explain" && cmd != "report" && cmd != "render" && cmd != "stats" && cmd != "watch" {
+		return errors.New("--file requires sql, query, explain, report, render, workbook, dashboard, stats or watch")
 	}
 	if f.Changed("param") && !executesTemplate(f) {
 		return errors.New("--param requires report preview or report run")
@@ -402,6 +408,8 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if f.NArg() != 2 || targets != 0 || o.json || o.format != "" {
 			return errors.New("usage: lazydb completion bash|zsh|fish")
 		}
+	case "watch":
+		return o.validateWatch(f)
 	case "diff":
 		if targets != 0 || f.Changed("timeout") || f.Changed("file") {
 			return errors.New("diff takes two input paths and no database target, --file or timeout")
@@ -516,6 +524,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if cmd == "doctor" || cmd == "" && slices.Contains(args, "doctor") {
 			return fail(2, errors.New("invalid doctor flag or missing value, see lazydb --help"))
 		}
+		if cmd == "watch" || cmd == "" && slices.Contains(args, "watch") {
+			return fail(2, errors.New("invalid watch flag or missing value, see lazydb --help"))
+		}
 		if cmd == "report" || cmd == "" && slices.Contains(args, "report") {
 			return fail(2, errors.New("invalid report flag or missing value, see lazydb --help"))
 		}
@@ -541,11 +552,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "doctor" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
+	if duplicate != "" && (f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	if err := o.validate(f, tty && isTerminal(in)); err != nil {
 		return fail(2, err)
+	}
+	if cmd == "watch" && !tty {
+		return fail(2, errors.New("watch requires terminal output"))
 	}
 	if o.interactive && !tty {
 		return fail(2, errors.New("--interactive requires terminal output"))
@@ -693,6 +707,15 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	var policy *mcpserver.Policy
 	failTarget := fail
+	if cmd == "watch" {
+		sql, err = readWatchSQL(o.file, in)
+		if err != nil {
+			return fail(2, err)
+		}
+		failTarget = func(code int, _ error) int {
+			return fail(code, errors.New("cannot resolve watch database target"))
+		}
+	}
 	if o.policyPath != "" {
 		policy, err = mcpserver.LoadPolicy(o.policyPath)
 		if err != nil {
@@ -786,6 +809,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if err := checkExplainTarget(o.dsn); err != nil {
 			return fail(1, err)
 		}
+	}
+	if cmd == "watch" {
+		return p.watch(ctx, in, sql, o, ssh)
 	}
 	// For MCP the deadline bounds connection setup and each tool call separately.
 	ctx, cancel := context.WithTimeout(session, o.timeout)

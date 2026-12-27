@@ -49,7 +49,7 @@ func StartCLI(stderr io.Writer, action string) *Operation {
 	switch action {
 	case "config path", "config check", "connections", "connections add", "connections migrate", "connections remove",
 		"diff", "drivers", "completion", "databases", "search", "mcp", "report", "report list", "report describe", "report run", "render", "sql",
-		"stats", "stats query", "workbook", "dashboard", "explain", "doctor", "report preview":
+		"stats", "stats query", "workbook", "dashboard", "explain", "doctor", "watch", "report preview":
 	default:
 		action = toolAction(action)
 	}

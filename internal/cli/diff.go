@@ -88,7 +88,7 @@ func (p printer) diffRows(ctx context.Context, o options, before, after string, 
 	}
 	table, summary := diffTable(d), diffSummary(d)
 	if o.interactive {
-		return p.browseOffline(ctx, in, "diff", newDiffView(table, summary))
+		return p.browseTerminal(ctx, in, "diff", newDiffView(table, summary))
 	}
 	if len(table.Rows) > 0 {
 		if err := p.table(table); err != nil {

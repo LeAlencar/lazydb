@@ -77,3 +77,5 @@ unset LAZYDB_AUDIT_DIR
 ```
 
 Also remove the variable from the MCP launch environment before restarting.
+
+A `watch` session records one CLI operation. Individual refreshes are outside the log.

@@ -37,7 +37,7 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 	}
 	op := audit.StartCLI(stderr, action)
 	switch action {
-	case "databases", "ping", "schemas", "tables", "describe", "search", "context", "join", "mcp", "report", "report run", "query", "report preview", "dashboard", "stats query", "explain":
+	case "databases", "ping", "schemas", "tables", "describe", "search", "context", "join", "mcp", "report", "report run", "query", "report preview", "dashboard", "stats query", "explain", "watch":
 		op.Target(o.name, o.demo)
 	case "doctor":
 		if !o.ping {

@@ -87,7 +87,7 @@ func (p printer) offlineRows(ctx context.Context, cmd string, o options, in io.R
 		return 0
 	}
 	if o.interactive {
-		return p.browseOffline(ctx, in, "render", newRenderView(data, o.input))
+		return p.browseTerminal(ctx, in, "render", newRenderView(data, o.input))
 	}
 	if p.machine {
 		if err := export.WriteJSON(p.out, data); err != nil {
