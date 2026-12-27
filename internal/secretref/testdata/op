@@ -1,0 +1,14 @@
+#!/bin/sh
+# Test fixture. The test replaces PATH with this directory alone.
+set -eu
+printf '%s\n' "$*" >> "$LAZYDB_FAKE_LOG"
+[ "$#" = 2 ] && [ "$1" = read ] && [ "$2" = "$LAZYDB_FAKE_REF" ] || exit 1
+[ "$OP_CACHE" = false ] && [ "$OP_BIOMETRIC_UNLOCK_ENABLED" = false ] && [ "$OP_DEBUG" = false ] || exit 1
+if read -r input; then exit 1; fi
+printf 'do_not_emit provider diagnostic\n' >&2
+case "$LAZYDB_FAKE_MODE" in
+    locked|denied) printf '%s' "$LAZYDB_FAKE_VALUE"; exit 1 ;;
+    slow) exec /bin/sleep 30 ;;
+    flood) while :; do printf 'do_not_emit%1000s' x; done ;;
+    *) printf '%s' "$LAZYDB_FAKE_VALUE" ;;
+esac

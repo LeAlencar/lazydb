@@ -15,6 +15,7 @@ import (
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/plan"
 	"github.com/lealencar/lazydb/internal/rowdata"
+	"github.com/lealencar/lazydb/internal/secretref"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 	"github.com/lealencar/lazydb/internal/tui"
 	"github.com/spf13/pflag"
@@ -87,21 +88,42 @@ func readWatchSQL(path string, in io.Reader) (string, error) {
 	return sql, nil
 }
 
-func (p printer) watch(ctx context.Context, in io.Reader, sql string, o options, ssh *sshtunnel.Config) int {
+func watchQuery(sql, dsn string) bool {
 	// The plan scanner distinguishes PostgreSQL quoting (including libpq
 	// connection strings) from the common SELECT syntax used by other drivers.
-	driver, _, _ := strings.Cut(o.dsn, ":")
+	driver, _, _ := strings.Cut(dsn, ":")
 	switch strings.ToLower(driver) {
 	case "sqlite", "demo", "mysql", "mariadb", "sqlserver", "oracle":
 	default:
 		driver = "postgres"
 	}
-	if !plan.IsQuery(sql, driver) {
+	return plan.IsQuery(sql, driver)
+}
+
+func (o options) watchSource(sql string, ssh *sshtunnel.Config) *watchSource {
+	return &watchSource{sql: sql, limit: o.limit, ssh: ssh != nil, open: func(ctx context.Context) (db.Backend, error) {
+		dsn := o.dsn
+		if o.secretRef != "" {
+			resolved, err := secretref.Reference(o.secretRef).Resolve(ctx)
+			if err != nil {
+				return nil, err
+			}
+			if !watchQuery(sql, resolved) {
+				return nil, errors.New("expected one read-only watch query")
+			}
+			dsn = resolved
+		}
+		return db.OpenWithSSH(ctx, dsn, true, ssh)
+	}}
+}
+
+func (p printer) watch(ctx context.Context, in io.Reader, sql string, o options, ssh *sshtunnel.Config) int {
+	// With a secret reference the SQL dialect is unknown until the user
+	// approves the first read. Check the actual dialect on every open.
+	if !watchQuery(sql, o.dsn) && (o.secretRef == "" || !plan.IsQuery(sql, "mysql")) {
 		return report(p.err, false, 2, errors.New("watch requires one read-only SELECT or VALUES query, optionally with WITH"))
 	}
-	src := &watchSource{sql: sql, limit: o.limit, ssh: ssh != nil, open: func(ctx context.Context) (db.Backend, error) {
-		return db.OpenWithSSH(ctx, o.dsn, true, ssh)
-	}}
+	src := o.watchSource(sql, ssh)
 	session, cancel := context.WithCancel(ctx)
 	defer src.close()
 	defer cancel()

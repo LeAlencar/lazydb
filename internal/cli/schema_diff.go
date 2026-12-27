@@ -80,7 +80,7 @@ func readProfileSchema(ctx context.Context, c config.Connection) (catalog.Schema
 	if err := ctx.Err(); err != nil {
 		return catalog.Schema{}, err
 	}
-	dsn, err := c.ResolveDSN()
+	dsn, err := c.ResolveDSNContext(ctx)
 	if err != nil || dsn == "" {
 		return catalog.Schema{}, errors.New("cannot resolve saved connection")
 	}
