@@ -41,6 +41,7 @@ var commands = []command{
 	{"diff", "BEFORE AFTER --key COLUMN", "Compare offline results by key, use - for one input on stdin"},
 	schemaDiffCommand,
 	{"drivers", "", "List database engines and URL examples"},
+	{"setup", "[--json]", "Guide connection setup in a terminal, or list sources and local provider CLIs offline with --json"},
 	{"config path", "", "Locate config.json without opening it"},
 	{"config check", "", "Check JSON, appearance, client references, required report masks, secret references and SSH settings offline"},
 	{"clients", "[NAME]", "List client workspaces, profiles, aliases, snippets and saved reports offline"},
@@ -91,6 +92,7 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
 		"query_read_only": true, "default_limit": defaultLimit,
+		"setup":        setupGuide(),
 		"doctor":       doctorGuide(),
 		"clients":      clientGuide(),
 		"explain":      explainGuide(),
@@ -540,6 +542,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return f.Set(flag.Name, value)
 	})
 	cmd := f.Arg(0)
+	// Setup has no target or audit side effects. Reject malformed flags
+	// without quoting potentially private input from the parser.
+	if err != nil && (cmd == "setup" || cmd == "" && slices.Contains(args, "setup")) {
+		return report(stderr, o.json || o.format == "json" || !isTerminal(out), 2, errSetupUsage)
+	}
+	if cmd == "setup" && !o.help && !o.version {
+		return o.setup(ctx, f, duplicate, in, out, stderr)
+	}
 	if cmd == "help" && err != nil {
 		// Even a malformed path or flag can contain credentials. Parsing may
 		// have stopped before --json, so don't echo the parser diagnostic.

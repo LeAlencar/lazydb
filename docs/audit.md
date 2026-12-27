@@ -16,8 +16,8 @@ For [MCP](mcp.md), set the same variable in the environment of the
 tool call. A long-running server writes one line per `tools/call` as each
 call finishes. A separate CLI `mcp` line covers the session when it ends
 or fails to start. Help, version, the interactive database browser, MCP
-handshakes and malformed messages rejected before tool dispatch are outside
-the log. Dry runs of [reports](report-dry-run.md) and
+handshakes, [connection setup](setup.md) and malformed messages rejected
+before tool dispatch are outside the log. Dry runs of [reports](report-dry-run.md) and
 [connection imports](connections-import.md) also skip audit setup, even
 when validation fails. A successful `connections import --apply` records
 the batch size with profile `none`. Offline commands such as `render` still
