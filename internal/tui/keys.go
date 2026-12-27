@@ -34,7 +34,7 @@ func (m Model) resultKeys() []key.Binding {
 func sqlKeys() []key.Binding {
 	keys := []key.Binding{hint("F5", "run all"), hint("F6", "run selection/statement"), hint("F10", "format SQL")}
 	keys = append(keys, editorKeys[1:]...)
-	return append(keys, hint("ctrl+g", "external editor"))
+	return append(keys, hint("F11", "compare SQL results"), hint("ctrl+g", "external editor"))
 }
 
 func helpModel() help.Model {

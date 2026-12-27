@@ -102,6 +102,7 @@ func (w *workspace) finishConnect(msg connectionMsg) {
 func (w *workspace) close() <-chan struct{} {
 	w.cancelSession()
 	w.discardCatalog()
+	w.closeComparison()
 	w.queryeditor.ClearResults()
 	pool := w.pool
 	if pool == nil {

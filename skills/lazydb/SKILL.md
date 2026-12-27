@@ -52,7 +52,10 @@ Use a new private destination and the requested bound. Reports default to
 all rows.
 
 Verify and return the receipt's `files`, `row_count` and `truncated`.
-MCP returns file IDs. A receipt alone cannot prove redaction.
+MCP returns file IDs. When present, inspect `metadata.completeness`,
+the effective limits and zero-based `metadata.masked_columns`. Check those
+positions against the approved projection. A receipt alone cannot prove
+redaction.
 
 ## Render offline
 
