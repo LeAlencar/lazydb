@@ -196,3 +196,28 @@ func (c *Config) ClientForProfile(name string) string {
 	}
 	return ""
 }
+
+// AddClientProfile stages a reference on a working copy of Config. Copy the
+// changed slices so a failed profile save leaves the original intact.
+func (c *Config) AddClientProfile(clientName, profileName string) error {
+	if err := c.ValidateClients(); err != nil {
+		return err
+	}
+	if !validClientName(profileName) {
+		return errors.New("expected a profile name without leading or trailing whitespace")
+	}
+	i := slices.IndexFunc(c.Clients, func(client Client) bool { return client.Name == clientName })
+	if i < 0 {
+		return errors.New("unknown client, see lazydb clients")
+	}
+	if owner := c.ClientForProfile(profileName); owner != "" {
+		if owner != clientName {
+			return errors.New("profile name already belongs to another client")
+		}
+		// Recreating a missing profile restores its existing reference.
+		return nil
+	}
+	c.Clients = slices.Clone(c.Clients)
+	c.Clients[i].Profiles = append(slices.Clip(c.Clients[i].Profiles), profileName)
+	return nil
+}

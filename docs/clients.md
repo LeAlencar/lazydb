@@ -43,9 +43,9 @@ Lazydb checks all references before one save. A duplicate client name,
 a missing, ambiguous or invalid profile, or a profile repeated or already
 owned by another client leaves the configuration unchanged.
 
-To fill an existing workspace, save the connection first, then edit that
-client's `profiles` array in `config.json`, for example
-`"profiles":["acme-dev"]`. Run `lazydb config check` and restart the browser.
+To add a new profile to this workspace, use
+`lazydb connections add acme-dev --client acme --env ACME_DEV_URL`.
+For a batch, set `client` on each entry in the [import manifest](connections-import.md).
 Use **Ctrl+B**, then **s** to browse clients from a tab.
 
 The name `add` also works. Create it with `lazydb clients add add` and
@@ -215,6 +215,35 @@ lazydb --conn South/orders report preview order --param id=1 --json
 Production prompts apply to the browser. Offline discovery shows the
 profile's own flag. A browser tab can also inherit the guard from another
 profile using the same connection. Mark every saved production profile.
+
+## Add profiles to existing clients
+
+With the two fixtures above, save another profile for each client. The
+first command reuses the North environment variable. The second points
+directly to the South SQLite file.
+
+```sh
+lazydb connections add north-reports --client North --env NORTH_DEMO --production --json
+lazydb connections add south-local --client South --sqlite "$XDG_CONFIG_HOME/south.db" --json
+lazydb clients --json
+lazydb config check
+```
+
+The first receipt is `{"action":"add","client":"North","name":"north-reports"}`.
+Open `lazydb` to see **North / north-reports** marked **PROD** and
+**South / south-local** in Connections. Omitting `--client` leaves the
+client lists unchanged and omits `client` from the receipt.
+
+Use `--client` with `--env`, `--sqlite`, [`--secret-ref`](1password.md) or [`--keyring`](keyring.md).
+Server profiles can also use [`--ssh`](ssh.md). Lazydb checks the exact
+client name and profile ownership before prompting for a URL. An unknown
+client or a name reserved by another client fails without saving anything.
+If the requested client already lists the profile as `missing`, adding it
+restores that reference in place.
+
+Lazydb saves the profile and membership together without connecting. If
+the save fails after a new keyring entry was created, lazydb removes that
+entry and reports any cleanup failure.
 
 ## Naming and persistence
 
