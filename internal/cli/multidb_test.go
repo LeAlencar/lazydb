@@ -219,6 +219,10 @@ func TestDriverCLIIntegration(t *testing.T) {
 			t.Setenv("LAZYDB_DSN", dsn)
 			checkPing(t, driver)
 			checkSelect(t, driver)
+			run(t, "", 0, "connections", "add", "fixture", "--env", env)
+			if r := runDoctor(t, "", "--ping", "--conn", "fixture"); r.Driver != driver {
+				t.Errorf("doctor did not identify %s", driver)
+			}
 		})
 	}
 }
