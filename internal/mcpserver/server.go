@@ -38,11 +38,19 @@ func Serve(ctx context.Context, pool db.Backend, version string, timeout time.Du
 	addTool(r, "join", "Suggest up to eight shortest declared foreign key paths and SQL templates without executing them. Check ambiguous and truncated.", tools.join)
 	addTool(r, "query", "Run one read-only query. Match row values to columns by position and check truncated.", tools.query)
 
+	root, err := r.addReports()
+	if err != nil {
+		return err
+	}
+	if root != nil {
+		defer root.Close()
+	}
+
 	reader, ok := in.(io.ReadCloser)
 	if !ok {
 		reader = io.NopCloser(in)
 	}
-	err := server.Run(ctx, &mcp.IOTransport{Reader: reader, Writer: output{out}, MaxLineLength: maxBytes})
+	err = server.Run(ctx, &mcp.IOTransport{Reader: reader, Writer: output{out}, MaxLineLength: maxBytes})
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

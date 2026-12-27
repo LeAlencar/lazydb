@@ -318,6 +318,30 @@ func TestSessionSettingsStayOffline(t *testing.T) {
 	}
 }
 
+func TestMCPReportGuideAndStartup(t *testing.T) {
+	isolatedCLI(t)
+	guide, _ := run(t, "", 0, "--help", "--json")
+	for _, name := range []string{"list_reports", "describe_report", "run_report"} {
+		if !strings.Contains(guide, name) {
+			t.Fatalf("missing MCP guide for %s", name)
+		}
+	}
+	t.Setenv("MCP_FIXTURE", db.DemoDSN)
+	run(t, "", 0, "connections", "add", "reader", "--env", "MCP_FIXTURE")
+	path := filepath.Join(t.TempDir(), "private_value.toml")
+	const policy = "profile='reader'\nmode='reports-only'\ntools=['list_reports']\nreports=['private_value']"
+	if err := os.WriteFile(path, []byte(policy), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, msg := run(t, "", 1, "mcp", "--policy", path); !json.Valid([]byte(msg)) || strings.Contains(msg, "private_value") {
+		t.Fatal(msg)
+	}
+	saveReportSQL(t, "private_value", "SELECT 1 AS id")
+	if out, _ := run(t, "", 0, "mcp", "--policy", path); out != "" {
+		t.Fatal("unexpected protocol output")
+	}
+}
+
 func TestMCPPolicyProfile(t *testing.T) {
 	isolatedCLI(t)
 	path := filepath.Join(t.TempDir(), "private_value.toml")

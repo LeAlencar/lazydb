@@ -49,7 +49,7 @@ var commands = []command{
 	{"search", "[schema] TERM", "Find tables, views, columns and indexes"},
 	{"context", "[schema]", "List tables and keys or explore --table NAME --depth N"},
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
-	{"mcp", "[--policy FILE]", "Serve read-only database tools over MCP stdio"},
+	{"mcp", "[--policy FILE]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"report list", "", "List saved report names offline"},
 	{"report describe", "NAME", "Show required parameters offline"},
@@ -80,6 +80,11 @@ func guide(f *pflag.FlagSet, version string) any {
 		"query_result": map[string]string{"columns": "ordered names", "rows": "arrays of text or null", "row_count": "returned rows", "truncated": "more rows exist"},
 		"exit_codes":   map[string]string{"0": "success", "1": "runtime error", "2": "usage error"},
 		"templates":    templateGuide(),
+		"mcp": map[string]any{
+			"policy":              "mcp --policy FILE fixes a saved profile and explicit tool grants",
+			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report"},
+			"run_report":          "Use an approved name and params as NAME=VALUE strings. The operator sets masks, files and limits.",
+		},
 	}
 }
 

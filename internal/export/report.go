@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
+	"os"
 	"unicode/utf8"
 
 	"github.com/lealencar/lazydb/internal/db"
@@ -11,6 +13,8 @@ import (
 
 // Options selects one or more new report files. A zero Limit reads all rows.
 type Options struct {
+	Root             *os.Root // optional directory for all output names
+	MaxBytes         int64    // combined encoded output budget, zero for unlimited
 	Mask             Mask
 	CSV, HTML, Title string
 	XLSX             string
@@ -49,6 +53,9 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 	if opts.CSV == "" && opts.HTML == "" && opts.XLSX == "" {
 		return Summary{}, errors.New("expected a CSV, HTML or XLSX report path")
 	}
+	if opts.MaxBytes < 0 {
+		return Summary{}, errors.New("report byte limit must be non-negative")
+	}
 	if opts.Limit < 0 {
 		return Summary{}, errors.New("report limit must be non-negative")
 	}
@@ -75,16 +82,20 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 		}
 	}()
 
+	remaining := opts.MaxBytes
 	open := func(path string) (*bufio.Writer, error) {
 		if path == "" {
 			return nil, nil
 		}
-		f, err := createPrivate(path)
+		f, err := createPrivate(opts.Root, path)
 		if err != nil {
 			return nil, err
 		}
 		files = append(files, f)
 		summary.Files = append(summary.Files, path)
+		if opts.MaxBytes > 0 {
+			return bufio.NewWriter(budgetWriter{f, &remaining}), nil
+		}
 		return bufio.NewWriter(f), nil
 	}
 	csv, err := open(opts.CSV)
@@ -160,4 +171,20 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 		err = xlsx.Flush()
 	}
 	return summary, err
+}
+
+// The report writes all formats synchronously. Count actual bytes, including
+// headers, escaping and the compressed workbook, against one shared limit.
+type budgetWriter struct {
+	out       io.Writer
+	remaining *int64
+}
+
+func (w budgetWriter) Write(p []byte) (int, error) {
+	if int64(len(p)) > *w.remaining {
+		return 0, errors.New("report exceeds byte limit")
+	}
+	n, err := w.out.Write(p)
+	*w.remaining -= int64(n)
+	return n, err
 }

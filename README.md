@@ -112,7 +112,7 @@ For clients that support `mcpServers`, add this entry and restart the client. It
 
 For a real database, use a restricted database role. Save an environment profile with `lazydb connections add analytics --env ANALYTICS_DATABASE_URL` and make that variable available to the client process. Replace the demo arguments with `["mcp", "--conn", "analytics"]`. Keep credentials out of prompts and client configuration.
 
-Use [`mcp --policy FILE`](docs/mcp-policy.md) to fix a saved profile and grant only selected tools and catalog objects to one assistant.
+Use [`mcp --policy FILE`](docs/mcp-policy.md) to fix a saved profile and grant only selected tools and catalog objects to one assistant. A [reports-only policy](docs/mcp-reports.md) can export masked files from approved templates and return just a receipt.
 
 ## Reference
 
@@ -332,7 +332,7 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 ```
 
 - [`context` and `join`](docs/catalog.md) inspect catalog metadata. Use `context` for a schema snapshot and `join` for shortest paths over declared foreign keys. Inspect `ambiguous` and `truncated` before choosing a path. Generated SQL is returned for review.
-- [`lazydb mcp --demo`](docs/mcp.md) starts a single-target MCP server over stdio. The tools are `ping`, `schemas`, `tables`, `describe`, `context`, `join` and `query`.
+- [`lazydb mcp --demo`](docs/mcp.md) starts a single-target MCP server over stdio. The default tools are `ping`, `schemas`, `tables`, `describe`, `context`, `join` and `query`.
 - [`lazydb completion bash|zsh|fish`](docs/completion.md) generates a completion script offline. Choose one shell.
 - `tables` lists visible tables and views. Pass schema and table as separate arguments for names containing dots. `describe` includes types, nullability, defaults, primary keys, indexes and outgoing foreign keys. Pair `columns` and `target_columns` by index within each foreign key.
 - Each result row is an array in column order, preserving duplicate labels. SQL NULL becomes JSON `null`. Other values are strings. Numeric formatting depends on the driver. Oracle NUMBER can omit trailing fractional zeros.

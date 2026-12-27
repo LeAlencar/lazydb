@@ -53,7 +53,8 @@ Files are limited to 1 MiB. Names are case-sensitive. Empty lists grant nothing.
 - `reports-only` rejects every general database tool and the `catalog` field.
   Set `tools = []` to deny all calls. The optional `reports` list holds
   exact saved report names without extensions. Naming a report never enables
-  a tool. This version does not register report tools.
+  a tool. Grant [approved report tools](mcp-reports.md) individually in any
+  mode. Only `reports-only` forbids every general tool by construction.
 
 ## Enforce data access in the database
 

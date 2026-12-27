@@ -10,6 +10,7 @@ import (
 	"github.com/BurntSushi/toml"
 	"github.com/lealencar/lazydb/internal/catalog"
 	"github.com/lealencar/lazydb/internal/config"
+	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/reporttemplate"
 )
 
@@ -20,6 +21,8 @@ type Policy struct {
 	tools   map[string]bool
 	reports map[string]bool
 	catalog map[catalog.Name]bool
+	output  *reportOutput
+	masks   map[string]export.Mask
 }
 
 func (p *Policy) Profile() string { return p.profile }
@@ -30,6 +33,7 @@ type policyFile struct {
 	Tools   []string       `toml:"tools"`
 	Reports []string       `toml:"reports"`
 	Catalog []catalog.Name `toml:"catalog"`
+	Output  *reportOutput  `toml:"output"`
 }
 
 var errPolicy = errors.New("cannot read or validate MCP policy")
@@ -89,6 +93,8 @@ func LoadPolicy(path string) (*Policy, error) {
 			if file.Mode == "reports-only" {
 				return nil, errPolicy
 			}
+		case "list_reports", "describe_report", "run_report":
+			// Each report tool also needs an explicit set of names.
 		case "query":
 			// SQL can read system catalogs and cross schemas. Never
 			// advertise a catalog filter alongside arbitrary SQL.
@@ -105,6 +111,9 @@ func LoadPolicy(path string) (*Policy, error) {
 			return nil, errPolicy
 		}
 		p.reports[name] = true
+	}
+	if err := p.configureReports(file.Output); err != nil {
+		return nil, err
 	}
 	return p, nil
 }
