@@ -24,7 +24,9 @@ and returns each parameter once, in order of first use.
 ```
 
 Use the names exactly as returned. Pass each required value once, in any
-order. The run returns the usual [report receipt](reports.md), for example
+order. Add [`--dry-run`](report-dry-run.md) to `report run` to check the
+bindings and output options offline. A live run returns the usual
+[report receipt](reports.md), for example
 `{"row_count":42,"truncated":false,"files":["sales.csv"]}`. Check `truncated`
 before treating the result as complete. Neither discovery nor the receipt
 prints the statement, supplied values or database rows. Omit `--json` for

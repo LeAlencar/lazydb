@@ -1423,3 +1423,31 @@ func TestInteractiveRenderContract(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestReportDryRunHelp(t *testing.T) {
+	help, _ := run(t, "", 0, "--help")
+	if !strings.Contains(help, "--dry-run") || !strings.Contains(help, "report run offline") || !strings.Contains(help, "live sample") {
+		t.Fatal("missing offline plan or live preview guidance")
+	}
+	out, _ := run(t, "", 0, "--help", "--json")
+	var guide struct {
+		Flags  map[string]any
+		Report struct {
+			DryRun struct {
+				Commands []string
+				Offline  bool
+				Result   string
+			} `json:"dry_run"`
+		}
+		Templates struct{ Offline []string }
+	}
+	if err := json.Unmarshal([]byte(out), &guide); err != nil {
+		t.Fatal(err)
+	}
+	plan := guide.Report.DryRun
+	if guide.Flags["dry-run"] == nil || !plan.Offline || !strings.Contains(plan.Result, "deferred") ||
+		!slices.Equal(plan.Commands, []string{"report --dry-run", "report run NAME --dry-run"}) ||
+		!slices.Contains(guide.Templates.Offline, "report run NAME --dry-run") {
+		t.Fatal("missing dry run discovery")
+	}
+}

@@ -19,6 +19,9 @@ type Mask struct {
 	names []string
 }
 
+// SelectorCount counts requested labels, including repeats, before column matching.
+func (m Mask) SelectorCount() int { return len(m.names) }
+
 func ParseMask(lists []string) (Mask, error) {
 	var m Mask
 	for _, list := range lists {

@@ -10,6 +10,9 @@ import (
 const auditHelp = "Set " + audit.Environment + " to a private absolute directory to log CLI and MCP operation metadata. Off by default."
 
 func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool) *audit.Operation {
+	if o.dryRun {
+		return nil // Even a failed plan must leave the audit directory untouched.
+	}
 	cmd := f.Arg(0)
 	if !parseFailed && (cmd == "" || cmd == "help" || o.help || o.version) {
 		return nil // The database browser and help/version are outside the audit scope.

@@ -19,13 +19,17 @@ type boundReport struct {
 	args []any
 }
 
-func bindReport(name string, params []string) (*boundReport, error) {
+func (o options) bindReport(name string) (*boundReport, error) {
 	t, err := reporttemplate.Load(name)
 	if err != nil {
 		return nil, err
 	}
-	args, err := t.Args(params)
+	args, err := t.Args(o.params)
 	if err != nil {
+		if o.dryRun {
+			// Binding diagnostics can include names from the definition.
+			return nil, errors.New("check --param names and types with report describe and supply each required value once")
+		}
 		return nil, err
 	}
 	return &boundReport{Template: t, args: args}, nil
@@ -35,7 +39,7 @@ func templateGuide() any {
 	return map[string]any{
 		"source":    "reports/NAME.sql beside config.json (see config path)",
 		"max_bytes": reporttemplate.MaxBytes,
-		"offline":   []string{"report list", "report describe NAME"},
+		"offline":   []string{"report list", "report describe NAME", "report run NAME --dry-run"},
 		"preview": map[string]any{
 			"usage":           "--conn PROFILE report preview NAME [--param NAME=VALUE] [--mask COLUMN] [--limit N]",
 			"read_only":       true,

@@ -5,6 +5,8 @@
 `report preview NAME` **executes the SQL** and prints a sample. Choose a
 profile with `--conn NAME` or supply `--demo`, `--sqlite FILE` or `--dsn URL`
 explicitly. A fallback `LAZYDB_DSN` alone cannot select a preview target.
+To check parameter bindings and export options offline, use
+[`report run NAME --dry-run`](report-dry-run.md).
 
 ## Try it with the demo
 
