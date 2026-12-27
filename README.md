@@ -329,6 +329,7 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 {"columns":["id","total"],"row_count":2,"rows":[["101","92.75"],["102","154.25"]],"truncated":true}
 ```
 
+- [`lazydb diff --from staging --to production`](docs/schema-diff.md) compares the two saved connections’ default schemas read-only. Check `partial`, both issue lists and `different_dialects` before interpreting differences. For files, use [offline diff](docs/diff.md).
 - [`context` and `join`](docs/catalog.md) inspect catalog metadata. Use `context` for a schema snapshot and `join` for shortest paths over declared foreign keys. Inspect `ambiguous` and `truncated` before choosing a path. Generated SQL is returned for review.
 - [`lazydb mcp --demo`](docs/mcp.md) starts a single-target MCP server over stdio. The tools are `ping`, `schemas`, `tables`, `describe`, `context`, `join` and `query`.
 - [`lazydb completion bash|zsh|fish`](docs/completion.md) generates a completion script offline. Choose one shell.

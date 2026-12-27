@@ -71,6 +71,46 @@ func TestConnectionNamesOnly(t *testing.T) {
 	}
 }
 
+func TestSchemaDiffTargets(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("LAZYDB_DSN", db.DemoDSN)
+	t.Setenv("TEST_PRIVATE_URL", "postgres://user:never_print@host:bad/db")
+	missing := filepath.Join(t.TempDir(), "never_print.db")
+	cfg := &config.Config{Connections: []config.Connection{
+		{Name: "bad", Env: "TEST_PRIVATE_URL"},
+		{Name: "gone", Driver: "sqlite", Database: missing},
+		{Name: "duplicate", Env: "TEST_PRIVATE_URL"}, {Name: "duplicate", Env: "TEST_PRIVATE_URL"},
+	}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"diff", "--from", "a"}, {"diff", "--to", "b"}, {"diff", "--from=", "--to", "b"},
+		{"diff", "--from", "bad", "--to", "missing"}, {"diff", "--from", "duplicate", "--to", "bad"},
+		{"diff", "--from", "postgres://user:never_print@db/", "--to", "bad"},
+		{"query", "--from", "a", "--to", "b"}, {"diff", "--from", "bad", "--to", "bad", "--from", "a"},
+		{"diff", "a", "b", "--key", "id", "--from", "bad", "--to", "bad"},
+	} {
+		_, msg := run(t, "", 2, args...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "never_print") {
+			t.Fatal(msg)
+		}
+	}
+	for _, flag := range []string{"--conn=a", "--dsn=never_print", "--sqlite=a", "--demo", "--key=id", "--file=x",
+		"--format=csv", "--limit=1", "--input=json", "--interactive", "--timeout=0s", "--yes", "--mask=a"} {
+		run(t, "", 2, "diff", "--from", "bad", "--to", "bad", flag)
+	}
+	for _, name := range []string{"bad", "gone"} {
+		_, msg := run(t, "", 1, "diff", "--from", name, "--to", "bad")
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "never_print") || !strings.Contains(msg, "--from") {
+			t.Fatal(msg)
+		}
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatal("created missing SQLite target")
+	}
+}
+
 func TestSSHProfiles(t *testing.T) {
 	isolatedKeyringCLI(t)
 	t.Setenv("SSH_AUTH_SOCK", "")
