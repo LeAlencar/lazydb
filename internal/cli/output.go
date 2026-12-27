@@ -9,12 +9,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lealencar/lazydb/internal/audit"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/render"
 )
 
 type printer struct {
+	audit                *audit.Operation
 	out, err             io.Writer
 	width                int
 	colors, machine, csv bool
@@ -26,6 +28,7 @@ func (p printer) table(data *db.QueryResult) error {
 }
 
 func (p printer) names(key string, names []string) error {
+	p.audit.Result(len(names), false)
 	if p.machine {
 		return json.NewEncoder(p.out).Encode(map[string][]string{key: names})
 	}
@@ -66,6 +69,7 @@ func (p printer) database(ctx context.Context, pool db.Backend, cmd string, args
 		if err != nil {
 			return err
 		}
+		p.audit.Result(len(tables), false)
 		if p.machine {
 			return json.NewEncoder(p.out).Encode(map[string]any{"tables": tables})
 		}
@@ -100,6 +104,7 @@ func (p printer) database(ctx context.Context, pool db.Backend, cmd string, args
 		if err != nil {
 			return err
 		}
+		p.audit.Result(len(cols), false)
 		if p.machine {
 			return json.NewEncoder(p.out).Encode(map[string]any{"schema": schema, "table": table, "columns": cols, "indexes": indexes, "foreign_keys": keys})
 		}
@@ -113,6 +118,8 @@ func (p printer) database(ctx context.Context, pool db.Backend, cmd string, args
 			}
 		}
 		return nil
+	case "explain":
+		return p.explain(ctx, pool, sql)
 	case "query":
 		start := time.Now()
 		result, err := pool.ReadQuery(ctx, sql, opts.limit)
@@ -125,6 +132,7 @@ func (p printer) database(ctx context.Context, pool db.Backend, cmd string, args
 }
 
 func (p printer) query(sql string, r *db.QueryResult, elapsed time.Duration) error {
+	p.audit.Result(len(r.Rows), r.Truncated)
 	if p.csv {
 		w := csv.NewWriter(p.out)
 		if err := w.Write(r.Columns); err != nil {

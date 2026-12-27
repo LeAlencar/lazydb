@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/microsoft/go-mssqldb/msdsn"
@@ -72,7 +73,7 @@ func sqlServerConfig(dsn string) (msdsn.Config, error) {
 func openSQLServer(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunnel) (Backend, error) {
 	cfg, err := sqlServerConfig(dsn)
 	if err != nil {
-		return nil, err
+		return nil, errcode.InvalidProfile.Wrap(err)
 	}
 	if tunnel != nil {
 		cfg.Protocols = []string{"tcp"}

@@ -2,11 +2,11 @@ package db
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 )
 
@@ -24,7 +24,7 @@ func OpenWithSSH(ctx context.Context, dsn string, readOnly bool, cfg *sshtunnel.
 	}
 	scheme, _, _ := strings.Cut(dsn, ":")
 	if dsn == DemoDSN || strings.EqualFold(scheme, "sqlite") {
-		return nil, errors.New("SSH requires a network database")
+		return nil, errcode.InvalidProfile.New("SSH requires a network database")
 	}
 	tunnel, err := sshtunnel.Open(ctx, *cfg)
 	if ctx.Err() != nil {
@@ -46,7 +46,7 @@ func OpenWithSSH(ctx context.Context, dsn string, readOnly bool, cfg *sshtunnel.
 	if err != nil {
 		tunnel.Close()
 		// Driver and remote errors can include credentials or server text.
-		return nil, errors.New("cannot open database over SSH, check the TCP target, TLS and forwarding permissions")
+		return nil, errcode.Classify(err, errcode.ConnectionFailed).New("cannot open database over SSH, check the TCP target, TLS and forwarding permissions")
 	}
 	return b, nil
 }
@@ -68,22 +68,22 @@ func open(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunn
 	case "postgres", "postgresql":
 	default:
 		if (found && !strings.Contains(scheme, "=")) || !strings.Contains(dsn, "=") {
-			return nil, errors.New("unsupported connection string, see lazydb drivers")
+			return nil, errcode.InvalidProfile.New("unsupported connection string, see lazydb drivers")
 		}
 	}
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
-		return nil, errors.New("invalid PostgreSQL connection string")
+		return nil, errcode.InvalidProfile.New("invalid PostgreSQL connection string")
 	}
 	if tunnel != nil {
 		c := cfg.ConnConfig
 		network, target := pgconn.NetworkAddress(c.Host, c.Port)
 		if network != "tcp" || c.Host == "" {
-			return nil, errors.New("SSH requires a TCP host")
+			return nil, errcode.InvalidProfile.New("SSH requires a TCP host")
 		}
 		for _, fb := range c.Fallbacks {
 			if fb.Host != c.Host || fb.Port != c.Port {
-				return nil, errors.New("SSH requires one database target")
+				return nil, errcode.InvalidProfile.New("SSH requires one database target")
 			}
 		}
 		c.LookupFunc = func(_ context.Context, host string) ([]string, error) {
