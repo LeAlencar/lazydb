@@ -55,6 +55,13 @@ func TestProfileDescriptions(t *testing.T) {
 	}
 }
 
+func TestNameReservedByClientAlias(t *testing.T) {
+	cfg := &config.Config{Clients: []config.Client{{Name: "acme", Profiles: []string{"live"}, Aliases: config.ClientAliases{"prod": "live"}}}}
+	if validateName(cfg, " acme/prod ") == nil || validateName(cfg, "acme/legacy") != nil {
+		t.Fatal("expected only the explicit alias to be reserved")
+	}
+}
+
 func newForm(t *testing.T, index int) Model {
 	t.Helper()
 	keyring.MockInit()

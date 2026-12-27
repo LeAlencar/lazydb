@@ -167,6 +167,54 @@ func TestClientSelectionAndDraftIsolation(t *testing.T) {
 	}
 }
 
+func TestClientAliasUsesSavedWorkspace(t *testing.T) {
+	cfg := clientFixture(t)
+	cfg.Clients[0].Aliases = config.ClientAliases{"prod": "warehouse"}
+	cfg.Clients[1].Aliases = config.ClientAliases{"prod": "local"}
+	open := func(selector string) *Model {
+		t.Helper()
+		index, err := cfg.ResolveConnection(selector)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.ActiveConnIndex = index
+		m := NewWithDSN(cfg, "")
+		t.Cleanup(func() { m.Close() })
+		step(&m, tea.WindowSizeMsg{Width: 80, Height: 24})
+		step(&m, m.connectCmd()())
+		if m.pool == nil || m.connmanager.Active() {
+			t.Fatal("explicit profile did not connect")
+		}
+		return &m
+	}
+	north := open("North/prod")
+	if north.clientName != "North" || north.profileName != "warehouse" || !north.production || north.bookmarkProfile() != "North / warehouse" {
+		t.Fatal("alias lost the saved profile or production guard")
+	}
+	if err := north.queries.Add("SELECT 11"); err != nil {
+		t.Fatal(err)
+	}
+	first, ok := north.bookmarkStore()
+	exact, south := open("warehouse"), open("South/prod")
+	second, exactOK := exact.bookmarkStore()
+	third, southOK := south.bookmarkStore()
+	if !ok || !exactOK || !southOK || first != second || first == third || south.profileName != "local" {
+		t.Fatal("alias changed bookmark scope")
+	}
+	if rows, err := exact.queries.Search(""); err != nil || len(rows) != 1 || rows[0].Query != "SELECT 11" {
+		t.Fatal("alias did not share the saved profile history", rows, err)
+	}
+	if rows, err := south.queries.Search(""); err != nil || len(rows) != 0 {
+		t.Fatal("history crossed clients on the same DSN", rows, err)
+	}
+	north.showClient("South")
+	typeText(north, "South/prod")
+	if matches := north.matches(); len(matches) != 1 || matches[0].action != "client-open" || matches[0].value != "local" {
+		t.Fatal("picker did not match the alias to its saved profile", matches)
+	}
+	checkFrame(t, north, 32, 12)
+}
+
 func TestClientUnavailableAndUngrouped(t *testing.T) {
 	cfg := clientFixture(t)
 	cfg.Connections = append(cfg.Connections, cfg.Connections[0], config.Connection{Name: "plain", Env: "SESSION_FIXTURE"})

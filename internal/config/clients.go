@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 // A Client holds only references. A query names a snippet and a report names
@@ -14,8 +16,36 @@ import (
 type Client struct {
 	Name     string           `json:"name"`
 	Profiles []string         `json:"profiles"`
+	Aliases  ClientAliases    `json:"aliases,omitempty"`
 	Queries  []ClientResource `json:"queries,omitempty"`
 	Reports  []ClientResource `json:"reports,omitempty"`
+}
+
+type ClientAliases map[string]string
+
+// A second aliases field or repeated key must never redirect an earlier
+// selection. Decoding directly into a map would silently keep the last value.
+func (a *ClientAliases) UnmarshalJSON(data []byte) error {
+	invalid := errors.New("expected a single aliases object with unique names")
+	d := json.NewDecoder(bytes.NewReader(data))
+	if first, err := d.Token(); err != nil || first != json.Delim('{') || *a != nil || !utf8.Valid(data) {
+		return invalid
+	}
+	aliases := ClientAliases{}
+	for d.More() {
+		key, err := d.Token()
+		name, ok := key.(string)
+		var target string
+		if err != nil || !ok || aliases[name] != "" || d.Decode(&target) != nil || target == "" {
+			return invalid
+		}
+		aliases[name] = target
+	}
+	if _, err := d.Token(); err != nil {
+		return invalid
+	}
+	*a = aliases
+	return nil
 }
 
 type ClientResource struct {
@@ -37,7 +67,7 @@ func (c *Client) UnmarshalJSON(data []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if dec.Decode((*definition)(c)) != nil {
-		return errors.New("invalid client definition, use name, profiles and optional queries and reports by name")
+		return errors.New("invalid client definition, use name, profiles and optional aliases, queries and reports by name")
 	}
 	return nil
 }
@@ -45,6 +75,8 @@ func (c *Client) UnmarshalJSON(data []byte) error {
 func validClientName(s string) bool {
 	return strings.TrimSpace(s) == s && ValidateConnectionName(s) == nil
 }
+
+var shortAlias = regexp.MustCompile(`^[\pL\pN_][\pL\pN_.-]*$`)
 
 // ValidateClients checks the definition separately from availability. A
 // renamed profile or a deleted file must not prevent opening other clients.
@@ -64,6 +96,15 @@ func (c *Config) ValidateClients() error {
 			}
 			owners[name] = true
 		}
+		for alias, target := range client.Aliases {
+			qualified := client.Name + "/" + alias
+			if !shortAlias.MatchString(alias) || !validClientName(qualified) || !slices.Contains(client.Profiles, target) {
+				return fmt.Errorf("clients[%d].aliases: expected a short name mapped to a profile owned by this client", i)
+			}
+			if slices.ContainsFunc(c.Connections, func(p Connection) bool { return p.Name == qualified }) {
+				return fmt.Errorf("clients[%d].aliases: ambiguous alias conflicts with a saved connection name", i)
+			}
+		}
 		for _, group := range []struct {
 			kind string
 			refs []ClientResource
@@ -79,6 +120,46 @@ func (c *Config) ValidateClients() error {
 		}
 	}
 	return nil
+}
+
+// Only the final slash can introduce a short alias. Existing client and
+// connection names may themselves contain slashes.
+func (c *Config) clientAlias(name string) (string, bool) {
+	i := strings.LastIndexByte(name, '/')
+	if i < 0 {
+		return "", false
+	}
+	for _, client := range c.Clients {
+		if client.Name == name[:i] {
+			if target, ok := client.Aliases[name[i+1:]]; ok {
+				return target, true
+			}
+		}
+	}
+	return "", false
+}
+
+// IsClientAlias reserves qualified selectors against profile mutations.
+func (c *Config) IsClientAlias(name string) bool {
+	_, ok := c.clientAlias(name)
+	return ok
+}
+
+// ResolveConnection is for explicit --conn selections only. Policy files,
+// persisted references and profile management use exact saved names via Find.
+func (c *Config) ResolveConnection(name string) (int, error) {
+	target, alias := c.clientAlias(name)
+	if !alias {
+		return c.Find(name)
+	}
+	if err := c.ValidateClients(); err != nil {
+		return -1, err
+	}
+	index, err := c.Find(target)
+	if err != nil || c.Connections[index].Validate() != nil {
+		return -1, errors.New("unresolved client alias, check profile status in lazydb clients --json")
+	}
+	return index, nil
 }
 
 // ClientForProfile uses the exact saved name, never a DSN or list position.

@@ -25,6 +25,8 @@ lazydb doctor --ping --conn staging --timeout 5s --json
 
 - `--conn NAME` uses that profile's environment variable, [keyring](keyring.md)
   entry or inline settings and preserves its [SSH route](ssh.md).
+  A [client alias](clients.md) such as `--conn acme/prod` selects the same
+  saved profile as its exact name.
 - `--sqlite FILE` opens an existing file read-only. `--demo` uses memory.
 - `--dsn URL` accepts a database URL. Prefer saved profiles to keep secrets
   out of shell history and process listings. For server connections,

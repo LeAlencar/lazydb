@@ -26,7 +26,9 @@ func reportMaskProfiles(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"connections":[
 		{"name":"reader","env":"MASK_TEST_URL","required_report_masks":{"orders":[" Email "],"count":["total"]}},
 		{"name":"second","env":"MASK_TEST_URL","required_report_masks":{"orders":["tag"]}},
-		{"name":"plain","env":"MASK_TEST_URL"}],"active_conn_index":2}`), &cfg); err != nil {
+		{"name":"plain","env":"MASK_TEST_URL"}],"active_conn_index":2,
+		"clients":[{"name":"acme","profiles":["reader"],"aliases":{"prod":"reader"}},
+		           {"name":"beta","profiles":["second"],"aliases":{"prod":"second"}}]}`), &cfg); err != nil {
 		t.Fatal(err)
 	}
 	if err := config.Save(&cfg); err != nil {
@@ -44,7 +46,9 @@ func TestRequiredReportMaskScope(t *testing.T) {
 		profile, name, want string
 	}{
 		{"reader", "orders", `["[REDACTED]","[REDACTED]",null,"[REDACTED]","three"]`},
+		{"acme/prod", "orders", `["[REDACTED]","[REDACTED]",null,"[REDACTED]","three"]`},
 		{"second", "orders", `["private-one","private-two",null,"","[REDACTED]"]`},
+		{"beta/prod", "orders", `["private-one","private-two",null,"","[REDACTED]"]`},
 		{"plain", "orders", plain},
 		{"reader", "other", plain},
 	} {
@@ -62,7 +66,7 @@ func TestRequiredReportMaskScope(t *testing.T) {
 		t.Fatal(out)
 	}
 	csv, html := filepath.Join(t.TempDir(), "out.csv"), filepath.Join(t.TempDir(), "out.html")
-	out, _ = run(t, "", 0, "--conn", "reader", "report", "run", "orders", "--csv", csv, "--html", html, "--json")
+	out, _ = run(t, "", 0, "--conn", "acme/prod", "report", "run", "orders", "--csv", csv, "--html", html, "--json")
 	if strings.Contains(out, "private-") || !strings.Contains(out, `"row_count":1`) {
 		t.Fatal("unexpected report receipt", out)
 	}

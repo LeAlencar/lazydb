@@ -1687,7 +1687,7 @@ func TestClientsOffline(t *testing.T) {
 		Snippets: map[string]string{"lookup": "SELECT 'private'"},
 		Clients: []config.Client{
 			{Name: "North", Profiles: []string{"north-prod"}, Queries: []config.ClientResource{{Name: "lookup", Label: "Orders"}}, Reports: []config.ClientResource{{Name: "sales"}}},
-			{Name: "South", Profiles: []string{"south-dev"}},
+			{Name: "South", Profiles: []string{"south-dev"}, Aliases: config.ClientAliases{"erp": "south-dev", "dev": "south-dev"}},
 		},
 	}
 	if err := config.Save(cfg); err != nil {
@@ -1704,8 +1704,18 @@ func TestClientsOffline(t *testing.T) {
 	}
 	for _, format := range []string{"table", "json"} {
 		out, _ = run(t, "", 0, "clients", "--format", format)
-		if !strings.Contains(out, "South") || !strings.Contains(out, "North") || strings.Contains(strings.ToLower(out), "private") || strings.Contains(out, ref) || strings.Contains(out, "SELECT") {
+		if !strings.Contains(out, "South/dev") || !strings.Contains(out, "South/erp") || !strings.Contains(out, "North") || strings.Contains(strings.ToLower(out), "private") || strings.Contains(out, ref) || strings.Contains(out, "SELECT") {
 			t.Fatal(out)
+		}
+	}
+	checkHelpSchema(t, readCommandHelp(t, "clients").Forms[0].Result, out, true)
+	if !strings.Contains(out, `"aliases":["South/dev","South/erp"]`) {
+		t.Fatal("expected sorted, qualified aliases", out)
+	}
+	for _, shell := range []string{"bash", "zsh", "fish"} {
+		script, _ := run(t, "", 0, "completion", shell)
+		if strings.Contains(script, "South/") || strings.Contains(script, "south-dev") {
+			t.Fatal("completion disclosed a local target")
 		}
 	}
 	for _, args := range [][]string{
@@ -1718,7 +1728,96 @@ func TestClientsOffline(t *testing.T) {
 		}
 	}
 	out, _ = run(t, "", 0, "--help", "--json")
-	if !strings.Contains(out, "clients [NAME] --json") {
+	if !strings.Contains(out, "clients [NAME] --json") || !strings.Contains(out, "--conn acme/prod") ||
+		!strings.Contains(readCommandHelp(t, "doctor").Forms[0].Flags["conn"].Description, "CLIENT/ALIAS") {
 		t.Fatal("missing offline discovery guide")
+	}
+}
+
+func TestClientAliasSelection(t *testing.T) {
+	isolatedCLI(t)
+	schemaFile(t, "north", "CREATE TABLE t(id INT); INSERT INTO t VALUES (11)")
+	schemaFile(t, "south", "CREATE TABLE t(id INT); INSERT INTO t VALUES (22)")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Connections[0].Name = "legacy/north"
+	cfg.Clients = []config.Client{
+		{Name: "acme", Profiles: []string{"legacy/north"}, Aliases: config.ClientAliases{"prod": "legacy/north"}},
+		{Name: "beta", Profiles: []string{"south"}, Aliases: config.ClientAliases{"prod": "south"}},
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	before := readProfileConfig(t)
+	for name, want := range map[string]string{"acme/prod": "11", "beta/prod": "22", "legacy/north": "11"} {
+		out, _ := run(t, "", 0, "--conn", name, "query", "SELECT id FROM t", "--json")
+		if !strings.Contains(out, `"rows":[["`+want+`"]]`) {
+			t.Fatal("selected the wrong profile", name, out)
+		}
+	}
+	runDoctor(t, "", "--ping", "--conn", "acme/prod")
+	run(t, "", 0, "mcp", "--conn", "acme/prod")
+	if out, _ := run(t, "", 0, "connections", "--json"); strings.Contains(out, "prod") {
+		t.Fatal("alias listed as a saved profile")
+	}
+	policy := filepath.Join(t.TempDir(), "policy.toml")
+	for name, code := range map[string]int{"acme/prod": 2, "legacy/north": 0} {
+		if err := os.WriteFile(policy, []byte("profile='"+name+"'\nmode='catalog'\ntools=['ping']"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, msg := run(t, "", code, "mcp", "--policy", policy); strings.Contains(msg, name) {
+			t.Fatal("exposed policy selector", msg)
+		}
+	}
+	for _, args := range [][]string{
+		{"ping", "--conn", "acme/prod", "--conn", "beta/prod", "--json", "--json"},
+		{"connections", "remove", "acme/prod", "--yes"},
+		{"connections", "migrate", "acme/prod", "--keyring", "--yes"},
+		{"connections", "add", "acme/prod", "--env", "OTHER"},
+		{"diff", "--from", "acme/prod", "--to", "south"},
+	} {
+		run(t, "", 2, args...)
+	}
+	if readProfileConfig(t) != before {
+		t.Fatal("selector mutated config.json")
+	}
+}
+
+func TestClientAliasFailsClosed(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("LAZYDB_DSN", db.DemoDSN)
+	t.Setenv("DB_FIXTURE", db.DemoDSN)
+	for _, tc := range []struct {
+		target string
+		saved  []string
+	}{
+		{"other", []string{"owned", "other"}},
+		{"owned", []string{"other"}},
+		{"owned", []string{"owned", "owned", "other"}},
+		{"owned", []string{"owned", "acme/prod", "other"}},
+		{"postgres://private@host/db", []string{"owned", "other"}},
+	} {
+		cfg := &config.Config{Clients: []config.Client{
+			{Name: "acme", Profiles: []string{"owned"}, Aliases: config.ClientAliases{"prod": tc.target}},
+			{Name: "beta", Profiles: []string{"other"}},
+		}}
+		for _, name := range tc.saved {
+			cfg.AddConnection(config.Connection{Name: name, Env: "DB_FIXTURE"})
+		}
+		if err := config.Save(cfg); err != nil {
+			t.Fatal(err)
+		}
+		for _, args := range [][]string{{"config", "check"}, {"--conn", "acme/prod", "ping"}, {"--conn", "prod", "ping"}} {
+			_, msg := run(t, "", 2, append(args, "--json")...)
+			if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") {
+				t.Fatal("unsafe alias diagnostic", msg)
+			}
+		}
+		_, msg := run(t, "", 1, "doctor", "--ping", "--conn", "acme/prod", "--json")
+		if !strings.Contains(msg, `"name":"ping","status":"skipped"`) || strings.Contains(msg, "private") {
+			t.Fatal(msg)
+		}
 	}
 }

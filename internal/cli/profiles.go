@@ -37,6 +37,9 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 	if err := config.ValidateConnectionName(name); err != nil {
 		return fail(2, err)
 	}
+	if cfg.IsClientAlias(name) {
+		return fail(2, errors.New("client aliases are only for --conn, use a saved connection name"))
+	}
 	p.audit.Target(name, false)
 	switch action {
 	case "add":
