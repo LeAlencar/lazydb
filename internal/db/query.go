@@ -20,6 +20,25 @@ type QueryResult struct {
 	binary    [][]bool
 }
 
+// AppendBatch joins consecutive results from one ExecuteBatches call. Rows
+// keep their original storage, including the optional per-cell BLOB flags.
+func (r *QueryResult) AppendBatch(batch *QueryResult) {
+	if batch.binary != nil && r.binary == nil {
+		r.binary = make([][]bool, len(r.Rows))
+	}
+	if r.binary != nil {
+		if batch.binary == nil {
+			r.binary = append(r.binary, make([][]bool, len(batch.Rows))...)
+		} else {
+			r.binary = append(r.binary, batch.binary...)
+		}
+	}
+	r.Rows = append(r.Rows, batch.Rows...)
+	r.Nulls = append(r.Nulls, batch.Nulls...)
+	r.Numeric = batch.Numeric
+	r.Command, r.Truncated = batch.Command, batch.Truncated
+}
+
 // IsBinary reports cells whose formatted text cannot safely be bound back
 // to the database. SQLite permits BLOB values even in declared TEXT columns.
 func (r *QueryResult) IsBinary(row, col int) bool {
@@ -68,10 +87,15 @@ func (pool *postgresBackend) readQuery(ctx context.Context, sql string, out read
 
 // ExecuteQuery is used in the interactive editor, which also supports writes.
 func (pool *postgresBackend) ExecuteQuery(ctx context.Context, sql string) (*QueryResult, error) {
+	return pool.ExecuteBatches(ctx, sql, nil)
+}
+
+func (pool *postgresBackend) ExecuteBatches(ctx context.Context, sql string, emit func(*QueryResult) error) (*QueryResult, error) {
+	out := readOptions{limit: interactiveLimit, progress: emit}
 	if pool.readOnly {
-		return pool.ReadQuery(ctx, sql, 1000)
+		return pool.readQuery(ctx, sql, out)
 	}
-	return query(ctx, pool, sql, 1000, nil)
+	return out.query(ctx, pool, sql, nil)
 }
 
 type querier interface {

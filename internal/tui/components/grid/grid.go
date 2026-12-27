@@ -33,6 +33,7 @@ func (m *Model) SetCursor(row, col int) {
 	if m.Data == nil {
 		return
 	}
+	m.ReleaseViewport()
 	m.row = max(0, min(row, len(m.Data.Rows)-1))
 	m.col = max(0, min(col, len(m.Data.Columns)-1))
 }
@@ -64,7 +65,7 @@ func (m *Model) Click(x, y, w, h int) bool {
 	}
 	row, col, ok := m.CellAt(x, y, w, h, m.row, m.col)
 	if ok {
-		m.row, m.col = row, col
+		m.SetCursor(row, col)
 	}
 	return ok
 }
@@ -85,9 +86,11 @@ func (m *Model) Key(key string, w, h int) tea.Cmd {
 	}
 	switch key {
 	case "left", "h":
+		m.ReleaseViewport()
 		m.col = m.StepColumn(w, m.col, -1)
 		return nil
 	case "right", "l":
+		m.ReleaseViewport()
 		m.col = m.StepColumn(w, m.col, 1)
 		return nil
 	}
@@ -121,6 +124,11 @@ func (m *Model) Key(key string, w, h int) tea.Cmd {
 		*line -= max(1, h-1)
 	case "pgdown":
 		*line += max(1, h-1)
+	default:
+		return nil
+	}
+	if !m.detail {
+		m.ReleaseViewport()
 	}
 	*line = min(last, max(0, *line))
 	return nil

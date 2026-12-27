@@ -4,6 +4,7 @@ package render
 import (
 	"fmt"
 	"image/color"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -52,12 +53,29 @@ func paint(s string, fg color.Color, bold, colors bool) string {
 
 // Grid measures cells once. A repaint only formats the visible rows.
 type Grid struct {
-	Data   *db.QueryResult
-	widths []int
-	pinned int
-	sorted int
-	desc   bool
+	Data       *db.QueryResult
+	widths     []int
+	heldWidths []int
+	heldRows   int
+	pinned     int
+	sorted     int
+	desc       bool
 }
+
+// AppendBatch merges measurements made by the query worker. While browsing,
+// keep the viewport anchored even at the old last row or when a field widens.
+func (g *Grid) AppendBatch(batch Grid, browsing bool) {
+	if browsing && g.heldWidths == nil {
+		g.heldWidths, g.heldRows = slices.Clone(g.widths), len(g.Data.Rows)
+	}
+	g.Data.AppendBatch(batch.Data)
+	for i, w := range batch.widths {
+		g.widths[i] = max(g.widths[i], w)
+	}
+}
+
+// ReleaseViewport lets the next navigation use all rows and measured widths.
+func (g *Grid) ReleaseViewport() { g.heldWidths = nil }
 
 func NewGrid(data *db.QueryResult) Grid {
 	g := Grid{Data: data, pinned: -1, sorted: -1}
@@ -244,6 +262,10 @@ func (g Grid) viewport(width, height, row, col int) gridViewport {
 	if len(g.widths) == 0 || width < 1 || height < 1 {
 		return v
 	}
+	rows := len(g.Data.Rows)
+	if g.heldWidths != nil {
+		g.widths, rows = g.heldWidths, g.heldRows
+	}
 	pin := g.visiblePin(width)
 	if width >= 18 {
 		v.gutter = 2
@@ -290,7 +312,7 @@ func (g Grid) viewport(width, height, row, col int) gridViewport {
 		v.widths = append(v.widths, widths...)
 	}
 	n := max(0, height-gridHeadingRows)
-	v.start = max(0, min(row-n/2, len(g.Data.Rows)-n))
+	v.start = max(0, min(row-n/2, rows-n))
 	v.end = min(v.start+n, len(g.Data.Rows))
 	return v
 }

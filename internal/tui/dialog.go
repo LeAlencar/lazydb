@@ -99,7 +99,7 @@ func (m *Model) executeSQL(sql string) tea.Cmd {
 	m.tableview.ClearFilter()
 	ctx, cancel := context.WithCancel(m.session)
 	m.cancelQuery = cancel
-	m.statusbar.SetStatus("running · ctrl+x cancel")
+	m.statusbar.SetRunning("running · ctrl+x cancel")
 	var save tea.Cmd
 	if m.cfg.History && !(m.dsn == db.DemoDSN && sql == db.DemoQuery) {
 		store := m.queries

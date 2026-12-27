@@ -142,8 +142,13 @@ func (b *mysqlBackend) readQuery(ctx context.Context, statement string, out read
 }
 
 func (b *mysqlBackend) ExecuteQuery(ctx context.Context, statement string) (*QueryResult, error) {
+	return b.ExecuteBatches(ctx, statement, nil)
+}
+
+func (b *mysqlBackend) ExecuteBatches(ctx context.Context, statement string, emit func(*QueryResult) error) (*QueryResult, error) {
+	out := readOptions{limit: interactiveLimit, progress: emit}
 	if b.readOnly {
-		return b.ReadQuery(ctx, statement, 1000)
+		return b.readQuery(ctx, statement, out)
 	}
-	return sqlResult(ctx, b.pool, statement, 1000)
+	return out.sqlResult(ctx, b.pool, false, statement)
 }

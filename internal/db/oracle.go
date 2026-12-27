@@ -131,15 +131,20 @@ func (b *oracleBackend) readQuery(ctx context.Context, statement string, out rea
 }
 
 func (b *oracleBackend) ExecuteQuery(ctx context.Context, statement string) (*QueryResult, error) {
+	return b.ExecuteBatches(ctx, statement, nil)
+}
+
+func (b *oracleBackend) ExecuteBatches(ctx context.Context, statement string, emit func(*QueryResult) error) (*QueryResult, error) {
+	out := readOptions{limit: interactiveLimit, progress: emit}
 	if b.readOnly {
-		return b.ReadQuery(ctx, statement, 1000)
+		return b.readQuery(ctx, statement, out)
 	}
 	statement, verb, err := oracleStatement(statement, false)
 	if err != nil {
 		return nil, err
 	}
 	if verb == "SELECT" || verb == "WITH" {
-		return sqlResult(ctx, b.pool, statement, 1000)
+		return out.sqlResult(ctx, b.pool, false, statement)
 	}
 	result, err := b.pool.ExecContext(ctx, statement)
 	if err != nil {

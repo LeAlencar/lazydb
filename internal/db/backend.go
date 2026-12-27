@@ -19,4 +19,8 @@ type Backend interface {
 	TablePage(ctx context.Context, schema, table string, columns []ColumnInfo, size, page int) (*QueryResult, error)
 	ReadQuery(ctx context.Context, sql string, limit int) (*QueryResult, error)
 	ExecuteQuery(ctx context.Context, sql string) (*QueryResult, error)
+	// ExecuteBatches runs the same interactive statement once. It transfers
+	// bounded batches to emit synchronously and returns the remaining rows
+	// and final metadata after checking the cursor. A nil emit buffers all rows.
+	ExecuteBatches(ctx context.Context, sql string, emit func(*QueryResult) error) (*QueryResult, error)
 }

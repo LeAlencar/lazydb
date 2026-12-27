@@ -67,6 +67,11 @@ func (m Model) shortHelp() string {
 		keys = []key.Binding{hint("↑↓", "move"), hint("enter", "open"), hint("esc", "clear")}
 	case m.activePanel == panelQuery && m.queryeditor.Browsing():
 		keys = append([]key.Binding{hint("esc", "edit")}, m.resultKeys()...)
+	case m.activePanel == panelQuery && m.cancelQuery != nil:
+		if data, _ := m.queryeditor.SelectedResult(); data != nil {
+			keys = append(keys, hint("ctrl+o", "browse"))
+		}
+		keys = append(keys, hint("ctrl+f", "expand"), hint("esc", "close"), hint("F1", "help"))
 	case m.activePanel == panelQuery:
 		keys = append([]key.Binding{hint("F1", "help")}, sqlKeys()...)
 	case m.activePanel == panelMain:
@@ -96,6 +101,9 @@ func (m Model) shortHelp() string {
 			keys = append(keys, hint("V", "SQL preview"))
 		}
 		keys = m.labels(keys)
+	}
+	if m.cancelQuery != nil && !m.prefix {
+		keys = append([]key.Binding{hint("ctrl+x", "cancel")}, keys...)
 	}
 	return " " + ansi.Truncate(h.ShortHelpView(keys), m.width-2, "…")
 }

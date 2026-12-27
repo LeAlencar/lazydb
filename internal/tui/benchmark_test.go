@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
 	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
 )
@@ -56,5 +57,31 @@ func BenchmarkMoveAndRender(b *testing.B) {
 				i++
 			}
 		})
+	}
+}
+
+// Exercise input and repaint while the next database batch is outstanding.
+func BenchmarkProgressiveBrowse(b *testing.B) {
+	m := NewWithDSN(&config.Config{}, "synthetic")
+	defer m.Close()
+	m.showQuery = true
+	m.focus(panelQuery)
+	step(&m, tea.WindowSizeMsg{Width: 80, Height: 24})
+	m.queryeditor.SetQuery("SELECT * FROM orders")
+	m.queryeditor.AddBatch(render.NewGrid(benchRows(900)), true)
+	step(&m, controlKey('o'))
+	if !m.queryeditor.Browsing() || !strings.Contains(m.View().Content, "partial") {
+		b.Fatal("missing partial rows")
+	}
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		code := tea.KeyDown
+		if i/800%2 == 1 {
+			code = tea.KeyUp
+		}
+		step(&m, tea.KeyPressMsg{Code: code})
+		frameSink = m.View().Content
+		i++
 	}
 }

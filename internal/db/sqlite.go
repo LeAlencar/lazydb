@@ -257,11 +257,16 @@ func (s *sqliteBackend) readQuery(ctx context.Context, statement string, out rea
 }
 
 func (s *sqliteBackend) ExecuteQuery(ctx context.Context, statement string) (*QueryResult, error) {
+	return s.ExecuteBatches(ctx, statement, nil)
+}
+
+func (s *sqliteBackend) ExecuteBatches(ctx context.Context, statement string, emit func(*QueryResult) error) (*QueryResult, error) {
+	out := readOptions{limit: interactiveLimit, progress: emit}
 	if s.readOnly {
-		return s.ReadQuery(ctx, statement, 1000)
+		return s.readQuery(ctx, statement, out)
 	}
 	if err := checkSQLiteStatement(statement, false); err != nil {
 		return nil, err
 	}
-	return scanSQLResult(ctx, s.db, true, statement, 1000)
+	return out.sqlResult(ctx, s.db, true, statement)
 }

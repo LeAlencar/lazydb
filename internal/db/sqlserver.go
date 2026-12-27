@@ -249,11 +249,16 @@ func (s *sqlServer) TablePage(ctx context.Context, schema, table string, columns
 }
 
 func (s *sqlServer) ExecuteQuery(ctx context.Context, statement string) (*QueryResult, error) {
+	return s.ExecuteBatches(ctx, statement, nil)
+}
+
+func (s *sqlServer) ExecuteBatches(ctx context.Context, statement string, emit func(*QueryResult) error) (*QueryResult, error) {
+	out := readOptions{limit: interactiveLimit, progress: emit}
 	if s.readOnly {
-		return s.ReadQuery(ctx, statement, 1000)
+		return s.readQuery(ctx, statement, out)
 	}
 	if _, err := sqlServerStatement(statement, false); err != nil {
 		return nil, err
 	}
-	return sqlResult(ctx, s.db, statement, 1000)
+	return out.sqlResult(ctx, s.db, false, statement)
 }

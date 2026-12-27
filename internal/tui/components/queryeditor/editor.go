@@ -51,6 +51,7 @@ type Model struct {
 	textarea                   textarea.Model
 	spinner                    spinner.Model
 	focused, loading, browsing bool
+	partial                    bool
 	width, height              int
 	results                    grid.Model
 	err                        string
@@ -103,18 +104,46 @@ func (m *Model) SetFocused(focused bool) {
 func (m *Model) SetTarget(target string) { m.target = render.Cell(target) }
 
 func (m Model) SQL() string { return m.textarea.Value() }
+
+// Results is the stable export source. Browsing can also use partial rows.
 func (m Model) Results() *db.QueryResult {
 	if m.loading {
 		return nil
 	}
 	return m.results.Data
 }
+
+func (m Model) visibleResults() *db.QueryResult {
+	if m.loading && !m.partial {
+		return nil
+	}
+	return m.results.Data
+}
+
+// AddBatch runs on the event loop. A final batch may contain only the
+// command tag and truncation flag after the driver closed its cursor.
+func (m *Model) AddBatch(batch render.Grid, more bool) {
+	if m.partial {
+		m.results.AppendBatch(batch, m.browsing)
+	} else {
+		m.results = grid.Model{Grid: batch}
+		m.browsing = false
+	}
+	m.err = ""
+	m.loading, m.partial = more, more
+}
+
+func (m *Model) edit() {
+	m.browsing = false
+	m.results.ReleaseViewport()
+}
+
 func (m *Model) CancelRun() { m.loading = false }
 
 func (m *Model) SetQuery(sql string) {
 	m.dismiss()
 	m.notice = ""
-	m.browsing = false
+	m.edit()
 	m.historyIdx, m.draft = -1, ""
 	m.textarea.SetValue(sql)
 }
@@ -124,7 +153,7 @@ func (m *Model) SetQuery(sql string) {
 func (m *Model) InsertSQL(sql string) {
 	m.dismiss()
 	m.notice = ""
-	m.browsing = false
+	m.edit()
 	m.historyIdx, m.draft = -1, ""
 	m.textarea.ClearSelection()
 	m.textarea.InsertString(sql)
@@ -197,12 +226,10 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.spinner, cmd = m.spinner.Update(msg)
 		return m, cmd
 	case QueryResultMsg:
-		m.loading, m.browsing = false, false
-		m.err = ""
-		m.results = grid.New(msg.Result)
+		m.AddBatch(render.NewGrid(msg.Result), false)
 		return m, nil
 	case QueryErrMsg:
-		m.loading, m.browsing = false, false
+		m.loading, m.browsing, m.partial = false, false, false
 		m.err = queryError(msg)
 		m.results = grid.Model{}
 		return m, nil
@@ -212,13 +239,17 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		if m.menu != nil && m.completionKey(key) {
 			return m, nil
 		}
-		if key == "ctrl+o" && m.Results() != nil && len(m.results.Data.Rows) > 0 {
-			m.browsing = !m.browsing
+		if key == "ctrl+o" && m.visibleResults() != nil && len(m.results.Data.Rows) > 0 {
+			if m.browsing {
+				m.edit()
+			} else {
+				m.browsing = true
+			}
 			return m, nil
 		}
 		if m.browsing {
 			if key == "esc" {
-				m.browsing = false
+				m.edit()
 				return m, nil
 			}
 			cmd := m.results.Key(key, m.width-1, m.height-m.editorHeight()-2)
@@ -309,7 +340,7 @@ func (m *Model) Click(x, y int) bool {
 		return false
 	}
 	if y >= 2+h {
-		if !m.loading && m.results.Click(x, y-(2+h), m.width-1, m.height-h-2) {
+		if m.visibleResults() != nil && m.results.Click(x, y-(2+h), m.width-1, m.height-h-2) {
 			m.browsing = true
 			return true
 		}
@@ -318,19 +349,19 @@ func (m *Model) Click(x, y int) bool {
 	if y <= h {
 		m.clickSQL(x, y-1)
 		m.dismiss()
-		m.browsing = false
+		m.edit()
 	}
 	return false
 }
 
 func (m Model) SelectedResult() (*db.QueryResult, int) {
 	row, _ := m.results.Cursor()
-	return m.results.Data, row
+	return m.visibleResults(), row
 }
 
 func (m Model) SelectedCell() (*db.QueryResult, int, int) {
 	row, col := m.results.Cursor()
-	return m.Results(), row, col
+	return m.visibleResults(), row, col
 }
 
 func (m *Model) clickSQL(x, y int) {
@@ -368,7 +399,7 @@ func (m *Model) Scroll(delta int) {
 		m.moveSuggestion(delta)
 		return
 	}
-	if delta == 0 || m.Results() == nil || len(m.results.Data.Rows) == 0 {
+	if delta == 0 || m.visibleResults() == nil || len(m.results.Data.Rows) == 0 {
 		return
 	}
 	m.notice = ""
@@ -410,7 +441,7 @@ func (m Model) ViewWithHint(resultHint string) string {
 	switch {
 	case m.menu != nil:
 		label, hint, body = m.suggestionView()
-	case m.loading:
+	case m.loading && !m.partial:
 		body = m.spinner.View() + " Executing query…"
 	case m.notice != "":
 		body = lipgloss.NewStyle().Foreground(t.Warning).Render(ansi.Hardwrap(m.notice, w, true))
@@ -418,7 +449,11 @@ func (m Model) ViewWithHint(resultHint string) string {
 		body = lipgloss.NewStyle().Foreground(t.Error).Render(ansi.Hardwrap(m.err, w, true))
 	case m.results.Data != nil:
 		result := m.results.Data
-		label += "  " + components.Muted("·  "+result.Summary())
+		if m.partial {
+			label += " " + m.spinner.View() + components.Muted(" "+result.Summary()+" · partial")
+		} else {
+			label += "  " + components.Muted("·  "+result.Summary())
+		}
 		if resultHint != "" {
 			hint = resultHint
 		} else if m.browsing {
