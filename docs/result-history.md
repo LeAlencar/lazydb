@@ -22,7 +22,7 @@ SELECT id, total FROM orders WHERE customer_id = 2 ORDER BY id;
 ## Which SQL and which rows?
 
 - **V** while browsing or **Ctrl+K → Show SQL for current result** shows the exact SQL sent for that execution. Press **y** in the preview to copy it. [F6](statements.md) sends the selection or current statement. **F5** and **Ctrl+Enter** send the whole draft. Editing while a query runs does not change its recorded SQL.
-- **y** in the grid copies the selected cell. [Export SQL results](exports.md) uses the displayed result, including its original column order and NULLs. **Truncated** means more rows existed beyond the 1,000 displayed. Only those displayed rows are available for export.
+- **y** in the grid copies the selected cell. [Export SQL results](exports.md) uses the displayed result and preserves NULLs. Choose visible fields in display order or all fields in source order. **Truncated** means more rows existed beyond the 1,000 displayed. Only those displayed rows are available for export.
 - While a query runs, [partial rows](progressive.md) can be browsed and copied. Switching and SQL result exports wait for completion. A failure, timeout or **Ctrl+X** cancellation discards partial rows and shows the outcome. Press **F8** to return to the last successful result. Cancellation cannot guarantee a write was rolled back.
 - Results with columns count even when empty. A command without columns shows its completion message and takes no history slot.
 

@@ -96,7 +96,7 @@ func TestColumnPickerTableActions(t *testing.T) {
 		t.Fatal("navigation lost the layout")
 	}
 	m.startExport("page", "json")
-	if m.dialog == nil || !strings.Contains(m.dialog.lines[0], "hidden") || !slices.Equal(m.dialog.data.Columns, []string{"id", "pid", "payload", "label"}) || m.dialog.data.Rows[1][0] != "202" {
+	if m.dialog == nil || !strings.Contains(checkFrame(t, m, 32, 12), "Visible · 1 hidden") || !slices.Equal(m.dialog.data.Columns, []string{"id", "pid", "payload", "label"}) || m.dialog.data.Rows[1][0] != "202" {
 		t.Fatal("export source is missing hidden fields")
 	}
 	press(tea.KeyEscape)
@@ -156,12 +156,17 @@ func TestColumnPickerPartialSQLAndDuplicates(t *testing.T) {
 		t.Fatal("clicked wrong projected SQL cell")
 	}
 	m.startExport("results", "json")
-	if screen := checkFrame(t, m, 32, 12); !strings.Contains(screen, "Includes hidden columns") {
+	if screen := checkFrame(t, m, 32, 12); !strings.Contains(screen, "Visible · 1 hidden") {
+		t.Fatal(screen)
+	}
+	press(tea.KeyF3)
+	if screen := checkFrame(t, m, 32, 12); !strings.Contains(screen, "All incl. 1 hidden") {
 		t.Fatal(screen)
 	}
 	path := filepath.Join(t.TempDir(), "all.json")
 	step(m, tea.PasteMsg{Content: path})
 	press(tea.KeyEnter)
+	dispatch(step(m, controlKey('y')))
 	content, err := os.ReadFile(path)
 	var result struct {
 		Columns []string

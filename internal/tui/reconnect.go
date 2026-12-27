@@ -105,14 +105,21 @@ func (w *workspace) close() <-chan struct{} {
 	w.closeComparison()
 	w.queryeditor.ClearResults()
 	pool := w.pool
-	if pool == nil {
+	var writer *exportDraft
+	if d := w.dialog; d != nil && d.mode == savingDialog {
+		writer = d.export
+	}
+	if pool == nil && writer == nil {
 		return nil
 	}
 	w.pool = nil
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		pool.Close()
+		writer.waitForExport()
+		if pool != nil {
+			pool.Close()
+		}
 	}()
 	return done
 }

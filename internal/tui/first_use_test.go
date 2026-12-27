@@ -80,16 +80,23 @@ func TestFirstUseExports(t *testing.T) {
 		t.Fatal("scope fixture must have four paid orders, customer_id hidden and five city results")
 	}
 
-	save := func(action, file, scope string) {
+	save := func(action, file string, cues ...string) {
 		t.Helper()
 		step(m, controlKey('k'))
 		typeText(m, action)
 		press(tea.KeyEnter)
-		if m.dialog == nil || m.dialog.mode != exportDialog || !strings.Contains(strings.Join(m.dialog.lines, " "), scope) {
-			t.Fatalf("expected %s prompt\n%s", scope, checkFrame(t, m, 144, 44))
+		if m.dialog == nil || m.dialog.mode != exportDialog {
+			t.Fatalf("expected export prompt\n%s", checkFrame(t, m, 144, 44))
 		}
 		typeText(m, file)
 		press(tea.KeyEnter)
+		review := checkFrame(t, m, 144, 44)
+		for _, cue := range append(cues, "Review CSV", file, "ctrl+y save snapshot") {
+			if !strings.Contains(review, cue) {
+				t.Fatalf("expected %q in review\n%s", cue, review)
+			}
+		}
+		dispatch(step(m, controlKey('y')))
 		press(tea.KeyEscape)
 		want, err := os.ReadFile(filepath.Join(key, file))
 		if err != nil {
@@ -101,10 +108,10 @@ func TestFirstUseExports(t *testing.T) {
 		}
 	}
 	// Only the automated rehearsal writes the hypothetical table page.
-	save("Export table page as CSV", "page.csv", "Table page 1 · 4 rows")
+	save("Export table page as CSV", "page.csv", "main.orders", "page 1", "4 rows", "Visible · 1 hidden")
 	press(':')
 	step(m, controlKey('r'))
 	step(m, tea.PasteMsg{Content: "SELECT id, total FROM orders WHERE status = 'shipped' ORDER BY id;"})
 	press(tea.KeyF5)
-	save("Export SQL results as CSV", "shipped.csv", "SQL results · 2 rows")
+	save("Export SQL results as CSV", "shipped.csv", "SQL results", "2 rows", "Loaded snapshot only")
 }

@@ -83,5 +83,5 @@ brand the HTML. A nonempty `--title` overrides the title in the theme.
 
 For a [snapshot of already loaded rows](exports.md), press **Ctrl+K** in
 the browser and choose **Export table page as HTML** or **Export SQL results
-as HTML**. These actions save only the current page or last loaded result
-without rerunning the query.
+as HTML**. The default saves the loaded rows without a query. For table
+exports only, **F2** offers a new read-only query for all matching rows.
