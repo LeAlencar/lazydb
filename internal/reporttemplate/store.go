@@ -40,6 +40,10 @@ func directory() (string, error) {
 
 // List returns names only, without opening any template or profile.
 func List() ([]string, error) {
+	return list(".sql")
+}
+
+func list(suffix string) ([]string, error) {
 	names := []string{}
 	dir, err := directory()
 	if err != nil || dir == "" {
@@ -50,7 +54,7 @@ func List() ([]string, error) {
 		return nil, errDirectory
 	}
 	for _, file := range files {
-		name, ok := strings.CutSuffix(file.Name(), ".sql")
+		name, ok := strings.CutSuffix(file.Name(), suffix)
 		if ok && ValidName(name) && file.Type().IsRegular() {
 			names = append(names, name)
 		}
@@ -65,7 +69,6 @@ func ValidName(name string) bool {
 }
 
 func Load(name string) (*Template, error) {
-	file := name + ".sql"
 	if !ValidName(name) {
 		return nil, errors.New("invalid report name, see report list")
 	}
@@ -73,7 +76,22 @@ func Load(name string) (*Template, error) {
 	if err != nil {
 		return nil, err
 	}
-	missing := errors.New("unknown report, see report list")
+	f, err := openDefinition(dir, name+".sql", errors.New("unknown report, see report list"), errRead)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, MaxBytes+1))
+	if err != nil {
+		return nil, errRead
+	}
+	if len(raw) > MaxBytes {
+		return nil, errors.New("report template exceeds 1 MiB")
+	}
+	return parse(name, string(raw))
+}
+
+func openDefinition(dir, file string, missing, unreadable error) (*os.File, error) {
 	if dir == "" {
 		return nil, missing
 	}
@@ -87,19 +105,16 @@ func Load(name string) (*Template, error) {
 		return nil, missing
 	}
 	if err != nil || !info.Mode().IsRegular() {
-		return nil, errRead
+		return nil, unreadable
 	}
 	f, err := root.Open(file)
 	if err != nil {
-		return nil, errRead
+		return nil, unreadable
 	}
-	defer f.Close()
-	raw, err := io.ReadAll(io.LimitReader(f, MaxBytes+1))
-	if err != nil {
-		return nil, errRead
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		f.Close()
+		return nil, unreadable
 	}
-	if len(raw) > MaxBytes {
-		return nil, errors.New("report template exceeds 1 MiB")
-	}
-	return parse(name, string(raw))
+	return f, nil
 }

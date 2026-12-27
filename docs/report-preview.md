@@ -47,6 +47,11 @@ Use the same read-only account and reviewed SQL as for an export.
 
 ## Export separately
 
+To keep required masks and parameter defaults together, use a
+[report preset](report-presets.md) on both commands. For example, pair
+`report preview --preset review` with `report run --preset review --output-dir DIR`
+and select an explicit target each time.
+
 Preview rejects file and title flags. Repeat the target, parameters and masks
 when you [run the export](reports.md) with a new file path.
 
