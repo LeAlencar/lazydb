@@ -34,6 +34,7 @@ func checkParentPage(t *testing.T, b Backend, key ForeignKey, values []string) {
 			t.Fatal("missing or incorrect parent key")
 		}
 	}
+	checkTableRead(t, b, key.Schema, key.Table, columns, v)
 	checkIncomingPage(t, b, key, result, values)
 	next, err := v.Page(ctx, b, key.Schema, key.Table, columns, 1, 1)
 	if err != nil || len(next.Rows) != 0 {

@@ -13,7 +13,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/lealencar/lazydb/internal/db"
-	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/plan"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
@@ -43,7 +42,8 @@ type dialog struct {
 	offset        int
 	input         textinput.Model
 	cancel        context.CancelFunc
-	sql, format   string
+	sql           string
+	export        *exportDraft
 	copyText      string
 	edit          *queryeditor.FormatEdit
 	data          *db.QueryResult
@@ -57,6 +57,7 @@ type dialogResult struct {
 	owner *dialog
 	lines []string
 	edit  *db.CellEdit
+	rows  int
 	err   error
 }
 
@@ -117,31 +118,6 @@ func (m *Model) executeSQL(sql string) tea.Cmd {
 	return tea.Batch(executeUserQueryCmd(ctx, m.pool, sql), m.queryeditor.Init(), save)
 }
 
-func (m *Model) startExport(source, format string) tea.Cmd {
-	data := m.queryeditor.Results()
-	visible := m.queryeditor.VisibleColumns()
-	label := "SQL results"
-	if source == "page" {
-		grid, _ := m.tableview.Record()
-		data, visible = grid.Data, grid.ColumnCount()
-		label = fmt.Sprintf("Table page %d", m.tableview.CurrentPage()+1)
-	}
-	if data == nil || len(data.Columns) == 0 {
-		m.notify("Export", "No result available.")
-		return nil
-	}
-	scope := fmt.Sprintf("%s · %d rows", label, len(data.Rows))
-	if data.Truncated {
-		scope += " · truncated"
-	}
-	d := &dialog{mode: exportDialog, title: "Export " + format, format: format, data: data, input: newInput("path to new file"), lines: []string{scope, "Existing files are preserved."}}
-	if visible < len(data.Columns) {
-		d.lines = append([]string{"Includes hidden columns."}, d.lines...)
-	}
-	m.dialog = d
-	return d.input.Focus()
-}
-
 func (m *Model) startEdit() tea.Cmd {
 	g, _ := m.tableview.Record()
 	if m.pool == nil || m.dsn == db.DemoDSN || !m.tableview.DataActive() || g.Data == nil || len(g.Data.Rows) == 0 {
@@ -166,20 +142,11 @@ func (m *Model) startEdit() tea.Cmd {
 }
 
 func (m *Model) beginSave(d *dialog) tea.Cmd {
-	pool, path := m.pool, d.input.Value()
-	if d.mode == exportDialog && path == "" {
-		return nil
-	}
+	pool := m.pool
 	d.mode = savingDialog
-	if d.format != "" {
-		m.beginWork(exportWork)
-	}
 	d.offset = 0
 	d.lines = []string{"Saving…"}
 	return request(m.session, 30*time.Second, func(ctx context.Context) tea.Msg {
-		if d.format != "" {
-			return dialogResult{owner: d, err: export.Write(path, d.format, d.data)}
-		}
 		edit, err := db.EditCellReturning(ctx, pool, d.schema, d.table, d.data, d.row, d.col, d.value)
 		return dialogResult{owner: d, edit: edit, err: err}
 	})
@@ -190,36 +157,32 @@ func (m *Model) finishDialog(result dialogResult) tea.Cmd {
 	if d != result.owner || d == nil {
 		return nil
 	}
-	if d.format != "" {
-		m.finishWork(exportWork, result.err != nil)
-	}
 	if d.cancel != nil {
 		d.cancel()
 		d.cancel = nil
+	}
+	if d.export != nil {
+		m.finishExport(result)
+		return nil
 	}
 	if result.err != nil {
 		m.notify(d.title+" · failed", result.err.Error())
 		return nil
 	}
-	switch {
-	case d.mode == planDialog:
+	if d.mode == planDialog {
 		d.mode = messageDialog
 		d.lines = result.lines
 		d.offset = 0
-	case d.format != "":
-		m.notify("Export complete", fmt.Sprintf("%s saved to %s", db.RowCountLabel(len(d.data.Rows)), d.input.Value()))
-	default:
-		m.dialog = nil
-		if m.tableview.Schema() == d.schema && m.tableview.TableName() == d.table {
-			cmd := m.loadTable(d.schema, d.table, m.tableview.CurrentPage(), true)
-			m.pendingEdit = result.edit
-			return cmd
-		}
+		return nil
+	}
+	m.dialog = nil
+	if m.tableview.Schema() == d.schema && m.tableview.TableName() == d.table {
+		cmd := m.loadTable(d.schema, d.table, m.tableview.CurrentPage(), true)
+		m.pendingEdit = result.edit
+		return cmd
 	}
 	return nil
 }
-
-func (d *dialog) editing() bool { return d.mode == exportDialog || d.mode == valueDialog }
 
 func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 	d := m.dialog
@@ -230,6 +193,16 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 	}
 	if key == "ctrl+c" {
 		return tea.Quit
+	}
+	if wheel, ok := msg.(tea.MouseWheelMsg); ok {
+		if wheel.Button == tea.MouseWheelUp {
+			key = "up"
+		} else {
+			key = "down"
+		}
+	}
+	if d.export != nil {
+		return m.exportInput(msg, key)
 	}
 	if d.mode == savingDialog {
 		return nil
@@ -250,18 +223,8 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 		m.dialog = nil
 		return nil
 	}
-	if wheel, ok := msg.(tea.MouseWheelMsg); ok {
-		if wheel.Button == tea.MouseWheelUp {
-			key = "up"
-		} else {
-			key = "down"
-		}
-	}
-	if d.editing() && key != "pgup" && key != "pgdown" && key != "up" && key != "down" {
-		if key == "enter" || (key == "ctrl+n" && d.mode == valueDialog) {
-			if d.mode == exportDialog {
-				return m.beginSave(d)
-			}
+	if d.mode == valueDialog && key != "pgup" && key != "pgdown" && key != "up" && key != "down" {
+		if key == "enter" || key == "ctrl+n" {
 			after := "NULL"
 			if key != "ctrl+n" {
 				v := d.input.Value()
@@ -332,7 +295,7 @@ func (m Model) dialogLayout() (w, h, visible int, lines []string) {
 		lines = append(lines, strings.Split(ansi.Hardwrap(line, w-4, true), "\n")...)
 	}
 	extra := 6
-	if d.editing() {
+	if d.mode == valueDialog {
 		extra += 2
 	}
 	h = min(max(10, m.height-2), max(3, len(lines))+extra)
@@ -342,6 +305,9 @@ func (m Model) dialogLayout() (w, h, visible int, lines []string) {
 
 func (m Model) dialogView(background string) string {
 	d := m.dialog
+	if d.mode == exportDialog {
+		return m.exportView(background)
+	}
 	w, h, n, lines := m.dialogLayout()
 	start := max(0, min(d.offset, len(lines)-n))
 	title := components.Title(d.title)
@@ -364,12 +330,13 @@ func (m Model) dialogView(background string) string {
 		hint = "ctrl+y save   esc cancel"
 	case valueDialog:
 		hint = "enter preview  ^N NULL  esc"
-	case exportDialog:
-		hint = "enter save    esc cancel"
 	case planDialog:
 		hint = "esc cancel"
 	case savingDialog:
 		hint = ""
+		if d.export != nil && d.cancel != nil {
+			hint = "ctrl+x cancel"
+		}
 	}
 	if len(lines) > n {
 		if w < 48 {
@@ -382,7 +349,7 @@ func (m Model) dialogView(background string) string {
 	for len(body) < n+2 {
 		body = append(body, "")
 	}
-	if d.editing() {
+	if d.mode == valueDialog {
 		in := d.input
 		in.SetWidth(w - 7)
 		in.SetCursor(in.Position())

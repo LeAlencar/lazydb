@@ -155,6 +155,7 @@ func (m Model) Close() {
 
 func (w *workspace) close() {
 	w.cancelSession()
+	w.waitForExport()
 	w.discardCatalog()
 	w.queryeditor.ClearResults()
 	if w.pool != nil {

@@ -244,7 +244,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | SQL | `Ctrl+X` / `Esc` | Cancel running query / leave results or close editor |
 | Anywhere | `Ctrl+C` | Quit all tabs |
 
-In **Ctrl+K**, search for `export` to [save the current table page or SQL results](docs/exports.md) as CSV, HTML, JSON or Markdown. Search for a [snippet](docs/autocomplete.md#snippets) to insert it at the caret.
+In **Ctrl+K**, search for `export` to [save a table page, all matching table rows or completed SQL results](docs/exports.md) as CSV, HTML, JSON or Markdown. Choose visible or all fields, set masks and review the destination before saving. Search for a [snippet](docs/autocomplete.md#snippets) to insert it at the caret.
 
 The editor allows writes with the connected role's privileges. It displays up to 1,000 rows with a two-minute deadline. A statement may affect more rows than are displayed. Each execution can use a different pooled connection. Keep transactions within one execution.
 

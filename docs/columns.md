@@ -23,4 +23,4 @@ To jump to a hidden column, press **Space** to show it before **Enter**. If you 
 - The layout belongs to the current grid. Paging, refreshing, sorting, filtering and going back with **Backspace** preserve it while the source headers match. A new SQL result starts with all columns visible. You can arrange partial results while rows arrive.
 - A diamond marks the table column pinned with **P**. A visible pin stays on the left when space allows. Hiding it suspends the pin until you show it again. Reset leaves the pin and query criteria alone.
 - The picker changes only the grid. Copy, edit, sort, filters and relationship lookups still use the original fields. The record view and inspector retain all fields.
-- **Exports include hidden columns in source order.** To omit fields from a file, select only the columns you need in SQL and [export the completed result](exports.md).
+- [Exports](exports.md) default to visible fields in F7 order. In the export prompt, **F3** includes all source fields, including hidden ones, and **F4** sets masks for this file.

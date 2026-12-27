@@ -181,7 +181,9 @@ func (m *Model) InsertSQL(sql string) {
 	m.textarea.InsertString(sql)
 }
 
-func (m Model) VisibleColumns() int { return m.results.ColumnCount() }
+// ResultColumns includes the selected result's F7 layout even when focus
+// has returned to the draft.
+func (m Model) ResultColumns() []render.Column { return m.results.ColumnOrder() }
 
 func (m *Model) ColumnGrid() *grid.Model {
 	if !m.browsing || m.visibleResults() == nil || len(m.results.Data.Columns) == 0 {
