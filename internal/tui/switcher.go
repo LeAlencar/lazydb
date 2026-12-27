@@ -250,8 +250,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.followRecord()
 	case "children":
 		return m.showChildren()
-	case "relationships":
-		return m.showRelationships()
+	case "relationships", "diagram":
+		return m.showRelationships(e.action == "diagram")
 	case "child":
 		return m.followChild(*e.relation)
 	case "trail":
@@ -384,7 +384,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		}
 	}
 	if m.pool != nil && m.tableview.TableName() != "" {
-		entries = append(entries, paletteEntry{title: "Relationship map", detail: "foreign keys", action: "relationships", keyword: "map"})
+		entries = append(entries,
+			paletteEntry{title: "Relationship map", detail: "foreign keys", action: "relationships", keyword: "map"},
+			paletteEntry{title: "Relationship diagram", detail: "ERD", action: "diagram", keyword: "diagram"})
 	}
 	if len(m.tableview.Bookmark().Query.Filters) > 0 {
 		entries = append(entries, paletteEntry{title: "Remove a filter", detail: "F", action: "filters"})
@@ -434,6 +436,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " " + e.detail + " " + e.value
 		case "relationships":
 			labels[i] += " foreign keys graph"
+		case "diagram":
+			labels[i] += " ERD entity relationship"
 		}
 	}
 	return entries, labels

@@ -789,6 +789,15 @@ func TestRelationshipMapFocusAndWidths(t *testing.T) {
 	step(m, tea.PasteMsg{Content: "changed"})
 	press(tea.KeyF5)
 	press(tea.KeyLeft)
+	press('d')
+	for _, size := range [][2]int{{32, 12}, {67, 24}, {68, 15}, {68, 16}, {80, 24}} {
+		view := checkFrame(t, m, size[0], size[1])
+		boxes := size[0] >= 68 && size[1] >= 16
+		if !strings.Contains(view, "Relationship diagram") || !strings.Contains(view, "customer_id → customer_id") ||
+			!strings.Contains(view, "esc close") || strings.Contains(view, "━━━→") != boxes {
+			t.Fatalf("lost selection or wrong diagram layout at %v\n%s", size, view)
+		}
+	}
 	press(tea.KeyEscape)
 	if m.picker != nil || m.activePanel != panelQuery || m.queryeditor.SQL() != draft || m.cancelQuery != nil ||
 		!m.tableview.ShowingLinks() || m.tableview.Bookmark().Row != row.Row || len(m.back) != 0 {
