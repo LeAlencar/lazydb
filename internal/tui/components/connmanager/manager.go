@@ -21,6 +21,7 @@ type view int
 const (
 	viewList view = iota
 	viewForm
+	viewOnePassword
 )
 
 // ConnectionSelectedMsg is emitted when the user selects an existing connection.
@@ -85,6 +86,7 @@ type Model struct {
 	list          list.Model
 	form          *huh.Form
 	data          *formData
+	op            *opPicker
 	view          view
 	active        bool
 	width         int
@@ -165,6 +167,10 @@ func (m Model) innerHeight() int {
 
 // SetActive shows or hides the connection manager.
 func (m *Model) SetActive(active bool) {
+	if m.op != nil {
+		m.op.stop()
+		m.op = nil
+	}
 	m.active = active
 	m.form, m.data = nil, nil
 	m.confirmDelete = false
@@ -228,6 +234,8 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m.updateList(msg)
 	case viewForm:
 		return m.updateForm(msg)
+	case viewOnePassword:
+		return m.updateOnePassword(msg)
 	}
 	return m, nil
 }
@@ -368,6 +376,8 @@ func (m Model) View() string {
 		}
 	case viewForm:
 		content = components.Title("New connection") + "  " + components.Muted("esc cancel") + "\n" + m.form.View()
+	case viewOnePassword:
+		content = m.op.view(w, m.innerHeight(), m.data.name)
 	}
 	if m.err != "" {
 		content += "\n" + lipgloss.NewStyle().Foreground(theme.Active.Error).Render("Error: "+render.Cell(m.err))
