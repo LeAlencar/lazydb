@@ -99,5 +99,5 @@ func Load(name string) (*Template, error) {
 	if len(raw) > MaxBytes {
 		return nil, errors.New("report template exceeds 1 MiB")
 	}
-	return parse(name, string(raw))
+	return Parse(name, string(raw))
 }

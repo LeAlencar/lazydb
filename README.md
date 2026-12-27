@@ -197,6 +197,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | --- | --- |
 | `c` or click `+` in the top bar | New tab for the current target |
 | `w` or `g` | Jump by database, host, schema or table |
+| `m` | Search [query bookmarks](docs/bookmarks.md) for this profile. Use **Ctrl+K** → **Save query bookmark** to save the SQL draft |
 | `n` / `p` / `1–9` | Next, previous or numbered tab |
 | `h j k l` or arrows | Focus Explorer, SQL or table |
 | `z` / `b` / `r` | Zoom pane, toggle Explorer or reset divider positions |
@@ -324,6 +325,8 @@ Use **Ctrl+K** to try a named appearance for the session. Set `appearance_profil
 ```
 
 Browser shortcuts include `editor`, `find`, `connect`, `theme`, `explorer`, `sort`, `filter`, `match`, `parent`, `children`, `pin` and `edit`. Choose a single printable ASCII character other than space. Navigation keys, quit, help and the four table tabs are reserved. Run `lazydb config check` to catch conflicts before restarting. **F1** shows the active bindings.
+
+Use [named query bookmarks](docs/bookmarks.md) to save individual SQL templates locally as plain text, even with history off. Each save needs confirmation. Parameter values are never stored in a bookmark.
 
 To keep [SQL history and favorites](docs/history.md) across restarts, enable `"history": true`. It is off by default. The history file contains plain-text queries, including any sensitive literals.
 

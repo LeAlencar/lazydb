@@ -4,15 +4,12 @@ package history
 import (
 	"crypto/sha256"
 	"database/sql"
-	"errors"
 	"net/url"
-	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
+	"github.com/lealencar/lazydb/internal/privatedb"
 	"github.com/sahilm/fuzzy"
-	_ "modernc.org/sqlite"
 )
 
 const (
@@ -59,70 +56,14 @@ func New(configPath, dsn string) Store {
 	}
 }
 
-// Pre-create the file privately. Never reopen an existing SQLite file through
-// os.OpenFile, as closing that descriptor can release another session's locks.
-func privateFile(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err == nil {
-		return f.Close()
-	}
-	if !errors.Is(err, os.ErrExist) {
-		return err
-	}
-	info, err := os.Lstat(path)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return errors.New("expected a regular database file")
-	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return errors.New(filepath.Base(path) + " must be private to its owner (mode 0600)")
-	}
-	return nil
-}
-
 func (s Store) open() (*sql.DB, error) {
-	return openPrivate(s.path, `CREATE TABLE IF NOT EXISTS history (
+	return privatedb.Open(s.path, `CREATE TABLE IF NOT EXISTS history (
 		id INTEGER PRIMARY KEY,
 		target BLOB NOT NULL,
 		query TEXT NOT NULL,
 		favorite INTEGER NOT NULL DEFAULT 0,
 		UNIQUE (target, query)
 	)`)
-}
-
-func openPrivate(file, schema string) (*sql.DB, error) {
-	path, err := filepath.Abs(file)
-	if err != nil {
-		return nil, err
-	}
-	if err := privateFile(path); err != nil {
-		return nil, err
-	}
-	name := filepath.ToSlash(path)
-	if !strings.HasPrefix(name, "/") {
-		name = "/" + name
-	}
-	options := url.Values{
-		"mode":    {"rw"},
-		"_pragma": {"busy_timeout(3000)", "secure_delete(ON)", "trusted_schema(OFF)"},
-	}
-	uri := url.URL{Scheme: "file", Path: name, RawQuery: options.Encode()}
-	db, err := sql.Open("sqlite", uri.String())
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1)
-	_, err = db.Exec(schema)
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
-	return db, nil
 }
 
 // Add promotes an exact repeat without changing its favorite flag. Never
