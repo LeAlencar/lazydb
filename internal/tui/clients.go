@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -27,6 +28,9 @@ func (w *workspace) targetKey() string {
 	name := clientProfileKey(w.clientName, w.profileName)
 	if w.dsn == db.DemoDSN {
 		return "demo:" + name
+	}
+	if w.secretRef != "" {
+		return sessionTarget(name, w.secretID, w.ssh)
 	}
 	return sessionTarget(name, w.dsn, w.ssh)
 }
@@ -115,6 +119,9 @@ func (m *Model) showClient(name string) {
 	}
 	for _, profile := range group.Profiles {
 		title := "Open " + render.Cell(profile.Name)
+		if len(profile.Aliases) > 0 {
+			title += " · " + render.Cell(strings.Join(profile.Aliases, ", "))
+		}
 		if profile.Production {
 			title = "PROD " + title
 		}

@@ -186,7 +186,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 	case "drivers":
 		form.Result = object(properties{"drivers": schemas.of([]config.Engine{})})
 	case "clients":
-		rule("List client references offline. Check each status and choose a saved profile explicitly.")
+		rule("List client references offline. Check each status and choose --conn NAME or a listed --conn CLIENT/ALIAS such as acme/prod.")
 		rule("Names are exact. Use clients add to look up a client named add.")
 		form.Result = object(properties{"clients": schemas.of([]clients.Workspace{})})
 	case "clients add":
@@ -213,14 +213,28 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			key = "presets"
 		}
 		form.Result = object(properties{key: schemas.of([]string{})})
+	case "connections import":
+		add("file", "dry-run", "apply")
+		flags["file"].Required = true
+		form.ExactlyOne = []string{"dry-run", "apply"}
+		rule(fmt.Sprintf("Use a version 1 JSON object with a profiles array (1–%d entries, %d bytes maximum). Use --file - for stdin.", config.MaxImportProfiles, config.MaxImportBytes))
+		sources := "an env variable name or a sqlite file path"
+		if ref := f.Lookup("secret-ref"); ref != nil {
+			sources = "one of env, sqlite or secret_ref. For secret_ref use the reference formats from connections add --secret-ref"
+		}
+		rule("Each new name needs " + sources + ". Optional fields are production (boolean) and client (existing name).")
+		rule("Review --dry-run first. --apply validates again and saves the entire batch without resolving secrets or opening databases.")
+		form.Result = schemas.of(importResult{})
+		form.Example = "lazydb connections import --file profiles.json --dry-run --json"
 	case "connections add", "connections migrate", "connections remove":
+		rule("Use an exact saved connection name. Client aliases are only for --conn.")
 		_, action, _ := strings.Cut(cmd.Name, " ")
 		if action == "add" {
-			form.ExactlyOne = []string{"env", "keyring", "sqlite"}
+			form.ExactlyOne = []string{"env", "keyring", "secret-ref", "sqlite"}
 			add(form.ExactlyOne...)
 			add("production", "ssh", "ssh-known-hosts")
 			flags["ssh-known-hosts"].Requires = []string{"ssh"}
-			rule("--keyring reads a URL privately from stdin. --ssh requires --env or --keyring.")
+			rule("--keyring reads a URL privately from stdin. --secret-ref stores a public reference, resolved only on connection. --ssh requires --env, --secret-ref or --keyring.")
 			form.Example = "lazydb connections add dev --env DATABASE_URL --json"
 		} else {
 			add("yes")
@@ -271,7 +285,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		add(targets...)
 		add("timeout", "policy")
 		form.AtMostOne = append(targets, "policy")
-		rule("Use a single target, LAZYDB_DSN or a policy file. --policy fixes the profile.")
+		rule("Use a single target, LAZYDB_DSN or a policy file. --policy requires an exact saved profile name and never expands aliases.")
 		form.Outputs = []string{"mcp_stdio"}
 		form.Example = "lazydb --demo mcp"
 	case "completion":

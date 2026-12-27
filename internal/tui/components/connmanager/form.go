@@ -139,6 +139,9 @@ func validateName(cfg *config.Config, name string) error {
 	if config.ValidateConnectionName(name) != nil {
 		return errors.New("Enter a connection name")
 	}
+	if cfg.IsClientAlias(name) {
+		return errors.New("Name already in use by a client alias")
+	}
 	for _, c := range cfg.Connections {
 		if c.Name == name {
 			return errors.New("Name already in use")

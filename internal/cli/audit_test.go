@@ -100,6 +100,27 @@ func TestAuditCLI(t *testing.T) {
 	}
 }
 
+func TestAuditProfileImport(t *testing.T) {
+	isolatedCLI(t)
+	dir := filepath.Join(t.TempDir(), "audit")
+	t.Setenv(audit.Environment, dir)
+	const raw = `{"version":1,"profiles":[{"name":"private","env":"PRIVATE_URL"}]}`
+	run(t, raw, 0, "connections", "import", "-f", "-", "--dry-run")
+	run(t, raw+"x", 2, "connections", "import", "-f", "-", "--dry-run")
+	run(t, raw, 2, "connections", "import", "--private", "--dry-run")
+	run(t, raw, 2, "connections", "import", "-f", "--dry-run", "--apply")
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatal("dry run created an audit directory")
+	}
+	run(t, raw, 0, "connections", "import", "-f", "-", "--apply")
+	data, err := os.ReadFile(filepath.Join(dir, "audit.jsonl"))
+	if err != nil || !json.Valid(data) || strings.Contains(strings.ToLower(string(data)), "private") ||
+		!bytes.Contains(data, []byte(`"action":"connections import","profile":"none"`)) ||
+		!bytes.Contains(data, []byte(`"status":"ok","count":1`)) {
+		t.Fatal("missing or unsafe import audit event", err)
+	}
+}
+
 func TestAuditStatsAndPages(t *testing.T) {
 	isolatedCLI(t)
 	dir := filepath.Join(t.TempDir(), "audit")
@@ -113,5 +134,47 @@ func TestAuditStatsAndPages(t *testing.T) {
 	lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
 	if len(lines) != 2 || !bytes.Contains(lines[0], []byte(`"count":1,"truncated":true`)) || !bytes.Contains(lines[1], []byte(`"action":"stats query"`)) || !bytes.Contains(lines[1], []byte(`"count":2,"truncated":true`)) {
 		t.Fatal("missing audit counts")
+	}
+}
+
+func TestClientAliasAuditAndPageScope(t *testing.T) {
+	reportMaskProfiles(t) // The clients share a URL and use different saved names.
+	dir := filepath.Join(t.TempDir(), "audit")
+	t.Setenv(audit.Environment, dir)
+	const sql = "SELECT id FROM orders ORDER BY id"
+	out, _ := run(t, sql, 0, "--conn", "acme/prod", "query", "--page", "--limit", "1")
+	var page struct {
+		Next string `json:"next_page_token"`
+	}
+	if json.Unmarshal([]byte(out), &page) != nil || page.Next == "" {
+		t.Fatal("expected a continuation token")
+	}
+	run(t, sql, 0, "--conn", "reader", "query", "--page-token", page.Next)
+	runDoctor(t, "", "--ping", "--conn", "acme/prod")
+	run(t, "", 0, "mcp", "--conn", "acme/prod")
+	t.Setenv("MASK_TEST_URL", "")
+	run(t, "", 2, "--conn", "acme/prod", "ping")
+	t.Setenv("MASK_TEST_URL", db.DemoDSN)
+	run(t, sql, 1, "--conn", "beta/prod", "query", "--page-token", page.Next)
+
+	raw, err := os.ReadFile(filepath.Join(dir, "audit.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var profiles []string
+	for _, line := range bytes.Split(bytes.TrimSpace(raw), []byte("\n")) {
+		var event struct{ Profile string }
+		if json.Unmarshal(line, &event) != nil || !strings.HasPrefix(event.Profile, "profile:") {
+			t.Fatal("missing profile identifier")
+		}
+		profiles = append(profiles, event.Profile)
+	}
+	if len(profiles) != 6 || profiles[5] == profiles[1] {
+		t.Fatal("audit did not distinguish different saved profiles")
+	}
+	for _, id := range profiles[:5] {
+		if id != profiles[1] {
+			t.Fatal("alias changed audit identity")
+		}
 	}
 }

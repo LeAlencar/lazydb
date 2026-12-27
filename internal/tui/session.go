@@ -111,16 +111,23 @@ func (m *Model) resumeSession(s *savedSession) tea.Cmd {
 		if !ok {
 			continue
 		}
-		dsn, resolved := targets[c.Name]
-		if !resolved {
-			dsn, _ = c.ResolveDSN()
-			targets[c.Name] = dsn
+		var cmd tea.Cmd
+		if c.SecretRef != "" {
+			// Check the fingerprint in the connection command before
+			// opening a pool or applying saved SQL and table state.
+			cmd = m.openTarget("", c.SSH, &c, &tab)
+		} else {
+			dsn, resolved := targets[c.Name]
+			if !resolved {
+				dsn, _ = c.ResolveDSN()
+				targets[c.Name] = dsn
+			}
+			if tab.Target == "" || sessionTarget(clientProfileKey(m.cfg.ClientForProfile(c.Name), c.Name), dsn, c.SSH) != tab.Target {
+				continue
+			}
+			cmd = m.openTarget(dsn, c.SSH, &c, nil)
+			m.resumeTab(tab)
 		}
-		if tab.Target == "" || sessionTarget(clientProfileKey(m.cfg.ClientForProfile(c.Name), c.Name), dsn, c.SSH) != tab.Target {
-			continue
-		}
-		cmd := m.openTarget(dsn, c.SSH, &c)
-		m.resumeTab(tab)
 		cmds = append(cmds, bind(m.workspace, cmd))
 		if i == s.Current {
 			active = m.current

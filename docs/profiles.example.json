@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "profiles": [
+    {"name": "orders-live", "env": "ORDERS_DATABASE_URL", "production": true},
+    {"name": "analytics", "env": "ANALYTICS_DATABASE_URL"},
+    {"name": "archive", "sqlite": "./archive.db"}
+  ]
+}

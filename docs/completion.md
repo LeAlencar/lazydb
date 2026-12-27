@@ -58,6 +58,7 @@ Type each prefix and press **Tab** without executing it.
 | Prefix | Expected suggestion |
 | --- | --- |
 | `lazydb --demo que` | `query` |
+| `lazydb --conn acme/prod rep` | `report` |
 | `lazydb config ch` | `check` |
 | `lazydb connections rem` | `remove` |
 | `lazydb query --li` | `--limit` |
@@ -65,5 +66,6 @@ Type each prefix and press **Tab** without executing it.
 | `lazydb completion fi` | `fish` |
 
 The script offers file paths for `--file`, `-f` and `--sqlite`.
-Supply connection names, URLs and SQL yourself. Run `lazydb --help`
+Supply connection names, [client aliases](clients.md), URLs and SQL yourself.
+Use `lazydb clients --json` to discover configured aliases. Run `lazydb --help`
 to check which flags apply to a particular command.

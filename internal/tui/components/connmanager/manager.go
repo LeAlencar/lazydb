@@ -57,6 +57,9 @@ func (i connItem) Title() string {
 }
 func (i connItem) Description() string {
 	c := i.conn
+	if c.SecretRef != "" {
+		return "Secret reference"
+	}
 	if c.Keyring != "" {
 		return "OS keyring"
 	}
@@ -214,9 +217,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 }
 
 func (m *Model) canConnect(c config.Connection) bool {
-	if m.cfg.ClientForProfile(c.Name) != "" {
+	if m.cfg.ClientForProfile(c.Name) != "" || c.SecretRef != "" {
 		if _, err := m.cfg.Find(c.Name); err != nil || c.Validate() != nil {
-			m.err = "Ambiguous or invalid client profile"
+			m.err = "Ambiguous or invalid profile"
 			return false
 		}
 	}
