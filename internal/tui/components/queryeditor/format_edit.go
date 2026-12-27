@@ -36,14 +36,10 @@ func (m *Model) ApplyFormat(edit *FormatEdit) error {
 	if !m.CanFormat() || m.SQL() != edit.before {
 		return errors.New("The editor changed. Preview the draft again.")
 	}
-	// SetValue can silently limit the number of lines. Resetting a copy
-	// creates a new buffer, so a truncated replacement never reaches SQL().
-	next := m.textarea
-	next.SetValue(edit.after)
-	if next.Value() != edit.after {
+	if !m.setExactText(edit.after) {
 		return errors.New("The formatted draft exceeds the editor limits.")
 	}
-	m.textarea, m.undoFormat = next, edit
+	m.undoFormat = edit
 	m.notice = ""
 	return nil
 }

@@ -13,10 +13,14 @@ import (
 var reportCSS string
 
 // Only text nodes receive user or database text. All markup and styles are static.
-func writeHTMLHeader(w *bufio.Writer, title string, columns []string) {
+func writeHTMLHeader(w *bufio.Writer, title string) {
 	if title == "" {
 		title = "Query results"
 	}
+	writePageHeader(w, title, "")
+}
+
+func writePageHeader(w *bufio.Writer, title, extraCSS string) {
 	title = template.HTMLEscapeString(title)
 	w.WriteString(`<!doctype html>
 <html lang="en">
@@ -28,6 +32,7 @@ func writeHTMLHeader(w *bufio.Writer, title string, columns []string) {
 	w.WriteString(title)
 	w.WriteString("</title>\n<style>\n")
 	w.WriteString(reportCSS)
+	w.WriteString(extraCSS)
 	w.WriteString(`</style>
 </head>
 <body>
@@ -38,9 +43,18 @@ func writeHTMLHeader(w *bufio.Writer, title string, columns []string) {
 	w.WriteString(title)
 	w.WriteString(`</h1>
 </header>
-<div class="results" role="region" aria-label="Result rows" tabindex="0">
+`)
+}
+
+func writeTableHeader(w *bufio.Writer, columns []string) {
+	w.WriteString(`<div class="results" role="region" aria-label="Result rows" tabindex="0">
 <table aria-labelledby="title" aria-describedby="summary">
-<thead><tr>`)
+`)
+	writeTableColumns(w, columns)
+}
+
+func writeTableColumns(w *bufio.Writer, columns []string) {
+	w.WriteString(`<thead><tr>`)
 	for _, name := range columns {
 		w.WriteString(`<th scope="col" dir="auto">`)
 		w.WriteString(template.HTMLEscapeString(name))

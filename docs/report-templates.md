@@ -59,12 +59,15 @@ lazydb --demo report run orders --param minimum=50 --param status=paid \
 ```
 
 The demo writes two rows to each file and reports `"truncated":true`.
-Omit `--limit` to stream all matching rows. Choose new paths each time.
+Omit `--limit` to stream all matching rows. Choose new paths each time or
+[generate filenames in an existing directory](report-output-directory.md)
+with `--output-dir DIR --output-format csv --output-format html`.
 Timeouts, cancellation, file permissions and cleanup follow the same rules
 as [ad hoc SQL reports](reports.md). Existing `report -f PATH`, SQL arguments
 and stdin remain available. Both `report run` and [`report preview`](report-preview.md)
 accept the same `--param` values. Preview reads a bounded sample on an explicit
 target and writes only to stdout.
+The [dashboard command](dashboards.md) can share `--param` values across named reports.
 
 ## Definition and value rules
 
@@ -106,7 +109,8 @@ out of SQL and command arguments, which can appear in shell history and
 process listings. Use saved connection profiles for credentials. Output
 files contain the selected data.
 
-With `--json`, failures go to stderr as `{"error":{"message":"..."}}`.
+With `--json`, failures go to stderr with a message and a
+[machine-readable error code](errors.md).
 An invalid name, definition or argument returns status 2. Connection, query
 and export failures return status 1. Database error details are withheld
 because they can contain SQL, values or credentials.
