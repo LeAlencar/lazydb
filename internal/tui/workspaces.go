@@ -126,9 +126,9 @@ func (m *Model) addWorkspace(dsn string) {
 		}
 		// Duplicating a tab must preserve the guard even after profile removal.
 		for _, existing := range m.tabs {
-			if existing.production && existing.dsn == dsn {
-				w.production = true
-				break
+			if existing.dsn == dsn {
+				w.production = w.production || existing.production
+				w.keyring = w.keyring || existing.keyring
 			}
 		}
 		if m.cfg.History {
@@ -149,6 +149,27 @@ func (m *Model) connections() tea.Cmd {
 	m.connmanager.AllowCancel()
 	m.connmanager.SetSize(m.width, m.height)
 	return m.connmanager.Init()
+}
+
+func (m *Model) applyProfile(profile config.Connection) {
+	m.production = m.production || profile.Production
+	m.keyring = m.keyring || profile.Keyring != ""
+}
+
+func (m *Model) openProfile(profile config.Connection) tea.Cmd {
+	dsn, err := profile.ResolveDSN()
+	if err != nil || dsn == "" {
+		cmd := m.connections()
+		if err != nil {
+			m.connmanager.SetError(err.Error())
+		} else {
+			m.connmanager.SetError("The selected profile is unavailable")
+		}
+		return cmd
+	}
+	cmd := m.openConnection(dsn)
+	m.applyProfile(profile)
+	return cmd
 }
 
 func (m *Model) openConnection(dsn string) tea.Cmd {

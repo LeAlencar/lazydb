@@ -19,5 +19,5 @@
 ## Follow-ups
 
 - [x] Add shell completions and reusable SQL snippets.
-- [ ] Support optional OS credential storage.
+- [x] Support optional OS credential storage.
 - [x] Add keyset pagination and an alternative to exact counts for large tables.
