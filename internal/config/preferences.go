@@ -9,6 +9,7 @@ import (
 // These keys are resolved only while browsing. Input fields, modals and the
 // SQL editor keep their native shortcuts.
 var browserKeys = map[string]string{
+	"json":   "J",
 	"editor": ":", "find": "/", "connect": "c", "theme": "t", "explorer": "b",
 	"sort": "s", "filter": "f", "match": "=", "parent": "o", "pin": "P", "edit": "e",
 }
