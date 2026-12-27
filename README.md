@@ -332,7 +332,9 @@ To keep [SQL history and favorites](docs/history.md) across restarts, enable `"h
 <details>
 <summary><strong>CLI for scripts and AI agents</strong> · commands, formats, exit codes and query limits</summary>
 
-Discover commands, flags, engine restrictions and the result contract with `lazydb --help --json`. Inspect the target before proposing SQL. The following walkthrough runs entirely on the sample database.
+Discover installed commands and engine restrictions with `lazydb --help --json`. For one operation, use [scoped JSON help](docs/command-help.md) such as `lazydb help query --json` or `lazydb help report preview --json`. These offline guides include accepted flags, examples and JSON schemas for results and errors.
+
+Inspect the target before proposing SQL. The following walkthrough runs entirely on the sample database.
 
 ```sh
 lazydb --demo ping --json

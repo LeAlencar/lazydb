@@ -55,6 +55,46 @@ func TestOfflineCLI(t *testing.T) {
 	}
 }
 
+func TestScopedHelpCLI(t *testing.T) {
+	isolatedCLI(t)
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("private invalid config"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LAZYDB_AUDIT_DIR", path) // An audit attempt would write a warning.
+	global, _ := run(t, "", 0, "--help", "--json")
+	for _, args := range [][]string{{"help", "--json"}, {"diff", "--help", "--json"}, {"report", "preview", "-h", "--json"}} {
+		if out, _ := run(t, "", 0, args...); out != global {
+			t.Fatalf("%v changed the global guide", args)
+		}
+	}
+	out, _ := run(t, "private input", 0, "help", "report", "preview", "--json")
+	again, _ := run(t, "", 0, "--format=json", "help", "report", "preview")
+	if out != again || strings.Contains(out, "private") || strings.Contains(out, `"commands"`) || len(out) >= len(global) {
+		t.Fatal("expected a stable offline guide limited to report preview")
+	}
+	doc := readCommandHelp(t, "query")
+	for _, args := range [][]string{
+		{"help", "private", "--json"}, {"--json", "help", "report", "private"},
+		{"help", "report", "run", "private", "--json"}, {"help", "report run", "--json"},
+		{"help", "query", "", "--json"}, {"help", "diff", "--private=value", "--json"},
+		{"help", "query", "--dsn=private", "--json"}, {"help", "report", "--limit=private", "--json"},
+		{"help", "query", "--format=csv", "--json"}, {"help", "query", "--json", "--json"},
+	} {
+		_, msg := run(t, "", 2, args...)
+		if strings.Contains(msg, "private") || !strings.Contains(msg, `"code":"invalid_input"`) {
+			t.Fatal(msg)
+		}
+		checkHelpSchema(t, doc.ErrorSchema, msg, true)
+	}
+}
+
 func TestConnectionNamesOnly(t *testing.T) {
 	for _, env := range []string{"XDG_CONFIG_HOME", "APPDATA", "HOME"} {
 		t.Setenv(env, t.TempDir())
