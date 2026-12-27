@@ -37,7 +37,7 @@ func LoadFromPath(path string) (*Config, error) {
 func SaveToPath(path string, cfg *Config) error {
 	// Never persist a secret reference together with inline credentials.
 	for _, c := range cfg.Connections {
-		if c.Keyring != "" || c.SecretRef != "" || c.SSH != nil {
+		if c.Keyring != "" || c.HasSecretRef() || c.SSH != nil {
 			if err := c.Validate(); err != nil {
 				return err
 			}

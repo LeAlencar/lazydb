@@ -1,5 +1,8 @@
 # Connect with a 1Password field
 
+If your item already has [separate database fields](1password-fields.md),
+use `--op-item` and `--op-driver` to reuse them.
+
 Give lazydb a public reference to a field containing **one complete server
 database URL**. Give the agent just the saved profile name. Anyone able to
 run arbitrary commands as the authenticated user may also be able to read
@@ -38,9 +41,8 @@ shown by `lazydb config path`.
 
 Use `op://vault/item/field`. Each name or ID can contain ASCII letters,
 digits, dots, hyphens, underscores and interior spaces. Quote references
-containing spaces. Use IDs for unsupported characters. Sections, query
-parameters, substitutions and URLs assembled from several fields are
-unsupported. See [1Password reference syntax](https://developer.1password.com/docs/cli/secret-reference-syntax/).
+containing spaces. Use IDs for unsupported characters. The whole URL form
+excludes sections, query parameters and substitutions. See [1Password reference syntax](https://developer.1password.com/docs/cli/secret-reference-syntax/).
 
 Keep the driver and all database settings in the URL. Use a supported
 server scheme with one explicit host. SQLite, the demo, keyword strings

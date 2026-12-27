@@ -15,7 +15,6 @@ import (
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/plan"
 	"github.com/lealencar/lazydb/internal/rowdata"
-	"github.com/lealencar/lazydb/internal/secretref"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 	"github.com/lealencar/lazydb/internal/tui"
 	"github.com/spf13/pflag"
@@ -103,8 +102,8 @@ func watchQuery(sql, dsn string) bool {
 func (o options) watchSource(sql string, ssh *sshtunnel.Config) *watchSource {
 	return &watchSource{sql: sql, limit: o.limit, ssh: ssh != nil, open: func(ctx context.Context) (db.Backend, error) {
 		dsn := o.dsn
-		if o.secretRef != "" {
-			resolved, err := secretref.Reference(o.secretRef).Resolve(ctx)
+		if o.watchProfile != nil {
+			resolved, err := o.watchProfile.ResolveDSNContext(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -113,14 +112,21 @@ func (o options) watchSource(sql string, ssh *sshtunnel.Config) *watchSource {
 			}
 			dsn = resolved
 		}
-		return db.OpenWithSSH(ctx, dsn, true, ssh)
+		pool, err := db.OpenWithSSH(ctx, dsn, true, ssh)
+		if o.watchProfile != nil && err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, errors.New("cannot open saved database connection")
+		}
+		return pool, err
 	}}
 }
 
 func (p printer) watch(ctx context.Context, in io.Reader, sql string, o options, ssh *sshtunnel.Config) int {
 	// With a secret reference the SQL dialect is unknown until the user
 	// approves the first read. Check the actual dialect on every open.
-	if !watchQuery(sql, o.dsn) && (o.secretRef == "" || !plan.IsQuery(sql, "mysql")) {
+	if !watchQuery(sql, o.dsn) && (o.watchProfile == nil || !plan.IsQuery(sql, "mysql")) {
 		return report(p.err, false, 2, errors.New("watch requires one read-only SELECT or VALUES query, optionally with WITH"))
 	}
 	src := o.watchSource(sql, ssh)
