@@ -1049,6 +1049,59 @@ func TestPDFReceiptsAndValidation(t *testing.T) {
 	}
 }
 
+func TestWorkbookReceipts(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("LAZYDB_DSN", "invalid://must-not-connect")
+	dir := t.TempDir()
+	plan, path := filepath.Join(dir, "plan.toml"), filepath.Join(dir, "out.xlsx")
+	for name, content := range map[string]string{
+		"plan.toml": `[[sheets]]
+name = "Sales"
+file = "sales.json"
+types = { amount = "number" }
+
+[[sheets]]
+name = "Adjustments"
+file = "returns.csv"
+input = "csv"`,
+		"sales.json":  `{"columns":["amount","email"],"rows":[[2.5,"private"]],"truncated":true}`,
+		"returns.csv": "id,email\n0001,private\n0002,private\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := []string{"workbook", "-f", plan, "--mask", "EMAIL", "--xlsx", path}
+	out, _ := run(t, "", 0, args...)
+	var got export.WorkbookSummary
+	want := []export.SheetSummary{{Name: "Sales", RowCount: 1, Truncated: true}, {Name: "Adjustments", RowCount: 2}}
+	if json.Unmarshal([]byte(out), &got) != nil || got.RowCount != 3 || !got.Truncated ||
+		!slices.Equal(got.Files, []string{path}) || !slices.Equal(got.Sheets, want) || strings.Contains(out, "private") {
+		t.Fatal(out)
+	}
+	run(t, "", 1, append(args, "--json")...) // protect existing files
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = run(t, "", 0, append(args, "--format", "table")...)
+	if !strings.Contains(out, "Sales · 1 row · truncated\nAdjustments · 2 rows\n3 rows · truncated") || strings.Contains(out, "private") {
+		t.Fatal(out)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "returns.csv"), []byte("id,other\n0002,private\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, msg := run(t, "", 1, append(args, "--json")...)
+	if !json.Valid([]byte(msg)) || !strings.Contains(msg, "sheet 2: mask entry") || strings.Contains(msg, "private") {
+		t.Fatal(msg)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("left a partial workbook")
+	}
+}
+
 func TestRenderRejectsInvalidInput(t *testing.T) {
 	newFile := filepath.Join(t.TempDir(), "new.csv")
 	for _, args := range [][]string{{"--demo"}, {"--dsn", "sqlite:foo"}, {"--conn", "bad"}, {"--sqlite", "bad"}, {"sql"}, {"--timeout", "3s"}, {"--input", "other"}, {"--limit", "0"}, {"--csv", ""}, {"--title", "x"}} {

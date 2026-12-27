@@ -90,6 +90,8 @@ printf '%s\n' '[{"city":"Belém","orders":2},{"city":"Porto","orders":1}]' |
 
 Use [line and bar charts](docs/charts.md) to plot result columns in the terminal or in a printable HTML report.
 
+Use [`lazydb workbook`](docs/workbook.md) to combine reviewed local files in named Excel tabs. Choose number, date or boolean columns per sheet and keep other values as literal text.
+
 For a grid you can navigate, pipe a result into `lazydb render --interactive`. Try the demo, press **/** to find a value, **Enter** to inspect a row and **q** to quit.
 
 ```sh
