@@ -44,7 +44,7 @@ func completion(shell string) (string, error) {
 		if f.NoOptDefVal == "" {
 			values = append(values, opts...)
 			switch f.Name {
-			case "file", "sqlite", "html", "csv", "xlsx":
+			case "file", "sqlite", "html", "csv", "xlsx", "report-theme":
 				fishFlags.WriteString(" -r -F")
 			case "input":
 				fishFlags.WriteString(" -x -a 'json jsonl csv'")
@@ -118,7 +118,7 @@ const completionBody = `    local word cmd='' pending=''
         fi
         case "$word" in
             --) return 0 ;;
-            --ssh-known-hosts) pending=--file ;;
+            --ssh-known-hosts|--report-theme) pending=--file ;;
             %s) pending=$word ;;
             -*) ;;
             *) if [[ -z $cmd ]]; then cmd=$word; else cmd=done; fi ;;

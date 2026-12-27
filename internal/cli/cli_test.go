@@ -442,6 +442,80 @@ func TestRenderFiles(t *testing.T) {
 	}
 }
 
+func TestReportThemeCLI(t *testing.T) {
+	isolatedCLI(t)
+	const sql = "SELECT 'private' AS client, NULL AS total"
+	saveReportSQL(t, "sales", sql)
+	theme := filepath.Join("..", "..", "docs", "report-themes", "harbor.json")
+	for _, tc := range []struct {
+		name, input, title string
+		args               []string
+	}{
+		{"report", sql, "Order totals by city", []string{"--demo", "report"}},
+		{"saved", "", "Order totals by city", []string{"--demo", "report", "run", "sales"}},
+		{"render", `[{"client":"private","total":null}]`, "A &amp; &lt;B&gt;", []string{"render", "--title", "A & <B>"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			html, csv := filepath.Join(dir, "out.html"), filepath.Join(dir, "out.csv")
+			args := append(tc.args, "--report-theme", theme, "--html", html, "--csv", csv, "--mask", "client", "--json")
+			out, _ := run(t, tc.input, 0, args...)
+			if !strings.Contains(out, `"row_count":1,"truncated":false`) || strings.Contains(out, "harbor") || strings.Contains(out, "private") {
+				t.Fatal(out)
+			}
+			data, err := os.ReadFile(html)
+			if err != nil {
+				t.Fatal(err)
+			}
+			page := string(data)
+			for _, want := range []string{"Harbor &amp; Field", "<title>" + tc.title + "</title>", "--primary: #173653", "--accent: #ed7849",
+				"img-src data:", `src="data:image/png;base64,iVBOR`, "Internal use only", "[REDACTED]", "SQL NULL"} {
+				if !strings.Contains(page, want) {
+					t.Errorf("missing %q", want)
+				}
+			}
+			for _, unwanted := range []string{"private", "harbor.png", "harbor.json", "SELECT ", db.DemoDSN, "<script", "https://", "http://"} {
+				if strings.Contains(page, unwanted) {
+					t.Errorf("unexpected %q", unwanted)
+				}
+			}
+			if data, err := os.ReadFile(csv); err != nil || string(data) != "\"client\",\"total\"\n\"[REDACTED]\",\\N\n" {
+				t.Fatal("theme changed CSV", err)
+			}
+		})
+	}
+	out, _ := run(t, "", 0, "--help", "--json")
+	if !strings.Contains(out, `"report-theme"`) || !strings.Contains(out, `"report_theme"`) || !strings.Contains(out, `"max_logo_bytes"`) {
+		t.Fatal("missing report theme discovery")
+	}
+}
+
+func TestReportThemeValidationBeforeInput(t *testing.T) {
+	isolatedCLI(t)
+	dir := t.TempDir()
+	theme := filepath.Join(dir, "theme.json")
+	if err := os.WriteFile(theme, []byte(`{"version":1,"footer":"<script>private</script>"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	html, csv := filepath.Join(dir, "out.html"), filepath.Join(dir, "out.csv")
+	for _, args := range [][]string{
+		{"render", "--html", html, "--report-theme", ""},
+		{"render", "--html", html, "--report-theme", "-"},
+		{"render", "--csv", csv, "--report-theme", theme},
+		{"query", "SELECT 1", "--report-theme", theme},
+		{"render", "--csv", csv, "--html", html, "--report-theme", theme},
+		{"--conn", "missing", "report", "--html", html, "--report-theme", theme},
+	} {
+		_, msg := run(t, "private invalid input", 2, append(args, "--json")...)
+		if !json.Valid([]byte(msg)) || !strings.Contains(msg, "theme") || strings.Contains(msg, "private") {
+			t.Fatal(msg)
+		}
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+		t.Fatal("invalid theme left output", err)
+	}
+}
+
 func TestRenderRejectsInvalidInput(t *testing.T) {
 	newFile := filepath.Join(t.TempDir(), "new.csv")
 	for _, args := range [][]string{{"--demo"}, {"--dsn", "sqlite:foo"}, {"--conn", "bad"}, {"--sqlite", "bad"}, {"sql"}, {"--timeout", "3s"}, {"--input", "other"}, {"--limit", "0"}, {"--csv", ""}, {"--title", "x"}} {

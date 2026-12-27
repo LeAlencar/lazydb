@@ -349,6 +349,8 @@ lazydb --conn acme report -f orders.sql --csv orders.csv --html orders.html \
 
 The [report](docs/reports.md) streams all rows unless you pass a positive `--limit`. It creates new files and returns `row_count`, `truncated` and `files`. The HTML works offline and contains no automatic query or connection details. The CSV preserves raw fields. Import them as text in spreadsheets. Both files contain the data you selected. Review them before sharing.
 
+Add `--report-theme client.json` to [reuse a logo, colors, headings and footer](docs/report-themes.md) across HTML files from `report`, `report run` and `render`.
+
 ### Read and run SQL
 
 ```sh

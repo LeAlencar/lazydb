@@ -65,6 +65,7 @@ printf '%s\n' '{"id":"0007","total":12.50}' '{"id":"0008","total":null}' |
 This writes two new [report files](reports.md). Stdout contains only the
 receipt with `row_count`, `truncated` and `files`. Existing paths are protected.
 Treat reports as private data. Import raw CSV fields as text in spreadsheets.
+Add `--report-theme FILE` to [customize the HTML](report-themes.md) offline.
 
 ## Choose the input shape
 

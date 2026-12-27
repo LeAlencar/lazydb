@@ -68,6 +68,9 @@ or tracking. lazydb does not add the SQL or connection details to the page.
 Use a positive `--limit` for large results that might be slow to open in a
 browser.
 
+Use [a local report theme](report-themes.md) with `--report-theme FILE` to
+brand the HTML. A nonempty `--title` overrides the title in the theme.
+
 For a [snapshot of already loaded rows](exports.md), press **Ctrl+K** in
 the browser and choose **Export table page as HTML** or **Export SQL results
 as HTML**. These actions save only the current page or last loaded result

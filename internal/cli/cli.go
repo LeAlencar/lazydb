@@ -80,6 +80,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"query_result": map[string]string{"columns": "ordered names", "rows": "arrays of text or null", "row_count": "returned rows", "truncated": "more rows exist"},
 		"exit_codes":   map[string]string{"0": "success", "1": "runtime error", "2": "usage error"},
 		"templates":    templateGuide(),
+		"report_theme": reportThemeGuide(),
 	}
 }
 
@@ -91,6 +92,8 @@ type options struct {
 	sshEndpoint, knownHosts              string
 	name, dsn, file, format, sqlite, env string
 	csvPath, htmlPath, xlsxPath, title   string
+	reportThemePath                      string
+	reportTheme                          *export.ReportTheme
 	demo, yes, production                bool
 	limit                                int
 	table                                string
@@ -122,6 +125,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report or render")
 	f.StringVar(&o.xlsxPath, "xlsx", "", "New XLSX workbook with literal text cells for report or render")
 	f.StringVar(&o.title, "title", "", "Title for --html")
+	f.StringVar(&o.reportThemePath, "report-theme", "", "Local JSON theme for --html with report or render (version 1, --title overrides its title)")
 	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
 	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows or catalog results (1–10000 unless otherwise specified)")
@@ -399,6 +403,15 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(2, errors.New("--mask requires report or render"))
 		}
 		o.mask, err = export.ParseMask(o.maskArgs)
+		if err != nil {
+			return fail(2, err)
+		}
+	}
+	if f.Changed("report-theme") {
+		if o.htmlPath == "" || o.reportThemePath == "" || o.reportThemePath == "-" {
+			return fail(2, errors.New("use --report-theme FILE with --html on report or render"))
+		}
+		o.reportTheme, err = export.LoadReportTheme(o.reportThemePath)
 		if err != nil {
 			return fail(2, err)
 		}
