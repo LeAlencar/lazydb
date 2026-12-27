@@ -197,18 +197,20 @@ func (m *Model) addWorkspaceFor(dsn string, ssh *sshtunnel.Config, profile *conf
 	w := newWorkspace(dsn, ssh)
 	w.queryeditor = queryeditor.New()
 	w.skipCount = m.cfg.SkipCount
-	if dsn != "" || profile != nil && profile.SecretRef != "" {
+	if dsn != "" || profile != nil && profile.HasSecretRef() {
 		// Establish ownership before initializing the editor and history.
 		// An explicit choice wins even for aliases with identical DSNs.
 		if profile != nil {
 			m.openedProfile = m.openedProfile || dsn != "" && dsn != db.DemoDSN
 			w.profileName, w.clientName = profile.Name, m.cfg.ClientForProfile(profile.Name)
 			w.production, w.keyring = profile.Production, profile.Keyring != ""
-			w.secretRef = profile.SecretRef
+			if profile.HasSecretRef() {
+				w.secretProfile = new(*profile)
+			}
 		} else if m.workspace != nil && m.dsn == dsn && m.ssh == ssh {
 			w.profileName, w.clientName = m.profileName, m.clientName
 		}
-		if w.secretRef == "" {
+		if w.secretProfile == nil {
 			m.inheritGuards(w)
 			w.initHistory(m.cfg)
 		}
@@ -221,13 +223,13 @@ func (m *Model) addWorkspaceFor(dsn string, ssh *sshtunnel.Config, profile *conf
 }
 
 func (w *workspace) hasTarget() bool {
-	return w.dsn != "" || w.secretRef != ""
+	return w.dsn != "" || w.secretProfile != nil
 }
 
 // Compare targets without reading other secrets or keeping the resolved
 // URL. Only a live connection command can supply a secret fingerprint.
 func (w *workspace) resolvedID() string {
-	if w.secretRef != "" {
+	if w.secretProfile != nil {
 		return w.secretID
 	}
 	return dsnID(w.dsn)
@@ -236,7 +238,7 @@ func (w *workspace) resolvedID() string {
 func (m *Model) inheritGuards(w *workspace) {
 	id := w.resolvedID()
 	for _, profile := range m.cfg.Connections {
-		sameRef := w.secretRef != "" && profile.SecretRef == w.secretRef
+		sameRef := w.secretProfile != nil && profile.SecretRef == w.secretProfile.SecretRef && profile.OPFields == w.secretProfile.OPFields
 		if profile.Production && (sameRef || dsnID(profile.DSN()) == id) {
 			w.production = true
 			break
@@ -257,7 +259,7 @@ func (w *workspace) initHistory(cfg *config.Config) {
 	}
 	if path, err := config.Path(); err == nil {
 		target := w.dsn
-		if w.clientName != "" || w.secretRef != "" {
+		if w.clientName != "" || w.secretProfile != nil {
 			target = w.targetKey()
 		} else if w.ssh != nil {
 			target = "ssh:" + w.ssh.User + "@" + w.ssh.Address() + "\x00" + w.dsn
@@ -275,7 +277,7 @@ func (m *Model) connections() tea.Cmd {
 
 // External reads run in the cancellable connection command, never in Update.
 func browserDSN(profile config.Connection) (string, error) {
-	if profile.SecretRef != "" {
+	if profile.HasSecretRef() {
 		return "", profile.Validate()
 	}
 	return profile.ResolveDSN()
@@ -283,7 +285,7 @@ func browserDSN(profile config.Connection) (string, error) {
 
 func (m *Model) openProfile(profile config.Connection) tea.Cmd {
 	dsn, err := browserDSN(profile)
-	if err != nil || dsn == "" && profile.SecretRef == "" {
+	if err != nil || dsn == "" && !profile.HasSecretRef() {
 		cmd := m.connections()
 		if err != nil {
 			m.connmanager.SetError(err.Error())
@@ -296,10 +298,12 @@ func (m *Model) openProfile(profile config.Connection) tea.Cmd {
 }
 
 func (m *Model) openConnection(dsn string, ssh *sshtunnel.Config) tea.Cmd {
-	if dsn == "" && m.secretRef != "" {
+	if dsn == "" && m.secretProfile != nil {
 		// A duplicate retains the selected reference and route, even when
 		// the active selection in config has changed since opening the tab.
-		return m.openProfile(config.Connection{Name: m.profileName, SecretRef: m.secretRef, SSH: m.ssh, Production: m.production})
+		profile := *m.secretProfile
+		profile.Production = m.production
+		return m.openProfile(profile)
 	}
 	return m.openTarget(dsn, ssh, nil, nil)
 }

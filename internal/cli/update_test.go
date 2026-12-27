@@ -43,6 +43,8 @@ func TestUpdateCLI(t *testing.T) {
 	for _, args := range [][]string{
 		{"update", "private"}, {"update", "--yes"}, {"update", "--dry-run"}, {"update", "--demo=false"},
 		{"update", "--apply", "--conn", "private"}, {"update", "--apply", "--apply"},
+		{"setup", "--apply", "--json"}, {"update", "--apply", "--grant", "private"},
+		{"update", "--apply", "--op-item", "op://private/item"},
 		{"update", "--apply=false"}, {"update", "--apply=private"}, {"update", "--json", "--format=csv"},
 		{"update", "--format=table", "--json"}, {"update", "--format=json", "--format=json"},
 		{"update", "--unknown=private"}, {"--apply", "drivers"},

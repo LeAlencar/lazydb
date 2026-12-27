@@ -2,6 +2,18 @@
 # Test fixture. The test replaces PATH with this directory alone.
 set -eu
 printf '%s\n' "$*" >> "$LAZYDB_FAKE_LOG"
-[ "$#" = 2 ] && [ "$1" = read ] && [ "$2" = "$LAZYDB_FAKE_REF" ] || exit 1
 [ "$OP_CACHE" = false ] && [ "$OP_BIOMETRIC_UNLOCK_ENABLED" = false ] && [ "$OP_DEBUG" = false ] || exit 1
+if [ "$#" = 3 ]; then
+    [ "$1" = read ] && [ "$2" = --no-newline ] || exit 1
+    case "$3" in
+        "$LAZYDB_FAKE_REF/host"|"$LAZYDB_FAKE_REF/Network/Server Name") LAZYDB_FAKE_VALUE=${LAZYDB_FAKE_HOST-db.invalid} ;;
+        "$LAZYDB_FAKE_REF/port") LAZYDB_FAKE_VALUE=${LAZYDB_FAKE_PORT-15432} ;;
+        "$LAZYDB_FAKE_REF/database"|"$LAZYDB_FAKE_REF/service") LAZYDB_FAKE_VALUE=${LAZYDB_FAKE_DB-private_db} ;;
+        "$LAZYDB_FAKE_REF/username") LAZYDB_FAKE_VALUE=${LAZYDB_FAKE_USER-private_user} ;;
+        "$LAZYDB_FAKE_REF/password") LAZYDB_FAKE_VALUE=${LAZYDB_FAKE_PASSWORD-do_not_emit} ;;
+        *) printf 'do_not_emit missing field\n' >&2; exit 1 ;;
+    esac
+else
+    [ "$#" = 2 ] && [ "$1" = read ] && [ "$2" = "$LAZYDB_FAKE_REF" ] || exit 1
+fi
 . "${0%/*}/response.sh"

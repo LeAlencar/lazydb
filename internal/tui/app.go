@@ -17,7 +17,6 @@ import (
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/history"
-	"github.com/lealencar/lazydb/internal/secretref"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
@@ -89,7 +88,7 @@ type workspace struct {
 	profileName, clientName                                 string
 	restoreTable                                            *savedTable
 	dsn                                                     string
-	secretRef                                               secretref.Reference
+	secretProfile                                           *config.Connection
 	secretID                                                string
 	restoreSecret                                           *savedTab
 	pool                                                    db.Backend
@@ -152,7 +151,7 @@ func NewWithDSN(cfg *config.Config, dsn string) Model {
 		}
 	}
 	m := newModel(cfg)
-	ready := err == nil && (dsn != "" || profile != nil && profile.SecretRef != "")
+	ready := err == nil && (dsn != "" || profile != nil && profile.HasSecretRef())
 	m.connmanager.SetActive(!ready)
 	if err != nil {
 		m.connmanager.SetError(err.Error())
@@ -431,7 +430,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			m.back = nil
 			m.layout()
 		}
-		if m.secretRef != "" {
+		if m.secretProfile != nil {
 			m.secretID = msg.secretID
 			m.inheritGuards(m.workspace)
 			m.initHistory(m.cfg)

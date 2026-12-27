@@ -42,6 +42,7 @@ type Connection struct {
 	Driver     string              `json:"driver,omitempty"`
 	Env        string              `json:"env,omitempty"`
 	SecretRef  secretref.Reference `json:"secret_ref,omitempty"`
+	OPFields   secretref.OPFields  `json:"op_fields,omitzero"`
 	Keyring    string              `json:"keyring,omitempty"`
 	SSH        *sshtunnel.Config   `json:"ssh,omitempty"`
 	Host       string              `json:"host,omitempty"`
@@ -54,7 +55,16 @@ type Connection struct {
 	ReportMasks reportMasks `json:"required_report_masks,omitzero"`
 }
 
+// HasSecretRef identifies both kinds of provider-backed profiles, including
+// invalid mappings that must never fall through to a different source.
+func (c Connection) HasSecretRef() bool {
+	return c.SecretRef != "" || c.OPFields != (secretref.OPFields{})
+}
+
 func (c Connection) Engine() Engine {
+	if c.OPFields != (secretref.OPFields{}) {
+		c.Driver = c.OPFields.Driver
+	}
 	for _, e := range Engines {
 		if e.ID == c.Driver || (c.Driver == "" && e.ID == "postgres") {
 			return e
@@ -69,7 +79,7 @@ func SQLiteDSN(path string) string {
 
 // DSN never contacts a secret provider. Use ResolveDSNContext when connecting.
 func (c Connection) DSN() string {
-	if c.Keyring != "" || c.SecretRef != "" {
+	if c.Keyring != "" || c.HasSecretRef() {
 		return ""
 	}
 	if c.Env != "" {
@@ -117,6 +127,14 @@ func (c Connection) Validate() error {
 		if c.Driver == "sqlite" {
 			return errors.New("SSH requires a network database")
 		}
+	}
+	if c.OPFields != (secretref.OPFields{}) {
+		if c != (Connection{
+			Name: c.Name, Production: c.Production, OPFields: c.OPFields, SSH: c.SSH, ReportMasks: c.ReportMasks,
+		}) {
+			return errors.New("op_fields conflicts with other connection settings")
+		}
+		return c.OPFields.Validate()
 	}
 	if c.SecretRef != "" {
 		if c != (Connection{

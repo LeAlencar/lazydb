@@ -29,7 +29,7 @@ func (w *workspace) targetKey() string {
 	if w.dsn == db.DemoDSN {
 		return "demo:" + name
 	}
-	if w.secretRef != "" {
+	if w.secretProfile != nil {
 		return sessionTarget(name, w.secretID, w.ssh)
 	}
 	return sessionTarget(name, w.dsn, w.ssh)

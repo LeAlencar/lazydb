@@ -41,6 +41,7 @@ var commands = []command{
 	{"diff", "BEFORE AFTER --key COLUMN", "Compare offline results by key, use - for one input on stdin"},
 	schemaDiffCommand,
 	{"drivers", "", "List database engines and URL examples"},
+	{"setup", "[--json]", "Guide connection setup in a terminal, or list sources and local provider CLIs offline with --json"},
 	{"update", "[--apply]", "Check GitHub for a stable standalone release. Only --apply installs it"},
 	{"config path", "", "Locate config.json without opening it"},
 	{"config check", "", "Check JSON, appearance, client references, required report masks, secret references and SSH settings offline"},
@@ -48,7 +49,7 @@ var commands = []command{
 	{"clients add", "NAME [--profile NAME]...", "Create a client workspace offline, optionally grouping saved profiles"},
 	{"doctor", "[--ping TARGET]", "Check configuration offline. To ping, choose --conn, --dsn, --sqlite or --demo"},
 	{"connections", "[list]", "List names without credentials"},
-	{"connections add", "NAME [--client NAME]", "Save a --keyring, --secret-ref, --env or --sqlite connection, optional --ssh for servers"},
+	{"connections add", "NAME [--client NAME]", "Save a --keyring, --secret-ref, --op-item, --env or --sqlite connection, optional --ssh for servers"},
 	{"connections migrate", "NAME --keyring --yes", "Move a saved server profile into the OS keyring"},
 	{"connections remove", "NAME --yes", "Remove a saved profile and its keyring entry"},
 	{"connections import", "--file FILE (--dry-run | --apply)", "Plan or save new profiles from a version 1 JSON manifest offline. Use - for stdin"},
@@ -60,7 +61,10 @@ var commands = []command{
 	{"search", "[schema] TERM", "Find tables, views, columns and indexes"},
 	{"context", "[schema]", "List tables and keys or explore --table NAME --depth N"},
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
-	{"mcp", "[--policy FILE | --discovery FILE]", "Serve read-only MCP tools and optionally export approved reports"},
+	{"grants create", "--conn NAME --task ID --ttl DURATION --tool NAME ...", "Allow selected read-only MCP tools on one non-production profile"},
+	{"grants list", "", "List local MCP task grants and their status"},
+	{"grants revoke", "ID", "Cancel an MCP task grant including live calls"},
+	{"mcp", "[--policy FILE | --discovery FILE | --grant ID]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
 	{"report list", "", "List saved report names offline"},
@@ -92,6 +96,7 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
 		"query_read_only": true, "default_limit": defaultLimit,
+		"setup":        setupGuide(),
 		"doctor":       doctorGuide(),
 		"clients":      clientGuide(),
 		"explain":      explainGuide(),
@@ -116,6 +121,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"error_codes": errcode.Codes(),
 		"templates":   templateGuide(),
 		"mcp": map[string]any{
+			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and its read-only tool scope until expiry or revocation.",
 			"policy":              "mcp --policy FILE requires an exact saved profile name and explicit tool grants. Client aliases are not expanded.",
 			"discovery":           "mcp --discovery FILE enables offline list_connections. Pass an exact public name as connection on every other call and use only its listed tools.",
 			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report"},
@@ -128,6 +134,7 @@ func guide(f *pflag.FlagSet, version string) any {
 }
 
 type options struct {
+	grant                                grantOptions
 	chart                                chart.Spec
 	maskArgs                             []string
 	mask                                 export.Mask
@@ -135,6 +142,8 @@ type options struct {
 	clientProfiles                       []string
 	stats                                statsOptions
 	secretRef                            string
+	opFields                             secretref.OPFields
+	watchProfile                         *config.Connection
 	keyring                              bool
 	client                               string
 	sshEndpoint, knownHosts              string
@@ -167,6 +176,7 @@ type options struct {
 func (o *options) flags() *pflag.FlagSet {
 	f := pflag.NewFlagSet("lazydb", pflag.ContinueOnError)
 	f.SetOutput(io.Discard)
+	o.grant.flags(f)
 	f.StringVar(&o.chart.Kind, "chart", "", "Plot render or report rows in terminal or --html (line, bar or auto, 200 rows by default, 500 max)")
 	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
 	f.StringVar(&o.chart.Y, "y", "", "Exact numeric column for --chart line or bar")
@@ -180,6 +190,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
 	f.BoolVar(&o.ping, "ping", false, "Check connectivity with doctor and one explicit target")
+	o.opFlags(f)
 	f.StringVar(&o.secretRef, "secret-ref", "", "Public reference to a server URL for connections add ("+strings.Join(secretref.Formats(), ", ")+")")
 	f.StringVar(&o.client, "client", "", "Assign the new profile to an existing client by exact name (connections add)")
 	f.StringVar(&o.env, "env", "", "Variable name for connections add")
@@ -242,6 +253,9 @@ func isTerminal(f any) bool {
 
 func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	cmd := f.Arg(0)
+	if cmd == "grants" || grantFlags(f) {
+		return o.validateGrant(f)
+	}
 	if f.Changed("client") && (cmd != "connections" || f.Arg(1) != "add" || o.client == "") {
 		return errors.New("use --client NAME with connections add and an existing client")
 	}
@@ -379,7 +393,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		return errors.New("--ping requires doctor")
 	}
 	if cmd == "connections" && targets > 0 && !(o.sqlite != "" && f.Arg(1) == "add") {
-		return errors.New("use connections add NAME with --env, --keyring, --secret-ref or --sqlite")
+		return errors.New("use connections add NAME with --env, --keyring, --secret-ref, --op-item or --sqlite")
 	}
 	if f.Changed("secret-ref") && (cmd != "connections" || f.Arg(1) != "add" || o.secretRef == "" ||
 		f.Changed("env") || f.Changed("keyring") || targets > 0) {
@@ -396,8 +410,8 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	}
 	if f.Changed("ssh") || f.Changed("ssh-known-hosts") {
 		if cmd != "connections" || f.Arg(1) != "add" || f.NArg() != 3 || o.sshEndpoint == "" ||
-			o.sqlite != "" || (!o.keyring && o.env == "" && o.secretRef == "") || f.Changed("ssh-known-hosts") && o.knownHosts == "" {
-			return errors.New("use connections add NAME with --env, --secret-ref or --keyring and --ssh USER@HOST[:PORT] [--ssh-known-hosts FILE]")
+			o.sqlite != "" || (!o.keyring && o.env == "" && o.secretRef == "" && o.opFields.Item == "") || f.Changed("ssh-known-hosts") && o.knownHosts == "" {
+			return errors.New("use connections add NAME with --env, --secret-ref, --op-item or --keyring and --ssh USER@HOST[:PORT] [--ssh-known-hosts FILE]")
 		}
 	}
 	if o.yes && !(cmd == "connections" && (f.Arg(1) == "remove" || f.Arg(1) == "migrate")) {
@@ -541,6 +555,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return f.Set(flag.Name, value)
 	})
 	cmd := f.Arg(0)
+	// Setup has no target or audit side effects. Reject malformed flags
+	// without quoting potentially private input from the parser.
+	if err != nil && (cmd == "setup" || cmd == "" && slices.Contains(args, "setup")) {
+		return report(stderr, o.json || o.format == "json" || !isTerminal(out), 2, errSetupUsage)
+	}
+	if cmd == "setup" && !o.help && !o.version {
+		return o.setup(ctx, f, duplicate, in, out, stderr)
+	}
 	if cmd == "help" && err != nil {
 		// Even a malformed path or flag can contain credentials. Parsing may
 		// have stopped before --json, so don't echo the parser diagnostic.
@@ -602,7 +624,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if cmd == "update" || cmd == "" && slices.Contains(args, "update") {
 			return fail(2, errUpdateUsage)
 		}
-		if slices.ContainsFunc(args, func(a string) bool { return a == "--secret-ref" || strings.HasPrefix(a, "--secret-ref=") }) {
+		if slices.Contains(args, "grants") || slices.ContainsFunc(args, func(a string) bool { return a == "--grant" || strings.HasPrefix(a, "--grant=") }) {
+			return fail(2, errors.New("invalid task grant flag or missing value, see lazydb --help"))
+		}
+		if slices.ContainsFunc(args, func(a string) bool {
+			return a == "--secret-ref" || strings.HasPrefix(a, "--secret-ref=") || strings.HasPrefix(a, "--op-")
+		}) {
 			return fail(2, errors.New("invalid flag or missing value, see lazydb help connections add --json"))
 		}
 		if cmd == "clients" || cmd == "" && slices.Contains(args, "clients") {
@@ -646,6 +673,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		fmt.Fprintln(out, "lazydb", version)
 		return 0
+	}
+	if !o.help && cmd != "help" {
+		if (cmd == "grants" || grantFlags(f)) && (cmd == "" || duplicate != "") {
+			return fail(2, errors.New("specify a grant command and supply each flag once except --tool"))
+		}
+		if err := o.prepareOPFields(f, duplicate); err != nil {
+			return fail(2, err)
+		}
 	}
 	if f.Changed("secret-ref") && !o.help && cmd != "help" && (cmd == "" || duplicate != "") {
 		return fail(2, errors.New("use --secret-ref once with connections add NAME"))
@@ -724,6 +759,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if cmd == "doctor" {
 		return p.doctor(ctx, o)
 	}
+	if cmd == "grants" {
+		return p.grants(f, o)
+	}
 	if cmd == "clients" {
 		if addingClient(f) {
 			return p.addClient(f.Arg(2), o.clientProfiles)
@@ -753,7 +791,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(2, err)
 		}
 		for _, profile := range cfg.Connections {
-			if profile.SecretRef != "" && profile.Validate() != nil {
+			if profile.HasSecretRef() && profile.Validate() != nil {
 				return fail(2, errcode.InvalidProfile.New("invalid secret reference profile"))
 			}
 			if profile.SSH != nil && profile.Validate() != nil {
@@ -862,8 +900,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(code, errors.New("cannot resolve watch database target"))
 		}
 	}
-	if o.policyPath != "" {
-		policy, err = mcpserver.LoadPolicy(o.policyPath)
+	if o.policyPath != "" || o.grant.id != "" {
+		if o.grant.id != "" {
+			policy, err = mcpserver.LoadGrant(session, o.grant.id)
+		} else {
+			policy, err = mcpserver.LoadPolicy(o.policyPath)
+		}
 		if err != nil {
 			return fail(2, err)
 		}
@@ -923,6 +965,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			if err != nil {
 				return failTarget(2, err)
 			}
+			if err := policy.CheckExpiry(); err != nil {
+				return fail(1, err)
+			}
 		}
 		if template != nil {
 			o.mask = o.mask.WithRequired(c.RequiredReportMasks(template.Name))
@@ -937,16 +982,16 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if cmd == "" {
 			// Pass the selected profile to the TUI even when several names
 			// resolve to the same DSN. Preserve the missing-env diagnostic.
-			if c.SecretRef == "" && c.Keyring == "" && ssh == nil && c.Env != "" && c.DSN() == "" {
+			if !c.HasSecretRef() && c.Keyring == "" && ssh == nil && c.Env != "" && c.DSN() == "" {
 				return failTarget(2, fmt.Errorf("set %s to use this connection", c.Env))
 			}
 			break
 		}
-		if cmd == "watch" && c.SecretRef != "" {
+		if cmd == "watch" && c.HasSecretRef() {
 			if err := c.Validate(); err != nil {
 				return failTarget(1, profileError(err))
 			}
-			o.secretRef = string(c.SecretRef)
+			o.watchProfile = c
 			break
 		}
 		o.dsn, err = c.ResolveDSNContext(ctx)
@@ -985,7 +1030,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		return 0
 	}
-	if o.dsn == "" && o.secretRef == "" {
+	if o.dsn == "" && o.watchProfile == nil {
 		return fail(2, errors.New("set LAZYDB_DSN or supply --conn, --dsn, --sqlite or --demo"))
 	}
 	if cmd == "explain" {
@@ -995,6 +1040,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "watch" {
 		return p.watch(ctx, in, sql, o, ssh)
+	}
+	if err := policy.CheckExpiry(); err != nil {
+		return fail(1, err)
 	}
 	pool, err := db.OpenWithSSH(ctx, o.dsn, true, ssh)
 	if err != nil {
@@ -1008,18 +1056,18 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			}
 			return fail(1, errcode.Redact(err, "cannot open MCP database target"))
 		}
-		if c := cfg.ActiveConnection(); o.name != "" && (c.SecretRef != "" || c.Keyring != "") && ssh == nil {
+		if c := cfg.ActiveConnection(); o.name != "" && (c.HasSecretRef() || c.Keyring != "") && ssh == nil {
 			return fail(1, errcode.Redact(err, "cannot open saved database connection"))
 		}
 		return failTarget(1, err)
 	}
 	defer pool.Close()
-	if ssh != nil {
+	if ssh != nil || o.grant.id != "" {
 		// Interrupt blocked driver I/O even when a remote peer has stopped
 		// responding. MCP cancels its setup context before serving requests.
 		lifetime := ctx
 		if cmd == "mcp" {
-			lifetime = session
+			lifetime = policy.Lifetime(session)
 		}
 		stop := context.AfterFunc(lifetime, pool.Close)
 		defer stop()

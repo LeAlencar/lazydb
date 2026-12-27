@@ -1,5 +1,8 @@
 # Connect with a 1Password field
 
+If your item already has [separate database fields](1password-fields.md),
+use `--op-item` and `--op-driver` to reuse them.
+
 Give lazydb a public reference to a field containing **one complete server
 database URL**. Give the agent just the saved profile name. Anyone able to
 run arbitrary commands as the authenticated user may also be able to read
@@ -13,8 +16,9 @@ the field, so keep that account separate from an untrusted agent.
    shapes. Include the host and percent-encode special characters in the
    username and password.
 2. Install the official [1Password CLI](https://developer.1password.com/docs/cli/)
-   on the machine running lazydb. Use a trusted `PATH`. Only live connections
-   need the executable.
+   on the machine running lazydb. Use a trusted `PATH`. The
+   [connection manager's field picker](1password-picker.md) and live
+   connections need the executable. Manual reference entry works offline.
 3. Save a profile from a trusted terminal. The reference is visible in
    config, shell history and process arguments. Use nonsensitive names or
    IDs for its three components.
@@ -38,9 +42,8 @@ shown by `lazydb config path`.
 
 Use `op://vault/item/field`. Each name or ID can contain ASCII letters,
 digits, dots, hyphens, underscores and interior spaces. Quote references
-containing spaces. Use IDs for unsupported characters. Sections, query
-parameters, substitutions and URLs assembled from several fields are
-unsupported. See [1Password reference syntax](https://developer.1password.com/docs/cli/secret-reference-syntax/).
+containing spaces. Use IDs for unsupported characters. The whole URL form
+excludes sections, query parameters and substitutions. See [1Password reference syntax](https://developer.1password.com/docs/cli/secret-reference-syntax/).
 
 Keep the driver and all database settings in the URL. Use a supported
 server scheme with one explicit host. SQLite, the demo, keyword strings
@@ -100,7 +103,7 @@ reference and field format privately. There is no credential fallback.
 New CLI invocations, new browser tabs, reconnects and new watch pools read
 the current value. Existing pools keep their connections. Restart MCP after
 rotation. A changed URL invalidates the old session fingerprint, so lazydb
-will leave previous drafts and table state unloaded. Listing, validation,
+will leave previous drafts and table state unloaded. Profile listing, validation,
 offline doctor, help and report planning never contact the provider.
 `lazydb connections remove acme-prod --yes` removes the local profile and
 leaves the vault item intact.

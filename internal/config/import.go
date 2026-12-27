@@ -12,6 +12,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/lealencar/lazydb/internal/secretref"
 )
 
 const (
@@ -31,8 +33,9 @@ type ImportProfile struct {
 // Keep the input separate from Connection. Adding a field to the saved
 // format must never implicitly allow it in a manifest.
 type importServerSource struct {
-	Env       *string `json:"env,omitempty"`
-	SecretRef *string `json:"secret_ref,omitempty"`
+	Env       *string             `json:"env,omitempty"`
+	SecretRef *string             `json:"secret_ref,omitempty"`
+	OPFields  *secretref.OPFields `json:"op_fields,omitempty"`
 }
 
 type importEntry struct {
@@ -152,20 +155,31 @@ func (entry importEntry) connection() (Connection, ImportProfile, error) {
 		}
 		public.Client = *entry.Client
 	}
-	switch {
-	case entry.SQLite == nil && (entry.Env != nil) != (entry.SecretRef != nil):
+	sources := 0
+	for _, set := range []bool{entry.Env != nil, entry.SecretRef != nil, entry.OPFields != nil, entry.SQLite != nil} {
+		if set {
+			sources++
+		}
+	}
+	if sources != 1 {
+		return c, public, errors.New("provide exactly one of env, secret_ref, op_fields or sqlite")
+	}
+	if entry.SQLite == nil {
 		// Decode only the allowlisted source using the saved profile schema.
 		// Its strict decoder rejects unsupported fields and invalid references
 		// without reading a provider or echoing the original value.
 		source, err := json.Marshal(entry.importServerSource)
 		if err != nil || !decodeImportFields(source, &c) || c.Validate() != nil || entry.Env != nil && c.Env == "" {
-			return c, public, errors.New("expected an environment variable name or a supported secret_ref, see lazydb help connections add --json")
+			return c, public, errors.New("expected a valid env, secret_ref or op_fields source, see lazydb help connections add --json")
 		}
 		public.Source = "env"
 		if entry.SecretRef != nil {
 			public.Source = "secret_ref"
 		}
-	case entry.SQLite != nil && entry.Env == nil && entry.SecretRef == nil:
+		if entry.OPFields != nil {
+			public.Source = "op_fields"
+		}
+	} else {
 		path := *entry.SQLite
 		if strings.TrimSpace(path) == "" || strings.Contains(strings.TrimPrefix(path, filepath.VolumeName(path)), ":") ||
 			strings.HasPrefix(filepath.ToSlash(path), "//") || strings.IndexFunc(path, unicode.IsControl) >= 0 {
@@ -180,8 +194,6 @@ func (entry importEntry) connection() (Connection, ImportProfile, error) {
 			return c, public, errors.New("sqlite must point to an existing regular file")
 		}
 		c.Driver, c.Database, public.Source = "sqlite", abs, "sqlite"
-	default:
-		return c, public, errors.New("provide exactly one of env, secret_ref or sqlite")
 	}
 	return c, public, nil
 }
@@ -234,7 +246,7 @@ func (cfg *Config) PlanImport(raw []byte) (*Config, []ImportProfile, error) {
 	for i, rawEntry := range manifest.Profiles {
 		var entry importEntry
 		if !decodeImportFields(rawEntry, &entry) {
-			return nil, nil, fmt.Errorf("profiles[%d]: use only string name, env, secret_ref or sqlite, optional string client and boolean production", i)
+			return nil, nil, fmt.Errorf("profiles[%d]: use name and one of env, secret_ref, op_fields or sqlite, optional string client and boolean production", i)
 		}
 		c, item, err := entry.connection()
 		if err != nil {

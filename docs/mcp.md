@@ -30,6 +30,9 @@ profile uses an environment variable, make it available to the child process.
 Keep credentials out of command arguments and client configuration. These
 single-target sessions cannot switch connections or list saved profiles.
 
+For a short task, [create a local grant](mcp-grants.md) and start
+`mcp --grant ID`. An operator can revoke it while the agent is connected.
+
 To offer a limited set of connections, start [`mcp --discovery FILE`](mcp-discovery.md).
 Call `list_connections` offline, then include the chosen public `connection`
 name on every other call.

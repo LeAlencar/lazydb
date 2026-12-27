@@ -19,6 +19,7 @@ import (
 // legacy tool set. Empty allowlists never mean "all".
 type Policy struct {
 	profile   string
+	grant     *grantBinding
 	expiresAt *time.Time
 	limits    executionLimits
 	tools     map[string]bool

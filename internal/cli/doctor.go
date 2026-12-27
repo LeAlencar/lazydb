@@ -174,8 +174,8 @@ func doctorProfile(c config.Connection, duplicate bool) (code, message string) {
 		return "", ""
 	case c.SSH != nil && c.Driver == "sqlite":
 		return "profile_ssh", "Remove SSH settings from the SQLite profile."
-	case c.SecretRef != "":
-		return "profile_secret_ref", "Check secret_ref and remove conflicting connection settings."
+	case c.HasSecretRef():
+		return "profile_secret_ref", "Check secret_ref or op_fields and remove conflicting connection settings."
 	case c.Keyring != "":
 		return "profile_keyring", "Check the keyring reference and remove conflicting inline settings."
 	case c.Env != "":
@@ -242,8 +242,8 @@ func (r *doctorReport) ping(ctx context.Context, cfg *config.Config, o options, 
 				r.fail("target", "timeout", "Secret lookup timed out.")
 			case errors.Is(err, context.Canceled):
 				r.fail("target", "canceled", "Secret lookup canceled.")
-			case c.SecretRef != "":
-				r.fail("target", "secret_unavailable", "Check provider access, the reference and the server URL.")
+			case c.HasSecretRef():
+				r.fail("target", "secret_unavailable", "Check provider access, the reference and the URL or mapped fields.")
 			default:
 				r.fail("target", "keyring_unavailable", "Unlock the OS keyring and verify the saved entry for this profile.")
 			}
