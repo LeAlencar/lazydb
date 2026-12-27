@@ -172,3 +172,11 @@ func TestReportDirectoryChart(t *testing.T) {
 		t.Fatal("expected HTML chart", err)
 	}
 }
+
+func TestPreviewRejectsSavedOutputOptions(t *testing.T) {
+	isolatedCLI(t)
+	saveReportSQL(t, "sales", "SELECT id FROM orders")
+	for _, args := range [][]string{{"--chart", "auto"}, {"--output-dir", t.TempDir(), "--output-format", "html"}} {
+		run(t, "", 2, append([]string{"--demo", "report", "preview", "sales"}, args...)...)
+	}
+}

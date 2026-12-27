@@ -57,6 +57,7 @@ var commands = []command{
 	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
 	{"report list", "", "List saved report names offline"},
 	{"report describe", "NAME", "Show required parameters offline"},
+	{"report preview", "NAME", fmt.Sprintf("Show a read-only sample on an explicit target, no files (--limit 1–%d, default %d)", maxPreviewLimit, defaultPreviewLimit)},
 	{"report run", "NAME", "Run a saved report with repeatable --param NAME=VALUE. Choose new files or --output-dir DIR with --output-format"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"report", "[SQL]", "Stream all rows to any combination of --csv, --html and --xlsx. Use --limit to cap rows"},
@@ -153,7 +154,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
-	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report run or dashboard (repeat once per name)")
+	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report run or dashboard (repeat once per name)")
 	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for new report run files (requires --output-format, excludes explicit file paths)")
 	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run --output-dir ("+strings.Join(reportFormats, ", ")+"). Repeat once per format")
 	return f
@@ -215,6 +216,13 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if f.Changed("output-dir") || f.Changed("output-format") {
 		if err := o.validateReportDirectory(f); err != nil {
 			return err
+		}
+	} else if cmd == "report" && f.Arg(1) == "preview" {
+		if fileFlags || o.chart.Kind != "" {
+			return errors.New("report preview cannot write files or use --title or --chart")
+		}
+		if f.Changed("limit") && o.limit > maxPreviewLimit {
+			return fmt.Errorf("report preview requires --limit between 1 and %d", maxPreviewLimit)
 		}
 	} else if cmd == "report" || fileFlags {
 		seen := make(map[string]bool)
@@ -294,8 +302,8 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.file != "" && cmd != "sql" && cmd != "query" && cmd != "report" && cmd != "render" {
 		return errors.New("--file requires sql, query, report or render")
 	}
-	if f.Changed("param") && !(cmd == "report" && f.Arg(1) == "run") {
-		return errors.New("--param requires report run")
+	if f.Changed("param") && !executesTemplate(f) {
+		return errors.New("--param requires report preview or report run")
 	}
 	switch cmd {
 	case "":
@@ -363,9 +371,12 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 			return errors.New("use report list or report describe NAME with only --format or --json")
 		}
 	case "query", "sql", "report":
-		if cmd == "report" && f.Arg(1) == "run" {
+		if executesTemplate(f) {
 			if f.NArg() != 3 || f.Changed("file") {
-				return errors.New("usage: lazydb report run NAME [--param NAME=VALUE]... without --file")
+				return fmt.Errorf("usage: lazydb report %s NAME [--param NAME=VALUE]... without --file", f.Arg(1))
+			}
+			if f.Arg(1) == "preview" && targets == 0 {
+				return errors.New("report preview requires --conn, --dsn, --sqlite or --demo")
 			}
 			break
 		}
@@ -431,7 +442,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (f.Changed("policy") || cmd == "dashboard" || cmd == "report" && (reportDiscovery(f) || f.Arg(1) == "run")) {
+	if duplicate != "" && (f.Changed("policy") || cmd == "dashboard" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	if err := o.validate(f, tty && isTerminal(in)); err != nil {
@@ -526,8 +537,11 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		if cmd == "report" && o.chart.Kind == "" && !f.Changed("limit") {
 			o.limit = 0
+			if f.Arg(1) == "preview" {
+				o.limit = defaultPreviewLimit
+			}
 		}
-		if cmd == "report" && f.Arg(1) == "run" {
+		if executesTemplate(f) {
 			template, err = bindReport(f.Arg(2), o.params)
 			if err == nil && o.outputDir != "" {
 				if err := o.setReportPaths(template.Name); err != nil {
@@ -682,6 +696,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if cmd == "report" {
 		var reportArgs []any
 		if template != nil {
+			if f.Arg(1) == "preview" {
+				return p.previewReport(ctx, pool, template, o)
+			}
 			sql, reportArgs = template.SQL(pool.Driver()), template.args
 		}
 		if err := p.reportFiles(ctx, pool, sql, o, reportArgs...); err != nil {

@@ -348,6 +348,8 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 
 ### Reports for a client
 
+For a [saved report](docs/report-templates.md), inspect parameters offline with `lazydb report describe NAME`. Then [preview a masked sample](docs/report-preview.md) with `lazydb --conn acme report preview NAME --mask email --limit 5`. Preview runs a read-only query and creates no files.
+
 Use a saved read-only profile and a reviewed SQL file to generate both formats in one query.
 
 ```sh

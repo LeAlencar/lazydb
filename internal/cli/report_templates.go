@@ -36,8 +36,16 @@ func templateGuide() any {
 		"source":    "reports/NAME.sql beside config.json (see config path)",
 		"max_bytes": reporttemplate.MaxBytes,
 		"offline":   []string{"report list", "report describe NAME"},
-		"run":       "report run NAME --param NAME=VALUE",
-		"marker":    "{{name:type}}",
+		"preview": map[string]any{
+			"usage":           "--conn PROFILE report preview NAME [--param NAME=VALUE] [--mask COLUMN] [--limit N]",
+			"read_only":       true,
+			"explicit_target": true,
+			"default_limit":   defaultPreviewLimit,
+			"max_limit":       maxPreviewLimit,
+			"result":          "query_result on stdout, no files. The row limit does not bound database work.",
+		},
+		"run":    "report run NAME --param NAME=VALUE",
+		"marker": "{{name:type}}",
 		"types": map[string]string{
 			"text": "UTF-8 without NUL", "int": "signed 64-bit integer", "bool": "true or false",
 			"date": "YYYY-MM-DD", "month": "YYYY-MM",
@@ -50,6 +58,10 @@ func templateGuide() any {
 
 func reportDiscovery(f *pflag.FlagSet) bool {
 	return f.Arg(0) == "report" && (f.Arg(1) == "list" || f.Arg(1) == "describe")
+}
+
+func executesTemplate(f *pflag.FlagSet) bool {
+	return f.Arg(0) == "report" && (f.Arg(1) == "preview" || f.Arg(1) == "run")
 }
 
 func (p printer) discoverReports(action, name string) int {

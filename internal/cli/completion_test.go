@@ -101,6 +101,7 @@ _lazydb
 				{"lazydb connections r", "remove"},
 				{"lazydb connections add demo --ssh-known-hosts kno", "known_hosts"},
 				{"lazydb completion ", "fish"},
+				{"lazydb --demo report pre", "preview"},
 				{"lazydb query --li", "--limit"},
 				{"lazydb dash", "dashboard"},
 				{"lazydb query --format ", "csv"},
