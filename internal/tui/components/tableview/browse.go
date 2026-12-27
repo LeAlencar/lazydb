@@ -1,6 +1,7 @@
 package tableview
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -105,6 +106,13 @@ func (m Model) Column() (string, bool) {
 // starts an additional catalog or data request.
 func (m Model) PreviewSQL(pool db.Backend) (string, []any, error) {
 	return m.query.Preview(pool, m.schema, m.tableName, m.columns)
+}
+
+func (m Model) FullRead(pool db.Backend) (*db.TableRead, error) {
+	if m.filter != "" {
+		return nil, errors.New("local demo city filter")
+	}
+	return m.query.FullRead(pool, m.schema, m.tableName, m.columns)
 }
 
 func FilterLabel(f db.Filter) string {

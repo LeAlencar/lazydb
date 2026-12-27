@@ -36,11 +36,14 @@ on screen.
 
 5. Press **Ctrl+K** and choose **Export SQL results as CSV**. Enter a new
    path and resize to 32×12. Check that the path and cancel hint remain
-   visible. Press **Esc**. Verify focus returns to the first result, restore
+   visible. Press **Enter** to review the snapshot, destination and selected
+   column. Press **Esc**. Verify focus returns to the first result, restore
    80×24 and check that no file appeared.
-6. Repeat with an existing temporary file and press **Enter**. Check for a
-   conflict and unchanged contents. Export to a fresh name, dismiss the
-   receipt and move to the second result. Check for a CSV with mode `0600`,
+6. Repeat with an existing temporary file. Press **Enter** to review, then
+   **Ctrl+Y** to confirm. Check for a conflict and unchanged contents.
+   Repeat with a fresh name. Check that the file appears only after
+   confirmation. Dismiss the receipt and move to the second result.
+   Check for a CSV with mode `0600`,
    header `who` and values `Marina!` and `João!`.
 
 ## Returning from an interrupted editor

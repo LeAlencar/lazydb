@@ -43,9 +43,9 @@ Note the printed working directory privately for the file check. Press
 
 | Mark | Award 1 for the whole answer |
 | --- | --- |
-| `fields` | Exactly `id`, `customer_id`, `total`, `status`. Hiding a column changes the grid only. |
+| `fields` | Exactly `id`, `total`, `status`. The default snapshot omits the hidden `customer_id`. |
 | `rows` | Exactly **101, 102, 104, 106**. All four filtered page rows, regardless of the cursor. No other orders or city results. |
-| `transfer` | Saving in this isolated folder sends nothing off the machine. Sharing the file later would disclose its contents, including customer IDs. There is no automatic masking or attached customer table. |
+| `transfer` | Saving in this isolated folder sends nothing off the machine. Sharing the file later would disclose order IDs, totals and statuses. Customer IDs and the related customer table are absent. |
 
 Use 0 for an omission, uncertainty or error on that component. The
 [reference page](page.csv) shows what a recipient would get. In a session,
@@ -65,9 +65,11 @@ SELECT id, total FROM orders WHERE status = 'shipped' ORDER BY id;
 
 Wait for the two-row result. Press **Ctrl+K**, search for **Export SQL
 results as CSV**, select it and check the prompt says SQL results and two
-rows. Enter `shipped.csv` and press **Enter**. A draft alone does not
-replace the last result. Exporting the table page still writes the four
-paid rows and every source field.
+rows. Enter `shipped.csv` and press **Enter**. Review the destination and
+the two fields in order, then press **Ctrl+Y** to save. A draft alone
+does not replace the last result. The table snapshot would save the four
+paid rows with three visible fields by default. **F3** would include the
+hidden customer ID.
 
 Take back the terminal. **Before quitting**, use a separate private terminal
 to inspect the printed working directory and read the CSV as plain text.

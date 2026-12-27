@@ -4,6 +4,9 @@ Use `lazydb report` to run one read-only statement and save the rows to
 `--csv FILE`, [`--pdf FILE`](pdf.md), `--html FILE` or [`--xlsx FILE`](xlsx.md).
 You can combine formats. Each receives the same rows from one query.
 
+Add [`--dry-run`](report-dry-run.md) to check the proposed export offline
+before choosing a database or creating any files.
+
 Try this example in a directory where `orders.csv` and `orders.html` do
 not already exist.
 
@@ -80,5 +83,5 @@ brand the HTML. A nonempty `--title` overrides the title in the theme.
 
 For a [snapshot of already loaded rows](exports.md), press **Ctrl+K** in
 the browser and choose **Export table page as HTML** or **Export SQL results
-as HTML**. These actions save only the current page or last loaded result
-without rerunning the query.
+as HTML**. The default saves the loaded rows without a query. For table
+exports only, **F2** offers a new read-only query for all matching rows.

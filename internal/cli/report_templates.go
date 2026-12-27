@@ -19,7 +19,7 @@ type boundReport struct {
 	args []any
 }
 
-func bindReport(name string, params []string, preset *reporttemplate.Preset) (*boundReport, error) {
+func (o options) bindReport(name string, preset *reporttemplate.Preset) (*boundReport, error) {
 	var t *reporttemplate.Template
 	if preset != nil {
 		t = preset.Template
@@ -30,8 +30,12 @@ func bindReport(name string, params []string, preset *reporttemplate.Preset) (*b
 			return nil, err
 		}
 	}
-	args, err := t.Args(params)
+	args, err := t.Args(o.params)
 	if err != nil {
+		if o.dryRun {
+			// Binding diagnostics can include names from the definition.
+			return nil, errors.New("check --param names and types with report describe and supply each required value once")
+		}
 		return nil, err
 	}
 	return &boundReport{Template: t, args: args}, nil
@@ -41,7 +45,7 @@ func templateGuide() any {
 	return map[string]any{
 		"source":                "reports/NAME.sql beside config.json (see config path)",
 		"max_bytes":             reporttemplate.MaxBytes,
-		"offline":               []string{"report list", "report describe NAME"},
+		"offline":               []string{"report list", "report describe NAME", "report run NAME --dry-run"},
 		"required_report_masks": "Saved profiles can require column labels per report for preview, run, dashboard and approved MCP exports. Other masks add to these.",
 		"presets":               presetGuide(),
 		"preview": map[string]any{

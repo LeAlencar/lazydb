@@ -34,6 +34,7 @@ A new operation on an idle tab starts a fresh status. A partial SQL result
 doesn't signal completion.
 
 **Ctrl+X** cancels a running SQL query. **Esc** dismisses a search and
-discards late results. You can cancel an export at the path prompt. Once
-saving has begun, switching tabs lets the write finish. Cancelled requests,
+discards late results. Use **Esc** to cancel an export before saving. While
+saving, **Ctrl+X** or **Esc** requests cancellation and cleanup. Switching
+tabs lets the write finish. Cancelled requests,
 replaced searches and automatic row previews don't mark a tab unread.
