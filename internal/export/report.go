@@ -19,6 +19,7 @@ type Options struct {
 	Chart            *chart.Spec
 	Mask             Mask
 	CSV, HTML, Title string
+	Theme            *ReportTheme
 	XLSX             string
 	Limit            int
 	Progress         func(int) // cumulative row count after each batch
@@ -159,7 +160,7 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 		}
 		if html != nil {
 			if first {
-				writeHTMLHeader(html, opts.Title)
+				writeHTMLHeader(html, opts.Title, opts.Theme)
 				if opts.Chart != nil {
 					plot, err := chart.New(*opts.Chart, batch)
 					if err != nil {
@@ -184,7 +185,7 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 		return Summary{}, err
 	}
 	if html != nil {
-		writeHTMLFooter(html, summary.RowCount, columns, summary.Truncated)
+		writeHTMLFooter(html, summary.RowCount, columns, summary.Truncated, opts.Theme)
 		if err := html.Flush(); err != nil {
 			return Summary{}, err
 		}

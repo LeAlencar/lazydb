@@ -363,6 +363,8 @@ The [report](docs/reports.md) streams all rows unless you pass a positive `--lim
 
 For repeated [saved reports](docs/report-templates.md), use `report run NAME --output-dir DIR --output-format csv` to [generate fresh filenames](docs/report-output-directory.md). Repeat `--output-format` for each additional file.
 
+Add `--report-theme client.json` to [reuse a logo, colors, headings and footer](docs/report-themes.md) across HTML files from `report`, `report run` and `render`.
+
 ### Read and run SQL
 
 ```sh

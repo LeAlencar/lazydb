@@ -160,7 +160,11 @@ func TestReportDirectoryChart(t *testing.T) {
 	isolatedCLI(t)
 	saveReportSQL(t, "daily", "SELECT id, total FROM orders ORDER BY id")
 	dir := t.TempDir()
-	args := []string{"--demo", "report", "run", "daily", "--chart", "bar", "--x", "id", "--y", "total", "--json", "--output-dir", dir, "--output-format"}
+	theme := filepath.Join(t.TempDir(), "theme.json")
+	if err := os.WriteFile(theme, []byte(`{"version":1,"brand":"Acme"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--demo", "report", "run", "daily", "--report-theme", theme, "--chart", "bar", "--x", "id", "--y", "total", "--json", "--output-dir", dir, "--output-format"}
 	run(t, "", 2, append(args, "csv")...)
 	out, _ := run(t, "", 0, append(args, "html")...)
 	var got export.Summary
@@ -168,7 +172,7 @@ func TestReportDirectoryChart(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	html, err := os.ReadFile(got.Files[0])
-	if err != nil || !bytes.Contains(html, []byte("<svg")) {
+	if err != nil || !bytes.Contains(html, []byte("<svg")) || !bytes.Contains(html, []byte("Acme")) {
 		t.Fatal("expected HTML chart", err)
 	}
 }

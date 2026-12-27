@@ -70,7 +70,7 @@ func Dashboard(ctx context.Context, path, title string, sections []DashboardSect
 		}
 	}()
 	w := bufio.NewWriter(f)
-	writePageHeader(w, title, dashboardCSS)
+	writePageHeader(w, title, dashboardCSS, nil)
 	w.WriteString(`<p>Sections run as separate read-only queries. They may reflect different points in time.</p>
 <nav id="contents" tabindex="-1" aria-label="Dashboard sections"><ol>`)
 	for i, s := range sections {

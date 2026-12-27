@@ -134,10 +134,10 @@ func writeResult(out io.Writer, format string, result *db.QueryResult) error {
 	case "csv":
 		writeCSV(w, result, true)
 	case "html":
-		writeHTMLHeader(w, "")
+		writeHTMLHeader(w, "", nil)
 		writeTableHeader(w, result.Columns)
 		writeHTMLRows(w, result)
-		writeHTMLFooter(w, len(result.Rows), len(result.Columns), result.Truncated)
+		writeHTMLFooter(w, len(result.Rows), len(result.Columns), result.Truncated, nil)
 	case "markdown":
 		writeMarkdown(w, result)
 	}

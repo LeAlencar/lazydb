@@ -15,6 +15,19 @@ func (o options) writesFiles() bool {
 	return o.outputDir != "" || o.csvPath != "" || o.htmlPath != "" || o.xlsxPath != ""
 }
 
+func reportThemeGuide() any {
+	return map[string]any{
+		"usage": "--report-theme FILE with --html on report, report run or render",
+		"example": map[string]any{
+			"version": 1, "brand": "Harbor & Field", "title": "Orders", "subtitle": "By city",
+			"primary": "#173653", "accent": "#ed7849", "footer": "Operations team",
+		},
+		"logo":      "Optional PNG filename beside the local JSON file",
+		"max_bytes": export.MaxReportThemeBytes, "max_logo_bytes": export.MaxLogoBytes,
+		"max_logo_side": export.MaxLogoSide,
+	}
+}
+
 func (o options) reportOptions() export.Options {
 	opts := export.Options{
 		Mask:  o.mask,
@@ -22,6 +35,7 @@ func (o options) reportOptions() export.Options {
 		HTML:  o.htmlPath,
 		XLSX:  o.xlsxPath,
 		Title: o.title,
+		Theme: o.reportTheme,
 		Limit: o.limit,
 	}
 	if o.chart.Kind != "" {
