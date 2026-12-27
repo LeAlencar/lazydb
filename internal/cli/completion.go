@@ -44,10 +44,12 @@ func completion(shell string) (string, error) {
 		if f.NoOptDefVal == "" {
 			values = append(values, opts...)
 			switch f.Name {
-			case "file", "sqlite", "html", "csv", "ssh-known-hosts":
+			case "file", "sqlite", "html", "csv":
 				fishFlags.WriteString(" -r -F")
 			case "format":
 				fishFlags.WriteString(" -x -a 'table json csv'")
+			case "ssh-known-hosts":
+				fishFlags.WriteString(" -r -F -d 'OpenSSH known_hosts file'")
 			default:
 				fishFlags.WriteString(" -x")
 			}
@@ -114,6 +116,7 @@ const completionBody = `    local word cmd='' pending=''
         fi
         case "$word" in
             --) return 0 ;;
+            --ssh-known-hosts) pending=--file ;;
             %s) pending=$word ;;
             -*) ;;
             *) if [[ -z $cmd ]]; then cmd=$word; else cmd=done; fi ;;
@@ -122,7 +125,7 @@ const completionBody = `    local word cmd='' pending=''
     if [[ $pending == --format ]]; then
         candidates=(table json)
         if [[ $cmd == query || -z $cmd ]]; then candidates+=(csv); fi
-    elif [[ $pending == --file || $pending == -f || $pending == --sqlite || $pending == --html || $pending == --csv || $pending == --ssh-known-hosts ]]; then
+    elif [[ $pending == --file || $pending == -f || $pending == --sqlite || $pending == --html || $pending == --csv ]]; then
         %s
         return 0
     elif [[ -n $pending ]]; then
