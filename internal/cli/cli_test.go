@@ -87,6 +87,26 @@ func TestMachineErrors(t *testing.T) {
 	}
 }
 
+func TestHumanRowCounts(t *testing.T) {
+	isolatedCLI(t)
+	const sql = "SELECT id FROM orders ORDER BY id"
+	out, _ := run(t, sql, 0, "--demo", "query", "--limit", "1", "--format", "table")
+	if !strings.Contains(out, "1 row shown · truncated") {
+		t.Fatal(out)
+	}
+	for _, tc := range []struct{ query, want string }{
+		{"SELECT 1 WHERE 0", "0 rows · complete"},
+		{"SELECT 1", "1 row · complete"},
+		{sql, "1 row · truncated by --limit"},
+	} {
+		path := filepath.Join(t.TempDir(), "one.csv")
+		out, _ := run(t, tc.query, 0, "--demo", "report", "--csv", path, "--limit", "1", "--format", "table")
+		if !strings.HasPrefix(out, tc.want+"\n") {
+			t.Fatal(out)
+		}
+	}
+}
+
 func TestResultFormats(t *testing.T) {
 	r := &db.QueryResult{Columns: []string{"a", "a", "b", "c"}, Rows: [][]string{{"", "NULL", "", "a,\nβ"}}, Nulls: [][]bool{{true, false, false, false}}, Truncated: true}
 	var out, stderr bytes.Buffer

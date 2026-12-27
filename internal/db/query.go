@@ -30,17 +30,23 @@ func (r *QueryResult) IsNull(row, col int) bool {
 	return row < len(r.Nulls) && col < len(r.Nulls[row]) && r.Nulls[row][col]
 }
 
+// RowCountLabel formats a count for status lines and export receipts.
+func RowCountLabel(n int) string {
+	if n == 1 {
+		return "1 row"
+	}
+	return fmt.Sprintf("%d rows", n)
+}
+
 func (r *QueryResult) Summary() string {
 	if len(r.Columns) == 0 && r.Command != "" {
 		return r.Command
 	}
+	label := RowCountLabel(len(r.Rows))
 	if r.Truncated {
-		return fmt.Sprintf("%d rows shown · truncated", len(r.Rows))
+		return label + " shown · truncated"
 	}
-	if len(r.Rows) == 1 {
-		return "1 row"
-	}
-	return fmt.Sprintf("%d rows", len(r.Rows))
+	return label
 }
 
 func (pool *postgresBackend) CountRows(ctx context.Context, schema, table string) (int, error) {

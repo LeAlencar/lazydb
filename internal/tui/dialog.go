@@ -192,7 +192,7 @@ func (m *Model) finishDialog(result dialogResult) tea.Cmd {
 		d.lines = result.lines
 		d.offset = 0
 	case d.format != "":
-		m.notify("Export complete", fmt.Sprintf("%d rows saved to %s", len(d.data.Rows), d.input.Value()))
+		m.notify("Export complete", fmt.Sprintf("%s saved to %s", db.RowCountLabel(len(d.data.Rows)), d.input.Value()))
 	default:
 		m.dialog = nil
 		if m.tableview.Schema() == d.schema && m.tableview.TableName() == d.table {

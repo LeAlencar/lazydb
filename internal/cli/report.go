@@ -32,7 +32,7 @@ func (p printer) reportFiles(ctx context.Context, pool db.Backend, sql string, o
 		last := time.Now()
 		opts.Progress = func(rows int) {
 			if time.Since(last) >= time.Second {
-				fmt.Fprintf(p.err, "Writing report · %d rows\n", rows)
+				fmt.Fprintf(p.err, "Writing report · %s\n", db.RowCountLabel(rows))
 				last = time.Now()
 			}
 		}
@@ -52,7 +52,7 @@ func (p printer) receipt(result export.Summary, truncated string) error {
 	if result.Truncated {
 		status = truncated
 	}
-	if _, err := fmt.Fprintf(p.out, "%d rows · %s\n", result.RowCount, status); err != nil {
+	if _, err := fmt.Fprintf(p.out, "%s · %s\n", db.RowCountLabel(result.RowCount), status); err != nil {
 		return err
 	}
 	for _, file := range result.Files {

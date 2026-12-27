@@ -351,7 +351,7 @@ func (m Model) header() string {
 	if d := m.grids[TabData].Data; d != nil && !m.loading && m.err == "" && m.activeTab == TabData {
 		count := d.Summary()
 		if m.totalRows > 1 {
-			count = fmt.Sprintf("%d rows", m.totalRows)
+			count = db.RowCountLabel(m.totalRows)
 		} else if d.Truncated || m.currentPage > 0 {
 			count = fmt.Sprintf("page %d", m.currentPage+1)
 			if d.Truncated {
@@ -359,7 +359,7 @@ func (m Model) header() string {
 			}
 		}
 		if m.filter != "" {
-			count = fmt.Sprintf("%d / %d rows", len(d.Rows), len(m.source.Rows))
+			count = fmt.Sprintf("%d / %s", len(d.Rows), db.RowCountLabel(len(m.source.Rows)))
 		}
 		if m.width >= ansi.StringWidth(tabs+right+count)+8 {
 			right += "   " + count
