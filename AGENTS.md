@@ -34,6 +34,12 @@ When interacting with Cloudflare, use the cf CLI unless the project has a Wrangl
 | Foreign key previews | `internal/db/related.go`, `internal/tui/commands.go`, `internal/tui/components/tableview/inspector.go` |
 | Help, colors and individual panels | `internal/tui/keys.go`, `internal/theme/`, `internal/tui/components/` |
 
+## Pull requests
+
+- Split unrelated changes into separate pull requests by feature or domain. Each PR should include its own tests and documentation. Target the default branch directly when the work is independent.
+- Run `make check` and the full local CI matrix below on each PR's final commit. Record the tested commit and results on each PR. Repeat after updates. A combined run is useful for integration and does not replace per-PR checks.
+- Keep GitHub Actions manual. When a merge is authorized, use squash by default unless instructed otherwise. Leave the other GitHub merge methods available. Keep automatic source branch deletion enabled and verify it after each merge.
+
 ## Verifying changes
 
 - Run `gofmt -w cmd internal` and `make check`. Tests beside each package exercise its contract.
