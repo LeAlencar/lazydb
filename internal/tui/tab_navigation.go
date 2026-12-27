@@ -6,6 +6,9 @@ import tea "charm.land/bubbletea/v2"
 // through these overlays. Editing and production prompts remain modal.
 func (m Model) canSwitchDuringActivity() bool {
 	if d := m.dialog; d != nil {
+		if d.mode == reportDialog {
+			return d.cancel != nil || m.prefix
+		}
 		return d.mode == savingDialog && d.format != "" || d.mode == messageDialog && m.prefix
 	}
 	p := m.picker

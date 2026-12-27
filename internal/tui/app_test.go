@@ -61,6 +61,26 @@ func TestEditorOwnsPrintableKeys(t *testing.T) {
 	}
 }
 
+func TestSavedReportEditorFocus(t *testing.T) {
+	m, dispatch, _ := reportApp(t, "SELECT {{label:text}} AS label")
+	typeText(m, ":")
+	const draft = "SELECT 'unsaved draft'"
+	m.queryeditor.SetQuery(draft)
+	pickReport(t, m, dispatch)
+	reviewReport(t, m, strings.Repeat("東京", 50), "label")
+	for _, width := range []int{32, 43, 68, 120} {
+		view := checkFrame(t, m, width, 12)
+		if !strings.Contains(view, "^Y") || strings.Contains(view, "unsaved draft") {
+			t.Fatal(view)
+		}
+	}
+	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	typeText(m, "!")
+	if m.activePanel != panelQuery || m.queryeditor.SQL() != draft+"!" || m.dialog != nil {
+		t.Fatal("cancelling review lost editor focus or changed the draft")
+	}
+}
+
 func TestExternalEditorFocus(t *testing.T) {
 	m, dispatch := demoApp(t)
 	m.production = true

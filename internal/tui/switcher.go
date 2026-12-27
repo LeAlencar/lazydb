@@ -171,6 +171,10 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.useAppearance(m.cfg.AppearanceProfiles[e.value])
 	case "history":
 		return m.openHistory()
+	case "reports":
+		return m.openReports()
+	case "report":
+		return m.openReport(e.value)
 	case "favorites":
 		return m.openFavorites("")
 	case "star":
@@ -288,6 +292,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	)
 	entries = append(entries,
 		paletteEntry{title: "Search columns and indexes", detail: "#", action: "catalog"},
+		paletteEntry{title: "Saved reports", detail: "preview / export", action: "reports", keyword: "reports"},
 		paletteEntry{title: "Complete SQL", detail: "F2", action: "complete"},
 		paletteEntry{title: "Edit SQL in external editor", detail: "ctrl+g", action: "external-editor"},
 		paletteEntry{title: "Search SQL history", detail: "F3", action: "history"},

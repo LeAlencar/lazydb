@@ -4,6 +4,9 @@ Save a reviewed SQL statement once, then choose a connection, parameter values
 and new output paths for each run. The template has no connection settings,
 credentials or output configuration.
 
+In the terminal browser, open **Ctrl+K** → [Saved reports](browser-reports.md)
+to enter parameters, preview a sample and confirm a full export.
+
 ## Discover and run
 
 ```sh

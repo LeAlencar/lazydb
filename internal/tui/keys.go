@@ -136,6 +136,7 @@ func (m Model) shortHelp() string {
 func (m Model) helpLines() []string {
 	tableKeys := append(tableKeys, hint("O", "child records"))
 	navigation := m.labels(append(globalKeys, hint("ctrl+k", "command palette"), hint("*", "favorites in palette"), hint("ctrl+s", "star/unstar table or view")))
+	navigation = append(navigation, hint("ctrl+k", "saved reports"))
 	if m.vimEnabled {
 		navigation[0] = hint("?", "help outside grids")
 		for i, binding := range tableKeys {

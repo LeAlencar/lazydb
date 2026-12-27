@@ -34,6 +34,7 @@ const (
 	planDialog
 	savingDialog
 	formatDialog
+	reportDialog
 )
 
 type dialog struct {
@@ -51,6 +52,7 @@ type dialog struct {
 	schema, table string
 	value         *string
 	session       *savedSession
+	report        *reportFlow
 }
 
 type dialogResult struct {
@@ -231,6 +233,11 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 	if key == "ctrl+c" {
 		return tea.Quit
 	}
+	if d.mode == reportDialog {
+		if cmd, handled := m.reportInput(msg, key); handled {
+			return cmd
+		}
+	}
 	if d.mode == savingDialog {
 		return nil
 	}
@@ -370,6 +377,8 @@ func (m Model) dialogView(background string) string {
 		hint = "esc cancel"
 	case savingDialog:
 		hint = ""
+	case reportDialog:
+		hint = d.report.hint()
 	}
 	if len(lines) > n {
 		if w < 48 {
