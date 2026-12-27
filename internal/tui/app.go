@@ -41,6 +41,8 @@ type animTickMsg struct{}
 // outstanding database requests and navigation history.
 type Model struct {
 	cfg                 *config.Config
+	sessionPath         string
+	openedProfile       bool
 	keyLabel, keyAction map[string]string
 	*workspace
 	tabs                        []*workspace
@@ -71,6 +73,8 @@ type workspace struct {
 	demoCities                                              map[string]string
 	demoResults                                             bool
 	jump                                                    objectFocus
+	profileName                                             string
+	restoreTable                                            *savedTable
 	dsn                                                     string
 	pool                                                    db.Backend
 	session, selection                                      context.Context
@@ -89,7 +93,25 @@ type workspace struct {
 	animating                                               bool
 }
 
-func New(cfg *config.Config) Model { return NewWithDSN(cfg, "") }
+func New(cfg *config.Config) Model {
+	if !cfg.Session.Enabled {
+		return NewWithDSN(cfg, "")
+	}
+	m := newModel(cfg)
+	m.addWorkspace("")
+	m.offerSession()
+	return m
+}
+
+func newModel(cfg *config.Config) Model {
+	a := cfg.SelectedAppearance()
+	m := Model{cfg: cfg, relatedPreview: a.RelatedPreview == nil || *a.RelatedPreview, manualTheme: theme.Configure(a), sidebarWidth: a.SidebarWidth, connmanager: connmanager.New(cfg),
+		spring:        harmonica.NewSpring(harmonica.FPS(60), 49, 1),
+		reducedMotion: a.ReducedMotion || os.Getenv("LAZYDB_REDUCE_MOTION") == "1",
+		mouseEnabled:  (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"}
+	m.configureKeys()
+	return m
+}
 
 // NewWithDSN opens an optional one-off connection without persisting it.
 func NewWithDSN(cfg *config.Config, dsn string) Model {
@@ -101,12 +123,7 @@ func NewWithDSN(cfg *config.Config, dsn string) Model {
 			dsn, err = profile.ResolveDSN()
 		}
 	}
-	a := cfg.SelectedAppearance()
-	m := Model{cfg: cfg, relatedPreview: a.RelatedPreview == nil || *a.RelatedPreview, manualTheme: theme.Configure(a), sidebarWidth: a.SidebarWidth, connmanager: connmanager.New(cfg),
-		spring:        harmonica.NewSpring(harmonica.FPS(60), 49, 1),
-		reducedMotion: a.ReducedMotion || os.Getenv("LAZYDB_REDUCE_MOTION") == "1",
-		mouseEnabled:  (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"}
-	m.configureKeys()
+	m := newModel(cfg)
 	m.connmanager.SetActive(dsn == "")
 	if err != nil {
 		m.connmanager.SetError(err.Error())
@@ -284,6 +301,7 @@ func (m *Model) loadTable(schema, table string, page int, recount bool) tea.Cmd 
 }
 
 func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount bool) tea.Cmd {
+	m.restoreTable = nil
 	m.jump = objectFocus{}
 	if m.pool == nil {
 		m.statusbar.SetStatus("not connected")
@@ -407,11 +425,16 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			m.statusbar.SetStatus("schema error")
 		} else {
 			m.statusbar.SetStatus("ready")
+			if m.restoreTable != nil {
+				return m.resumeTable()
+			}
 			if m.dsn == db.DemoDSN && m.tableview.TableName() == "" {
 				m.sidebar.SelectTable("main", "orders")
 				cmd = tea.Batch(m.loadTable("main", "orders", 0, true), m.queryeditor.Run())
 			}
 		}
+	case checkedTable:
+		return m.openCheckedTable(msg)
 	case sidebar.TableSelectedMsg:
 		cmd = m.openTable(msg)
 	case tableview.FollowMsg:

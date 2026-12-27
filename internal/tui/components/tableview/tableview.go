@@ -95,6 +95,7 @@ func (m Model) Record() (grid.Model, []db.ForeignKey) {
 }
 
 func (m *Model) SelectTab(tab int) { m.activeTab = tab }
+func (m Model) ActiveTab() int     { return m.activeTab }
 func (m Model) ShowingLinks() bool { return m.activeTab == TabLinks }
 
 // SetFocused sets whether the tableview has focus.

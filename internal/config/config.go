@@ -157,8 +157,16 @@ func (c Connection) Validate() error {
 	return nil
 }
 
+// Session requires separate consent for free-form text and filter operands.
+type Session struct {
+	Enabled      bool `json:"enabled,omitempty"`
+	Drafts       bool `json:"drafts,omitempty"`
+	FilterValues bool `json:"filter_values,omitempty"`
+}
+
 // Config is the top-level application configuration.
 type Config struct {
+	Session            Session               `json:"session,omitzero"`
 	History            bool                  `json:"history,omitempty"`
 	SkipCount          bool                  `json:"skip_count,omitempty"`
 	Snippets           map[string]string     `json:"snippets,omitempty"`

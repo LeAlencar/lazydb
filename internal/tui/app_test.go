@@ -272,7 +272,12 @@ func configuredApp(t *testing.T, cfg *config.Config, dsn string) (*Model, func(t
 	t.Helper()
 	t.Setenv("LAZYDB_MOUSE", "1")
 	t.Setenv("LAZYDB_REDUCE_MOTION", "1")
-	m := NewWithDSN(cfg, dsn)
+	var m Model
+	if dsn == "" {
+		m = New(cfg)
+	} else {
+		m = NewWithDSN(cfg, dsn)
+	}
 	t.Cleanup(func() { m.Close() })
 	step(&m, tea.WindowSizeMsg{Width: 80, Height: 24})
 	// Drive real database requests synchronously. Ignore spinner ticks and

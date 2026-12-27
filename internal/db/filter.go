@@ -28,6 +28,9 @@ type Filter struct {
 	Null          bool
 	Op            FilterOp
 	Values        []string
+	// Only explicit input may be saved. Cell matches and relationship
+	// navigation carry row data and must stay in memory.
+	UserInput bool `json:"-"`
 }
 
 func (f Filter) Operator() string {

@@ -287,6 +287,37 @@ func TestConfigCommands(t *testing.T) {
 	run(t, "", 2, "config", "edit")
 }
 
+func TestSessionSettingsStayOffline(t *testing.T) {
+	isolatedCLI(t)
+	cfg := &config.Config{Session: config.Session{Enabled: true, Drafts: true, FilterValues: true}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := filepath.Join(filepath.Dir(path), "session.json")
+	const expired = `{"version":1,"saved_at":"2000-01-01T00:00:00Z","tabs":[{"draft":"private-draft"}]}`
+	if err := os.WriteFile(session, []byte(expired), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := run(t, "", 0, "config", "check", "--json")
+	if out != "{\"valid\":true}\n" {
+		t.Fatal("config check disclosed session data")
+	}
+	run(t, "", 0, "connections", "add", "fixture", "--env", "SESSION_FIXTURE")
+	t.Setenv("SESSION_FIXTURE", db.DemoDSN)
+	run(t, "", 0, "query", "SELECT 1", "--conn", "fixture", "--json")
+	saved, err := config.Load()
+	if err != nil || saved.Session != cfg.Session {
+		t.Fatal("profile update lost session preferences")
+	}
+	if data, err := os.ReadFile(session); err != nil || string(data) != expired {
+		t.Fatal("non-interactive command touched session data")
+	}
+}
+
 func TestAgentEntrypoints(t *testing.T) {
 	t.Setenv("LAZYDB_DSN", "")
 	out, _ := run(t, "", 0, "context", "main", "--demo", "--limit", "1")

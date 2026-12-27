@@ -171,6 +171,8 @@ Percent-encode credentials in URLs. MySQL and MariaDB accept `tls=false` for iso
 
 Each tab has its own connection, SQL draft, results, history and pending operations. Tabs live for the current process. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens a command palette that searches tabs, tables, views and actions. Type `cstm` to find `main.customers` in the demo, then press **Enter**. **Esc** returns to your draft. The [tab indicators](docs/tab-activity.md) show running work (◌), unread results (◆) and failures (!).
 
+To [restore named workspaces](docs/sessions.md) after a restart, enable session snapshots. Saving SQL drafts and typed filter values requires separate opt-ins.
+
 Press **Ctrl+B**, release it, then press the next key. The footer shows the available actions.
 
 | After Ctrl+B | Action |
