@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"slices"
 	"strings"
 	"time"
@@ -418,6 +419,13 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if o.interactive && !tty {
 		return fail(2, errors.New("--interactive requires terminal output"))
 	}
+	// Bubble Tea owns SIGINT in the browser. Its handler steps aside while
+	// an external editor has the terminal, so Ctrl+C cancels only the edit.
+	if cmd != "" {
+		var stop context.CancelFunc
+		ctx, stop = signal.NotifyContext(ctx, os.Interrupt)
+		defer stop()
+	}
 	if f.Changed("mask") {
 		if cmd != "report" && cmd != "render" {
 			return fail(2, errors.New("--mask requires report or render"))
@@ -603,7 +611,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 				return fail(1, errors.New("cannot save workspace session"))
 			}
 		}
-		if err != nil && ctx.Err() == nil {
+		if err != nil && ctx.Err() == nil && !errors.Is(err, tea.ErrInterrupted) {
 			return fail(1, err)
 		}
 		return 0

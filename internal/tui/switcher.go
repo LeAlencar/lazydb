@@ -182,6 +182,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.runStatement()
 	case "format":
 		return m.previewFormat()
+	case "external-editor":
+		return m.editExternally()
 	case "plan":
 		return m.showPlan()
 	case "complete":
@@ -274,6 +276,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	entries = append(entries,
 		paletteEntry{title: "Search columns and indexes", detail: "#", action: "catalog"},
 		paletteEntry{title: "Complete SQL", detail: "F2", action: "complete"},
+		paletteEntry{title: "Edit SQL in external editor", detail: "ctrl+g", action: "external-editor"},
 		paletteEntry{title: "Search SQL history", detail: "F3", action: "history"},
 		paletteEntry{title: "Explain query plan", detail: "F4", action: "plan"})
 	if !m.queryeditor.Browsing() && m.pool != nil && strings.TrimSpace(m.queryeditor.SQL()) != "" {

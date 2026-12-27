@@ -57,6 +57,7 @@ type Model struct {
 	relatedPreview              bool
 	prefix, confirming          bool
 	drag                        divider
+	editor                      *externalEditor
 }
 
 type workspace struct {
@@ -432,7 +433,11 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			}
 			if m.dsn == db.DemoDSN && m.tableview.TableName() == "" {
 				m.sidebar.SelectTable("main", "orders")
-				cmd = tea.Batch(m.loadTable("main", "orders", 0, true), m.queryeditor.Run())
+				cmd = m.loadTable("main", "orders", 0, true)
+				// The draft can change before the initial catalog arrives.
+				if m.queryeditor.SQL() == db.DemoQuery {
+					cmd = tea.Batch(cmd, m.queryeditor.Run())
+				}
 			}
 		}
 	case checkedTable:
@@ -492,6 +497,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 	case queryeditor.CompletionMsg:
 		m.queryeditor, cmd = m.queryeditor.Update(msg)
+	case editorDone:
+		return m.finishEditor(msg)
 	case dialogResult:
 		return m.finishDialog(msg)
 	case historyResult:
@@ -613,6 +620,9 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	}
 	if isKey && k == "f6" && m.activePanel == panelQuery && !m.queryeditor.Browsing() {
 		return m.runStatement()
+	}
+	if isKey && k == "ctrl+g" && m.activePanel == panelQuery && !m.queryeditor.Browsing() {
+		return m.editExternally()
 	}
 	if isKey && k == "f10" && m.activePanel == panelQuery && m.queryeditor.CanFormat() {
 		return m.previewFormat()
