@@ -23,7 +23,7 @@ func TestReportDirectoryHelp(t *testing.T) {
 		}
 	}
 	if err := json.Unmarshal([]byte(out), &guide); err != nil || guide.Flags["output-dir"] == nil ||
-		guide.Flags["output-format"] == nil || !slices.Equal(guide.Templates.Formats, []string{"csv", "html", "xlsx"}) {
+		guide.Flags["output-format"] == nil || !slices.Equal(guide.Templates.Formats, []string{"csv", "pdf", "html", "xlsx"}) {
 		t.Fatal("missing report directory options", err)
 	}
 }
@@ -182,5 +182,19 @@ func TestPreviewRejectsSavedOutputOptions(t *testing.T) {
 	saveReportSQL(t, "sales", "SELECT id FROM orders")
 	for _, args := range [][]string{{"--chart", "auto"}, {"--output-dir", t.TempDir(), "--output-format", "html"}} {
 		run(t, "", 2, append([]string{"--demo", "report", "preview", "sales"}, args...)...)
+	}
+}
+
+func TestReportDirectoryPDF(t *testing.T) {
+	isolatedCLI(t)
+	saveReportSQL(t, "daily", "SELECT id, total FROM orders ORDER BY id")
+	out, _ := run(t, "", 0, "--demo", "report", "run", "daily", "--json", "--output-dir", t.TempDir(), "--output-format", "pdf", "--title", "Sales")
+	var got export.Summary
+	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.Files) != 1 {
+		t.Fatal(out, err)
+	}
+	pdf, err := os.ReadFile(got.Files[0])
+	if err != nil || !bytes.HasPrefix(pdf, []byte("%PDF-")) {
+		t.Fatal("expected PDF", err)
 	}
 }

@@ -13,7 +13,7 @@ import (
 )
 
 // In the order used by the report receipt, independent of flag order.
-var reportFormats = []string{"csv", "html", "xlsx"}
+var reportFormats = []string{"csv", "pdf", "html", "xlsx"}
 
 func (o options) validateReportDirectory(f *pflag.FlagSet) error {
 	if f.Arg(0) != "report" || f.Arg(1) != "run" {
@@ -33,8 +33,8 @@ func (o options) validateReportDirectory(f *pflag.FlagSet) error {
 			return errors.New("choose each --output-format once from " + strings.Join(reportFormats, ", "))
 		}
 	}
-	if f.Changed("title") && !slices.Contains(o.outputFormats, "html") {
-		return errors.New("--title requires --output-format html")
+	if f.Changed("title") && !slices.Contains(o.outputFormats, "html") && !slices.Contains(o.outputFormats, "pdf") {
+		return errors.New("--title requires --output-format html or pdf")
 	}
 	return nil
 }
@@ -60,6 +60,8 @@ func (o *options) setReportPaths(name string) error {
 		switch format {
 		case "csv":
 			o.csvPath = path
+		case "pdf":
+			o.pdfPath = path
 		case "html":
 			o.htmlPath = path
 		case "xlsx":

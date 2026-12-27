@@ -978,6 +978,46 @@ func TestReportThemeValidationBeforeInput(t *testing.T) {
 	}
 }
 
+func TestPDFReceiptsAndValidation(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("LAZYDB_DSN", "invalid://must-not-connect")
+	dir := t.TempDir()
+	pdf, csv, html := filepath.Join(dir, "r.pdf"), filepath.Join(dir, "r.csv"), filepath.Join(dir, "r.html")
+	for _, args := range [][]string{
+		{"query", "--demo", "SELECT 1", "--pdf", pdf},
+		{"report", "--demo", "SELECT 1", "--pdf", "-", "--csv", csv},
+		{"render", "--pdf", ""}, {"render", "--pdf", pdf, "--html", pdf},
+		{"render", "--pdf", pdf, "--interactive"},
+	} {
+		_, msg := run(t, "", 2, args...)
+		if !json.Valid([]byte(msg)) {
+			t.Fatalf("unexpected diagnostic for %v: %s", args, msg)
+		}
+	}
+	_, msg := run(t, `[{"v":"private`+strings.Repeat("x", 65536)+`"}]`, 1, "render", "--pdf", pdf, "--csv", csv, "--json")
+	if !json.Valid([]byte(msg)) || !strings.Contains(msg, "PDF row 1, column 1") || strings.Contains(msg, "private") {
+		t.Fatalf("expected cell location only: %.100s", msg)
+	}
+	out, _ := run(t, `[{"v":"private"},{"v":null}]`, 0, "render", "--pdf", pdf, "--title", "Demo", "--mask", "v", "--limit", "1", "--json")
+	var receipt struct {
+		Files     []string
+		RowCount  int `json:"row_count"`
+		Truncated bool
+	}
+	if json.Unmarshal([]byte(out), &receipt) != nil || receipt.RowCount != 1 || !receipt.Truncated ||
+		!slices.Equal(receipt.Files, []string{pdf}) || strings.Contains(out, "private") {
+		t.Fatal(out)
+	}
+	if data, err := os.ReadFile(pdf); err != nil || !bytes.HasPrefix(data, []byte("%PDF-")) {
+		t.Fatal("missing PDF", err)
+	}
+	pdf = filepath.Join(dir, "orders.pdf")
+	out, _ = run(t, "SELECT id FROM orders ORDER BY id", 0, "--demo", "report", "--html", html, "--pdf", pdf, "--csv", csv, "--title", "Orders", "--limit", "2", "--format", "table")
+	if out != "2 rows · truncated by --limit\n"+csv+"\n"+pdf+"\n"+html+"\n" {
+		t.Fatal(out)
+	}
+}
+
 func TestRenderRejectsInvalidInput(t *testing.T) {
 	newFile := filepath.Join(t.TempDir(), "new.csv")
 	for _, args := range [][]string{{"--demo"}, {"--dsn", "sqlite:foo"}, {"--conn", "bad"}, {"--sqlite", "bad"}, {"sql"}, {"--timeout", "3s"}, {"--input", "other"}, {"--limit", "0"}, {"--csv", ""}, {"--title", "x"}} {

@@ -44,7 +44,7 @@ func completion(shell string) (string, error) {
 		if f.NoOptDefVal == "" {
 			values = append(values, opts...)
 			switch f.Name {
-			case "file", "policy", "sqlite", "html", "csv", "xlsx", "report-theme":
+			case "file", "policy", "sqlite", "pdf", "html", "csv", "xlsx", "report-theme":
 				fishFlags.WriteString(" -r -F")
 			case "chart":
 				fishFlags.WriteString(" -x -a 'line bar auto'")
@@ -143,7 +143,7 @@ const completionBody = `    local word cmd='' pending=''
     elif [[ $pending == --output-dir ]]; then
         %s
         return 0
-    elif [[ $pending == --file || $pending == -f || $pending == --sqlite || $pending == --html || $pending == --csv || $pending == --xlsx ]]; then
+    elif [[ $pending == --file || $pending == -f || $pending == --sqlite || $pending == --pdf || $pending == --html || $pending == --csv || $pending == --xlsx ]]; then
         %s
         return 0
     elif [[ -n $pending ]]; then

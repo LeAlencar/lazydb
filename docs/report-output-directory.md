@@ -2,7 +2,7 @@
 
 Run a [saved report](report-templates.md) repeatedly in the same directory.
 Choose an existing directory with `--output-dir` and pass `--output-format`
-once for each file you want. Use lowercase `csv`, `html` or `xlsx`.
+once for each file you want. Use lowercase `csv`, `pdf`, `html` or `xlsx`.
 
 Try two runs with the built-in demo and a temporary configuration in a
 Unix shell. The subshell keeps your usual configuration unchanged.
@@ -27,7 +27,7 @@ SQL
 Each run executes one query and returns a [receipt](reports.md). The demo
 writes four paid rows, then two shipped rows. Read the paths from `files`
 after a successful exit and check `row_count` and `truncated`. Selected
-files always appear in CSV, HTML, XLSX order regardless of flag order.
+files always appear in CSV, PDF, HTML, XLSX order regardless of flag order.
 
 The filenames share a stem such as `orders-<random>`. Only the saved name
 and a fresh random suffix determine the stem. Parameters and connection
@@ -37,6 +37,6 @@ The usual [exclusive creation and cleanup rules](reports.md#file-handling)
 apply to the whole set, including concurrent runs.
 
 Only `report run` accepts these two flags. Supply each format once and use
-`--title` only when exporting HTML. To name files yourself, omit both
-flags and use `--csv FILE`, `--html FILE` or `--xlsx FILE`. With either
+`--title` only when exporting HTML or PDF. To name files yourself, omit both
+flags and use `--csv FILE`, `--pdf FILE`, `--html FILE` or `--xlsx FILE`. With either
 choice, `--json` and `--format table` control the receipt.

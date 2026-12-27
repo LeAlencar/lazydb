@@ -18,6 +18,7 @@ type Options struct {
 	MaxBytes         int64    // combined encoded output budget, zero for unlimited
 	Chart            *chart.Spec
 	Mask             Mask
+	PDF              string
 	CSV, HTML, Title string
 	Theme            *ReportTheme
 	XLSX             string
@@ -65,8 +66,8 @@ func Snapshot(ctx context.Context, data *db.QueryResult, opts Options) (Summary,
 }
 
 func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryResult) error) (bool, error)) (summary Summary, err error) {
-	if opts.CSV == "" && opts.HTML == "" && opts.XLSX == "" {
-		return Summary{}, errors.New("expected a CSV, HTML or XLSX report path")
+	if opts.CSV == "" && opts.PDF == "" && opts.HTML == "" && opts.XLSX == "" {
+		return Summary{}, errors.New("expected a CSV, PDF, HTML or XLSX report path")
 	}
 	if opts.MaxBytes < 0 {
 		return Summary{}, errors.New("report byte limit must be non-negative")
@@ -77,7 +78,7 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 	if opts.Limit < 0 {
 		return Summary{}, errors.New("report limit must be non-negative")
 	}
-	if opts.HTML != "" && !utf8.ValidString(opts.Title) {
+	if (opts.PDF != "" || opts.HTML != "") && !utf8.ValidString(opts.Title) {
 		return Summary{}, errors.New("invalid UTF-8 in report title")
 	}
 	if err := ctx.Err(); err != nil {
@@ -120,6 +121,10 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 	if err != nil {
 		return Summary{}, err
 	}
+	pdf, err := open(opts.PDF)
+	if err != nil {
+		return Summary{}, err
+	}
 	html, err := open(opts.HTML)
 	if err != nil {
 		return Summary{}, err
@@ -129,6 +134,7 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 		return Summary{}, err
 	}
 
+	var doc *pdfReport
 	var book *workbook
 	columns := 0
 	summary.Truncated, err = stream(func(batch *db.QueryResult) error {
@@ -158,6 +164,17 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 				return err
 			}
 		}
+		if pdf != nil {
+			if first {
+				doc, err = newPDF(opts.Title, batch.Columns)
+				if err != nil {
+					return err
+				}
+			}
+			if err := doc.writeBatch(ctx, batch, summary.RowCount); err != nil {
+				return err
+			}
+		}
 		if html != nil {
 			if first {
 				writeHTMLHeader(html, opts.Title, opts.Theme)
@@ -183,6 +200,11 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 	})
 	if err != nil {
 		return Summary{}, err
+	}
+	if doc != nil {
+		if err := doc.finish(ctx, pdf, summary); err != nil {
+			return Summary{}, err
+		}
 	}
 	if html != nil {
 		writeHTMLFooter(html, summary.RowCount, columns, summary.Truncated, opts.Theme)
