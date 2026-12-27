@@ -20,6 +20,7 @@ import (
 )
 
 type switcher struct {
+	relationships    *relationshipMap
 	title, note      string
 	cancel           context.CancelFunc
 	history, loading bool
@@ -138,7 +139,7 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 type paletteEntry struct {
 	relation             *db.ForeignKey
 	title, detail, value string
-	action               string
+	action, keyword      string
 	tab                  int
 	table                sidebar.TableSelectedMsg
 	isView               bool
@@ -226,6 +227,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.followRecord()
 	case "children":
 		return m.showChildren()
+	case "relationships":
+		return m.showRelationships()
 	case "child":
 		return m.followChild(*e.relation)
 	case "trail":
@@ -328,6 +331,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			entries = append(entries, paletteEntry{title: "Open parent record", detail: "o", action: "follow"})
 		}
 	}
+	if m.pool != nil && m.tableview.TableName() != "" {
+		entries = append(entries, paletteEntry{title: "Relationship map", detail: "foreign keys", action: "relationships", keyword: "map"})
+	}
 	if len(m.tableview.Bookmark().Query.Filters) > 0 {
 		entries = append(entries, paletteEntry{title: "Remove a filter", detail: "F", action: "filters"})
 	}
@@ -367,6 +373,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " " + e.detail
 		case "preset":
 			labels[i] += " " + e.detail + " " + e.value
+		case "relationships":
+			labels[i] += " foreign keys graph"
 		}
 	}
 	return entries, labels
@@ -391,9 +399,15 @@ func (m Model) matches() []paletteEntry {
 		return entries
 	}
 	matches := fuzzy.Find(p.filter, p.labels)
-	p.entries = make([]paletteEntry, len(matches))
-	for i, hit := range matches {
-		p.entries[i] = entries[hit.Index]
+	p.entries = make([]paletteEntry, 0, len(matches))
+	for _, hit := range matches {
+		e := entries[hit.Index]
+		// An exact command keyword beats scattered letters in a table name.
+		if e.keyword != "" && strings.EqualFold(p.filter, e.keyword) {
+			p.entries = slices.Insert(p.entries, 0, e)
+		} else {
+			p.entries = append(p.entries, e)
+		}
 	}
 	return p.entries
 }
@@ -407,6 +421,9 @@ func (m Model) switcherSize() (w, h, first int, entries []paletteEntry) {
 }
 
 func (m Model) switcherView(background string) string {
+	if m.picker.relationships != nil {
+		return m.relationshipView(background)
+	}
 	w, h, start, entries := m.switcherSize()
 	t := theme.Active
 	title, placeholder, hint := "Command palette", "Search tabs, tables and commands", "↑↓ move   enter select   esc close"
