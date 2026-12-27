@@ -45,6 +45,9 @@ func (m *Model) navigate(dest location, way navigation) tea.Cmd {
 	m.sidebar.SelectTable(dest.target.Schema, dest.target.Table)
 	m.focus(panelMain)
 	m.tableview.SelectTab(tableview.TabData)
+	if way != returnToRecord {
+		dest.view.LoadLayout = true
+	}
 	cmd := m.loadView(dest.target.Schema, dest.target.Table, dest.view, true)
 	if way != browseTable && !m.reducedMotion && m.cancelPage != nil {
 		m.recordMove = &recordMove{back: way == returnToRecord}

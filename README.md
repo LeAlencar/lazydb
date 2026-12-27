@@ -225,7 +225,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Table | `f` or Shift+click a header | [Filter a column](docs/filters.md). Tab cycles operators, Enter applies, Ctrl+N matches SQL NULL and Esc cancels |
 | Table | `F` / `V` | Remove one filter / preview SQL and parameters. Press `y` to copy SQL |
 | Table | `=` / `Esc` | Match the selected cell / clear filters and sorting |
-| Table and results | `F7` | [Find, hide, show or reorder columns](docs/columns.md) in the grid |
+| Table and results | `F7` | [Find, hide, reorder or resize columns](docs/columns.md). Use Shift+Left or Shift+Right to adjust width |
 | Table and results | `Ctrl+K` → Show sparkline | [Plot a numeric column](docs/sparklines.md) against a visible, ordered number or date |
 | Table and results | `h j k l` or arrows | Select a cell, including columns outside the viewport |
 | Table and results | `Ctrl+K` → Enable Vim navigation | [Optional Vim motions](docs/vim-navigation.md) for counts, column boundaries and text search |
@@ -329,6 +329,8 @@ Browser shortcuts include `editor`, `find`, `connect`, `theme`, `explorer`, `sor
 Use [named query bookmarks](docs/bookmarks.md) to save individual SQL templates locally as plain text, even with history off. Each save needs confirmation. Parameter values are never stored in a bookmark.
 
 To keep [SQL history and favorites](docs/history.md) across restarts, enable `"history": true`. It is off by default. The history file contains plain-text queries, including any sensitive literals.
+
+Set `"remember_layouts": true` to [remember column widths, order, visibility and pins](docs/columns.md#remember-table-layouts) for tables on saved profiles. This is off by default. Use **Ctrl+K** → **Reset table column layout** to forget one table.
 
 </details>
 

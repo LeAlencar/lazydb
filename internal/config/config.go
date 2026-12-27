@@ -171,6 +171,7 @@ type Session struct {
 // Config is the top-level application configuration.
 type Config struct {
 	Session            Session               `json:"session,omitzero"`
+	RememberLayouts    bool                  `json:"remember_layouts,omitempty"`
 	History            bool                  `json:"history,omitempty"`
 	SkipCount          bool                  `json:"skip_count,omitempty"`
 	Snippets           map[string]string     `json:"snippets,omitempty"`
