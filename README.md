@@ -191,7 +191,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Browser | `Tab` / `Shift+Tab` | Next / previous pane |
 | Browser | `c` / `t` / `q` | Connect in a new tab / change theme / quit |
 | Browser | `/` then type | Find tables across schemas. Arrows select, Enter opens, Esc clears |
-| Explorer | `j k` / `h l` / `r` | Move / fold or open / reload catalog |
+| Explorer | `j k` / `h l` / `r` | Move / fold or open / [reload catalog](docs/metadata-cache.md) |
 | Table | `1 2 3 4` | Data / columns / indexes / foreign keys |
 | Links | `Enter` | Browse the full referenced table |
 | Table | `o` / `O` | [Open the parent or choose a child relationship](docs/relationships.md) |

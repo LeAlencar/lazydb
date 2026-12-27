@@ -22,6 +22,15 @@ func ParentQuery(key ForeignKey, values []string) (TableQuery, error) {
 // RelatedRow reads at most two non-key fields from one parent row. Identifiers
 // come from the catalog. Row values are always passed as driver parameters.
 func RelatedRow(ctx context.Context, b Backend, key ForeignKey, values []string) (*QueryResult, error) {
+	return relatedRow(ctx, b, b, key, values)
+}
+
+// RelatedRow reuses the parent descriptor but always queries the selected row.
+func (c *CatalogCache) RelatedRow(ctx context.Context, key ForeignKey, values []string) (*QueryResult, error) {
+	return relatedRow(ctx, c.Backend, c, key, values)
+}
+
+func relatedRow(ctx context.Context, b, catalog Backend, key ForeignKey, values []string) (*QueryResult, error) {
 	v, err := ParentQuery(key, values)
 	if err != nil {
 		return nil, err
@@ -30,7 +39,7 @@ func RelatedRow(ctx context.Context, b Backend, key ForeignKey, values []string)
 	if err != nil {
 		return nil, err
 	}
-	columns, err := b.DescribeTable(ctx, key.Schema, key.Table)
+	columns, err := catalog.DescribeTable(ctx, key.Schema, key.Table)
 	if err != nil {
 		return nil, err
 	}

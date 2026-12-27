@@ -14,7 +14,7 @@ func (e *FormatEdit) SQL() string { return e.after }
 func (m Model) CanFormat() bool { return !m.loading && !m.browsing }
 
 func (m *Model) PreviewFormat(driver string) (*FormatEdit, error) {
-	m.dismiss()
+	m.DismissCompletion()
 	if !m.CanFormat() {
 		return nil, errors.New("Return to an idle SQL editor before formatting.")
 	}

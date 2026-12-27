@@ -184,6 +184,25 @@ func TestStaleResponseIgnored(t *testing.T) {
 	}
 }
 
+func TestRefreshCatalogPaletteFocus(t *testing.T) {
+	m, dispatch := demoApp(t)
+	m.relatedPreview = false
+	typeText(m, ":")
+	m.queryeditor.SetQuery("SELECT * FROM orders WHERE st")
+	for _, width := range []int{32, 68, 120} {
+		before := m.catalog
+		step(m, controlKey('k'))
+		typeText(m, "refresh catalog")
+		if view := checkFrame(t, m, width, 20); !strings.Contains(view, "Refresh catalog") {
+			t.Fatalf("missing action at width %d:\n%s", width, view)
+		}
+		dispatch(step(m, tea.KeyPressMsg{Code: tea.KeyEnter}))
+		if m.catalog == before || m.picker != nil || m.activePanel != panelQuery || m.queryeditor.SQL() != "SELECT * FROM orders WHERE st" {
+			t.Fatal("refresh lost the editor focus or draft")
+		}
+	}
+}
+
 func TestLayoutFitsWindow(t *testing.T) {
 	m := testApp(t)
 	m.tableview.SetLoading("public", "customers")
