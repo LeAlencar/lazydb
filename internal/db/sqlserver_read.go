@@ -8,6 +8,9 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/lealencar/lazydb/internal/errcode"
+	mssql "github.com/microsoft/go-mssqldb"
 )
 
 var (
@@ -153,7 +156,7 @@ func (s *sqlServer) ReadQuery(ctx context.Context, statement string, limit int) 
 func (s *sqlServer) readQuery(ctx context.Context, statement string, out readOptions) (*QueryResult, error) {
 	query, err := sqlServerStatement(statement, true)
 	if err != nil {
-		return nil, err
+		return nil, errcode.InvalidInput.Wrap(err)
 	}
 	// Keep metadata and execution on one connection and roll back on every exit.
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -189,7 +192,7 @@ func (s *sqlServer) readQuery(ctx context.Context, statement string, out readOpt
 		declarations[i] = BindMarker("sqlserver", i+1) + " " + typ
 	}
 	rows, err := tx.QueryContext(ctx, `
-		SELECT COALESCE(name, ''), COALESCE(error_message, '')
+		SELECT COALESCE(name, ''), COALESCE(error_message, ''), COALESCE(error_number, 0)
 		FROM sys.dm_exec_describe_first_result_set(@p1, NULLIF(@p2, N''), 0)
 		ORDER BY column_ordinal`, query, strings.Join(declarations, ", "))
 	if err != nil {
@@ -199,11 +202,12 @@ func (s *sqlServer) readQuery(ctx context.Context, statement string, out readOpt
 	var labels, aliases []string
 	for rows.Next() {
 		var label, message string
-		if err := rows.Scan(&label, &message); err != nil {
+		var number int32
+		if err := rows.Scan(&label, &message, &number); err != nil {
 			return nil, err
 		}
 		if message != "" {
-			return nil, errors.New(message)
+			return nil, errcode.Redact(mssql.Error{Number: number}, message)
 		}
 		labels = append(labels, label)
 		aliases = append(aliases, fmt.Sprintf("c%d", len(labels)))
@@ -212,7 +216,7 @@ func (s *sqlServer) readQuery(ctx context.Context, statement string, out readOpt
 		return nil, err
 	}
 	if len(aliases) == 0 {
-		return nil, errSQLServerSelect
+		return nil, errcode.InvalidInput.Wrap(errSQLServerSelect)
 	}
 	top := ""
 	if out.limited() && out.limit < math.MaxInt {

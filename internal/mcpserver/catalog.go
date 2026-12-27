@@ -21,7 +21,7 @@ func (t tools) snapshot(ctx context.Context, args contextArgs) (catalog.Snapshot
 	}
 	result, err := catalog.Inspect(ctx, t.pool, args.Schema, args.Table, depth, args.Limit)
 	if err != nil {
-		return catalog.Snapshot{}, errCatalog
+		return catalog.Snapshot{}, errCatalog.causedBy(err)
 	}
 	return result, nil
 }
@@ -43,10 +43,10 @@ func (t tools) join(ctx context.Context, args joinArgs) (catalog.JoinResult, err
 	}
 	result, err := catalog.FindJoins(ctx, t.pool, from, to)
 	if errors.Is(err, catalog.ErrNoPath) {
-		return catalog.JoinResult{}, toolError("no declared foreign key path between these tables")
+		return catalog.JoinResult{}, toolError("no declared foreign key path between these tables").causedBy(err)
 	}
 	if err != nil {
-		return catalog.JoinResult{}, errCatalog
+		return catalog.JoinResult{}, errCatalog.causedBy(err)
 	}
 	return result, nil
 }

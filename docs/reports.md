@@ -1,8 +1,8 @@
-# Create private CSV and HTML reports
+# Create private reports
 
 Use `lazydb report` to run one read-only statement and save the rows to
-`--csv FILE`, `--html FILE` or both. When you request both formats, lazydb
-runs the query once and writes each batch to both files in the same order.
+`--csv FILE`, [`--pdf FILE`](pdf.md), `--html FILE` or [`--xlsx FILE`](xlsx.md).
+You can combine formats. Each receives the same rows from one query.
 
 Try this example in a directory where `orders.csv` and `orders.html` do
 not already exist.
@@ -28,7 +28,7 @@ should read the numeric `row_count` and boolean `truncated` from `--json`.
 For longer runs in an interactive terminal, omit `--json` to see progress
 on stderr.
 
-Omit `--limit` to stream all rows. For a repeatable report, put the SQL
+Omit `--limit` to stream all rows. Opting into a [chart](charts.md) bounds all outputs to the same rows. For a repeatable report, put the SQL
 in a file, use a saved connection and include an `ORDER BY` in the query.
 
 ```sh
@@ -52,6 +52,8 @@ title suitable for the people who will receive the files.
 
 ## Choosing a format
 
+For columnar data, add [`--parquet FILE`](parquet.md) or use it on its own.
+
 **CSV** preserves raw values. Every text field is quoted, including the
 header. Embedded double quotes are doubled. An unquoted `\N` means SQL
 NULL, `""` means empty text and `"\N"` is literal backslash-N. Check the
@@ -60,6 +62,10 @@ command summary for truncation. The CSV has no footer.
 **Import CSV columns as text in spreadsheets.** A spreadsheet can evaluate
 raw values as formulas even when the fields are quoted.
 
+**[PDF](pdf.md)** uses numbered pages with repeated headers, wrapped cells
+and a shared `--title` with HTML. Check the page and font limits before
+exporting large results.
+
 **HTML** opens offline in a browser. The page includes the title, row and
 column counts, a scrollable table and a warning if the result was truncated.
 SQL NULL has a distinct label. Text, including column names and the title,
@@ -67,6 +73,9 @@ is escaped. The file has print styles and uses no scripts, remote assets
 or tracking. lazydb does not add the SQL or connection details to the page.
 Use a positive `--limit` for large results that might be slow to open in a
 browser.
+
+Use [a local report theme](report-themes.md) with `--report-theme FILE` to
+brand the HTML. A nonempty `--title` overrides the title in the theme.
 
 For a [snapshot of already loaded rows](exports.md), press **Ctrl+K** in
 the browser and choose **Export table page as HTML** or **Export SQL results
