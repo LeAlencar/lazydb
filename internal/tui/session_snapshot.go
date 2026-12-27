@@ -146,7 +146,7 @@ func (m Model) SaveSession() error {
 	}
 	s := savedSession{Version: sessionVersion, SavedAt: time.Now().UTC()}
 	for _, w := range m.tabs {
-		if w.profileName == "" || w.dsn == db.DemoDSN {
+		if w.profileName == "" || w.dsn == db.DemoDSN || m.pinned(w) {
 			continue
 		}
 		if _, ok := m.savedProfile(w.profileName); !ok {

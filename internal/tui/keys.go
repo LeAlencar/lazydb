@@ -148,10 +148,7 @@ func (m Model) shortHelp() string {
 }
 
 func (m Model) workspaceHints() []key.Binding {
-	if len(m.cfg.Clients) > 0 {
-		return append([]key.Binding{hint("s", "client workspaces")}, workspaceKeys...)
-	}
-	return workspaceKeys
+	return append([]key.Binding{hint("s", "client workspaces")}, workspaceKeys...)
 }
 
 func (m Model) helpLines() []string {

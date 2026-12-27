@@ -109,7 +109,7 @@ func (m *Model) buildList() list.Model {
 
 	l := list.New(items, list.NewDefaultDelegate(), m.innerWidth(), m.innerHeight())
 	styleList(&l)
-	l.Title = "Connections"
+	l.Title = "Connections  ^E clients"
 	l.SetShowStatusBar(false)
 	l.AdditionalShortHelpKeys = func() []key.Binding {
 		return []key.Binding{
@@ -181,6 +181,22 @@ func (m *Model) SetError(message string) { m.err = message }
 // Active returns whether the connection manager is currently shown.
 func (m Model) Active() bool {
 	return m.active
+}
+
+// Leave editing shortcuts to the connection form and list filter.
+func (m Model) CanManageClients() bool {
+	return m.active && m.view == viewList && !m.confirmDelete && !m.list.SettingFilter()
+}
+
+func (m Model) SelectedProfile() string {
+	item, _ := m.list.SelectedItem().(connItem)
+	return item.conn.Name
+}
+
+func (m *Model) RefreshClients() {
+	index := m.list.GlobalIndex()
+	m.list = m.buildList()
+	m.list.Select(max(0, index))
 }
 
 // SetSize updates the dimensions available for rendering.
@@ -304,7 +320,7 @@ func (m Model) landing(width int) string {
 			components.Muted("PostgreSQL  ·  SQLite  ·  MySQL"),
 			components.Muted("MariaDB  ·  SQL Server  ·  Oracle"), "")
 	}
-	lines = append(lines, row("a", "Add a connection"), row("s", "Explore sample data"))
+	lines = append(lines, row("a", "Add a connection"), row("^E", "Manage clients"), row("s", "Explore sample data"))
 	if m.canCancel {
 		lines = append(lines, row("esc", "Back to session"))
 	}

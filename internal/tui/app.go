@@ -52,6 +52,7 @@ type Model struct {
 	tabs                        []*workspace
 	current                     int
 	connmanager                 connmanager.Model
+	clients                     *clientManager
 	width, height               int
 	showHelp, manualTheme       bool
 	helpOffset                  int
@@ -832,6 +833,8 @@ func (m Model) View() tea.View {
 		return v
 	case m.width < 32 || m.height < 12:
 		v.Content = ansi.Truncate("Resize to at least 32 × 12", m.width, "…")
+	case m.clients != nil:
+		v.Content = m.clientManagerView()
 	case m.connmanager.Active():
 		v.Content = m.connmanager.View()
 	case m.showHelp:

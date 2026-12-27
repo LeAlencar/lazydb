@@ -85,6 +85,59 @@ always starts a new tab, and choosing an existing tab resumes it. Client
 queries require an active tab for that client. Snippets outside all groups
 stay available in every tab.
 
+## Manage clients and environments
+
+Each environment is a saved connection profile. Press **Ctrl+E** in
+Connections before opening a database, or in either level of the
+**Ctrl+B**, **s** client browser. In the command palette (**Ctrl+K**),
+search for `manage` and choose **Manage clients and environments**.
+The manager shows the active tab separately from the profile being edited.
+**PROD** on a profile is its saved setting. The active tab may also have
+inherited a guard from an alias.
+
+Type to filter each list. Use **Up/Down**, **Page Up/Down** or **Home/End**
+to move. **Ctrl+U** clears the filter or name. **Enter** selects or previews,
+**Esc** goes back one step and **Ctrl+Y** saves only from the review.
+Scroll the review to read long names and the effects on open tabs.
+**Esc** at the menu returns to the original screen. Choose **Open** in the
+client browser or select a connection separately when you're ready to connect.
+
+For example, add another environment to the temporary North/South setup above
+from the shell before starting the browser.
+
+```sh
+lazydb connections add north-test --env NORTH_TEST_URL
+lazydb
+```
+
+The variable can stay unset while organizing the profile. In Connections
+press **Ctrl+E** and try these changes. Review and save each separately.
+
+1. Choose **Assign or move profile**, select `north-test`, then `North`.
+2. Choose **Create client**, select `north-test` as its first profile and
+   type `Sandbox`. This moves the profile from North. Each profile has one
+   owner at most. Leave at least one profile in each client.
+3. Choose **Rename client**, select `Sandbox` and enter `Training`.
+   Snippet and report references stay with the renamed client. Moving
+   an individual profile leaves those references with its previous client.
+4. Choose **Change production guard**, select `north-test` and check the
+   **PROD off -> on** review. Turning it on also guards open tabs for that
+   profile and their open aliases. Turning it off never removes a guard
+   from an open tab. Duplicates and reconnects keep the guard. Close all
+   guarded tabs for the target before expecting an unguarded connection.
+
+After an assignment, move or rename, affected tabs appear as **Pinned**
+in the command palette. They keep their original identity, drafts, history,
+layouts and running requests. Client snippets require a tab for the current
+owner. Open the profile again to use the new grouping. Old history and
+layouts stay under the previous identity. Save drafts before closing pinned
+tabs because they are skipped when saving the session.
+
+Management changes the private configuration file atomically. It uses names
+and flags without opening the keyring, changing credentials or running SQL.
+If profiles or ownership changed on disk, restart the browser and review
+again. A failed save leaves the running configuration unchanged.
+
 ## Offline discovery
 
 ```sh

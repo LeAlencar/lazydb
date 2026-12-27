@@ -41,6 +41,29 @@ func typeText(m *Model, s string) {
 	}
 }
 
+func TestClientManagerEmptyAndCancel(t *testing.T) {
+	m, _ := plainApp(t, &config.Config{ActiveConnIndex: -1}, db.DemoDSN)
+	typeText(m, ":")
+	m.queryeditor.SetQuery("SELECT 'private draft'")
+	step(m, controlKey('b'))
+	typeText(m, "s")
+	checkCues(t, m, panelQuery, "No clients yet", "Manage clients")
+	original, picker := m.workspace, m.picker
+	step(m, controlKey('e'))
+	clientChoice(t, m, "create")
+	checkCues(t, m, panelQuery, "Add a saved profile first", "esc back")
+	step(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	checkCues(t, m, panelQuery, "> Create client", "create_", "esc close")
+	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.clients != nil || m.picker != picker || m.workspace != original {
+		t.Fatal("cancel did not restore the client browser")
+	}
+	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.picker != nil || m.activePanel != panelQuery || m.queryeditor.SQL() != "SELECT 'private draft'" {
+		t.Fatal("management changed the editor focus or draft")
+	}
+}
+
 func TestEditorOwnsPrintableKeys(t *testing.T) {
 	m := testApp(t)
 	typeText(&m, ":")

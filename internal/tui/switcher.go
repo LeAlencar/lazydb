@@ -22,6 +22,7 @@ import (
 
 type switcher struct {
 	client           string
+	clientBrowser    bool
 	relationships    *relationshipMap
 	title, note      string
 	sparklineSource  *db.QueryResult
@@ -71,6 +72,10 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, true
 		}
 		switch key {
+		case "ctrl+e":
+			if m.picker.clientBrowser {
+				m.manageClients()
+			}
 		case "ctrl+s":
 			if entries := m.matches(); m.picker.row < len(entries) {
 				return m.starEntry(entries[m.picker.row]), true
@@ -125,9 +130,7 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "w", "g":
 		m.picker = &switcher{row: m.current}
 	case "s":
-		if len(m.cfg.Clients) != 0 {
-			m.showClients(m.clientName)
-		}
+		m.showClients(m.clientName)
 	case "m":
 		return m.openBookmarks(), true
 	case "backspace":
@@ -315,10 +318,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		}
 		entries = append(entries, paletteEntry{title: fmt.Sprintf("%d  %s", i+1, label), detail: w.statusbar.Connection(), action: "tab", tab: i})
 	}
-	if len(m.cfg.Clients) != 0 {
-		entries = append(entries, paletteEntry{title: "Client workspaces", detail: "ctrl+b s", action: "client-list", keyword: "clients"})
-	}
 	entries = append(entries,
+		paletteEntry{title: "Client workspaces", detail: "ctrl+b s", action: "client-list", keyword: "clients"},
+		paletteEntry{title: "Manage clients and environments", action: "client-manage", keyword: "manage"},
 		paletteEntry{title: "Open SQL editor", detail: ":", action: "sql"},
 		paletteEntry{title: "New tab", detail: "ctrl+b c", action: "new"},
 		paletteEntry{title: "Connect to database", detail: "c", action: "connect"},
@@ -467,6 +469,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		switch e.action {
 		case "tab":
 			labels[i] += " " + e.detail
+		case "client-manage":
+			labels[i] += " production guard"
 		case "preset":
 			labels[i] += " " + e.detail + " " + e.value
 		case "relationships":
@@ -488,11 +492,15 @@ func (m Model) matches() []paletteEntry {
 	if p.catalog {
 		return p.source
 	}
-	if p.entries != nil && p.matched == p.filter {
-		return p.entries
-	}
 	if p.source == nil {
 		p.source, p.labels = m.paletteSource()
+	}
+	return p.filtered()
+}
+
+func (p *switcher) filtered() []paletteEntry {
+	if p.entries != nil && p.matched == p.filter {
+		return p.entries
 	}
 	entries := p.source
 	p.matched = p.filter
@@ -533,6 +541,16 @@ func (m Model) switcherView(background string) string {
 	hint := theme.Symbol("↑↓", "up/down") + " move   " + compact
 	if m.picker.title != "" {
 		title, placeholder = m.picker.title, "Filter choices"
+	}
+	if m.picker.clientBrowser {
+		hint = "ctrl+e manage   enter select   esc close"
+		if len(m.cfg.Clients) == 0 {
+			placeholder = "No clients yet"
+		}
+		if m.picker.client != "" {
+			hint = "ctrl+e manage   backspace clients   enter select   esc close"
+		}
+		compact = "^E manage  enter  esc"
 	}
 	if m.picker.history {
 		title, placeholder, hint = "SQL history", "Search this connection", "enter open   ctrl+s star   ctrl+d delete   esc close"
@@ -580,6 +598,10 @@ func (m Model) switcherView(background string) string {
 		title, detail := e.title, e.detail
 		icon := components.Muted(theme.Symbol("·", "."))
 		switch e.action {
+		case "client-manage":
+			if ansi.StringWidth(title) > w-9 {
+				title = "Manage clients"
+			}
 		case "results", "page":
 			// Keep formats distinguishable when the common prefix alone
 			// would fill a compact palette row.
@@ -593,6 +615,9 @@ func (m Model) switcherView(background string) string {
 		case "tab":
 			tab := m.tabs[e.tab]
 			icon = tab.indicator(e.tab == m.current)
+			if m.pinned(tab) {
+				title = "Pinned " + title
+			}
 			if tab.production {
 				title = "PROD " + title
 			}

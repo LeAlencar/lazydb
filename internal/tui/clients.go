@@ -36,11 +36,16 @@ func (w *workspace) clientLabel() string {
 }
 
 func (w *workspace) clientBreadcrumb(room int) string {
+	label := w.clientIdentity(room)
+	if table := w.tableview.TableName(); table != "" && ansi.StringWidth(label)+5 <= room {
+		label += " · " + render.Cell(w.tableview.Schema()+"."+table)
+	}
+	return ansi.Truncate(label, room, "…")
+}
+
+func (w *workspace) clientIdentity(room int) string {
 	label := w.clientLabel()
 	if room < 3 || ansi.StringWidth(label) <= room {
-		if table := w.tableview.TableName(); table != "" && ansi.StringWidth(label)+5 <= room {
-			label += " · " + render.Cell(w.tableview.Schema()+"."+table)
-		}
 		return ansi.Truncate(label, room, "…")
 	}
 	// In a narrow tab truncate the two sides independently so a long client
@@ -55,10 +60,11 @@ func (w *workspace) clientBreadcrumb(room int) string {
 // offered only on that client's tabs, under its local label.
 func (m Model) appendSnippets(entries []paletteEntry) []paletteEntry {
 	grouped := map[string]bool{}
+	pinned := m.pinned(m.workspace)
 	for _, client := range m.cfg.Clients {
 		for _, query := range client.Queries {
 			grouped[query.Name] = true
-			if client.Name == m.clientName {
+			if client.Name == m.clientName && !pinned {
 				if sql, ok := m.cfg.Snippets[query.Name]; ok {
 					entries = append(entries, paletteEntry{title: "Query  " + query.DisplayName(), detail: client.Name, action: "snippet", value: sql})
 				}
@@ -74,10 +80,13 @@ func (m Model) appendSnippets(entries []paletteEntry) []paletteEntry {
 }
 
 func (m *Model) showClients(selected string) {
-	p := &switcher{title: "Client workspaces"}
+	p := &switcher{title: "Client workspaces", clientBrowser: true}
+	if len(m.cfg.Clients) == 0 {
+		p.add(paletteEntry{title: "Manage clients", action: "client-manage"})
+	}
 	for i, client := range m.cfg.Clients {
 		detail := "browse"
-		if client.Name == m.clientName {
+		if client.Name == m.clientName && !m.pinned(m.workspace) {
 			detail = "active"
 		}
 		if client.Name == selected {
@@ -97,7 +106,7 @@ func (m *Model) showClient(name string) {
 		return
 	}
 	group := groups[0]
-	p := &switcher{title: "Browse · " + render.Cell(name), client: name, note: "⌫ clients   esc close"}
+	p := &switcher{title: "Browse · " + render.Cell(name), client: name, clientBrowser: true}
 	for i, w := range m.tabs {
 		if w.clientName == name {
 			p.add(paletteEntry{title: fmt.Sprintf("Tab %d  %s", i+1, render.Cell(w.profileName)), detail: "switch", action: "tab", tab: i})
@@ -119,7 +128,7 @@ func (m *Model) showClient(name string) {
 	}
 	for _, query := range group.Queries {
 		detail := "insert"
-		if name != m.clientName {
+		if name != m.clientName || m.pinned(m.workspace) {
 			detail = "select profile first"
 		}
 		add(paletteEntry{title: "Query  " + render.Cell(query.DisplayName()), detail: detail, action: "client-query", value: query.Name}, query.Status)
@@ -133,6 +142,8 @@ func (m *Model) showClient(name string) {
 func (m *Model) chooseClientEntry(e paletteEntry) tea.Cmd {
 	p := m.picker
 	switch e.action {
+	case "client-manage":
+		m.manageClients()
 	case "client-list":
 		m.showClients(m.clientName)
 	case "client-browse":
@@ -148,7 +159,7 @@ func (m *Model) chooseClientEntry(e paletteEntry) tea.Cmd {
 		m.closePicker()
 		return m.openProfile(m.cfg.Connections[index])
 	case "client-query":
-		if p.client != m.clientName {
+		if p.client != m.clientName || m.pinned(m.workspace) {
 			p.note = "Select a client tab or profile first"
 			return nil
 		}
