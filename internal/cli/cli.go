@@ -191,7 +191,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.DurationVar(&o.interval, "interval", 0, "Required watch delay after each refresh (1s to 1h)")
 	f.StringVar(&o.from, "from", "", "Source connection name for schema diff")
 	f.StringVar(&o.to, "to", "", "Destination connection name for schema diff")
-	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal")
+	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal. Enter opens a record, left/right change rows and / finds a field")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report run or dashboard (repeat once per name)")

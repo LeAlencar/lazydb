@@ -242,6 +242,9 @@ func (m *Model) run(query string) tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
+	if m.browsing && m.results.FieldInput(msg) {
+		return m, nil
+	}
 	switch msg := msg.(type) {
 	case CompletionMsg:
 		if m.menu != nil && msg.Owner == m.menu.owner && msg.Owner.Err() == nil {
@@ -433,6 +436,19 @@ func (m *Model) setCursor(line, col int) {
 		m.textarea.CursorDown()
 	}
 	m.textarea.SetCursorColumn(col)
+}
+
+// RecordWheel hit-tests the visible results before resizing the editor.
+func (m *Model) RecordWheel(button tea.MouseButton, x, y int) bool {
+	if m.menu != nil || m.visibleResults() == nil || !m.results.Detail() {
+		return false
+	}
+	if x >= 0 && x < m.width-1 && y >= m.editorHeight()+2 && y < m.height {
+		m.notice = ""
+		m.browsing = true
+		m.results.Wheel(button, x, y-m.editorHeight()-2, m.width-1, m.height-m.editorHeight()-2)
+	}
+	return true
 }
 
 // Scroll moves the result selection or record viewport without editing SQL.

@@ -67,6 +67,10 @@ func (m *renderView) Init() tea.Cmd { return nil }
 func (m *renderView) gridHeight() int { return max(1, m.height-3) }
 
 func (m *renderView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.grid.FieldInput(msg) {
+		m.notice = ""
+		return m, nil
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -81,7 +85,7 @@ func (m *renderView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.MouseMsg:
 		if m.mouse && !m.input.Focused() && m.width >= 24 && m.height >= 5 {
 			e := msg.Mouse()
-			if e.Y >= 1 && e.Y <= m.gridHeight() {
+			if e.X >= 0 && e.X < m.width && e.Y >= 1 && e.Y <= m.gridHeight() {
 				m.notice = ""
 				switch msg.(type) {
 				case tea.MouseClickMsg:
@@ -89,12 +93,7 @@ func (m *renderView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						m.grid.Click(e.X, e.Y-1, m.width, m.gridHeight())
 					}
 				case tea.MouseWheelMsg:
-					switch e.Button {
-					case tea.MouseWheelUp:
-						m.grid.Key("up", m.width, m.gridHeight())
-					case tea.MouseWheelDown:
-						m.grid.Key("down", m.width, m.gridHeight())
-					}
+					m.grid.Wheel(e.Button, e.X, e.Y-1, m.width, m.gridHeight())
 				}
 			}
 		}
@@ -161,8 +160,6 @@ func (m *renderView) key(msg tea.KeyPressMsg) tea.Cmd {
 			m.grid.Pin(c)
 			return nil
 		}
-	} else if key == "left" || key == "right" || key == "h" || key == "l" {
-		return nil
 	}
 	return m.grid.Key(key, m.width, m.gridHeight())
 }
@@ -267,10 +264,8 @@ func (m *renderView) hints() string {
 	switch {
 	case m.input.Focused():
 		return "enter find  esc cancel"
-	case m.grid.Detail() && m.width < 32:
-		return "↑↓ scroll  ↵ back  q"
 	case m.grid.Detail():
-		return "↑↓ scroll  enter back  q quit"
+		return m.grid.RecordHint(m.width - 1)
 	case m.query != "" && m.width < 51:
 		return "n/N jump  esc clear  q"
 	case m.query != "":

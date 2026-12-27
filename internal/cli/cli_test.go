@@ -1413,6 +1413,10 @@ func TestInteractiveRenderContract(t *testing.T) {
 	if json.Unmarshal([]byte(out), &guide) != nil || !slices.Contains(guide.Render.Outputs, "--interactive") || guide.Render.Interactive == "" {
 		t.Fatal("missing interactive render discovery")
 	}
+	help, stderr := run(t, "", 0, "--help")
+	if stderr != "" || !strings.Contains(help, "left/right change rows") || !strings.Contains(out, "/ finds a field") {
+		t.Fatal("missing record controls in text or JSON help")
+	}
 	// Redirected render still defaults to JSON, with no terminal UI.
 	out, _ = run(t, `[{"x":1}]`, 0, "render", "--interactive=false")
 	if !json.Valid([]byte(out)) || !strings.Contains(out, `"rows":[["1"]]`) {

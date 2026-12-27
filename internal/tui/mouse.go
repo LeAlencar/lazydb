@@ -105,8 +105,15 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		case panelSidebar:
 			m.sidebar, cmd = m.sidebar.Update(tea.KeyPressMsg{Code: code})
 		case panelMain:
+			if g := m.tableview.ActiveGrid(); g != nil && g.Detail() {
+				g.Wheel(e.Button, x-left, y-1, m.width-left-1, top-2)
+				return nil
+			}
 			m.tableview, cmd = m.tableview.Update(tea.KeyPressMsg{Code: code})
 		case panelQuery:
+			if m.queryeditor.RecordWheel(e.Button, x-left, y-top) {
+				return nil
+			}
 			m.queryeditor.Scroll(delta)
 		}
 		return cmd
