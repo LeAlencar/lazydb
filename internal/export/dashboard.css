@@ -1,0 +1,19 @@
+nav, .panel { overflow-wrap: anywhere; }
+nav ol { display: flex; flex-wrap: wrap; padding: 0; gap: .5rem; list-style: none; }
+a { color: #075c53; text-underline-offset: .2em; }
+nav a { display: block; background: white; border: 1px solid #cbd8db; border-radius: .4rem; padding: .5rem .875rem; }
+:focus-visible { outline: 3px solid #0d8273; outline-offset: 3px; }
+.panel { min-width: 0; border-top: 1px solid #cbd8db; padding: 1.5rem 0; }
+.panel h2 { margin: 0; scroll-margin-top: 1rem; }
+.panel p { color: #415960; margin: .5rem 0 1rem; }
+.panel p strong { color: #783900; }
+.panel .results { margin-bottom: .875rem; }
+.metric .results { max-width: 30rem; }
+.metric td { font-size: 2rem; font-weight: 650; }
+@media print {
+  nav, .panel > a { display: none; }
+  main { display: block; }
+  .panel h2, .panel p, figure { break-after: avoid; }
+  .panel p, .panel p strong { color: black; }
+  .metric td { font-size: 16pt; }
+}

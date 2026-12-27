@@ -64,7 +64,7 @@ Omit `--limit` to stream all matching rows. Choose new paths each time or
 with `--output-dir DIR --output-format csv --output-format html`.
 Timeouts, cancellation, file permissions and cleanup follow the same rules
 as [ad hoc SQL reports](reports.md). Existing `report -f PATH`, SQL arguments
-and stdin remain available. Only `report run` accepts `--param`.
+and stdin remain available. The [dashboard command](dashboards.md) can share `--param` values across named reports.
 
 ## Definition and value rules
 

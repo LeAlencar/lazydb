@@ -54,6 +54,7 @@ var commands = []command{
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
 	{"mcp", "[--policy FILE]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
+	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
 	{"report list", "", "List saved report names offline"},
 	{"report describe", "NAME", "Show required parameters offline"},
 	{"report run", "NAME", "Run a saved report with repeatable --param NAME=VALUE. Choose new files or --output-dir DIR with --output-format"},
@@ -90,6 +91,7 @@ func guide(f *pflag.FlagSet, version string) any {
 			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report"},
 			"run_report":          "Use an approved name and params as NAME=VALUE strings. The operator sets masks, files and limits.",
 		},
+		"dashboard": dashboardGuide(),
 	}
 }
 
@@ -135,10 +137,10 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.keyring, "keyring", false, "Use the OS keyring for connections add or migrate")
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
 	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal or migration")
-	f.StringVarP(&o.file, "file", "f", "", "SQL or render input file, or - for stdin")
+	f.StringVarP(&o.file, "file", "f", "", "SQL, render input or dashboard layout file (stdin via - for SQL or render)")
 	f.StringVar(&o.input, "input", "json", "Row format for render or both diff inputs (json, jsonl or csv)")
 	f.StringVar(&o.csvPath, "csv", "", "New CSV file for report or render")
-	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report or render")
+	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report, render or dashboard")
 	f.StringVar(&o.xlsxPath, "xlsx", "", "New XLSX workbook with literal text cells for report or render")
 	f.StringVar(&o.title, "title", "", "Title for HTML output")
 	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
@@ -151,7 +153,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
-	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report run (repeat once per name)")
+	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report run or dashboard (repeat once per name)")
 	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for new report run files (requires --output-format, excludes explicit file paths)")
 	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run --output-dir ("+strings.Join(reportFormats, ", ")+"). Repeat once per format")
 	return f
@@ -184,6 +186,9 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	}
 	if o.json && o.format != "" && o.format != "json" {
 		return errors.New("--json conflicts with --format")
+	}
+	if cmd == "dashboard" {
+		return o.validateDashboard(f)
 	}
 	if f.Changed("input") && cmd != "render" && cmd != "diff" {
 		return errors.New("--input requires render or diff")
@@ -398,6 +403,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if slices.ContainsFunc(args, func(a string) bool { return a == "--policy" || strings.HasPrefix(a, "--policy=") }) {
 			return fail(2, errors.New("invalid MCP flag or missing value, see lazydb --help"))
 		}
+		if cmd == "dashboard" || cmd == "" && slices.Contains(args, "dashboard") {
+			return fail(2, errors.New("invalid dashboard flag or missing value, see lazydb --help"))
+		}
 		if cmd == "report" || cmd == "" && slices.Contains(args, "report") {
 			return fail(2, errors.New("invalid report flag or missing value, see lazydb --help"))
 		}
@@ -423,7 +431,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (f.Changed("policy") || cmd == "report" && (reportDiscovery(f) || f.Arg(1) == "run")) {
+	if duplicate != "" && (f.Changed("policy") || cmd == "dashboard" || cmd == "report" && (reportDiscovery(f) || f.Arg(1) == "run")) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	if err := o.validate(f, tty && isTerminal(in)); err != nil {
@@ -542,6 +550,13 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 
+	var layout *dashboardLayout
+	if cmd == "dashboard" {
+		layout, err = loadDashboard(o.file, o.params)
+		if err != nil {
+			return fail(2, err)
+		}
+	}
 	var policy *mcpserver.Policy
 	failTarget := fail
 	if o.policyPath != "" {
@@ -554,7 +569,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(code, errors.New("cannot resolve MCP policy profile"))
 		}
 	}
-	if template != nil {
+	if template != nil || layout != nil {
 		failTarget = func(code int, err error) int {
 			if ctx.Err() != nil {
 				return fail(1, ctx.Err())
@@ -657,6 +672,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		stop := context.AfterFunc(lifetime, pool.Close)
 		defer stop()
+	}
+	if layout != nil {
+		if err := p.dashboard(ctx, pool, layout, o.htmlPath); err != nil {
+			return fail(1, err)
+		}
+		return 0
 	}
 	if cmd == "report" {
 		var reportArgs []any

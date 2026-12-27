@@ -572,6 +572,159 @@ func TestProductionProfileFlag(t *testing.T) {
 	}
 }
 
+func writeLayout(t *testing.T, text string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "layout.json")
+	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestDashboardReceiptAndPage(t *testing.T) {
+	isolatedCLI(t)
+	saveReportSQL(t, "count", `SELECT COUNT(*) AS orders FROM orders WHERE id >= {{min:int}}`)
+	saveReportSQL(t, "daily", `SELECT id, {{label:text}} AS city, total FROM orders WHERE id >= {{min:int}} AND id >= {{min:int}} ORDER BY id`)
+	saveReportSQL(t, "empty", `SELECT id FROM orders WHERE 0`)
+	layout := writeLayout(t, `{"title":"R&D <orders>","sections":[
+		{"name":"注文","report":"count","limit":1,"metric":true},
+		{"name":"<script>","report":"daily","mask":["CITY"],"limit":2,"chart":{"kind":"bar","x":"id","y":"total","unit":"USD"}},
+		{"name":"Other","report":"empty","limit":3}
+	]}`)
+	html := filepath.Join(t.TempDir(), "orders.html")
+	args := []string{"dashboard", "--demo", "-f", layout, "--html", html, "--param", "label=private=x", "--param", "min=1", "--json"}
+	out, _ := run(t, "", 0, args...)
+	var receipt struct {
+		Files    []string
+		Complete bool
+		Sections []struct {
+			Name, Report        string
+			RowCount            int `json:"row_count"`
+			Complete, Truncated bool
+		}
+	}
+	if json.Unmarshal([]byte(out), &receipt) != nil || receipt.Complete || !strings.Contains(out, `"shared_snapshot":false`) ||
+		!slices.Equal(receipt.Files, []string{html}) || len(receipt.Sections) != 3 || strings.Contains(out, "private") {
+		t.Fatal(out)
+	}
+	if a, b, c := receipt.Sections[0], receipt.Sections[1], receipt.Sections[2]; a.Name != "注文" || !a.Complete || a.RowCount != 1 || b.Report != "daily" || b.Complete || !b.Truncated || b.RowCount != 2 || !c.Complete || c.RowCount != 0 {
+		t.Fatal(out)
+	}
+	data, err := os.ReadFile(html)
+	page := string(data)
+	if err != nil || strings.Count(page, "<table ") != 3 || strings.Count(page, "[REDACTED]") != 2 || strings.Count(page, "<rect") != 2 {
+		t.Fatal("unexpected dashboard", err)
+	}
+	for _, want := range []string{"R&amp;D &lt;orders&gt;", "&lt;script&gt;", "注文", `href="#section-2"`, `aria-labelledby="section-2" aria-describedby="section-2-count"`, `tabindex="0"`, `scope="col"`, "Truncated", "0 rows", "total (USD)", "separate read-only queries", "default-src 'none'", "@media print", "Back to sections"} {
+		if !strings.Contains(page, want) {
+			t.Fatal("missing", want)
+		}
+	}
+	for _, bad := range []string{"private", "<script", "https://", "SELECT ", "{{min:int}}"} {
+		if strings.Contains(page, bad) {
+			t.Fatal("unexpected page data", bad)
+		}
+	}
+	_, msg := run(t, "", 1, args...)
+	if !strings.Contains(msg, "already exists") {
+		t.Fatal(msg)
+	}
+	unchanged, err := os.ReadFile(html)
+	if err != nil || !bytes.Equal(unchanged, data) {
+		t.Fatal("overwrote existing file", err)
+	}
+	out, _ = run(t, "", 0, "--help", "--json")
+	if !strings.Contains(out, `"dashboard":`) || !strings.Contains(out, `"explicit_target":true`) {
+		t.Fatal("missing dashboard guide")
+	}
+}
+
+func TestDashboardRepeatedReportMasks(t *testing.T) {
+	isolatedCLI(t)
+	saveReportSQL(t, "regions", "SELECT 'North' AS region, 3 AS orders")
+	layout := writeLayout(t, `{"title":"Results","sections":[
+		{"name":"Regions","report":"regions","limit":1,"mask":["orders"]},
+		{"name":"Counts","report":"regions","limit":1,"mask":["region"]}
+	]}`)
+	html := filepath.Join(t.TempDir(), "result.html")
+	out, _ := run(t, "", 0, "dashboard", "--demo", "-f", layout, "--html", html, "--format", "table")
+	if strings.Count(out, "1 row · complete") != 2 || strings.Contains(out, "North") {
+		t.Fatal(out)
+	}
+	raw, err := os.ReadFile(html)
+	if err != nil || bytes.Count(raw, []byte("North")) != 1 || bytes.Count(raw, []byte(">3</td>")) != 1 || bytes.Count(raw, []byte("[REDACTED]")) != 2 {
+		t.Fatal("section masks were not independent", err)
+	}
+}
+
+func TestDashboardPreflight(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("LAZYDB_DSN", db.DemoDSN)
+	saveReportSQL(t, "orders", "SELECT {{at:int}}")
+	saveReportSQL(t, "conflict", "SELECT {{at:text}}")
+	dest := filepath.Join(t.TempDir(), "never.html")
+	valid := `{"title":"One","sections":[{"name":"A","report":"orders","limit":1}]}`
+	base := []string{"dashboard", "--json", "-f", writeLayout(t, valid), "--html", dest}
+	for _, extra := range [][]string{
+		{"--param", "at=1"}, {"--demo", "--sqlite", "private"}, {"--demo", "--param", "at=1", "--limit", "2"},
+		{"--demo", "--mask", "a"}, {"--demo", "--param", "at=1", "--csv", "private"}, {"--demo", "--param", "at=1", "--html", "private"},
+		{"--demo", "--param", "at=1", "--timeout=private"}, {"--demo", "--param", "at=1", "--unknown=private"},
+		{"--demo", "extra"}, {"--demo", "--param", "at=1", "--chart", "auto"},
+	} {
+		_, msg := run(t, "", 2, append(slices.Clone(base), extra...)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") {
+			t.Fatal(msg)
+		}
+	}
+	for _, params := range [][]string{nil, {"--param", "at=private"}, {"--param", "at=1", "--param", "at=2"}, {"--param", "at=1", "--param", "other=private"}} {
+		_, msg := run(t, "", 2, append(append(slices.Clone(base), "--conn", "private"), params...)...)
+		if !strings.Contains(msg, "param") || strings.Contains(msg, "private") {
+			t.Fatal(msg)
+		}
+	}
+	for _, bad := range []string{
+		valid + valid, strings.Repeat(" ", 65537), strings.Replace(valid, `"limit":1`, `"limit":501`, 1), strings.Replace(valid, `,"limit":1`, "", 1),
+		strings.Replace(valid, `"limit":1`, `"limit":1,"mask":["a"],"mask":[]`, 1),
+		strings.Replace(valid, `"limit":1`, `"limit":1,"Mask":["a"]`, 1),
+		strings.Replace(valid, `"limit":1`, `"limit":1,"sql":"private"`, 1),
+		strings.Replace(valid, `"orders"`, `"../private"`, 1),
+		strings.Replace(valid, `"orders"`, `"unknown"`, 1),
+		`{"title":"bad","sections":[{"name":"A","report":"orders","limit":1},{"name":"B","report":"conflict","limit":1}]}`,
+		`{"title":"bad","sections":[{"name":"A","report":"orders","limit":1},{"name":"A","report":"orders","limit":1}]}`,
+	} {
+		_, msg := run(t, "", 2, "--demo", "dashboard", "--json", "--param", "at=1", "-f", writeLayout(t, bad), "--html", dest)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") {
+			t.Fatal(msg)
+		}
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatal("created output on usage error")
+	}
+}
+
+func TestDashboardDiscardsFailedSections(t *testing.T) {
+	isolatedCLI(t)
+	saveReportSQL(t, "ok", "SELECT 1 AS n")
+	saveReportSQL(t, "bad", "SELECT private FROM private_table")
+	saveReportSQL(t, "write", "DELETE FROM orders")
+	saveReportSQL(t, "many", "SELECT id FROM orders")
+	saveReportSQL(t, "data", "SELECT 'private' AS city, 8 AS n")
+	dir := t.TempDir()
+	for _, section := range []string{
+		`"report":"bad"`, `"report":"write"`, `"report":"many","metric":true`,
+		`"report":"ok","mask":["unknown"]`, `"report":"data","mask":["n"],"chart":{"kind":"line","x":"city","y":"n"}`,
+	} {
+		layout := writeLayout(t, `{"title":"Page","sections":[{"name":"A","report":"ok","limit":1},{"name":"B","limit":1,`+section+`}]}`)
+		_, msg := run(t, "", 1, "--demo", "dashboard", "--json", "-f", layout, "--html", filepath.Join(dir, "page.html"))
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") || !strings.Contains(msg, "section 2") {
+			t.Fatal(msg)
+		}
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Fatal("failed dashboard retained output", err)
+		}
+	}
+}
+
 func TestRenderOffline(t *testing.T) {
 	isolatedCLI(t)
 	t.Setenv("LAZYDB_DSN", "invalid://must-not-connect")
