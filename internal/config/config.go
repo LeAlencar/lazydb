@@ -48,6 +48,8 @@ type Connection struct {
 	Username   string            `json:"username,omitempty"`
 	Password   string            `json:"password,omitempty"`
 	SSLMode    string            `json:"ssl_mode,omitempty"`
+
+	ReportMasks reportMasks `json:"required_report_masks,omitzero"`
 }
 
 func (c Connection) Engine() Engine {
@@ -115,7 +117,9 @@ func (c Connection) Validate() error {
 		}
 	}
 	if c.Keyring != "" {
-		if !keyringRef.MatchString(c.Keyring) || c != (Connection{Name: c.Name, Production: c.Production, Keyring: c.Keyring, SSH: c.SSH}) {
+		if !keyringRef.MatchString(c.Keyring) || c != (Connection{
+			Name: c.Name, Production: c.Production, Keyring: c.Keyring, SSH: c.SSH, ReportMasks: c.ReportMasks,
+		}) {
 			return errors.New("invalid keyring profile")
 		}
 		return nil

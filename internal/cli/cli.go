@@ -40,7 +40,7 @@ var commands = []command{
 	{"diff", "--from NAME --to NAME", "Compare default schema metadata on two saved connections, read-only"},
 	{"drivers", "", "List database engines and URL examples"},
 	{"config path", "", "Locate config.json without opening it"},
-	{"config check", "", "Check JSON, appearance and SSH settings offline"},
+	{"config check", "", "Check JSON, appearance, required report masks and SSH settings offline"},
 	{"doctor", "[--ping TARGET]", "Check configuration offline. To ping, choose --conn, --dsn, --sqlite or --demo"},
 	{"connections", "[list]", "List names without credentials"},
 	{"connections add", "NAME", "Save a --keyring, --env or --sqlite connection, optional --ssh for servers"},
@@ -754,8 +754,20 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		cfg.ActiveConnIndex = index
 		c := cfg.ActiveConnection()
-		if policy != nil && c.Validate() != nil {
-			return failTarget(2, errors.New("invalid MCP policy profile"))
+		if policy != nil {
+			policy, err = policy.WithProfile(*c)
+			if err != nil {
+				return failTarget(2, err)
+			}
+		}
+		if template != nil {
+			o.mask = o.mask.WithRequired(c.RequiredReportMasks(template.Name))
+		}
+		if layout != nil {
+			for i := range layout.Sections {
+				s := &layout.Sections[i]
+				s.mask = s.mask.WithRequired(c.RequiredReportMasks(s.Report))
+			}
 		}
 		ssh = c.SSH
 		if cmd == "" {

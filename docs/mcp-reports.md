@@ -82,7 +82,10 @@ or directory path. Check `truncated` before assuming the result is complete.
   `0600`. Choose one or more of `csv`, `html` and `xlsx`. For CSV, import
   values as text to avoid spreadsheet formula evaluation.
 - Provide one `[[output.masks]]` entry per approved report with at least
-  one required column. The [masking rules](masking.md) apply to every format
+  one required column. The server also applies the profile's
+  [required report masks](masking.md#require-masks-on-a-saved-profile)
+  at startup. Restart the session after changing either set of masks.
+  The [masking rules](masking.md) apply to every format
   and every matching label, including duplicates. Missing labels fail even
   on an empty result. Review the unmasked columns and restrict who can read
   the output. Protect the launcher, profile, template and policy files.
