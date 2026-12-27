@@ -69,6 +69,13 @@ func Configure(a config.Appearance) bool {
 	Bold = a.Bold == nil || *a.Bold
 	Italic = a.Italic == nil || *a.Italic
 	Icons = a.Icons == nil || *a.Icons
+	if a.Omarchy {
+		if t, ok := omarchyTheme(); ok {
+			overrides = a.Colors
+			apply(t)
+			return true
+		}
+	}
 	overrides = a.Colors
 	name := Name(a.Theme)
 	Set(name)
@@ -93,6 +100,10 @@ func Set(name Name) {
 			}
 		}
 	}
+	apply(t)
+}
+
+func apply(t Theme) {
 	fields := map[string]*color.Color{
 		"accent": &t.Primary, "secondary": &t.Secondary, "background": &t.Bg, "foreground": &t.Fg,
 		"sidebar": &t.Sidebar, "bar": &t.Bar, "selection": &t.Selected, "muted": &t.Muted,
