@@ -131,19 +131,21 @@ func TestPlainProgressiveResults(t *testing.T) {
 	typeText(m, "Export SQL results as CSV")
 	checkCues(t, m, panelQuery, "> Export SQL", "CSV", "enter select", "esc close")
 	dispatch(step(m, tea.KeyPressMsg{Code: tea.KeyEnter}))
-	checkCues(t, m, panelQuery, "Export csv", "truncated", "1000 rows", "enter save", "esc cancel")
+	checkCues(t, m, panelQuery, "Export CSV", "partial", "1000 rows", "enter review", "esc cancel")
 	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.dialog != nil || m.queryeditor.Results() != data {
 		t.Fatal("cancelling export lost the result")
 	}
-	// A hidden column adds a second warning to the two-line compact prompt.
+	// Keep the partial range and field scope visible together at minimum width.
 	step(m, tea.KeyPressMsg{Code: tea.KeyF7})
 	step(m, tea.KeyPressMsg{Code: tea.KeySpace})
 	step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	step(m, controlKey('k'))
 	typeText(m, "Export SQL results as CSV")
 	dispatch(step(m, tea.KeyPressMsg{Code: tea.KeyEnter}))
-	checkCues(t, m, panelQuery, "Result truncated", "Includes hidden columns", "enter save", "esc cancel")
+	checkCues(t, m, panelQuery, "partial", "Visible · 1 hidden", "enter review", "esc cancel")
+	step(m, tea.KeyPressMsg{Code: tea.KeyF3})
+	checkCues(t, m, panelQuery, "partial", "All incl. 1 hidden", "enter review", "esc cancel")
 }
 
 func TestPlainConfirmations(t *testing.T) {

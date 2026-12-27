@@ -34,7 +34,11 @@ func ReadBatches(ctx context.Context, b Backend, sql string, args []any, emit fu
 // columns for an empty result. Treat batches as read-only. A zero limit reads
 // all rows. The returned bool reports whether another row existed past limit.
 func StreamRead(ctx context.Context, b Backend, sql string, limit int, consume func(*QueryResult) error, args ...any) (truncated bool, err error) {
-	if limit < 0 || consume == nil {
+	return streamRead(ctx, b, sql, readOptions{limit: limit, args: args}, consume)
+}
+
+func streamRead(ctx context.Context, b Backend, sql string, out readOptions, consume func(*QueryResult) error) (bool, error) {
+	if out.limit < 0 || consume == nil {
 		return false, errors.New("streaming requires a non-negative limit and a consumer")
 	}
 	reader, ok := b.(queryReader)
@@ -42,10 +46,10 @@ func StreamRead(ctx context.Context, b Backend, sql string, limit int, consume f
 		return false, errors.New("streaming unavailable for this driver")
 	}
 	sent := false
-	out := readOptions{limit: limit, args: args, consume: func(batch *QueryResult) error {
+	out.consume = func(batch *QueryResult) error {
 		sent = true
 		return consume(batch)
-	}}
+	}
 	// The driver closes its cursor and checks for errors before we deliver
 	// the final partial batch (or the columns of an empty result).
 	r, err := reader.readQuery(ctx, sql, out)

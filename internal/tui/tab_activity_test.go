@@ -220,7 +220,8 @@ func TestTabActivityExport(t *testing.T) {
 		if m.running != 0 {
 			t.Fatal("path prompt counted as an export")
 		}
-		save := step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+		step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+		save := step(m, controlKey('y'))
 		_, hits := m.workspaceBar()
 		step(m, tea.MouseClickMsg{X: hits[1].start, Y: 0, Button: tea.MouseLeft})
 		if m.workspace == origin || m.dialog != nil {

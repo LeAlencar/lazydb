@@ -15,26 +15,6 @@ import (
 	"github.com/lealencar/lazydb/internal/errcode"
 )
 
-// Write creates a new private file. Exclusive creation protects existing files
-// and symlinks even if another process chooses the same path concurrently.
-func Write(path, format string, result *db.QueryResult) error {
-	if format != "csv" && format != "json" && format != "markdown" && format != "html" {
-		return errors.New("expected export format csv, json, markdown or html")
-	}
-	if err := validateBatch(result, format != "csv", 0); err != nil {
-		return err
-	}
-	f, err := createPrivate(nil, path)
-	if err != nil {
-		return err
-	}
-	err = errors.Join(writeResult(f, format, result), f.Close())
-	if err != nil {
-		return errors.Join(err, f.discard())
-	}
-	return nil
-}
-
 type privateFile struct {
 	*os.File
 	original os.FileInfo
@@ -116,13 +96,8 @@ func WriteJSON(out io.Writer, result *db.QueryResult) error {
 // WritePageJSON adds a continuation only when a paged query has another row.
 func WritePageJSON(out io.Writer, result *db.QueryResult, next string) error {
 	rows := make([][]*string, len(result.Rows))
-	for i, row := range result.Rows {
-		rows[i] = make([]*string, len(row))
-		for j := range row {
-			if !result.IsNull(i, j) {
-				rows[i][j] = &row[j]
-			}
-		}
+	for i := range result.Rows {
+		rows[i] = jsonRow(result, i)
 	}
 	data := map[string]any{
 		"columns": result.Columns, "rows": rows, "row_count": len(rows), "truncated": result.Truncated,
@@ -133,24 +108,15 @@ func WritePageJSON(out io.Writer, result *db.QueryResult, next string) error {
 	return json.NewEncoder(out).Encode(data)
 }
 
-func writeResult(out io.Writer, format string, result *db.QueryResult) error {
-	if format == "json" {
-		return WriteJSON(out, result)
+func jsonRow(result *db.QueryResult, i int) []*string {
+	row := result.Rows[i]
+	cells := make([]*string, len(row))
+	for j := range row {
+		if !result.IsNull(i, j) {
+			cells[j] = &row[j]
+		}
 	}
-
-	w := bufio.NewWriter(out)
-	switch format {
-	case "csv":
-		writeCSV(w, result, true)
-	case "html":
-		writeHTMLHeader(w, "", nil)
-		writeTableHeader(w, result.Columns)
-		writeHTMLRows(w, result)
-		writeHTMLFooter(w, len(result.Rows), len(result.Columns), result.Truncated, nil)
-	case "markdown":
-		writeMarkdown(w, result)
-	}
-	return w.Flush()
+	return cells
 }
 
 func writeCSV(w *bufio.Writer, result *db.QueryResult, header bool) {
@@ -185,7 +151,7 @@ var markdownEscapes = strings.NewReplacer(
 	"[", "\\[", "]", "\\]", "\r", "&#13;", "\n", "<br>", "\t", "&#9;", "\x1b", "&#27;",
 )
 
-func writeMarkdown(w *bufio.Writer, result *db.QueryResult) {
+func writeMarkdown(w *bufio.Writer, result *db.QueryResult, header bool) {
 	writeRow := func(i int, row []string) {
 		w.WriteByte('|')
 		for j, value := range row {
@@ -199,12 +165,11 @@ func writeMarkdown(w *bufio.Writer, result *db.QueryResult) {
 		}
 		w.WriteByte('\n')
 	}
-	writeRow(-1, result.Columns)
-	w.WriteString("|" + strings.Repeat(" --- |", len(result.Columns)) + "\n")
+	if header {
+		writeRow(-1, result.Columns)
+		w.WriteString("|" + strings.Repeat(" --- |", len(result.Columns)) + "\n")
+	}
 	for i, row := range result.Rows {
 		writeRow(i, row)
-	}
-	if result.Truncated {
-		w.WriteString("\n**Truncated.** More rows were available.\n")
 	}
 }

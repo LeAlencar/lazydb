@@ -60,6 +60,7 @@ func TestSparklinePartialCopyAndExport(t *testing.T) {
 	m.startExport("results", "json")
 	step(m, tea.PasteMsg{Content: path})
 	dispatch(step(m, tea.KeyPressMsg{Code: tea.KeyEnter}))
+	dispatch(step(m, controlKey('y')))
 	body, err := os.ReadFile(path)
 	var got struct{ Rows [][]any }
 	if err != nil || json.Unmarshal(body, &got) != nil || len(got.Rows) != 3 || got.Rows[0][1] != "-1.200" || got.Rows[1][1] != nil {

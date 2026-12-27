@@ -163,7 +163,7 @@ func TestHistoryFavoritesAndDraft(t *testing.T) {
 func TestPaletteExportsAndPlan(t *testing.T) {
 	m, dispatch := demoApp(t)
 	for _, source := range []string{"page", "results"} {
-		for _, format := range []string{"json", "markdown", "csv"} {
+		for _, format := range []string{"json", "markdown", "csv", "html"} {
 			var cmd tea.Cmd
 			entries, _ := m.paletteSource()
 			for _, e := range entries {
@@ -179,6 +179,7 @@ func TestPaletteExportsAndPlan(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "東京."+format)
 			dispatch(step(m, tea.PasteMsg{Content: path}))
 			dispatch(step(m, tea.KeyPressMsg{Code: tea.KeyEnter}))
+			dispatch(step(m, controlKey('y')))
 			data, err := os.ReadFile(path)
 			if err != nil || len(data) == 0 || (format == "json" && !json.Valid(data)) {
 				t.Fatalf("export %s %v", format, err)

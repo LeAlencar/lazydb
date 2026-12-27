@@ -1,0 +1,143 @@
+package tui
+
+import (
+	"context"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/sshtunnel"
+)
+
+type openBackend func(context.Context, string, bool, *sshtunnel.Config) (db.Backend, error)
+
+type connectionMsg struct {
+	pool    db.Backend
+	latency time.Duration
+	err     error
+	claim   func() bool
+}
+
+// Keep the tab slot, but retire its request owner. Even commands queued
+// before a database call (F5, follow, refresh) still point at the old owner.
+// Reuse the resolved target and route, never the current config selection.
+func (m *Model) reconnect() tea.Cmd {
+	if m.dsn == "" || m.cancelConnect != nil {
+		return nil
+	}
+	if m.cancelQuery != nil {
+		m.statusbar.SetRunning("cancel SQL with ctrl+x before reconnecting")
+		return nil
+	}
+
+	old := m.workspace
+	old.close()
+	w := newWorkspace(old.dsn, old.ssh)
+	w.profileName, w.production, w.keyring = old.profileName, old.production, old.keyring
+	w.skipCount, w.queries = old.skipCount, old.queries
+	w.queryeditor = old.queryeditor
+	w.queryeditor.SetTarget("offline")
+	w.showQuery, w.fullQuery, w.hideExplorer = old.showQuery, old.fullQuery, old.hideExplorer
+	w.zoomed, w.customWidth, w.customHeight = old.zoomed, old.customWidth, old.customHeight
+	w.activePanel = old.activePanel
+	m.tabs[m.current], m.workspace = w, w
+	m.focus(w.activePanel)
+	m.snapLayout()
+	w.statusbar.SetStatus("reconnecting…")
+	return m.connectCmd()
+}
+
+func (m *Model) connectCmd() tea.Cmd {
+	m.beginWork(connectionWork)
+	owner, cancel := context.WithCancel(m.session)
+	m.cancelConnect = cancel
+	open, dsn, ssh := m.open, m.dsn, m.ssh
+	return request(owner, 15*time.Second, func(ctx context.Context) tea.Msg {
+		if ctx.Err() != nil {
+			return connectionMsg{err: ctx.Err()}
+		}
+		// A driver can take time to unwind a dial. Bound the wait and
+		// leave cleanup of a late pool with the goroutine that opened it.
+		ready := make(chan connectionMsg)
+		go func() {
+			start := time.Now()
+			pool, err := open(ctx, dsn, false, ssh)
+			select {
+			case ready <- connectionMsg{pool: pool, latency: time.Since(start), err: err}:
+			case <-ctx.Done():
+				if pool != nil {
+					pool.Close()
+				}
+			}
+		}()
+		select {
+		case <-ctx.Done():
+			return connectionMsg{err: ctx.Err()}
+		case msg := <-ready:
+			if ctx.Err() != nil {
+				msg.err = ctx.Err()
+			}
+			if msg.pool != nil {
+				// Bubble Tea may drop a queued reply on shutdown. Until
+				// the UI takes ownership, cancellation closes the pool.
+				msg.claim = context.AfterFunc(owner, msg.pool.Close)
+			}
+			return msg
+		}
+	})
+}
+
+func (w *workspace) finishConnect(msg connectionMsg) {
+	if msg.err == nil && msg.claim != nil {
+		msg.claim()
+	}
+	if w.cancelConnect != nil {
+		w.cancelConnect()
+		w.cancelConnect = nil
+	}
+}
+
+// Close can wait for checked-out connections. Cancel all requests immediately
+// and never wait for a driver on the event loop.
+func (w *workspace) close() <-chan struct{} {
+	w.cancelSession()
+	w.discardCatalog()
+	w.closeComparison()
+	w.queryeditor.ClearResults()
+	pool := w.pool
+	var writer *exportDraft
+	if d := w.dialog; d != nil && d.mode == savingDialog {
+		writer = d.export
+	}
+	if pool == nil && writer == nil {
+		return nil
+	}
+	w.pool = nil
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		writer.waitForExport()
+		if pool != nil {
+			pool.Close()
+		}
+	}()
+	return done
+}
+
+func (m Model) Close() {
+	var pending []<-chan struct{}
+	for _, tab := range m.tabs {
+		if done := tab.close(); done != nil {
+			pending = append(pending, done)
+		}
+	}
+	// Use one shutdown budget for the entire terminal, regardless of tab count.
+	deadline := time.After(2 * time.Second)
+	for _, done := range pending {
+		select {
+		case <-done:
+		case <-deadline:
+			return
+		}
+	}
+}
