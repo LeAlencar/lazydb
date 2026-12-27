@@ -49,6 +49,47 @@ func TestRootedReportBudget(t *testing.T) {
 	}
 }
 
+func TestPendingReportDiscard(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	var pending PendingReport
+	opts := Options{Root: root, CSV: "rows.csv", HTML: "rows.html", Pending: &pending}
+	summary, err := Report(t.Context(), demoBackend(t), "SELECT 1 AS n", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var size int64
+	for _, name := range summary.Files {
+		info, err := root.Stat(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		size += info.Size()
+	}
+	if size == 0 || size != pending.Bytes {
+		t.Fatalf("counted %d bytes, want %d", pending.Bytes, size)
+	}
+	if err := root.Rename(opts.CSV, "original.csv"); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.WriteFile(opts.CSV, []byte("replacement"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if pending.Discard() == nil {
+		t.Fatal("missed replacement")
+	}
+	if data, err := root.ReadFile(opts.CSV); err != nil || string(data) != "replacement" {
+		t.Fatal("discarded a replacement")
+	}
+	if _, err := root.Stat(opts.HTML); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("did not discard the other output")
+	}
+}
+
 func TestRootedReportContainment(t *testing.T) {
 	parent := t.TempDir()
 	dir := filepath.Join(parent, "approved")

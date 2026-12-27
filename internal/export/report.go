@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"unicode/utf8"
 
@@ -14,8 +15,9 @@ import (
 
 // Options selects one or more new report files. A zero Limit reads all rows.
 type Options struct {
-	Root             *os.Root // optional directory for all output names
-	MaxBytes         int64    // combined encoded output budget, zero for unlimited
+	Root             *os.Root       // optional directory for all output names
+	MaxBytes         int64          // combined encoded output budget, zero for unlimited
+	Pending          *PendingReport // optional rollback handle until the caller accepts the receipt
 	Chart            *chart.Spec
 	Mask             Mask
 	PDF              string
@@ -33,6 +35,21 @@ type Summary struct {
 	RowCount  int      `json:"row_count"`
 	Truncated bool     `json:"truncated"`
 	Files     []string `json:"files"`
+}
+
+// PendingReport lets a caller reject a completed export after validating its
+// receipt. Keep the original file identities and directory for safe cleanup.
+type PendingReport struct {
+	Bytes int64
+	files []*privateFile
+}
+
+func (p *PendingReport) Discard() error {
+	var err error
+	for _, f := range p.files {
+		err = errors.Join(err, f.discard())
+	}
+	return err
 }
 
 // Report streams one read-only query into all requested files. Reserve all
@@ -86,6 +103,10 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 		return Summary{}, err
 	}
 
+	if opts.Pending != nil && opts.MaxBytes == 0 {
+		opts.MaxBytes = math.MaxInt64 // count bytes even without a configured limit
+	}
+	remaining := opts.MaxBytes
 	var files []*privateFile
 	defer func() {
 		for _, f := range files {
@@ -94,15 +115,15 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 		if err == nil {
 			err = ctx.Err()
 		}
+		pending := PendingReport{Bytes: opts.MaxBytes - remaining, files: files}
 		if err != nil {
-			for _, f := range files {
-				err = errors.Join(err, f.discard())
-			}
+			err = errors.Join(err, pending.Discard())
 			summary = Summary{}
+		} else if opts.Pending != nil {
+			*opts.Pending = pending
 		}
 	}()
 
-	remaining := opts.MaxBytes
 	open := func(path string) (*bufio.Writer, error) {
 		if path == "" {
 			return nil, nil
@@ -253,9 +274,11 @@ type budgetWriter struct {
 	remaining *int64
 }
 
+var ErrByteLimit = errors.New("report exceeds byte limit")
+
 func (w budgetWriter) Write(p []byte) (int, error) {
 	if int64(len(p)) > *w.remaining {
-		return 0, errors.New("report exceeds byte limit")
+		return 0, ErrByteLimit
 	}
 	n, err := w.out.Write(p)
 	*w.remaining -= int64(n)

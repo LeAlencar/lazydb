@@ -814,7 +814,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return p.watch(ctx, in, sql, o, ssh)
 	}
 	// For MCP the deadline bounds connection setup and each tool call separately.
-	ctx, cancel := context.WithTimeout(session, o.timeout)
+	ctx, cancel := policy.OperationContext(session, o.timeout)
 	defer cancel()
 	pool, err := db.OpenWithSSH(ctx, o.dsn, true, ssh)
 	if err != nil {
@@ -823,6 +823,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(1, errcode.Redact(err, "cannot open query database target"))
 		}
 		if cmd == "mcp" {
+			if expired := policy.CheckExpiry(); expired != nil {
+				return fail(1, expired)
+			}
 			return fail(1, errcode.Redact(err, "cannot open MCP database target"))
 		}
 		if o.name != "" && cfg.ActiveConnection().Keyring != "" && ssh == nil {

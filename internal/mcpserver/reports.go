@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"maps"
 	"os"
 	"slices"
@@ -102,10 +103,14 @@ type runReportArgs struct {
 	Params []string `json:"params,omitempty" jsonschema:"One NAME=VALUE string per required parameter. Use the types returned by describe_report."`
 }
 
+// Each call owns its files until the middleware accepts the encoded receipt.
+type reportKey struct{}
+
 func (s *reportService) run(ctx context.Context, in runReportArgs) (export.Summary, error) {
 	t := s.templates[in.Name]
 	mask, approved := s.policy.masks[in.Name]
-	if t == nil || !approved || s.root == nil {
+	pending, _ := ctx.Value(reportKey{}).(*export.PendingReport)
+	if t == nil || !approved || s.root == nil || pending == nil {
 		return export.Summary{}, errReport
 	}
 	args, err := t.Args(in.Params)
@@ -118,7 +123,7 @@ func (s *reportService) run(ctx context.Context, in runReportArgs) (export.Summa
 	defer s.running.Unlock()
 
 	o := s.policy.output
-	opts := export.Options{Root: s.root, Mask: mask, Limit: o.MaxRows, MaxBytes: o.MaxBytes, Args: args}
+	opts := export.Options{Root: s.root, Mask: mask, Limit: o.MaxRows, MaxBytes: o.MaxBytes, Args: args, Pending: pending}
 	id := rand.Text()
 	for _, format := range o.Formats {
 		switch format {
@@ -131,6 +136,9 @@ func (s *reportService) run(ctx context.Context, in runReportArgs) (export.Summa
 		}
 	}
 	result, err := export.Report(ctx, s.pool, t.SQL(s.pool.Driver()), opts)
+	if errors.Is(err, export.ErrByteLimit) {
+		return export.Summary{}, errOutputLimit
+	}
 	if err != nil {
 		return export.Summary{}, toolError("report failed, check permissions, output limits and required masks")
 	}
