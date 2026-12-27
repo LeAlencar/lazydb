@@ -67,6 +67,7 @@ and **exactly one** source field.
 | `name` | New, case-sensitive profile name, unique across this batch and saved profiles. |
 | `env` | Name of a variable containing a complete database URL. Use ASCII letters, digits and underscores, starting with a letter or underscore. The URL determines the engine when you connect. |
 | `secret_ref` | Public reference to a server URL. Use a scheme listed by `lazydb help connections add --json` under `secret-ref`. Unsupported providers fail validation. |
+| `op_fields` | [1Password mapping](1password-fields.md#use-json-or-batch-import) with a driver, one item and field names. Plans show only the source type. |
 | `sqlite` | Local path to an existing regular file. Relative paths resolve from the working directory. Lazydb checks file metadata and saves an absolute path. |
 | `production` | Optional boolean, default `false`. Use `true` for each production alias to enable browser confirmation. |
 | `client` | Optional exact name of one existing client. Omit for an ungrouped profile. The plan and receipt include this name and count the assignment. |

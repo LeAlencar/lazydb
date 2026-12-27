@@ -185,6 +185,11 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb diff before.json after.json --key id --json"
 	case "drivers":
 		form.Result = object(properties{"drivers": schemas.of([]config.Engine{})})
+	case "setup":
+		rule("Only bare setup with terminal input and output starts the wizard. A save requires explicit confirmation.")
+		rule("Use --json or --format for offline discovery. A pipe on either stream defaults to JSON. Executable presence does not imply sign-in.")
+		form.Outputs = append(form.Outputs, "interactive")
+		form.Result = schemas.of(setupStatus{})
 	case "clients":
 		rule("List client references offline. Check each status and choose --conn NAME or a listed --conn CLIENT/ALIAS such as acme/prod.")
 		rule("Names are exact. Use clients add to look up a client named add.")
@@ -218,11 +223,8 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		flags["file"].Required = true
 		form.ExactlyOne = []string{"dry-run", "apply"}
 		rule(fmt.Sprintf("Use a version 1 JSON object with a profiles array (1–%d entries, %d bytes maximum). Use --file - for stdin.", config.MaxImportProfiles, config.MaxImportBytes))
-		sources := "an env variable name or a sqlite file path"
-		if ref := f.Lookup("secret-ref"); ref != nil {
-			sources = "one of env, sqlite or secret_ref. For secret_ref use the reference formats from connections add --secret-ref"
-		}
-		rule("Each new name needs " + sources + ". Optional fields are production (boolean) and client (existing name).")
+		rule("Each new name needs one of env, sqlite, secret_ref (see connections add --secret-ref) or op_fields. Optional fields are production (boolean) and client (existing name).")
+		rule("For op_fields supply an object with driver, item (op://vault/item), host_field, username_field, password_field and database_field (service_field for Oracle). Omit port_field to use the default port.")
 		rule("Review --dry-run first. --apply validates again and saves the entire batch without resolving secrets or opening databases.")
 		form.Result = schemas.of(importResult{})
 		form.Example = "lazydb connections import --file profiles.json --dry-run --json"
@@ -231,11 +233,18 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		_, action, _ := strings.Cut(cmd.Name, " ")
 		form.Result = object(properties{"action": constant(action), "name": {Type: "string"}})
 		if action == "add" {
-			form.ExactlyOne = []string{"env", "keyring", "secret-ref", "sqlite"}
+			form.ExactlyOne = []string{"env", "keyring", "op-item", "secret-ref", "sqlite"}
 			add(form.ExactlyOne...)
+			add(opFieldFlags...)
+			flags["op-item"].Requires = []string{"op-driver"}
+			flags["op-driver"].Enum = opDrivers
+			for _, name := range opFieldFlags {
+				flags[name].Requires = []string{"op-item"}
+			}
+			rule("Use --op-item op://vault/item and --op-driver with field names or section/field selectors only. Oracle uses --op-service-field in place of --op-database-field. Only map --op-port-field for an explicit port.")
 			add("client", "production", "ssh", "ssh-known-hosts")
 			flags["ssh-known-hosts"].Requires = []string{"ssh"}
-			rule("--keyring reads a URL privately from stdin. --secret-ref stores a public reference, resolved only on connection. --ssh requires --env, --secret-ref or --keyring.")
+			rule("--keyring reads a URL privately from stdin. --secret-ref stores a public reference, resolved only on connection. --ssh requires --env, --secret-ref, --op-item or --keyring.")
 			rule("--client requires an exact existing client name. A profile can belong to only one client.")
 			form.Result.Properties["client"] = &schema{Type: "string"}
 			form.Example = "lazydb connections add acme-prod --client acme --env ACME_PROD_URL --production --json"

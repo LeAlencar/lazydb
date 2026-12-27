@@ -3,7 +3,8 @@
 Press **F12** or choose **Reconnect this tab** in **Ctrl+K**. This opens
 the same database using the target and SSH route already resolved for the
 tab. For [1Password profiles](1password.md), each attempt reads the current
-URL from the tab's original reference. Check the target after rotation.
+URL or [mapped fields](1password-fields.md) from the tab's original
+profile. Check the target after rotation.
 To pick up a changed profile definition or updated environment or keyring
 credentials, press **c** outside the editor and open the profile in a new tab.
 

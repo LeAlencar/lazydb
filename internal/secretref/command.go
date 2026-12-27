@@ -1,19 +1,28 @@
 package secretref
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os/exec"
+	"strings"
 	"time"
 )
 
 var errRead = errors.New("cannot read secret, check provider authentication, permissions and the referenced field")
 
+// Accept one provider-added line ending on whole URL reads.
+func run(ctx context.Context, name string, args []string, env ...string) (string, error) {
+	value, err := runRaw(ctx, name, args, env...)
+	if strings.HasSuffix(value, "\n") {
+		value = strings.TrimSuffix(value[:len(value)-1], "\r")
+	}
+	return value, err
+}
+
 // Run without a shell. nil stdin and stderr connect to the null device,
 // keeping prompts away from SQL, MCP requests and the user's terminal.
 // WaitDelay bounds pipe cleanup if a descendant inherits stdout.
-func run(ctx context.Context, name string, args []string, env ...string) (string, error) {
+func runRaw(ctx context.Context, name string, args []string, env ...string) (string, error) {
 	child, cancel := context.WithCancel(ctx)
 	defer cancel()
 	cmd := exec.CommandContext(child, name, args...)
@@ -29,13 +38,7 @@ func run(ctx context.Context, name string, args []string, env ...string) (string
 	if err != nil || child.Err() != nil {
 		return "", errRead
 	}
-	// Accept one provider-added line ending. Preserve every other byte
-	// so a second line or an oversized URL cannot be silently truncated.
-	data := out.data
-	if bytes.HasSuffix(data, []byte("\n")) {
-		data = bytes.TrimSuffix(data[:len(data)-1], []byte("\r"))
-	}
-	return string(data), nil
+	return string(out.data), nil
 }
 
 type boundedOutput struct {

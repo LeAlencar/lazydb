@@ -39,6 +39,19 @@ Click **Belém** in the results to see both orders from that city. Click again o
 
 Press **Ctrl+K** to find tables and commands, **F1** for shortcuts or **Ctrl+C** to quit.
 
+## Set up your first connection
+
+Run [`lazydb setup`](docs/setup.md) in a terminal. Choose an existing SQLite file, the name of an environment variable or a public secret reference. Review the profile, press **p** for production confirmation if needed, then **Ctrl+Y** to save. **Esc** cancels. The demo and OS keyring choices show separate instructions.
+
+For example, choose **Environment variable name**, name the profile `analytics` and enter `DATABASE_URL`. Set that variable privately before testing and opening the profile.
+
+```sh
+lazydb --conn analytics ping --json
+lazydb --conn analytics
+```
+
+Use `lazydb setup --json` to discover sources and provider executables without prompts, saved profiles or network access.
+
 ## Run the same query from the shell
 
 Save the demo query as `sales.sql`.
@@ -171,6 +184,8 @@ An environment profile saves only the variable name. A file profile stores an ab
 For [Bitwarden Password Manager](docs/bitwarden.md), use `--secret-ref bw://<item-uuid>/password` with the exact UUID of a Login item. The `bw` CLI reads the database URL from its password field.
 
 Keep a complete server URL in a [1Password field](docs/1password.md) with `lazydb connections add acme-prod --secret-ref op://work/acme/database_url --production`. The profile stores the public reference. Each new connection reads the current field using the official `op` CLI. See the guide for private sign-in and unattended MCP setup.
+
+For an existing [1Password database item with separate fields](docs/1password-fields.md), use `lazydb connections add orders --op-item op://work/orders --op-driver postgres`. Map custom field names with flags such as `--op-host-field server` and `--op-port-field port`.
 
 For [HashiCorp Vault KV](docs/vault.md), use `--secret-ref 'vault://secret/clients/acme/orders#database_url'`. The `vault` CLI reads the named field from a KV v1 or v2 secret.
 

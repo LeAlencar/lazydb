@@ -7,16 +7,26 @@ import (
 
 var opName = regexp.MustCompile(`^[A-Za-z0-9_. -]+$`)
 
-func opArgs(ref string) ([]string, error) {
+func validOPName(part string) bool {
+	return opName.MatchString(part) && strings.TrimSpace(part) == part && part != "." && part != ".."
+}
+
+func validOPPath(ref string, count int) bool {
 	path, ok := strings.CutPrefix(ref, "op://")
-	parts := strings.Split(path, "/")
-	if !ok || len(parts) != 3 {
-		return nil, errReference
+	if !ok || len(ref) > 4096 || strings.Count(path, "/") != count-1 {
+		return false
 	}
-	for _, part := range parts {
-		if !opName.MatchString(part) || strings.TrimSpace(part) != part || part == "." || part == ".." {
-			return nil, errReference
+	for part := range strings.SplitSeq(path, "/") {
+		if !validOPName(part) {
+			return false
 		}
+	}
+	return true
+}
+
+func opArgs(ref string) ([]string, error) {
+	if !validOPPath(ref, 3) {
+		return nil, errReference
 	}
 	return []string{"read", ref}, nil
 }

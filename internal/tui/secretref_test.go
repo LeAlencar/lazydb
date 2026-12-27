@@ -14,6 +14,7 @@ import (
 
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/secretref"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 )
 
@@ -45,6 +46,28 @@ func secretFixture(t *testing.T) (*config.Config, string, string) {
 
 func TestSecretRefBrowser(t *testing.T) {
 	cfg, log, path := secretFixture(t)
+	checkSecretBrowser(t, cfg, log, path, firstURL, nextURL, func() { t.Setenv("LAZYDB_FAKE_VALUE", nextURL) })
+}
+
+func TestOPFieldsBrowser(t *testing.T) {
+	cfg, log, path := secretFixture(t)
+	c := &cfg.Connections[0]
+	c.SecretRef = ""
+	c.OPFields = secretref.OPFields{
+		Item: "op://work/acme", Driver: "postgres", HostField: "host", DatabaseField: "database",
+		UsernameField: "username", PasswordField: "password",
+	}
+	t.Setenv("LAZYDB_FAKE_REF", c.OPFields.Item)
+	t.Setenv("LAZYDB_FAKE_HOST", "database.invalid")
+	t.Setenv("LAZYDB_FAKE_USER", "reader")
+	t.Setenv("LAZYDB_FAKE_DB", "db")
+	t.Setenv("LAZYDB_FAKE_PASSWORD", "do_not_emit")
+	checkSecretBrowser(t, cfg, log, path, "postgres://reader:do_not_emit@database.invalid:5432/db",
+		"postgres://reader:do_not_emit2@database.invalid:5432/db", func() { t.Setenv("LAZYDB_FAKE_PASSWORD", "do_not_emit2") })
+}
+
+func checkSecretBrowser(t *testing.T, cfg *config.Config, log, path, firstURL, nextURL string, rotate func()) {
+	t.Helper()
 	m, dispatch := configuredApp(t, cfg, "")
 	enter := step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
 	connect := step(m, enter())
@@ -83,7 +106,7 @@ func TestSecretRefBrowser(t *testing.T) {
 		t.Fatal("unsafe or missing session target")
 	}
 	cfg.ActiveConnIndex = 1
-	t.Setenv("LAZYDB_FAKE_VALUE", nextURL)
+	rotate()
 	dispatch(step(m, f12))
 	if len(opened) != 2 || opened[1] != nextURL || !m.production || m.targetKey() == firstKey || m.queryeditor.SQL() != "SELECT 1" {
 		t.Fatal("reconnect reused stale credentials or changed tab ownership")

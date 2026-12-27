@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lealencar/lazydb/internal/config"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -48,6 +49,11 @@ func checkProviderPostgres(t *testing.T, ref, call string) {
 	log := fakeSecretProvider(t, ref)
 	t.Setenv("LAZYDB_FAKE_VALUE", dsn)
 	run(t, "", 0, "connections", "add", "reader", "--secret-ref", ref, "--production")
+	checkSavedPostgres(t, log, call+"\n", call+"\n", dsn)
+}
+
+func checkSavedPostgres(t *testing.T, log, success, denied, secret string) {
+	t.Helper()
 	run(t, "", 0, "connections", "add", "other", "--secret-ref", "op://other/unused/url")
 	checkPing(t, "postgres", "--conn", "reader")
 	out, _ := run(t, "SELECT 42", 0, "query", "--conn", "reader")
@@ -55,7 +61,11 @@ func checkProviderPostgres(t *testing.T, ref, call string) {
 		t.Fatal("query did not use the selected target")
 	}
 	runDoctor(t, "", "--ping", "--conn", "reader")
-	watch := options{secretRef: ref, limit: 1}.watchSource("SELECT 1 AS id", nil)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	watch := options{watchProfile: &cfg.Connections[0], limit: 1}.watchSource("SELECT 1 AS id", nil)
 	defer watch.close()
 	for range 2 {
 		if _, err := watch.read(t.Context()); err != nil {
@@ -96,7 +106,7 @@ func checkProviderPostgres(t *testing.T, ref, call string) {
 			t.Fatal("MCP ping failed")
 		}
 		text := result.Content[0].(*mcp.TextContent).Text
-		if !strings.Contains(text, "postgres") || strings.Contains(text, dsn) || strings.Contains(text, "do_not_emit") {
+		if !strings.Contains(text, "postgres") || strings.Contains(text, secret) || strings.Contains(text, "do_not_emit") {
 			t.Fatal("unexpected MCP target or unredacted value")
 		}
 	}
@@ -110,7 +120,7 @@ func checkProviderPostgres(t *testing.T, ref, call string) {
 		t.Fatal(ctx.Err())
 	}
 	calls, err := os.ReadFile(log)
-	if err != nil || string(calls) != strings.Repeat(call+"\n", 6) || strings.Contains(readProfileConfig(t), dsn) {
+	if err != nil || string(calls) != strings.Repeat(success, 4)+denied+success || strings.Contains(readProfileConfig(t), secret) {
 		t.Fatal("unexpected provider reads or persisted value")
 	}
 }
