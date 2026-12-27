@@ -791,6 +791,15 @@ func TestRelationshipMapFocusAndWidths(t *testing.T) {
 	step(m, tea.PasteMsg{Content: "changed"})
 	press(tea.KeyF5)
 	press(tea.KeyLeft)
+	press('d')
+	for _, size := range [][2]int{{32, 12}, {67, 24}, {68, 15}, {68, 16}, {80, 24}} {
+		view := checkFrame(t, m, size[0], size[1])
+		boxes := size[0] >= 68 && size[1] >= 16
+		if !strings.Contains(view, "Relationship diagram") || !strings.Contains(view, "customer_id → customer_id") ||
+			!strings.Contains(view, "esc close") || strings.Contains(view, "━━━→") != boxes {
+			t.Fatalf("lost selection or wrong diagram layout at %v\n%s", size, view)
+		}
+	}
 	press(tea.KeyEscape)
 	if m.picker != nil || m.activePanel != panelQuery || m.queryeditor.SQL() != draft || m.cancelQuery != nil ||
 		!m.tableview.ShowingLinks() || m.tableview.Bookmark().Row != row.Row || len(m.back) != 0 {
@@ -990,6 +999,69 @@ func TestColumnPickerUnicodeResizeAndFocus(t *testing.T) {
 	press(tea.KeyEnter)
 	if name, _ := m.tableview.Column(); name != "支店" || m.columns != nil || m.activePanel != panelMain {
 		t.Fatal("empty page did not select the search hit")
+	}
+}
+
+func TestColumnWidthKeysAndFocus(t *testing.T) {
+	m := testApp(t)
+	m.focus(panelMain)
+	m.tableview.SetLoading("main", "データ")
+	m.tableview.SetData(&db.QueryResult{
+		Columns: []string{"ID", "支店", "Café 👩‍💻"},
+		Rows:    [][]string{{"1", "東京駅", "a"}, {"2", "新宿", "é"}},
+	})
+	typeText(&m, "jl")
+	pick := tea.KeyPressMsg{Code: tea.KeyF7}
+	wider := tea.KeyPressMsg{Code: tea.KeyRight, Mod: tea.ModShift}
+	narrower := tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModShift}
+	apply := tea.KeyPressMsg{Code: tea.KeyEnter}
+	g := m.columnGrid()
+	initial := g.ColumnWidth(m.width-m.leftWidth()-1, 1)
+	step(&m, pick)
+	step(&m, wider)
+	if m.columns.order[1].Width != initial+2 || g.Projection() != nil {
+		t.Fatal("width edit did not start at displayed size or escaped draft")
+	}
+	step(&m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if g.Projection() != nil {
+		t.Fatal("cancel kept override")
+	}
+	step(&m, pick)
+	typeText(&m, "支店")
+	for range 80 {
+		step(&m, narrower)
+	}
+	for _, width := range []int{32, 59, 60, 120} {
+		screen := checkFrame(t, &m, width, 12)
+		if !strings.Contains(screen, "width") || !strings.Contains(screen, "3 cells") || m.columns.filter != "支店" || m.activePanel != panelMain {
+			t.Fatalf("width controls at %d:\n%s", width, screen)
+		}
+	}
+	step(&m, apply)
+	if value, ok := g.Selected(); !ok || value != "新宿" || g.ColumnOrder()[1].Width != 3 {
+		t.Fatal("resizing changed source selection")
+	}
+	step(&m, pick)
+	for range 80 {
+		step(&m, wider)
+	}
+	step(&m, apply)
+	for _, width := range []int{32, 67, 68, 150} {
+		checkFrame(t, &m, width, 24)
+		if row, col := g.Cursor(); row != 1 || col != 1 || g.ColumnOrder()[1].Width != 120 || m.activePanel != panelMain {
+			t.Fatalf("resize changed selection or width at %d", width)
+		}
+	}
+	step(&m, pick)
+	step(&m, controlKey('a'))
+	step(&m, wider)
+	if m.columns.order[1].Width == 120 {
+		t.Fatal("resize ignored draft auto width")
+	}
+	step(&m, controlKey('a'))
+	step(&m, apply)
+	if g.Projection() != nil {
+		t.Fatal("auto did not restore measured sizing")
 	}
 }
 

@@ -9,7 +9,7 @@ import (
 
 func TestBoundArguments(t *testing.T) {
 	const input = "SELECT {{note:text}}, {{n:int}}, {{ok:bool}}, {{note:text}}, {{when:date}}, {{month:month}}"
-	report, err := parse("sales", input)
+	report, err := Parse("sales", input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestBoundArguments(t *testing.T) {
 
 func TestMarkerScope(t *testing.T) {
 	const sql = "-- {{ignored:bool}}\nSELECT 'it''s {{s:text}}', \"{{q:int}}\", [{{br:int}}], `{{bt:int}}`, /* {{bad}} */ {{n:int}}::int"
-	report, err := parse("example", sql)
+	report, err := Parse("example", sql)
 	if err != nil || !slices.Equal(report.Parameters, []Parameter{{Name: "n", Type: "int", Required: true}}) {
 		t.Fatalf("metadata %v, err %v", report, err)
 	}
@@ -49,7 +49,7 @@ func TestMarkerScope(t *testing.T) {
 		"SELECT /* outer /* inner */ */ 1",
 		"SELECT ?", "SELECT $1", "SELECT :1", "SELECT @p1", "SELECT :n", "SELECT {{n:int}}, ?",
 	} {
-		if _, err := parse("example", sql); err == nil {
+		if _, err := Parse("example", sql); err == nil {
 			t.Errorf("accepted %q", sql)
 		}
 	}
@@ -63,7 +63,7 @@ func TestParameterErrors(t *testing.T) {
 		"bool":  {"yes", "1", "", "TRUE"},
 		"text":  {"\xff", "\x00"},
 	} {
-		report, err := parse("test", "SELECT {{p:"+kind+"}}")
+		report, err := Parse("test", "SELECT {{p:"+kind+"}}")
 		if err != nil {
 			t.Fatal(err)
 		}

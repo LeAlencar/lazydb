@@ -72,6 +72,7 @@ func TestExplainPostgres(t *testing.T) {
 	// Executing the query would divide by zero on the first row.
 	const sql = "SELECT 1 / (n - 1) FROM generate_series(1, 5) AS n ORDER BY n"
 	out, _ := run(t, sql, 0, "explain", "--json")
+	checkHelpSchema(t, readCommandHelp(t, "explain").Forms[0].Result, out, true)
 	type node struct {
 		Type    string      `json:"Node Type"`
 		Startup json.Number `json:"Startup Cost"`

@@ -7,6 +7,22 @@ import (
 	"testing"
 )
 
+func TestLimitedResultPreservesSource(t *testing.T) {
+	src := &QueryResult{
+		Rows:   [][]string{{"x", ""}, {"y", ""}},
+		Nulls:  [][]bool{{false, true}, {false, true}},
+		binary: [][]binaryEncoding{{rawBytes}, {rawBytes}},
+	}
+	first, cut := src.Limited(1)
+	if !cut || !first.Truncated || len(first.Rows) != 1 || !first.IsBinary(0, 0) || !first.IsNull(0, 1) ||
+		first.IsBinary(1, 0) || first.IsNull(1, 1) || src.Truncated || len(src.Rows) != 2 || !src.IsBinary(1, 0) || !src.IsNull(1, 1) {
+		t.Fatal("row limit lost or mutated cell metadata")
+	}
+	if again, cut := first.Limited(1); cut || !again.Truncated {
+		t.Fatal("exact fit must preserve upstream truncation without a local cut")
+	}
+}
+
 func TestGridBinaryMetadata(t *testing.T) {
 	for _, tc := range []struct{ env, query string }{
 		{"LAZYDB_TEST_DSN", "SELECT '123'::bytea, '123'::text"},

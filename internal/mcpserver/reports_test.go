@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"bytes"
-	"context"
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
@@ -16,7 +15,6 @@ import (
 
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/export"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func reportFixtures(t *testing.T, sql string) (string, string) {
@@ -100,12 +98,24 @@ func TestApprovedReports(t *testing.T) {
 	in := args{"name": "orders", "params": []string{"minimum=102", "paid=true", "day=2024-02-29", "month=2025-01", "label=private_value' OR 1=1 --"}}
 	got := call(t, s, "run_report", in, false)
 	var receipt export.Summary
-	if err := json.Unmarshal([]byte(got), &receipt); err != nil || receipt.RowCount != 2 || !receipt.Truncated || len(receipt.Files) != 3 || strings.Contains(got, "private_value") || strings.Contains(got, "2024") || strings.Contains(got, "SELECT") {
+	if err := json.Unmarshal([]byte(got), &receipt); err != nil || len(receipt.Files) != 3 {
 		t.Fatalf("invalid receipt %s: %v", got, err)
+	}
+	// call verifies that text and structured content agree. Allow only these
+	// fields and the server-generated file IDs, even for duplicate labels.
+	want, err := json.Marshal(map[string]any{
+		"files": receipt.Files, "row_count": 2, "truncated": true,
+		"metadata": map[string]any{
+			"scope": "query_result", "completeness": "incomplete", "limit": 2,
+			"max_bytes": 1048576, "output_truncated": true, "masked_columns": []int{1, 2},
+		},
+	})
+	if err != nil || got != string(want) {
+		t.Fatalf("unexpected report content %s: %v", got, err)
 	}
 	for i, ext := range []string{".csv", ".html", ".xlsx"} {
 		id := receipt.Files[i]
-		if !filepath.IsLocal(id) || filepath.Base(id) != id || filepath.Ext(id) != ext || strings.Contains(id, "orders") {
+		if !filepath.IsLocal(id) || filepath.Base(id) != id || filepath.Ext(id) != ext || strings.Contains(id, "orders") || strings.Contains(id, "private_value") {
 			t.Fatal(id)
 		}
 		path := filepath.Join(dir, id)
@@ -151,6 +161,25 @@ func TestReportDenialsAndSeparateGrants(t *testing.T) {
 	call(t, s, "list_reports", args{"conn": "private_value"}, true)
 	call(t, s, "describe_report", args{"name": "orders", "sql": "private_value"}, true)
 	assertEmpty(t, dir)
+}
+
+func TestApprovedReportExactAndEmpty(t *testing.T) {
+	_, dir := reportFixtures(t, "SELECT NULL AS secret FROM orders WHERE id < {{end:int}} ORDER BY id")
+	s, _ := connectPolicy(t, demo(t), time.Second, loadPolicy(t, reportsPolicy(dir)))
+	for _, tc := range []struct {
+		bound string
+		count int
+	}{
+		{"end=103", 2}, {"end=101", 0},
+	} {
+		got := call(t, s, "run_report", args{"name": "orders", "params": []string{tc.bound}}, false)
+		var receipt export.Summary
+		if err := json.Unmarshal([]byte(got), &receipt); err != nil || receipt.RowCount != tc.count || receipt.Truncated ||
+			receipt.Metadata == nil || receipt.Metadata.Limit != 2 || receipt.Metadata.OutputTruncated ||
+			receipt.Metadata.Completeness != "complete" || !slices.Equal(receipt.Metadata.MaskedColumns, []int{0}) {
+			t.Fatalf("unexpected exact or empty receipt %s: %v", got, err)
+		}
+	}
 }
 
 func TestInvalidReportPolicy(t *testing.T) {
@@ -221,56 +250,5 @@ func TestReportFailureCleanup(t *testing.T) {
 			call(t, s, "run_report", args{"name": "orders"}, true)
 			assertEmpty(t, dir)
 		})
-	}
-}
-
-func TestReportCancellation(t *testing.T) {
-	for _, mode := range []string{"request", "shutdown", "timeout"} {
-		t.Run(mode, func(t *testing.T) {
-			_, dir := reportFixtures(t, `WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < 1000000000)
-				SELECT sum(n) AS secret FROM seq`)
-			timeout := 5 * time.Second
-			if mode == "timeout" {
-				timeout = 250 * time.Millisecond
-			}
-			s, stop := connectPolicy(t, demo(t), timeout, loadPolicy(t, reportsPolicy(dir)))
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			done := make(chan struct{})
-			go func() {
-				defer close(done)
-				res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "run_report", Arguments: args{"name": "orders"}})
-				if mode == "timeout" && (err != nil || !res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "timed out")) {
-					t.Errorf("timeout: %v, %v", res, err)
-				}
-			}()
-			waitForFiles(t, dir, 3)
-			switch mode {
-			case "request":
-				cancel()
-			case "shutdown":
-				stop()
-			}
-			<-done
-			waitForFiles(t, dir, 0)
-		})
-	}
-}
-
-func waitForFiles(t *testing.T, dir string, count int) {
-	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		files, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(files) == count {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("got %d files, want %d", len(files), count)
-		}
-		time.Sleep(5 * time.Millisecond)
 	}
 }

@@ -34,18 +34,59 @@ func TestRootedReportBudget(t *testing.T) {
 		}
 	}
 	opts.MaxBytes--
-	if _, err := Report(t.Context(), b, sql, opts); err == nil {
-		t.Fatal("ignored combined size of files")
+	if failed, err := Report(t.Context(), b, sql, opts); err == nil || failed.Metadata != nil || len(failed.Files) != 0 {
+		t.Fatal("expected byte budget failure without a receipt", failed, err)
 	}
 	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
 		t.Fatal("left partial files after reaching size limit")
 	}
 	opts.MaxBytes++
-	if _, err := Report(t.Context(), b, sql, opts); err != nil {
-		t.Fatal(err)
+	if exact, err := Report(t.Context(), b, sql, opts); err != nil || exact.Metadata == nil || exact.Metadata.MaxBytes != opts.MaxBytes {
+		t.Fatal("unexpected byte budget in receipt", exact, err)
 	}
 	if _, err := Report(t.Context(), nil, sql, opts); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("existing file: %v", err)
+	}
+}
+
+func TestPendingReportDiscard(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	var pending PendingReport
+	opts := Options{Root: root, CSV: "rows.csv", HTML: "rows.html", Pending: &pending}
+	summary, err := Report(t.Context(), demoBackend(t), "SELECT 1 AS n", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var size int64
+	for _, name := range summary.Files {
+		info, err := root.Stat(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		size += info.Size()
+	}
+	if size == 0 || size != pending.Bytes {
+		t.Fatalf("counted %d bytes, want %d", pending.Bytes, size)
+	}
+	if err := root.Rename(opts.CSV, "original.csv"); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.WriteFile(opts.CSV, []byte("replacement"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if pending.Discard() == nil {
+		t.Fatal("missed replacement")
+	}
+	if data, err := root.ReadFile(opts.CSV); err != nil || string(data) != "replacement" {
+		t.Fatal("discarded a replacement")
+	}
+	if _, err := root.Stat(opts.HTML); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("did not discard the other output")
 	}
 }
 
