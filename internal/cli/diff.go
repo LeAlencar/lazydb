@@ -17,6 +17,12 @@ import (
 
 func diffGuide() any {
 	return map[string]any{
+		"schema": map[string]any{
+			"usage":     "diff --from NAME --to NAME [--timeout DURATION] [--json | --format table]",
+			"read_only": true,
+			"scope":     "All visible tables and views in each saved connection's default schema, columns, indexes and declared constraints. No row samples or migrations.",
+			"result":    "Check partial, from.issues, to.issues and different_dialects. Changes are from_only, to_only or changed with before, after and changed_fields. SQL expressions are withheld.",
+		},
 		"offline":             true,
 		"source":              "BEFORE AFTER are file paths, use - for at most one stdin input",
 		"input":               []string{"json", "jsonl", "csv"},

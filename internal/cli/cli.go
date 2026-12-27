@@ -37,6 +37,7 @@ type command struct {
 
 var commands = []command{
 	{"diff", "BEFORE AFTER --key COLUMN", "Compare offline results by key, use - for one input on stdin"},
+	{"diff", "--from NAME --to NAME", "Compare default schema metadata on two saved connections, read-only"},
 	{"drivers", "", "List database engines and URL examples"},
 	{"config path", "", "Locate config.json without opening it"},
 	{"config check", "", "Check JSON, appearance and SSH settings offline"},
@@ -127,6 +128,7 @@ type options struct {
 	table                                string
 	depth                                int
 	keys                                 []string
+	from, to                             string
 	interactive                          bool
 	timeout                              time.Duration
 	json, help, version                  bool
@@ -173,6 +175,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.table, "table", "", "Start context at this exact table name")
 	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
 	f.StringArrayVar(&o.keys, "key", nil, "Exact diff key column, repeat for a composite key")
+	f.StringVar(&o.from, "from", "", "Source connection name for schema diff")
+	f.StringVar(&o.to, "to", "", "Destination connection name for schema diff")
 	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
@@ -209,6 +213,9 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	}
 	if o.json && o.format != "" && o.format != "json" {
 		return errors.New("--json conflicts with --format")
+	}
+	if f.Changed("from") || f.Changed("to") {
+		return o.validateSchemaDiff(f)
 	}
 	if cmd == "dashboard" {
 		return o.validateDashboard(f)
@@ -494,7 +501,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (f.Changed("policy") || cmd == "doctor" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
+	if duplicate != "" && (f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "doctor" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	if err := o.validate(f, tty && isTerminal(in)); err != nil {
@@ -586,6 +593,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return 0
 	}
 	if cmd == "diff" {
+		if o.from != "" {
+			return p.diffSchemas(ctx, o)
+		}
 		if !f.Changed("limit") && (machine || o.interactive) {
 			o.limit = 0
 		}
