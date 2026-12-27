@@ -28,7 +28,7 @@ should read the numeric `row_count` and boolean `truncated` from `--json`.
 For longer runs in an interactive terminal, omit `--json` to see progress
 on stderr.
 
-Omit `--limit` to stream all rows. For a repeatable report, put the SQL
+Omit `--limit` to stream all rows. Opting into a [chart](charts.md) bounds all outputs to the same rows. For a repeatable report, put the SQL
 in a file, use a saved connection and include an `ORDER BY` in the query.
 
 ```sh
@@ -71,6 +71,9 @@ is escaped. The file has print styles and uses no scripts, remote assets
 or tracking. lazydb does not add the SQL or connection details to the page.
 Use a positive `--limit` for large results that might be slow to open in a
 browser.
+
+Use [a local report theme](report-themes.md) with `--report-theme FILE` to
+brand the HTML. A nonempty `--title` overrides the title in the theme.
 
 For a [snapshot of already loaded rows](exports.md), press **Ctrl+K** in
 the browser and choose **Export table page as HTML** or **Export SQL results
