@@ -19,7 +19,7 @@ func renderGuide() any {
 		"jsonl":               "one flat object per line, with the same fields on every row",
 		"csv":                 "UTF-8 with a header, all values are text",
 		"source":              "stdin or --file",
-		"outputs":             []string{"table", "json", "--csv", "--html"},
+		"outputs":             []string{"table", "json", "--csv", "--html", "--xlsx"},
 		"default_table_limit": defaultLimit,
 		"max_bytes":           rowdata.MaxBytes,
 		"max_rows":            rowdata.MaxRows,

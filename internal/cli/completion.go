@@ -44,7 +44,7 @@ func completion(shell string) (string, error) {
 		if f.NoOptDefVal == "" {
 			values = append(values, opts...)
 			switch f.Name {
-			case "file", "sqlite", "html", "csv":
+			case "file", "sqlite", "html", "csv", "xlsx":
 				fishFlags.WriteString(" -r -F")
 			case "input":
 				fishFlags.WriteString(" -x -a 'json jsonl csv'")
@@ -129,7 +129,7 @@ const completionBody = `    local word cmd='' pending=''
     elif [[ $pending == --format ]]; then
         candidates=(table json)
         if [[ $cmd == query || -z $cmd ]]; then candidates+=(csv); fi
-    elif [[ $pending == --file || $pending == -f || $pending == --sqlite || $pending == --html || $pending == --csv ]]; then
+    elif [[ $pending == --file || $pending == -f || $pending == --sqlite || $pending == --html || $pending == --csv || $pending == --xlsx ]]; then
         %s
         return 0
     elif [[ -n $pending ]]; then
