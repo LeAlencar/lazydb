@@ -66,6 +66,10 @@ func Incoming(ctx context.Context, b Backend, schema, table string) ([]ForeignKe
 	var pool SQLQuerier
 	var stmt string
 	switch b := b.(type) {
+	case interface {
+		Incoming(context.Context, string, string) ([]ForeignKey, error)
+	}:
+		return b.Incoming(ctx, schema, table)
 	case *postgresBackend:
 		return collect(ctx, b.Pool, postgresIncoming, pgx.RowToStructByPos[ForeignKey], schema, table)
 	case *mysqlBackend:

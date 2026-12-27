@@ -8,6 +8,7 @@ import (
 	"io"
 	"regexp"
 	"strconv"
+	"strings"
 	"unicode/utf16"
 	"unicode/utf8"
 )
@@ -17,25 +18,35 @@ const (
 	maxSheetCols = 16_384
 )
 
-// Stream a single worksheet directly into the archive. Inline strings keep
-// every non-NULL cell literal and avoid a workbook-sized shared string table.
+// Stream worksheets in order. Inline strings keep text literal without a
+// shared string table. Only workbook's explicit selections enable typed cells.
 type workbook struct {
 	archive *zip.Writer
 	sheet   *bufio.Writer
 	letters []string
 	row     int
+	kinds   []cellKind
+	dates   bool
 }
 
 func newWorkbook(out io.Writer, columns []string) (*workbook, error) {
-	if len(columns) == 0 || len(columns) > maxSheetCols {
-		return nil, fmt.Errorf("XLSX requires 1 to %d columns", maxSheetCols)
-	}
-	z := zip.NewWriter(out)
-	part, err := z.Create("xl/worksheets/sheet1.xml")
-	if err != nil {
+	b := &workbook{archive: zip.NewWriter(out)}
+	if err := b.startSheet(1, columns, nil); err != nil {
 		return nil, err
 	}
-	b := &workbook{archive: z, sheet: bufio.NewWriter(part), letters: make([]string, len(columns))}
+	return b, nil
+}
+
+func (b *workbook) startSheet(id int, columns []string, kinds []cellKind) error {
+	if len(columns) == 0 || len(columns) > maxSheetCols {
+		return fmt.Errorf("XLSX requires 1 to %d columns", maxSheetCols)
+	}
+	part, err := b.archive.Create(fmt.Sprintf("xl/worksheets/sheet%d.xml", id))
+	if err != nil {
+		return err
+	}
+	b.sheet, b.row = bufio.NewWriter(part), 0
+	b.letters, b.kinds = make([]string, len(columns)), kinds
 	for i := range columns {
 		// One-based base 26, from A through XFD.
 		for n := i + 1; n > 0; n = (n - 1) / 26 {
@@ -49,10 +60,7 @@ func newWorkbook(out io.Writer, columns []string) (*workbook, error) {
 </sheetView></sheetViews>
 <sheetFormatPr defaultColWidth="24" defaultRowHeight="15"/>
 <sheetData>`)
-	if err := b.writeRows([][]string{columns}, nil); err != nil {
-		return nil, err
-	}
-	return b, nil
+	return b.writeRows([][]string{columns}, nil)
 }
 
 func (b *workbook) writeRows(rows [][]string, isNull func(int, int) bool) error {
@@ -74,13 +82,25 @@ func (b *workbook) writeRows(rows [][]string, isNull func(int, int) bool) error 
 				w.WriteString(` s="3"/>`)
 				continue
 			}
+			if b.row > 1 && b.kinds != nil {
+				switch kind := b.kinds[j]; kind {
+				case cellText:
+				case cellMasked:
+					value = redacted
+				default:
+					if err := b.writeTyped(kind, value); err != nil {
+						return fmt.Errorf("XLSX cell %s: %w", ref, err)
+					}
+					continue
+				}
+			}
 			if b.row == 1 {
 				w.WriteString(` s="1"`)
 			} else {
 				w.WriteString(` s="2"`)
 			}
 			w.WriteString(` t="inlineStr"><is><t xml:space="preserve">`)
-			if err := writeCellText(w, value); err != nil {
+			if err := writeXString(w, value, false); err != nil {
 				return fmt.Errorf("XLSX cell %s: %w", ref, err)
 			}
 			w.WriteString(`</t></is></c>`)
@@ -97,7 +117,7 @@ var xstringEscape = regexp.MustCompile(`^_x[0-9A-Fa-f]{4}[_\x00-\x08\x0B-\x1F\x{
 // SpreadsheetML decodes _xHHHH_ even inside text nodes. Quote a literal
 // escape's leading underscore, and encode CR and XML-forbidden characters
 // before an XML reader can normalize or replace them. Input is valid UTF-8.
-func writeCellText(w *bufio.Writer, s string) error {
+func writeXString(w io.StringWriter, s string, attribute bool) error {
 	start, units, lines := 0, 0, 0
 	for i, r := range s {
 		units += utf16.RuneLen(r)
@@ -112,6 +132,8 @@ func writeCellText(w *bufio.Writer, s string) error {
 				return errors.New("exceeds 253 line feeds")
 			}
 			continue
+		case attribute && r == '"':
+			escape = "&quot;"
 		case r == '&':
 			escape = "&amp;"
 		case r == '<':
@@ -135,21 +157,46 @@ func writeCellText(w *bufio.Writer, s string) error {
 
 // The filter range and truncation status are only known after the last batch.
 // Write the workbook part last so neither requires seeking or a second pass.
-func (b *workbook) finish(truncated bool) error {
+func (b *workbook) endSheet() error {
 	fmt.Fprintf(b.sheet, `</sheetData><autoFilter ref="A1:%s%d"/></worksheet>`, b.letters[len(b.letters)-1], b.row)
-	if err := b.sheet.Flush(); err != nil {
+	return b.sheet.Flush()
+}
+
+func (b *workbook) finish(truncated bool) error {
+	if err := b.endSheet(); err != nil {
 		return err
 	}
 	name := "Results"
 	if truncated {
 		name = "Results (truncated)"
 	}
+	return b.closeArchive([]string{name})
+}
+
+func (b *workbook) closeArchive(names []string) error {
+	var types, rels, sheets strings.Builder
+	for i, name := range names {
+		id := i + 1
+		fmt.Fprintf(&types, `<Override PartName="/xl/worksheets/sheet%d.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`, id)
+		fmt.Fprintf(&rels, `<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet%d.xml"/>`, id, id)
+		sheets.WriteString(`<sheet name="`)
+		if err := writeXString(&sheets, name, true); err != nil {
+			return err
+		}
+		fmt.Fprintf(&sheets, `" sheetId="%d" r:id="rId%d"/>`, id, id)
+	}
+	formats, count, dateStyle := "", 4, ""
+	if b.dates {
+		formats = `<numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/></numFmts>`
+		count++
+		dateStyle = `<xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`
+	}
 	for _, part := range []struct{ path, xml string }{
-		{"[Content_Types].xml", contentTypesXML},
+		{"[Content_Types].xml", fmt.Sprintf(contentTypesXML, types.String())},
 		{"_rels/.rels", packageRelsXML},
-		{"xl/_rels/workbook.xml.rels", workbookRelsXML},
-		{"xl/styles.xml", stylesXML},
-		{"xl/workbook.xml", fmt.Sprintf(workbookXML, name)},
+		{"xl/_rels/workbook.xml.rels", fmt.Sprintf(workbookRelsXML, rels.String(), len(names)+1)},
+		{"xl/styles.xml", fmt.Sprintf(stylesXML, formats, count, dateStyle)},
+		{"xl/workbook.xml", fmt.Sprintf(workbookXML, sheets.String())},
 	} {
 		w, err := b.archive.Create(part.path)
 		if err != nil {
@@ -167,7 +214,7 @@ const contentTypesXML = `<Types xmlns="http://schemas.openxmlformats.org/package
 <Default Extension="xml" ContentType="application/xml"/>
 <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
 <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
-<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+%s
 </Types>`
 
 const packageRelsXML = `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -175,19 +222,19 @@ const packageRelsXML = `<Relationships xmlns="http://schemas.openxmlformats.org/
 </Relationships>`
 
 const workbookRelsXML = `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
-<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+%s
+<Relationship Id="rId%d" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
 </Relationships>`
 
 const workbookXML = `<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
  xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
 <bookViews><workbookView/></bookViews>
-<sheets><sheet name="%s" sheetId="1" r:id="rId1"/></sheets>
+<sheets>%s</sheets>
 </workbook>`
 
-// Cell styles in order: default, header, literal text, shaded blank (NULL).
+// Cell styles in order: default, header, literal text, shaded blank (NULL), optional date.
 const stylesXML = `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
-<fonts count="2">
+%s<fonts count="2">
 <font><sz val="11"/><name val="Calibri"/></font>
 <font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font>
 </fonts>
@@ -199,11 +246,11 @@ const stylesXML = `<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsh
 </fills>
 <borders count="1"><border/></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="4">
+<cellXfs count="%d">
 <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
 <xf numFmtId="49" fontId="1" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>
 <xf numFmtId="49" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf>
 <xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1"/>
-</cellXfs>
+%s</cellXfs>
 <cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
 </styleSheet>`

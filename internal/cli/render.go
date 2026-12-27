@@ -2,11 +2,12 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 
+	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/rowdata"
 )
@@ -19,7 +20,7 @@ func renderGuide() any {
 		"jsonl":               "one flat object per line, with the same fields on every row",
 		"csv":                 "UTF-8 with a header, all values are text",
 		"source":              "stdin or --file",
-		"outputs":             []string{"table", "json", "--csv", "--html", "--xlsx", "--interactive"},
+		"outputs":             []string{"table", "json", "--csv", "--pdf", "--html", "--xlsx", "--parquet", "--chart", "--interactive"},
 		"interactive":         "Browse all supplied rows by default, after --limit and --mask. Requires terminal output and a controlling terminal for piped input. Incompatible with JSON output and file destinations.",
 		"default_table_limit": defaultLimit,
 		"max_bytes":           rowdata.MaxBytes,
@@ -32,18 +33,18 @@ func renderGuide() any {
 
 // Handle data before any config, keyring or database access. Parsing finishes
 // before output starts, including when --limit hides trailing input rows.
-func (p printer) renderRows(ctx context.Context, o options, in io.Reader) int {
+func (p printer) offlineRows(ctx context.Context, cmd string, o options, in io.Reader) int {
 	fail := func(code int, err error) int { return report(p.err, p.machine, code, err) }
 	source := in
 	if o.file != "" && o.file != "-" {
 		f, err := os.Open(o.file)
 		if err != nil {
-			return fail(1, errors.New("cannot open render input file"))
+			return fail(1, errcode.Redact(err, fmt.Sprintf("cannot open %s input file", cmd)))
 		}
 		defer f.Close()
 		source = f
 	} else if (o.file == "" || o.interactive) && isTerminal(in) {
-		return fail(2, errors.New("pipe data to render or supply --file PATH"))
+		return fail(2, fmt.Errorf("pipe data to %s or supply --file PATH", cmd))
 	}
 	data, err := rowdata.Read(ctx, source, o.input)
 	if err != nil {
@@ -59,6 +60,11 @@ func (p printer) renderRows(ctx context.Context, o options, in io.Reader) int {
 		}
 		data.Truncated = true
 	}
+	if cmd == "stats" {
+		return p.stats(ctx, o, func(consume func(*db.QueryResult) error) (bool, error) {
+			return data.Truncated, consume(data)
+		})
+	}
 	if o.writesFiles() {
 		result, err := export.Snapshot(ctx, data, o.reportOptions())
 		if err != nil {
@@ -72,6 +78,12 @@ func (p printer) renderRows(ctx context.Context, o options, in io.Reader) int {
 	data, err = o.mask.Apply(data)
 	if err != nil {
 		return fail(1, err)
+	}
+	if o.chart.Kind != "" {
+		if err := p.printChart(data, o.chart); err != nil {
+			return fail(1, err)
+		}
+		return 0
 	}
 	if o.interactive {
 		return p.browseOffline(ctx, in, "render", newRenderView(data, o.input))

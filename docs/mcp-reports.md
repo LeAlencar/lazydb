@@ -1,0 +1,98 @@
+# Run approved reports over MCP
+
+A trusted operator chooses the [saved profile and tools](mcp-policy.md),
+[SQL templates](report-templates.md), masks and output directory. The client
+can supply typed values and receive a receipt. No report tools are enabled
+by default. Each needs a separate grant, even in `reports-only` mode.
+
+## Try a reports-only session
+
+Run this Linux example in a new shell. It creates an isolated profile for the
+in-memory demo and writes only to a new temporary directory.
+
+```sh
+export XDG_CONFIG_HOME="$(mktemp -d)"
+export LAZYDB_REPORT_DEMO=demo:
+lazydb connections add reader --env LAZYDB_REPORT_DEMO
+mkdir -m 700 "$XDG_CONFIG_HOME/lazydb/reports" "$XDG_CONFIG_HOME/output"
+cat > "$XDG_CONFIG_HOME/lazydb/reports/orders.sql" <<'SQL'
+SELECT id, customer_id, total
+FROM orders
+WHERE status = {{status:text}} AND total >= {{minimum:int}}
+ORDER BY id
+SQL
+cat > "$XDG_CONFIG_HOME/assistant.toml" <<TOML
+profile = "reader"
+mode = "reports-only"
+tools = ["list_reports", "describe_report", "run_report"]
+reports = ["orders"]
+
+[output]
+directory = "$XDG_CONFIG_HOME/output"
+formats = ["csv", "html"]
+max_rows = 2
+max_bytes = 1048576
+
+[[output.masks]]
+report = "orders"
+columns = ["customer_id"]
+TOML
+lazydb mcp --policy "$XDG_CONFIG_HOME/assistant.toml" --timeout 15s
+```
+
+The server waits for an [MCP client](mcp.md) over stdio. To let a client
+launch it, use the same environment and supply the absolute policy path.
+Try these calls in order.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `list_reports` | `{}` | `{"reports":["orders"]}` |
+| `describe_report` | `{"name":"orders"}` | Required names and types, in order of first use |
+| `run_report` | `{"name":"orders","params":["status=paid","minimum=50"]}` | Two masked files, two rows each, with more rows available |
+
+The last response looks like this. File IDs change on every run.
+
+```json
+{"files":["TGVUVNO7SFHAWNU7IFMOVVJGCI.csv","TGVUVNO7SFHAWNU7IFMOVVJGCI.html"],"row_count":2,"truncated":true}
+```
+
+The operator can locate these filenames inside the configured directory.
+Wait for a successful receipt before using any file. The server does not
+provide a download tool. A receipt includes no rows, SQL, parameter values
+or directory path. Check `truncated` before assuming the result is complete.
+
+## Operator controls
+
+- Add 1–32 exact report names without extensions. Only approved definitions
+  are loaded, once at startup. Missing or invalid templates prevent startup.
+  Restart after a reviewed change. Use one read-only statement starting with
+  `SELECT`, `WITH` or `VALUES`, subject to the driver's restrictions. Keep
+  comments after the first keyword. Use a restricted role and approved views.
+  A policy catalog filter applies to metadata tools. It cannot constrain
+  the SQL in a template.
+- The client must supply each required `NAME=VALUE` once. Omit `params`
+  for reports without parameters. The [template binder](report-templates.md)
+  checks `text`, `int`, `bool`, `date` and `month` and sends values separately
+  to the driver. Clients cannot supply SQL, profiles, paths, formats, limits
+  or masks. For discovery only, omit `run_report` and all output settings.
+- With `run_report`, configure an existing private directory with a clean
+  absolute path. The final component cannot be a symlink. Use mode `0700`
+  on Unix. On Windows, restrict directory access with ACLs. The server keeps
+  the directory open and creates new files exclusively, requesting mode
+  `0600`. Choose one or more of `csv`, `html` and `xlsx`. For CSV, import
+  values as text to avoid spreadsheet formula evaluation.
+- Provide one `[[output.masks]]` entry per approved report with at least
+  one required column. The [masking rules](masking.md) apply to every format
+  and every matching label, including duplicates. Missing labels fail even
+  on an empty result. Review the unmasked columns and restrict who can read
+  the output. Protect the launcher, profile, template and policy files.
+- Set `max_rows` from 1 to 1,000,000 per file and `max_bytes` from 1 to
+  268,435,456 across all encoded files in a run. The row limit produces
+  a receipt with truncation when another row exists. Exceeding the byte
+  budget fails the entire run. A session runs one report at a time. Each
+  call has its own `--timeout` (default 15 seconds).
+- Request cancellation, shutdown, timeouts and write or query failures
+  trigger cleanup of the files created for that run. Keep a retention
+  policy or disk quota for successful exports. These limits do not bound
+  the database's scan cost, the size of a single decoded row or the number
+  of calls over the session.
