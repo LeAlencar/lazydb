@@ -5,25 +5,66 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/lealencar/lazydb/internal/sshtunnel"
 )
 
 // Open selects a driver from the URL. PostgreSQL also accepts legacy libpq DSNs.
 // Neither routing nor parsing errors should echo passwords to the terminal.
 func Open(ctx context.Context, dsn string, readOnly bool) (Backend, error) {
+	return open(ctx, dsn, readOnly, nil)
+}
+
+// OpenWithSSH keeps the driver and its TLS settings intact. The setup
+// context expires independently of the pool (e.g. after MCP startup).
+func OpenWithSSH(ctx context.Context, dsn string, readOnly bool, cfg *sshtunnel.Config) (Backend, error) {
+	if cfg == nil {
+		return Open(ctx, dsn, readOnly)
+	}
+	scheme, _, _ := strings.Cut(dsn, ":")
+	if dsn == DemoDSN || strings.EqualFold(scheme, "sqlite") {
+		return nil, errors.New("SSH requires a network database")
+	}
+	tunnel, err := sshtunnel.Open(ctx, *cfg)
+	if ctx.Err() != nil {
+		tunnel.Close()
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, tunnel.Close)
+	b, err := open(ctx, dsn, readOnly, tunnel)
+	if !stop() || ctx.Err() != nil {
+		tunnel.Close()
+		if b != nil {
+			b.Close()
+		}
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		tunnel.Close()
+		// Driver and remote errors can include credentials or server text.
+		return nil, errors.New("cannot open database over SSH, check the TCP target, TLS and forwarding permissions")
+	}
+	return b, nil
+}
+
+func open(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunnel) (Backend, error) {
 	if dsn == DemoDSN {
 		return openDemo(ctx)
 	}
 	scheme, _, found := strings.Cut(dsn, ":")
 	switch strings.ToLower(scheme) {
 	case "oracle":
-		return openOracle(ctx, dsn, readOnly)
+		return openOracle(ctx, dsn, readOnly, tunnel)
 	case "sqlite":
 		return openSQLite(ctx, dsn, readOnly)
 	case "mysql", "mariadb":
-		return openMySQL(ctx, dsn, readOnly)
+		return openMySQL(ctx, dsn, readOnly, tunnel)
 	case "sqlserver":
-		return openSQLServer(ctx, dsn, readOnly)
+		return openSQLServer(ctx, dsn, readOnly, tunnel)
 	case "postgres", "postgresql":
 	default:
 		if (found && !strings.Contains(scheme, "=")) || !strings.Contains(dsn, "=") {
@@ -34,6 +75,22 @@ func Open(ctx context.Context, dsn string, readOnly bool) (Backend, error) {
 	if err != nil {
 		return nil, errors.New("invalid PostgreSQL connection string")
 	}
+	if tunnel != nil {
+		c := cfg.ConnConfig
+		network, target := pgconn.NetworkAddress(c.Host, c.Port)
+		if network != "tcp" || c.Host == "" {
+			return nil, errors.New("SSH requires a TCP host")
+		}
+		for _, fb := range c.Fallbacks {
+			if fb.Host != c.Host || fb.Port != c.Port {
+				return nil, errors.New("SSH requires one database target")
+			}
+		}
+		c.LookupFunc = func(_ context.Context, host string) ([]string, error) {
+			return []string{host}, nil
+		}
+		c.DialFunc = tunnel.ForTarget(target).DialContext
+	}
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
@@ -42,12 +99,18 @@ func Open(ctx context.Context, dsn string, readOnly bool) (Backend, error) {
 		pool.Close()
 		return nil, err
 	}
-	return &postgresBackend{pool, readOnly}, nil
+	return &postgresBackend{pool, readOnly, tunnel}, nil
 }
 
 type postgresBackend struct {
 	*pgxpool.Pool
 	readOnly bool
+	tunnel   *sshtunnel.Tunnel
+}
+
+func (p *postgresBackend) Close() {
+	p.tunnel.Close()
+	p.Pool.Close()
 }
 
 func (p *postgresBackend) Driver() string        { return "postgres" }

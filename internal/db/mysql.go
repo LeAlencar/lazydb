@@ -11,9 +11,11 @@ import (
 	"strings"
 
 	"github.com/go-sql-driver/mysql"
+	"github.com/lealencar/lazydb/internal/sshtunnel"
 )
 
 type mysqlBackend struct {
+	tunnel                 *sshtunnel.Tunnel
 	pool                   *sql.DB
 	driver, database, host string
 	readOnly               bool
@@ -60,10 +62,13 @@ func mysqlConfig(dsn string) (string, *mysql.Config, error) {
 	return u.Scheme, cfg, nil
 }
 
-func openMySQL(ctx context.Context, dsn string, readOnly bool) (Backend, error) {
+func openMySQL(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunnel) (Backend, error) {
 	driver, cfg, err := mysqlConfig(dsn)
 	if err != nil {
 		return nil, err
+	}
+	if tunnel != nil {
+		cfg.DialFunc = tunnel.ForTarget(cfg.Addr).DialContext
 	}
 	connector, err := mysql.NewConnector(cfg)
 	if err != nil {
@@ -75,10 +80,14 @@ func openMySQL(ctx context.Context, dsn string, readOnly bool) (Backend, error) 
 		return nil, err
 	}
 	host, _, _ := net.SplitHostPort(cfg.Addr)
-	return &mysqlBackend{pool: pool, driver: driver, database: cfg.DBName, host: host, readOnly: readOnly}, nil
+	return &mysqlBackend{tunnel: tunnel, pool: pool, driver: driver, database: cfg.DBName, host: host, readOnly: readOnly}, nil
 }
 
-func (b *mysqlBackend) Close()                { b.pool.Close() }
+func (b *mysqlBackend) Close() {
+	b.tunnel.Close()
+	b.pool.Close()
+}
+
 func (b *mysqlBackend) Driver() string        { return b.driver }
 func (b *mysqlBackend) Database() string      { return b.database }
 func (b *mysqlBackend) Host() string          { return b.host }

@@ -232,3 +232,100 @@ func TestProductionProfileFlag(t *testing.T) {
 		t.Fatal(msg)
 	}
 }
+
+func TestSSHProfiles(t *testing.T) {
+	isolatedKeyringCLI(t)
+	t.Setenv("SSH_AUTH_SOCK", "")
+	const dsn = "postgres://user:do_not_emit@database.invalid/dev?sslmode=verify-full"
+	t.Setenv("DB_URL", dsn)
+	path := filepath.Join(t.TempDir(), "known_hosts")
+	// Both provisioning paths work offline, even before known_hosts exists.
+	for _, source := range []string{"env", "keyring"} {
+		args := []string{"connections", "add", source, "--production", "--ssh", "reader@jump.invalid:2222", "--ssh-known-hosts", path, "--json"}
+		if source == "env" {
+			args = append(args, "--env", "DB_URL")
+		} else {
+			args = append(args, "--keyring")
+		}
+		out, _ := run(t, dsn, 0, args...)
+		if strings.Contains(out, "jump.invalid") || strings.Contains(readProfileConfig(t), "do_not_emit") {
+			t.Fatal("profile exposed configuration or credentials")
+		}
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := cfg.ActiveConnection()
+		if p == nil || p.SSH == nil || !p.Production || p.SSH.User != "reader" || p.SSH.Address() != "jump.invalid:2222" || p.SSH.KnownHosts != path {
+			t.Fatal("missing SSH profile settings")
+		}
+		if got, err := p.ResolveDSN(); err != nil || got != dsn {
+			t.Fatal("SSH changed database credentials or TLS settings")
+		}
+		_, msg := run(t, "", 1, "ping", "--conn", source, "--json")
+		if !strings.Contains(msg, "known_hosts") || strings.Contains(msg, path) || strings.Contains(msg, "do_not_emit") {
+			t.Fatal("expected safe SSH setup diagnostic")
+		}
+	}
+	out, _ := run(t, "", 0, "connections", "--json")
+	if strings.TrimSpace(out) != `{"connections":["env","keyring"]}` {
+		t.Fatal("expected names only")
+	}
+	run(t, "", 0, "config", "check", "--json")
+	t.Setenv("DB_URL", db.DemoDSN)
+	run(t, "", 1, "--conn", "env", "ping")
+	run(t, "", 0, "--demo", "ping")
+}
+
+func TestSSHProfileValidation(t *testing.T) {
+	isolatedKeyringCLI(t)
+	for _, flags := range [][]string{
+		{"--ssh", ""}, {"--ssh", "jump.invalid"}, {"--ssh", "user:do_not_emit@jump.invalid"},
+		{"--ssh", "user@jump.invalid:65536"}, {"--ssh", "user@jump.invalid:0"},
+		{"--ssh-known-hosts", "missing"}, {"--ssh", "user@jump.invalid", "--ssh-known-hosts", "do_not_emit"},
+	} {
+		_, msg := run(t, "", 2, append([]string{"connections", "add", "test", "--env", "DB_URL"}, flags...)...)
+		if strings.Contains(msg, "do_not_emit") || !json.Valid([]byte(msg)) {
+			t.Fatal("unsafe SSH usage error")
+		}
+	}
+	run(t, "", 2, "--demo", "ping", "--ssh", "user@host")
+	run(t, "", 2, "connections", "add", "test", "--sqlite", "file", "--ssh", "user@host")
+	run(t, "sqlite:/file", 2, "connections", "add", "test", "--keyring", "--ssh", "user@host")
+	run(t, "", 2, "connections", "list", "--ssh", "user@host")
+	out, _ := run(t, "", 0, "connections", "--json")
+	if strings.TrimSpace(out) != `{"connections":[]}` {
+		t.Fatal("saved an invalid SSH profile")
+	}
+	out, _ = run(t, "", 0, "--help", "--json")
+	for _, flag := range []string{"ssh", "ssh-known-hosts"} {
+		if !strings.Contains(out, `"`+flag+`":`) {
+			t.Fatal("missing SSH discovery flag")
+		}
+	}
+}
+
+func TestSSHKeyringMigration(t *testing.T) {
+	isolatedKeyringCLI(t)
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const inline = `{"connections":[{"name":"old","host":"db.invalid","username":"user","database":"example","port":5432,"password":"do_not_emit","ssl_mode":"verify-full","ssh":{"user":"reader","host":"jump.invalid"}}]}`
+	if err := os.WriteFile(path, []byte(inline), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run(t, "", 0, "connections", "migrate", "old", "--keyring", "--yes")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := cfg.ActiveConnection()
+	if p == nil || p.Keyring == "" || p.SSH == nil || p.SSH.Address() != "jump.invalid:22" || strings.Contains(readProfileConfig(t), "do_not_emit") {
+		t.Fatal("migration failed to preserve SSH or remove credentials")
+	}
+	run(t, "", 0, "connections", "remove", "old", "--yes")
+}

@@ -6,13 +6,16 @@ import (
 	"errors"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
 
+	"github.com/lealencar/lazydb/internal/sshtunnel"
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/microsoft/go-mssqldb/msdsn"
 )
 
 type sqlServer struct {
+	tunnel                 *sshtunnel.Tunnel
 	db                     *sql.DB
 	host, database, schema string
 	readOnly               bool
@@ -66,12 +69,19 @@ func sqlServerConfig(dsn string) (msdsn.Config, error) {
 	return cfg, nil
 }
 
-func openSQLServer(ctx context.Context, dsn string, readOnly bool) (Backend, error) {
+func openSQLServer(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunnel) (Backend, error) {
 	cfg, err := sqlServerConfig(dsn)
 	if err != nil {
 		return nil, err
 	}
-	s := &sqlServer{db: sql.OpenDB(mssql.NewConnectorConfig(cfg)), host: cfg.Host, readOnly: readOnly}
+	if tunnel != nil {
+		cfg.Protocols = []string{"tcp"}
+	}
+	connector := mssql.NewConnectorConfig(cfg)
+	if tunnel != nil {
+		connector.Dialer = tunnel.ForTarget(net.JoinHostPort(cfg.Host, strconv.FormatUint(cfg.Port, 10)))
+	}
+	s := &sqlServer{tunnel: tunnel, db: sql.OpenDB(connector), host: cfg.Host, readOnly: readOnly}
 	if err := s.db.QueryRowContext(ctx, "SELECT DB_NAME(), COALESCE(SCHEMA_NAME(), N'dbo')").Scan(&s.database, &s.schema); err != nil {
 		s.Close()
 		return nil, err
@@ -79,7 +89,11 @@ func openSQLServer(ctx context.Context, dsn string, readOnly bool) (Backend, err
 	return s, nil
 }
 
-func (s *sqlServer) Close()                { s.db.Close() }
+func (s *sqlServer) Close() {
+	s.tunnel.Close()
+	s.db.Close()
+}
+
 func (s *sqlServer) Driver() string        { return "sqlserver" }
 func (s *sqlServer) Database() string      { return s.database }
 func (s *sqlServer) Host() string          { return s.host }

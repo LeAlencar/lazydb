@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strconv"
 	"unicode/utf8"
+
+	"github.com/lealencar/lazydb/internal/sshtunnel"
 )
 
 type Engine struct {
@@ -34,17 +36,18 @@ var connectionStringName = regexp.MustCompile(`(?i)://|^sqlite:|(?:^|\s)(?:host|
 
 // Connection preserves legacy PostgreSQL profiles when Driver is empty.
 type Connection struct {
-	Production bool   `json:"production,omitempty"`
-	Name       string `json:"name"`
-	Driver     string `json:"driver,omitempty"`
-	Env        string `json:"env,omitempty"`
-	Keyring    string `json:"keyring,omitempty"`
-	Host       string `json:"host,omitempty"`
-	Port       int    `json:"port,omitempty"`
-	Database   string `json:"database,omitempty"`
-	Username   string `json:"username,omitempty"`
-	Password   string `json:"password,omitempty"`
-	SSLMode    string `json:"ssl_mode,omitempty"`
+	Production bool              `json:"production,omitempty"`
+	Name       string            `json:"name"`
+	Driver     string            `json:"driver,omitempty"`
+	Env        string            `json:"env,omitempty"`
+	Keyring    string            `json:"keyring,omitempty"`
+	SSH        *sshtunnel.Config `json:"ssh,omitempty"`
+	Host       string            `json:"host,omitempty"`
+	Port       int               `json:"port,omitempty"`
+	Database   string            `json:"database,omitempty"`
+	Username   string            `json:"username,omitempty"`
+	Password   string            `json:"password,omitempty"`
+	SSLMode    string            `json:"ssl_mode,omitempty"`
 }
 
 func (c Connection) Engine() Engine {
@@ -103,8 +106,16 @@ func (c Connection) Validate() error {
 	if err := ValidateConnectionName(c.Name); err != nil {
 		return err
 	}
+	if c.SSH != nil {
+		if err := c.SSH.Validate(); err != nil {
+			return err
+		}
+		if c.Driver == "sqlite" {
+			return errors.New("SSH requires a network database")
+		}
+	}
 	if c.Keyring != "" {
-		if !keyringRef.MatchString(c.Keyring) || c != (Connection{Name: c.Name, Production: c.Production, Keyring: c.Keyring}) {
+		if !keyringRef.MatchString(c.Keyring) || c != (Connection{Name: c.Name, Production: c.Production, Keyring: c.Keyring, SSH: c.SSH}) {
 			return errors.New("invalid keyring profile")
 		}
 		return nil
@@ -138,6 +149,9 @@ func (c Connection) Validate() error {
 	case "disable", "require", "verify-ca", "verify-full", "":
 		// valid
 	default:
+		if c.SSH != nil {
+			return errors.New("invalid ssl_mode for SSH database profile")
+		}
 		return fmt.Errorf("unknown ssl_mode %q", c.SSLMode)
 	}
 	return nil

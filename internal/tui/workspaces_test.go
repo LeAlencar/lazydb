@@ -124,7 +124,7 @@ func TestSwitcherAndTabsFit(t *testing.T) {
 	m := testApp(t)
 	defer func() { m.Close() }()
 	for range 11 {
-		m.addWorkspace("unused")
+		m.addWorkspace("unused", nil)
 	}
 	for _, size := range [][2]int{{32, 12}, {48, 18}, {80, 24}, {120, 40}} {
 		step(&m, tea.WindowSizeMsg{Width: size[0], Height: size[1]})

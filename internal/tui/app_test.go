@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -9,6 +10,8 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/sshtunnel"
+	"github.com/lealencar/lazydb/internal/tui/components/connmanager"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
 	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
 	"github.com/lealencar/lazydb/internal/tui/components/tableview"
@@ -299,5 +302,58 @@ func TestAnimationFramesFitAndCanReverse(t *testing.T) {
 	settle()
 	if top, _ := m.panelHeights(); top != 0 {
 		t.Fatal("editor did not expand")
+	}
+}
+
+func TestSSHWorkspaceRouting(t *testing.T) {
+	dir := t.TempDir()
+	for _, env := range []string{"HOME", "USERPROFILE", "XDG_CONFIG_HOME", "APPDATA"} {
+		t.Setenv(env, dir)
+	}
+	const url = "postgres://user:do_not_emit@database.invalid/db"
+	t.Setenv("FIXTURE_URL", url)
+	first := config.Connection{Name: "one", Env: "FIXTURE_URL", Production: true, SSH: &sshtunnel.Config{User: "user", Host: "jump.invalid", KnownHosts: filepath.Join(dir, "missing")}}
+	second := first
+	second.Name = "two"
+	second.SSH = &sshtunnel.Config{User: "user", Host: "other.invalid"}
+	cfg := &config.Config{History: true, Connections: []config.Connection{first, second}}
+	m, dispatch := configuredApp(t, cfg, "")
+	if m.ssh != first.SSH || !m.production || m.pool != nil || m.activePanel != panelSidebar {
+		t.Fatal("startup lost the selected SSH profile")
+	}
+	if screen := ansi.Strip(m.View().Content); !strings.Contains(screen, "known_hosts") || strings.Contains(screen, "do_not_emit") {
+		t.Fatal("expected safe SSH failure in workspace")
+	}
+	original := m.workspace
+	step(m, controlKey('b'))
+	dispatch(step(m, tea.KeyPressMsg{Code: 'c'}))
+	if m.workspace == original || m.ssh != first.SSH || m.queries != original.queries || !m.production {
+		t.Fatal("duplicate lost SSH settings")
+	}
+	dispatch(step(m, connmanager.ConnectionSelectedMsg{Conn: second}))
+	if m.ssh != second.SSH || m.queries == original.queries {
+		t.Fatal("equal DSNs on different SSH hosts must remain separate")
+	}
+	dispatch(step(m, connmanager.DemoMsg{}))
+	if m.ssh != nil || m.pool == nil {
+		t.Fatal("demo inherited SSH settings")
+	}
+	m.connections()
+	for _, width := range []int{40, 80} {
+		step(m, tea.WindowSizeMsg{Width: width, Height: 24})
+		screen := m.View().Content
+		if !strings.Contains(ansi.Strip(screen), "SSH") || strings.Contains(screen, "jump.invalid") {
+			t.Fatal("connection list should show SSH without host details")
+		}
+		for _, line := range strings.Split(screen, "\n") {
+			if ansi.StringWidth(line) > width {
+				t.Fatalf("connection list overflowed width %d", width)
+			}
+		}
+	}
+	direct := NewWithDSN(cfg, url)
+	defer direct.Close()
+	if direct.ssh != nil || direct.queries == original.queries {
+		t.Fatal("explicit DSN inherited the saved route or its history")
 	}
 }

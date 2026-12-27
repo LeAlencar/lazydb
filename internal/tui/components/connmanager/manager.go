@@ -45,10 +45,14 @@ type connItem struct {
 }
 
 func (i connItem) Title() string {
-	if i.conn.Production {
-		return "PROD  " + render.Cell(i.conn.Name)
+	title := render.Cell(i.conn.Name)
+	if i.conn.SSH != nil {
+		title = "SSH  " + title
 	}
-	return render.Cell(i.conn.Name)
+	if i.conn.Production {
+		title = "PROD  " + title
+	}
+	return title
 }
 func (i connItem) Description() string {
 	c := i.conn

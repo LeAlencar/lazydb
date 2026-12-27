@@ -72,7 +72,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		for _, hit := range hits {
 			if x >= hit.start && x < hit.end {
 				if hit.index < 0 {
-					return m.openConnection(m.dsn)
+					return m.openConnection(m.dsn, m.ssh)
 				}
 				m.activate(hit.index)
 				return nil
