@@ -109,7 +109,7 @@ func (t *savedTable) sanitize(allowValues bool, password string) {
 
 func (w *workspace) snapshot(opts config.Session) savedTab {
 	tab := savedTab{
-		Profile: w.profileName, Target: sessionTarget(w.profileName, w.dsn, w.ssh),
+		Profile: w.profileName, Target: w.targetKey(),
 		Panel: w.activePanel, ShowQuery: w.showQuery, FullQuery: w.fullQuery,
 		HideExplorer: w.hideExplorer, Zoomed: w.zoomed, Width: w.customWidth, Height: w.customHeight,
 	}

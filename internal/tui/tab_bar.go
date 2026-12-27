@@ -47,6 +47,10 @@ func (m Model) workspaceBar() (string, []tabHit) {
 		space -= 13
 	}
 	count := min(len(m.tabs), max(2, space/17))
+	if m.clientName != "" {
+		// Reserve enough cells for both parts of the active identity.
+		count = min(len(m.tabs), max(1, space/23))
+	}
 	if space/count < 6+len(strconv.Itoa(len(m.tabs))) {
 		count = 1
 	}

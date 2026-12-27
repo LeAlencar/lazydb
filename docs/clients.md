@@ -1,0 +1,141 @@
+# Client workspaces
+
+Group saved profiles, [SQL snippets](autocomplete.md#snippets) and
+[saved reports](report-templates.md) by name in the optional `clients`
+array in `config.json`. Run `lazydb config path` to locate the file.
+Grouping is organizational. It grants no permissions and does not restrict
+direct access through the CLI, MCP or the database. Use separate credentials
+and database roles for access control. Treat names and labels as public
+metadata and keep secrets out of them.
+
+## Try two synthetic clients
+
+These Linux shell commands use a temporary configuration directory and two
+SQLite files. Use a fresh shell and close it after the walkthrough.
+
+```sh
+export XDG_CONFIG_HOME="$(mktemp -d)"
+unset LAZYDB_DSN
+mkdir -p "$XDG_CONFIG_HOME/lazydb/reports"
+export NORTH_DEMO="sqlite:$XDG_CONFIG_HOME/north.db"
+export SOUTH_DEMO="sqlite:$XDG_CONFIG_HOME/south.db"
+python3 - <<'PY'
+import os, pathlib, sqlite3
+root = pathlib.Path(os.environ["XDG_CONFIG_HOME"])
+for name, amount in [("north", 12), ("south", 34)]:
+    with sqlite3.connect(root / (name + ".db")) as db:
+        db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, amount INTEGER)")
+        db.execute("INSERT INTO orders VALUES (1, ?)", (amount,))
+PY
+echo 'SELECT amount FROM orders WHERE id = {{id:int}}' > "$XDG_CONFIG_HOME/lazydb/reports/order.sql"
+lazydb config path
+```
+
+Save this JSON at the printed path. For an existing setup, add the
+`clients` array alongside your existing settings and reference your own
+names. The two clients here use the same report and give different queries
+the same local label.
+
+```json
+{
+  "active_conn_index": -1,
+  "connections": [
+    {"name": "north-live", "env": "NORTH_DEMO", "production": true},
+    {"name": "south-dev", "env": "SOUTH_DEMO"}
+  ],
+  "snippets": {
+    "north-orders": "SELECT id, amount FROM orders",
+    "south-orders": "SELECT SUM(amount) FROM orders"
+  },
+  "clients": [
+    {
+      "name": "North",
+      "profiles": ["north-live"],
+      "queries": [{"name": "north-orders", "label": "Orders"}],
+      "reports": [{"name": "order", "label": "By ID"}]
+    },
+    {
+      "name": "South",
+      "profiles": ["south-dev"],
+      "queries": [{"name": "south-orders", "label": "Orders"}],
+      "reports": [{"name": "order", "label": "By ID"}]
+    }
+  ]
+}
+```
+
+1. Run `lazydb config check`, then `lazydb`. In Connections, **/** filters
+   by client or profile. Choose **North / north-live**. Look for **PROD**
+   and the client and profile in the top bar.
+2. Press **Ctrl+K**, type `Orders` and press **Enter**. This inserts the
+   North snippet at the caret. **F5** opens the production review. Check
+   the client, profile, database and SQL. **Esc** cancels and **Ctrl+Y**
+   executes. Leave this draft open.
+3. Press **Ctrl+B**, then **s**, or search for `clients` in **Ctrl+K**.
+   Choose **South**. Browsing the list keeps the North tab active. Choose
+   **Report  By ID** to see the template name and required parameters
+   offline. It runs no SQL and creates no files.
+4. Browse South again. Choose **Open south-dev** to connect in a fresh
+   tab, then insert **Orders**. You should see the sum query. Browse North
+   and select **Tab 1** to resume the original draft and selection.
+
+Use **↑/↓** and **Enter** in the picker. **Backspace** with an empty
+filter returns to the clients list. **Esc** closes it. Opening a profile
+always starts a new tab, and choosing an existing tab resumes it. Client
+queries require an active tab for that client. Snippets outside all groups
+stay available in every tab.
+
+## Offline discovery
+
+```sh
+lazydb clients --json
+lazydb clients North --json
+lazydb report describe order --json
+```
+
+The second command returns only North in the same envelope as the full list.
+
+```json
+{"clients":[{"name":"North","profiles":[{"name":"north-live","production":true,"status":"ok"}],"queries":[{"name":"north-orders","label":"Orders","status":"ok"}],"reports":[{"name":"order","label":"By ID","status":"ok"}]}]}
+```
+
+`clients` accepts only an optional exact name and output format. It ignores
+`LAZYDB_DSN` and the remembered profile, never unlocks the keyring and lists
+report filenames without opening the SQL files. No configured groups returns
+`{"clients":[]}`. Check each reference before using it.
+
+| Status | Meaning |
+| --- | --- |
+| `ok` | The name resolves locally. Credentials, connectivity and report SQL remain unchecked. |
+| `missing` | The referenced name was removed, renamed or never defined. |
+| `ambiguous` | Several saved connections have this exact name. |
+| `invalid` | The profile fails offline validation. |
+| `unavailable` | The reports directory cannot be listed. |
+
+`lazydb config check` fails for unresolved references. Correct them and
+restart the browser. A missing reference cannot open a different resource.
+Use the underlying `name` with CLI commands. For example, after reviewing
+the template and target, `lazydb --conn south-dev report preview order --param id=1 --json`
+runs a read-only preview against the South fixture and returns `34`.
+Production prompts apply to the browser. Offline discovery shows the
+profile's own flag. A browser tab can also inherit the guard from another
+profile using the same connection. Mark every production alias.
+
+## Naming and persistence
+
+- Names are exact and case-sensitive. Each client needs a unique name and
+  at least one saved profile. A profile can belong to one client. Use
+  separate named profiles for different clients sharing a database.
+- Queries reference snippet names. Reports use the filename without
+  `.sql`. Within each client and resource kind, names and display labels
+  must be unique. Omitting `label` displays the resource name.
+- Clients never set a default target. Starting without a target opens
+  Connections if the remembered profile belongs to a client. An explicit
+  `--conn NAME`, [session review](sessions.md) and ungrouped profiles
+  retain their usual flows. One-off URLs have no client.
+- The client and profile form part of the local identity for [history](history.md),
+  [favorites](favorites.md), [bookmarks](bookmarks.md), [table layouts](columns.md)
+  and saved sessions. Grouping, moving or renaming a
+  client starts a separate history and skips earlier session drafts for the
+  affected profile. Save any needed drafts first. Old history can remain
+  on disk. Browsing a client never saves a client selection.

@@ -33,6 +33,7 @@ func (m *Model) reconnect() tea.Cmd {
 	old := m.workspace
 	old.close()
 	w := newWorkspace(old.dsn, old.ssh)
+	w.clientName = old.clientName
 	w.profileName, w.production, w.keyring = old.profileName, old.production, old.keyring
 	w.skipCount, w.queries = old.skipCount, old.queries
 	w.queryeditor = old.queryeditor

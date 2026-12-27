@@ -22,8 +22,9 @@ view in a `#` catalog search. The palette offers **Search favorites** and
 With [SQL history](history.md) enabled, the same group includes the statements
 you starred in **F3** or **Ctrl+K** then `@`. **Enter** replaces the editor
 draft with the saved SQL without running it. **Ctrl+S** in Favorites clears
-the SQL star and keeps the statement in history. SQL history still follows
-the resolved connection, so profiles sharing one connection can share SQL.
+the SQL star and keeps the statement in history. Ungrouped profiles sharing
+one resolved connection can share SQL. For [client workspaces](clients.md),
+both SQL history and object stars also follow the client and profile name.
 
 ## Scope and storage
 
