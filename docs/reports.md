@@ -22,7 +22,9 @@ With `--json`, stdout contains the file summary.
 
 `row_count` counts rows written to each file, excluding the header.
 `truncated` is true only when another row was available beyond the limit.
-An empty result still includes the column names.
+An empty result still includes the column names. Human-readable output
+uses a count and status such as `1 row · truncated by --limit`. Scripts
+should read the numeric `row_count` and boolean `truncated` from `--json`.
 For longer runs in an interactive terminal, omit `--json` to see progress
 on stderr.
 
