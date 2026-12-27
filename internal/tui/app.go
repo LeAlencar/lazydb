@@ -301,6 +301,9 @@ func (m *Model) loadTable(schema, table string, page int, recount bool) tea.Cmd 
 }
 
 func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount bool) tea.Cmd {
+	if m.picker != nil && m.picker.relationships != nil && (schema != m.tableview.Schema() || table != m.tableview.TableName()) {
+		m.closePicker()
+	}
 	m.restoreTable = nil
 	m.jump = objectFocus{}
 	if m.pool == nil {

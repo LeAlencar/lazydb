@@ -386,6 +386,39 @@ func TestDemoAndRelationshipNavigation(t *testing.T) {
 	}
 }
 
+func TestRelationshipMapFocusAndWidths(t *testing.T) {
+	m, dispatch := demoApp(t)
+	press := func(code rune) { dispatch(step(m, tea.KeyPressMsg{Code: code})) }
+	press('j')
+	press('4')
+	press(':')
+	draft, row := m.queryeditor.SQL(), m.tableview.Bookmark()
+	dispatch(startRelationshipMap(t, m))
+	for _, w := range []int{32, 45, 67, 68, 80, 135} {
+		view := checkFrame(t, m, w, 12)
+		for _, label := range []string{"Relationship map", "main.orders", "main.customers", "customer_id → customer_id", "enter open", "esc close"} {
+			if !strings.Contains(view, label) {
+				t.Fatalf("missing %q at width %d\n%s", label, w, view)
+			}
+		}
+		if strings.Contains(view, "──→") != (w >= 68) {
+			t.Fatalf("wrong list/graph mode at %d\n%s", w, view)
+		}
+	}
+	press(tea.KeyRight)
+	if view := checkFrame(t, m, 32, 12); !strings.Contains(view, "Incoming") || !strings.Contains(view, "customer_id ← customer_id") {
+		t.Fatalf("exploring a parent did not reverse the key\n%s", view)
+	}
+	step(m, tea.PasteMsg{Content: "changed"})
+	press(tea.KeyF5)
+	press(tea.KeyLeft)
+	press(tea.KeyEscape)
+	if m.picker != nil || m.activePanel != panelQuery || m.queryeditor.SQL() != draft || m.cancelQuery != nil ||
+		!m.tableview.ShowingLinks() || m.tableview.Bookmark().Row != row.Row || len(m.back) != 0 {
+		t.Fatal("map stole focus, edited the draft or changed the underlying table")
+	}
+}
+
 func TestAnimationFramesFitAndCanReverse(t *testing.T) {
 	t.Setenv("LAZYDB_REDUCE_MOTION", "")
 	m := testApp(t)
