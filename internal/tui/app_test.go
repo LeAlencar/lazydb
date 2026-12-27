@@ -386,6 +386,36 @@ func TestDemoAndRelationshipNavigation(t *testing.T) {
 	}
 }
 
+func TestRecordMotionResizeAndFocus(t *testing.T) {
+	m, _ := configuredApp(t, &config.Config{Appearance: config.Appearance{RelatedPreview: new(false)}}, db.DemoDSN)
+	m.reducedMotion = false
+	typeText(m, "jl")
+	for i, size := range [][2]int{{32, 12}, {40, 14}, {68, 22}, {80, 24}, {144, 44}} {
+		checkFrame(t, m, size[0], size[1])
+		key, row, col := 'o', 0, 0
+		if i%2 != 0 {
+			key, row, col = tea.KeyBackspace, 1, 1
+		}
+		tick := step(m, recordPage(t, m, key))
+		lines := strings.Split(m.View().Content, "\n")
+		if tick == nil || len(lines) != size[1] || m.activePanel != panelMain {
+			t.Fatalf("incorrect focus or height at %v", size)
+		}
+		for _, line := range lines {
+			if ansi.StringWidth(line) != size[0] {
+				t.Fatalf("incorrect width at %v: %q", size, ansi.Strip(line))
+			}
+		}
+		checkFrame(t, m, 53, 16)
+		if step(m, tick()) != nil || m.recordMove != nil || m.activePanel != panelMain {
+			t.Fatal("resize left motion running or stole focus")
+		}
+		if got := m.tableview.Bookmark(); got.Row != row || got.Column != col {
+			t.Fatalf("resize moved the cursor at %v", size)
+		}
+	}
+}
+
 func TestAnimationFramesFitAndCanReverse(t *testing.T) {
 	t.Setenv("LAZYDB_REDUCE_MOTION", "")
 	m := testApp(t)

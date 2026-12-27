@@ -328,7 +328,7 @@ func (m *Model) Click(x, y int) {
 	m.grids[m.activeTab].Click(x, y-1, m.width-1, m.height-2)
 }
 
-func (m Model) header() string {
+func (m Model) header(marker string) string {
 	tabs := strings.Join(m.tabs(), " ")
 	right := render.Cell(m.schema + "." + m.tableName)
 	if d := m.grids[TabData].Data; d != nil && !m.Blocked() && m.activeTab == TabData {
@@ -353,10 +353,23 @@ func (m Model) header() string {
 	if m.copyMsg != "" {
 		right = m.copyMsg
 	}
-	return components.Surface(m.width, 1, theme.Active.Bar, components.Across(m.width-1, tabs, components.Muted(right)))
+	line := components.Across(m.width-1, tabs, components.Muted(right))
+	if marker != "" {
+		// Use only the existing gap. The tab hit boxes, title and count
+		// stay in exactly the same cells throughout the move.
+		gap := m.width - 1 - ansi.StringWidth(tabs+right)
+		if gap < 2 {
+			line = tabs + components.Title(marker)
+		} else if pad := gap - ansi.StringWidth(marker) - 1; pad >= 0 {
+			line = tabs + strings.Repeat(" ", pad) + components.Title(marker) + " " + components.Muted(right)
+		}
+	}
+	return components.Surface(m.width, 1, theme.Active.Bar, line)
 }
 
-func (m Model) View() string {
+func (m Model) View() string { return m.ViewWithMarker("") }
+
+func (m Model) ViewWithMarker(marker string) string {
 	w, h := max(1, m.width-1), max(1, m.height-2)
 	t := theme.Active
 	if m.schema == "" && m.err == "" && !m.loading {
@@ -419,7 +432,7 @@ func (m Model) View() string {
 	if !m.loading && m.query.Active() && m.activeTab == TabData {
 		footer = m.criteriaFooter(w-1, footer)
 	}
-	return m.header() + "\n" + components.Surface(m.width, h, t.Bg, body) + "\n" + components.Surface(m.width, 1, t.Bg, " "+components.Muted(footer))
+	return m.header(marker) + "\n" + components.Surface(m.width, h, t.Bg, body) + "\n" + components.Surface(m.width, 1, t.Bg, " "+components.Muted(footer))
 }
 
 // FilterOrders links the two fixed datasets in the read-only demo. Never infer

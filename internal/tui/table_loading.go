@@ -36,6 +36,7 @@ func tableDelayCmd(owner context.Context, columns <-chan []db.ColumnInfo) tea.Cm
 }
 
 func (m *Model) finishPage() {
+	m.recordMove = nil
 	if m.cancelPage != nil {
 		m.cancelPage()
 		m.cancelPage = nil

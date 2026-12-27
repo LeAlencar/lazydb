@@ -59,7 +59,7 @@ func (m *Model) goBack(i int) tea.Cmd {
 	prev := m.back[i]
 	clear(m.back[i:])
 	m.back = m.back[:i]
-	return m.navigate(prev, false)
+	return m.navigate(prev, returnToRecord)
 }
 
 func (m *Model) showChildren() tea.Cmd {
@@ -100,5 +100,5 @@ func (m *Model) followChild(key db.ForeignKey) tea.Cmd {
 		m.notify("Child records", err.Error())
 		return nil
 	}
-	return m.navigate(location{target: sidebar.TableSelectedMsg{Schema: key.Schema, Table: key.Table}, view: tableview.Bookmark{Query: query}}, true)
+	return m.navigate(location{target: sidebar.TableSelectedMsg{Schema: key.Schema, Table: key.Table}, view: tableview.Bookmark{Query: query}}, followLink)
 }
