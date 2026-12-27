@@ -57,6 +57,7 @@ var commands = []command{
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"report", "[SQL]", "Stream all rows to any combination of --csv, --html and --xlsx. Use --limit to cap rows"},
 	{"render", "", "Display or export JSON, JSON Lines or CSV from stdin or --file without a database"},
+	{"workbook", "-f PLAN --xlsx FILE", "Combine local results in TOML [[sheets]] order with optional column types and masks"},
 	{"sql", "[SQL]", "Read SQL with highlighting and line numbers, without connecting"},
 }
 
@@ -74,6 +75,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"query_read_only": true, "default_limit": defaultLimit,
 		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--html", "--xlsx"}, "result": []string{"row_count", "truncated", "files"}},
 		"render":       renderGuide(),
+		"workbook":     workbookGuide(),
 		"diff":         diffGuide(),
 		"workflow":     []string{"ping", "schemas", "tables SCHEMA", "describe SCHEMA TABLE", "query --limit 20"},
 		"foreign_keys": "Pair columns with target_columns by index. Preserve object names and case from the catalog.",
@@ -105,7 +107,7 @@ type options struct {
 func (o *options) flags() *pflag.FlagSet {
 	f := pflag.NewFlagSet("lazydb", pflag.ContinueOnError)
 	f.SetOutput(io.Discard)
-	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact all matching report or render columns by name (comma-separated, repeatable, case-insensitive)")
+	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in report, render or every workbook sheet (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name")
 	f.StringVar(&o.dsn, "dsn", "", "Database URL (or set LAZYDB_DSN)")
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
@@ -116,11 +118,11 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.keyring, "keyring", false, "Use the OS keyring for connections add or migrate")
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
 	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal or migration")
-	f.StringVarP(&o.file, "file", "f", "", "SQL or render input file, or - for stdin")
+	f.StringVarP(&o.file, "file", "f", "", "Workbook TOML plan, SQL or render input file (- for SQL or render stdin)")
 	f.StringVar(&o.input, "input", "json", "Row format for render or both diff inputs (json, jsonl or csv)")
 	f.StringVar(&o.csvPath, "csv", "", "New CSV file for report or render")
 	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report or render")
-	f.StringVar(&o.xlsxPath, "xlsx", "", "New XLSX workbook with literal text cells for report or render")
+	f.StringVar(&o.xlsxPath, "xlsx", "", "New XLSX file for report, render or workbook (literal text by default)")
 	f.StringVar(&o.title, "title", "", "Title for --html")
 	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
@@ -160,6 +162,9 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.json && o.format != "" && o.format != "json" {
 		return errors.New("--json conflicts with --format")
 	}
+	if cmd == "workbook" {
+		return o.validateWorkbook(f)
+	}
 	if f.Changed("input") && cmd != "render" && cmd != "diff" {
 		return errors.New("--input requires render or diff")
 	}
@@ -177,7 +182,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	}
 	fileFlags := f.Changed("csv") || f.Changed("html") || f.Changed("xlsx") || f.Changed("title")
 	if fileFlags && cmd != "report" && cmd != "render" {
-		return errors.New("--csv, --html, --xlsx and --title require report or render")
+		return errors.New("use report or render for file outputs, or workbook for --xlsx")
 	}
 	if cmd == "report" || fileFlags {
 		seen := make(map[string]bool)
@@ -255,7 +260,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		return errors.New("--yes requires connections remove or migrate")
 	}
 	if o.file != "" && cmd != "sql" && cmd != "query" && cmd != "report" && cmd != "render" {
-		return errors.New("--file requires sql, query, report or render")
+		return errors.New("--file requires sql, query, report, render or workbook")
 	}
 	if f.Changed("param") && !(cmd == "report" && f.Arg(1) == "run") {
 		return errors.New("--param requires report run")
@@ -385,7 +390,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && cmd == "report" && (reportDiscovery(f) || f.Arg(1) == "run") {
+	if duplicate != "" && (cmd == "workbook" || cmd == "report" && (reportDiscovery(f) || f.Arg(1) == "run")) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	if err := o.validate(f, tty && isTerminal(in)); err != nil {
@@ -394,9 +399,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if o.interactive && !tty {
 		return fail(2, errors.New("--interactive requires terminal output"))
 	}
-	if f.Changed("mask") {
+	if f.Changed("mask") && cmd != "workbook" {
 		if cmd != "report" && cmd != "render" {
-			return fail(2, errors.New("--mask requires report or render"))
+			return fail(2, errors.New("--mask requires report, render or workbook"))
 		}
 		o.mask, err = export.ParseMask(o.maskArgs)
 		if err != nil {
@@ -410,6 +415,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	p := printer{out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
+	if cmd == "workbook" {
+		return p.workbook(ctx, o)
+	}
 	if cmd == "render" {
 		if !f.Changed("limit") && (machine || o.writesFiles() || o.interactive) {
 			o.limit = 0

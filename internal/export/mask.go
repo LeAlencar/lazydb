@@ -42,18 +42,9 @@ func (m Mask) Apply(src *db.QueryResult) (*db.QueryResult, error) {
 	if src == nil {
 		return nil, errors.New("no result to mask")
 	}
-	hide := make([]bool, len(src.Columns))
-	for i, name := range m.names {
-		found := false
-		for j, label := range src.Columns {
-			if strings.EqualFold(name, strings.TrimSpace(label)) {
-				hide[j] = true
-				found = true
-			}
-		}
-		if !found {
-			return nil, fmt.Errorf("mask entry %d did not match any output column", i+1)
-		}
+	hide, err := m.columns(src.Columns)
+	if err != nil {
+		return nil, err
 	}
 	out := *src
 	out.Numeric = slices.Clone(src.Numeric)
@@ -81,4 +72,22 @@ func (m Mask) Apply(src *db.QueryResult) (*db.QueryResult, error) {
 		out.Rows[i] = cells
 	}
 	return &out, nil
+}
+
+// Resolve selectors once per header, including when a sheet has no rows.
+func (m Mask) columns(columns []string) ([]bool, error) {
+	hide := make([]bool, len(columns))
+	for i, name := range m.names {
+		found := false
+		for j, label := range columns {
+			if strings.EqualFold(name, strings.TrimSpace(label)) {
+				hide[j] = true
+				found = true
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("mask entry %d did not match any output column", i+1)
+		}
+	}
+	return hide, nil
 }

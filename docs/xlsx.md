@@ -5,6 +5,9 @@ Use `--xlsx FILE` with [render](render.md) for existing rows or
 existing directory. The examples use different names so you can run them
 together.
 
+For named tabs or explicit number, date and boolean columns, use
+[`lazydb workbook`](workbook.md) with reviewed local files.
+
 ## Try it offline
 
 ```sh
