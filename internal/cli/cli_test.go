@@ -1626,7 +1626,7 @@ theme = "team.json"`)
 	}
 
 	out, _ = run(t, "", 0, append(exportArgs, "--csv", "new.csv", "--html", "new.html", "--mask", "id,total", "--param", "first=107")...)
-	if strings.TrimSpace(out) != `{"row_count":1,"truncated":false,"files":["new.csv","new.html"]}` {
+	if strings.TrimSpace(out) != `{"row_count":1,"truncated":false,"files":["new.csv","new.html"],"metadata":{"scope":"query_result","completeness":"complete","limit":0,"output_truncated":false,"masked_columns":[0,1,2,3,4]}}` {
 		t.Fatal(out)
 	}
 	for _, path := range []string{"new.csv", "new.html"} {
