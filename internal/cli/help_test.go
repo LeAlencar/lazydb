@@ -46,7 +46,7 @@ func checkHelpSchema(t *testing.T, s *schema, data string, valid bool) {
 
 func TestCommandHelpSelection(t *testing.T) {
 	for path, want := range map[string][]string{
-		"config": {"path", "check"}, "report": {"list", "describe", "preview", "run"},
+		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "run"},
 		"connections": {"list", "add", "migrate", "remove"}, "stats": {"query"},
 	} {
 		doc := readCommandHelp(t, path)

@@ -276,3 +276,13 @@ func TestFocusBorderColor(t *testing.T) {
 		t.Error("focused and unfocused views should differ")
 	}
 }
+
+func TestBookmarkReadRejectsCancelledEditorSubmission(t *testing.T) {
+	m := New()
+	m.SetQuery("SELECT 1")
+	delayed := m.Run()().(ExecuteQueryMsg)
+	m.CancelRun()
+	if !m.BeginRead() || m.TakeRun(delayed) || !m.Running() {
+		t.Fatal("a queued editor submission must not take over a bookmark read")
+	}
+}

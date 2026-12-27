@@ -210,6 +210,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Explorer, table or palette | `Ctrl+S` | Star or unstar a table or view for this profile |
 | Browser | `Tab` / `Shift+Tab` | Next / previous pane |
 | Browser | `c` / `t` / `q` | Connect in a new tab / change theme / quit |
+| Browser or SQL | `F12` | [Reconnect this tab](docs/reconnect.md) and keep the draft. Ctrl+X cancels the attempt |
 | Browser | `/` then type | Find tables across schemas. Arrows select, Enter opens, Esc clears |
 | Explorer | `j k` / `h l` / `r` | Move / fold or open / [reload catalog](docs/metadata-cache.md) |
 | Table | `1 2 3 4` | Data / columns / indexes / foreign keys |
@@ -379,6 +380,8 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 For a [saved report](docs/report-templates.md), inspect parameters offline with `lazydb report describe NAME`. Then [preview a masked sample](docs/report-preview.md) with `lazydb --conn acme report preview NAME --mask email --limit 5`. Preview runs a read-only query and creates no files.
 
 Set [required report masks](docs/masking.md#require-masks-on-a-saved-profile) on a client profile to hide selected columns in named previews, exports, dashboards and approved MCP runs even when you omit `--mask`. Direct SQL, including `report -f`, stays outside these rules.
+
+To reuse the same masks in preview and export, [save a report preset](docs/report-presets.md). Use `report preview --preset NAME` and `report run --preset NAME --output-dir DIR` with an explicit target each time. Extra `--mask` flags add columns.
 
 Use [`--pdf FILE`](docs/pdf.md) for a printable report with page numbers and repeated column headers.
 
