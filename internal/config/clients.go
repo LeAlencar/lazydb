@@ -46,21 +46,46 @@ func validClientName(s string) bool {
 	return strings.TrimSpace(s) == s && ValidateConnectionName(s) == nil
 }
 
+// AddClient checks the whole ownership change before applying it. Only new
+// references need to resolve, and validation never opens a connection.
+func (c *Config) AddClient(name string, profiles []string) error {
+	next := *c
+	client := Client{Name: name, Profiles: append([]string{}, profiles...)}
+	next.Clients = append(slices.Clip(c.Clients), client)
+	if err := next.ValidateClients(); err != nil {
+		return err
+	}
+	for i, profile := range profiles {
+		index, err := c.Find(profile)
+		if err != nil {
+			return fmt.Errorf("profile %d must match exactly one saved name, see lazydb connections", i+1)
+		}
+		if c.Connections[index].Validate() != nil {
+			return fmt.Errorf("profile %d is invalid, check config.json", i+1)
+		}
+	}
+	c.Clients = next.Clients
+	return nil
+}
+
 // ValidateClients checks the definition separately from availability. A
 // renamed profile or a deleted file must not prevent opening other clients.
 func (c *Config) ValidateClients() error {
 	names, owners := map[string]bool{}, map[string]bool{}
 	for i, client := range c.Clients {
-		if !validClientName(client.Name) || names[client.Name] {
-			return fmt.Errorf("clients[%d]: expected a unique client name", i)
+		if !validClientName(client.Name) {
+			return fmt.Errorf("clients[%d]: expected a valid client name", i)
+		}
+		if names[client.Name] {
+			return fmt.Errorf("clients[%d]: client already exists", i)
 		}
 		names[client.Name] = true
-		if len(client.Profiles) == 0 {
-			return fmt.Errorf("clients[%d]: expected at least one profile name", i)
-		}
 		for j, name := range client.Profiles {
-			if !validClientName(name) || owners[name] {
-				return fmt.Errorf("clients[%d].profiles[%d]: expected a profile name with a single owner", i, j)
+			if !validClientName(name) {
+				return fmt.Errorf("clients[%d].profiles[%d]: expected a valid profile name", i, j)
+			}
+			if owners[name] {
+				return fmt.Errorf("clients[%d].profiles[%d]: profile already assigned, use each profile only once", i, j)
 			}
 			owners[name] = true
 		}

@@ -26,6 +26,7 @@ func TestAuditCLI(t *testing.T) {
 	t.Setenv(audit.Environment, dir)
 	t.Setenv("PRIVATE_FIXTURE_URL", db.DemoDSN)
 	run(t, "", 0, "connections", "add", "private_profile", "--env", "PRIVATE_FIXTURE_URL")
+	run(t, "", 0, "clients", "add", "private_client", "--profile", "private_profile")
 	run(t, "", 0, "query", "SELECT 'private_row' AS private_column FROM orders", "--conn", "private_profile", "--limit", "2")
 	run(t, "", 1, "query", "SELECT * FROM private_table", "--conn", "private_profile")
 	run(t, "", 0, "mcp", "--conn", "private_profile")
@@ -74,6 +75,7 @@ func TestAuditCLI(t *testing.T) {
 	}
 	want := []event{
 		{"cli", "connections add", first.Profile, "ok", 0, false},
+		{"cli", "clients add", "none", "ok", 0, false},
 		{"cli", "query", first.Profile, "ok", 2, true},
 		{"cli", "query", first.Profile, "error", 0, false},
 		{"cli", "mcp", first.Profile, "ok", 0, false},

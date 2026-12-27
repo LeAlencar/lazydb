@@ -139,7 +139,7 @@ Set `LAZYDB_AUDIT_DIR` to a private absolute directory to [log CLI and MCP opera
 
 Run `lazydb` and press **a** to add a profile or **s** to try the demo. For scripts, supply a single explicit target or set `LAZYDB_DSN`. A flag overrides the environment. Only the interactive browser can reopen the last active ungrouped profile automatically.
 
-Use [client workspaces](docs/clients.md) to group profiles, snippets and saved reports by name. Press **Ctrl+B**, then **s** to browse clients or run `lazydb clients --json` for offline discovery. Opening a client list leaves your current target and draft in place.
+Create an empty [client workspace](docs/clients.md) with `lazydb clients add acme`. To group existing profiles at creation, use `lazydb clients add north --profile staging --profile live`. Browse with **Ctrl+B**, then **s**, or run `lazydb clients --json` offline. Opening a client list leaves your current target and draft in place.
 
 Run [`lazydb doctor`](docs/doctor.md) to check configuration, file permissions and saved profiles offline. To test connectivity, use `lazydb doctor --ping --conn staging --json` with your saved name. Doctor never falls back to `LAZYDB_DSN`.
 

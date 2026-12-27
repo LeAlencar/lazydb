@@ -79,6 +79,8 @@ func (m *Model) showClients(selected string) {
 		detail := "browse"
 		if client.Name == m.clientName {
 			detail = "active"
+		} else if len(client.Profiles) == 0 {
+			detail = "no profiles"
 		}
 		if client.Name == selected {
 			p.row = i
@@ -97,7 +99,8 @@ func (m *Model) showClient(name string) {
 		return
 	}
 	group := groups[0]
-	p := &switcher{title: "Browse · " + render.Cell(name), client: name, note: "⌫ clients   esc close"}
+	// A nil source would populate an empty workspace with palette commands.
+	p := &switcher{title: "Browse · " + render.Cell(name), client: name, note: "⌫ clients   esc close", source: []paletteEntry{}}
 	for i, w := range m.tabs {
 		if w.clientName == name {
 			p.add(paletteEntry{title: fmt.Sprintf("Tab %d  %s", i+1, render.Cell(w.profileName)), detail: "switch", action: "tab", tab: i})

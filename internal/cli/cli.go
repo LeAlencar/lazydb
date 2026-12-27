@@ -43,6 +43,7 @@ var commands = []command{
 	{"config path", "", "Locate config.json without opening it"},
 	{"config check", "", "Check JSON, appearance, client references, required report masks and SSH settings offline"},
 	{"clients", "[NAME]", "List client workspaces, profiles, snippets and saved reports offline"},
+	{"clients add", "NAME [--profile NAME]...", "Create a client workspace offline, optionally grouping saved profiles"},
 	{"doctor", "[--ping TARGET]", "Check configuration offline. To ping, choose --conn, --dsn, --sqlite or --demo"},
 	{"connections", "[list]", "List names without credentials"},
 	{"connections add", "NAME", "Save a --keyring, --env or --sqlite connection, optional --ssh for servers"},
@@ -127,6 +128,7 @@ type options struct {
 	maskArgs                             []string
 	mask                                 export.Mask
 	input                                string
+	clientProfiles                       []string
 	stats                                statsOptions
 	keyring                              bool
 	sshEndpoint, knownHosts              string
@@ -165,6 +167,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.chart.Unit, "unit", "", "Display unit for --chart values")
 	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in report, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name")
+	f.StringArrayVar(&o.clientProfiles, "profile", []string{}, "Exact ungrouped connection name for clients add (repeatable)")
 	f.StringVar(&o.policyPath, "policy", "", "MCP only: TOML policy fixing the saved profile, tools, catalog and report names")
 	f.StringVar(&o.dsn, "dsn", "", "Database URL (or set LAZYDB_DSN)")
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
@@ -229,6 +232,9 @@ func isTerminal(f any) bool {
 
 func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	cmd := f.Arg(0)
+	if f.Changed("profile") && !addingClient(f) {
+		return errors.New("--profile requires clients add NAME")
+	}
 	if reportDiscovery(f) {
 		cmd += " " + f.Arg(1)
 	}
@@ -457,13 +463,14 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	case "clients", "report list", "report presets", "report describe":
 		var extra bool
 		f.Visit(func(flag *pflag.Flag) {
-			if flag.Name != "format" && flag.Name != "json" && flag.Name != "preset" {
+			if flag.Name != "format" && flag.Name != "json" && flag.Name != "preset" && flag.Name != "profile" {
 				extra = true
 			}
 		})
 		if cmd == "clients" {
-			if extra || f.NArg() > 2 || f.NArg() == 2 && f.Arg(1) == "" {
-				return errors.New("use clients [NAME] with only --format or --json")
+			list := f.NArg() == 1 || f.NArg() == 2 && f.Arg(1) != ""
+			if extra || !list && !addingClient(f) {
+				return errors.New("use clients [NAME] or clients add NAME [--profile NAME]... with --format or --json")
 			}
 			break
 		}
@@ -656,6 +663,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return p.doctor(ctx, o)
 	}
 	if cmd == "clients" {
+		if addingClient(f) {
+			return p.addClient(f.Arg(2), o.clientProfiles)
+		}
 		return p.clients(f.Arg(1))
 	}
 	if cmd == "config" {
