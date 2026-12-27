@@ -62,7 +62,9 @@ The demo writes two rows to each file and reports `"truncated":true`.
 Omit `--limit` to stream all matching rows. Choose new paths each time.
 Timeouts, cancellation, file permissions and cleanup follow the same rules
 as [ad hoc SQL reports](reports.md). Existing `report -f PATH`, SQL arguments
-and stdin remain available. Only `report run` accepts `--param`.
+and stdin remain available. Both `report run` and [`report preview`](report-preview.md)
+accept the same `--param` values. Preview reads a bounded sample on an explicit
+target and writes only to stdout.
 
 ## Definition and value rules
 

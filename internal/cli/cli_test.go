@@ -204,6 +204,30 @@ func TestHumanRowCounts(t *testing.T) {
 	}
 }
 
+func TestReportPreviewOutput(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(t.TempDir())
+	saveReportSQL(t, "orders", `SELECT id, {{note:text}} AS label, '' AS Label, NULL AS label
+		FROM orders ORDER BY id`)
+	args := []string{"--demo", "report", "preview", "orders", "--param", "note=private", "--mask", "LABEL", "--limit", "1"}
+	out, _ := run(t, "ignored", 0, args...)
+	if strings.TrimSpace(out) != `{"columns":["id","label","Label","label"],"row_count":1,"rows":[["101","[REDACTED]","[REDACTED]",null]],"truncated":true}` {
+		t.Fatal(out)
+	}
+	out, _ = run(t, "", 0, append(args, "--format", "table")...)
+	if strings.Contains(out, "private") || strings.Contains(out, "SELECT") || strings.Count(out, "[REDACTED]") != 2 ||
+		!strings.Contains(out, "NULL") || !strings.Contains(out, "Preview · 1 row shown · truncated") {
+		t.Fatal(out)
+	}
+	_, msg := run(t, "", 1, append(args, "--mask", "private-alias", "--json")...)
+	if !json.Valid([]byte(msg)) || !strings.Contains(msg, "entry 2") || strings.Contains(msg, "private") {
+		t.Fatal(msg)
+	}
+	if entries, err := os.ReadDir("."); err != nil || len(entries) != 0 {
+		t.Fatal("preview left files", entries, err)
+	}
+}
+
 func TestResultFormats(t *testing.T) {
 	r := &db.QueryResult{Columns: []string{"a", "a", "b", "c"}, Rows: [][]string{{"", "NULL", "", "a,\nβ"}}, Nulls: [][]bool{{true, false, false, false}}, Truncated: true}
 	var out, stderr bytes.Buffer
