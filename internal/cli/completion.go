@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lealencar/lazydb/internal/mcpserver"
 	"github.com/spf13/pflag"
 )
 
@@ -54,6 +55,8 @@ func completion(shell string) (string, error) {
 				fishFlags.WriteString(" -x -a 'json jsonl csv'")
 			case "metrics":
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(statsMetrics, " "))
+			case "tool":
+				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(mcpserver.GrantTools(), " "))
 			case "format":
 				fishFlags.WriteString(" -x -a 'table json csv'")
 			case "output-dir":
@@ -89,7 +92,8 @@ func completion(shell string) (string, error) {
 		if shell == "zsh" {
 			start, files, dirs, end = zshStart, "_files", "_files -/", zshEnd
 		}
-		return start + fmt.Sprintf(completionBody, strings.Join(values, "|"), strings.Join(opDrivers, " "), strings.Join(statsMetrics, " "), strings.Join(reportFormats, " "), dirs, files,
+		return start + fmt.Sprintf(completionBody, strings.Join(values, "|"), strings.Join(opDrivers, " "), strings.Join(statsMetrics, " "),
+			strings.Join(mcpserver.GrantTools(), " "), strings.Join(reportFormats, " "), dirs, files,
 			strings.Join(flags, " "), strings.Join(names, " "), cases.String()) + end, nil
 	default:
 		return "", errors.New("usage: lazydb completion bash|zsh|fish")
@@ -142,6 +146,8 @@ const completionBody = `    local word cmd='' pending=''
     elif [[ $pending == --op-driver ]]; then
         candidates=(%s)
     elif [[ $pending == --metrics ]]; then
+        candidates=(%s)
+    elif [[ $pending == --tool ]]; then
         candidates=(%s)
     elif [[ $pending == --format ]]; then
         candidates=(table json)

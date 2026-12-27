@@ -60,7 +60,10 @@ var commands = []command{
 	{"search", "[schema] TERM", "Find tables, views, columns and indexes"},
 	{"context", "[schema]", "List tables and keys or explore --table NAME --depth N"},
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
-	{"mcp", "[--policy FILE | --discovery FILE]", "Serve read-only MCP tools and optionally export approved reports"},
+	{"grants create", "--conn NAME --task ID --ttl DURATION --tool NAME ...", "Allow selected read-only MCP tools on one non-production profile"},
+	{"grants list", "", "List local MCP task grants and their status"},
+	{"grants revoke", "ID", "Cancel an MCP task grant including live calls"},
+	{"mcp", "[--policy FILE | --discovery FILE | --grant ID]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
 	{"report list", "", "List saved report names offline"},
@@ -117,6 +120,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"error_codes": errcode.Codes(),
 		"templates":   templateGuide(),
 		"mcp": map[string]any{
+			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and its read-only tool scope until expiry or revocation.",
 			"policy":              "mcp --policy FILE requires an exact saved profile name and explicit tool grants. Client aliases are not expanded.",
 			"discovery":           "mcp --discovery FILE enables offline list_connections. Pass an exact public name as connection on every other call and use only its listed tools.",
 			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report"},
@@ -129,6 +133,7 @@ func guide(f *pflag.FlagSet, version string) any {
 }
 
 type options struct {
+	grant                                grantOptions
 	chart                                chart.Spec
 	maskArgs                             []string
 	mask                                 export.Mask
@@ -170,6 +175,7 @@ type options struct {
 func (o *options) flags() *pflag.FlagSet {
 	f := pflag.NewFlagSet("lazydb", pflag.ContinueOnError)
 	f.SetOutput(io.Discard)
+	o.grant.flags(f)
 	f.StringVar(&o.chart.Kind, "chart", "", "Plot render or report rows in terminal or --html (line, bar or auto, 200 rows by default, 500 max)")
 	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
 	f.StringVar(&o.chart.Y, "y", "", "Exact numeric column for --chart line or bar")
@@ -246,6 +252,9 @@ func isTerminal(f any) bool {
 
 func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	cmd := f.Arg(0)
+	if cmd == "grants" || grantFlags(f) {
+		return o.validateGrant(f)
+	}
 	if f.Changed("client") && (cmd != "connections" || f.Arg(1) != "add" || o.client == "") {
 		return errors.New("use --client NAME with connections add and an existing client")
 	}
@@ -608,6 +617,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	if err != nil {
+		if slices.Contains(args, "grants") || slices.ContainsFunc(args, func(a string) bool { return a == "--grant" || strings.HasPrefix(a, "--grant=") }) {
+			return fail(2, errors.New("invalid task grant flag or missing value, see lazydb --help"))
+		}
 		if slices.ContainsFunc(args, func(a string) bool {
 			return a == "--secret-ref" || strings.HasPrefix(a, "--secret-ref=") || strings.HasPrefix(a, "--op-")
 		}) {
@@ -656,6 +668,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return 0
 	}
 	if !o.help && cmd != "help" {
+		if (cmd == "grants" || grantFlags(f)) && (cmd == "" || duplicate != "") {
+			return fail(2, errors.New("specify a grant command and supply each flag once except --tool"))
+		}
 		if err := o.prepareOPFields(f, duplicate); err != nil {
 			return fail(2, err)
 		}
@@ -733,6 +748,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "doctor" {
 		return p.doctor(ctx, o)
+	}
+	if cmd == "grants" {
+		return p.grants(f, o)
 	}
 	if cmd == "clients" {
 		if addingClient(f) {
@@ -872,8 +890,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(code, errors.New("cannot resolve watch database target"))
 		}
 	}
-	if o.policyPath != "" {
-		policy, err = mcpserver.LoadPolicy(o.policyPath)
+	if o.policyPath != "" || o.grant.id != "" {
+		if o.grant.id != "" {
+			policy, err = mcpserver.LoadGrant(session, o.grant.id)
+		} else {
+			policy, err = mcpserver.LoadPolicy(o.policyPath)
+		}
 		if err != nil {
 			return fail(2, err)
 		}
@@ -932,6 +954,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			policy, err = policy.WithProfile(*c)
 			if err != nil {
 				return failTarget(2, err)
+			}
+			if err := policy.CheckExpiry(); err != nil {
+				return fail(1, err)
 			}
 		}
 		if template != nil {
@@ -1006,6 +1031,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if cmd == "watch" {
 		return p.watch(ctx, in, sql, o, ssh)
 	}
+	if err := policy.CheckExpiry(); err != nil {
+		return fail(1, err)
+	}
 	pool, err := db.OpenWithSSH(ctx, o.dsn, true, ssh)
 	if err != nil {
 		err = databaseError(ctx, err, errcode.ConnectionFailed)
@@ -1024,12 +1052,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return failTarget(1, err)
 	}
 	defer pool.Close()
-	if ssh != nil {
+	if ssh != nil || o.grant.id != "" {
 		// Interrupt blocked driver I/O even when a remote peer has stopped
 		// responding. MCP cancels its setup context before serving requests.
 		lifetime := ctx
 		if cmd == "mcp" {
-			lifetime = session
+			lifetime = policy.Lifetime(session)
 		}
 		stop := context.AfterFunc(lifetime, pool.Close)
 		defer stop()
