@@ -426,6 +426,8 @@ Use the [performance benchmarks](docs/benchmarks.md) to compare catalog search, 
 
 Run `make check` for formatting, vet, a build, race tests and CLI smoke tests. SQLite and demo tests run without a server. See [AGENTS.md](AGENTS.md) for opt-in database tests.
 
+On Linux, repeat the [keyboard journeys in a pseudo-terminal](docs/pty.md) to check first-run navigation, safe exports and recovery from an interrupted editor.
+
 Run the full CI matrix locally with Bash, Docker, Go, Make, jq, tar, zip, unzip and sha256sum or shasum. Use a local Linux Docker engine with support for the SQL Server and Oracle images. Review the [Microsoft SQL Server license terms](https://aka.ms/useterms) before accepting them for the temporary Developer instance.
 
 ```sh
