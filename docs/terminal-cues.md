@@ -25,7 +25,10 @@ decorations still depend on the terminal's font and character widths.
 | `> [x]` or `> [ ]` in **F7** | **Space** toggles a column. **Enter** applies the draft and **Esc** discards it. |
 | `~` and `partial` | Rows are still arriving. **Ctrl+X** cancels the query. |
 | `...` in a grid cell | The value was clipped for display. Open the record to read it. |
-| `truncated` in SQL results | More rows existed. Only the displayed result is available for export. |
+| `truncated` in SQL results | More rows existed. A snapshot exports only the loaded rows. |
+| `partial` in export review | Check the row range. A snapshot can omit rows. **F3** on the path screen switches between visible and all columns. |
+| `[x]` in **F4** masks | The field will be redacted. Move with **Up/Down** and press **Space** to toggle. **Enter** returns to the path. |
+| `left` and `esc` in export review | **Left** returns to the path. **Esc** cancels. Read the scope and check the hidden field count before **Ctrl+Y**. |
 | `Warning`, `Error` or `!` | Read the message before retrying. **F8** can recall the previous successful result when offered. |
 | `PROD` | Check the target and scroll through the SQL. **Ctrl+Y** runs it. **Esc** cancels and keeps the draft. |
 
