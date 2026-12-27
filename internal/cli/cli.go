@@ -53,7 +53,7 @@ var commands = []command{
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"report list", "", "List saved report names offline"},
 	{"report describe", "NAME", "Show required parameters offline"},
-	{"report run", "NAME", "Run a saved report with repeatable --param NAME=VALUE"},
+	{"report run", "NAME", "Run a saved report with repeatable --param NAME=VALUE. Choose new files or --output-dir DIR with --output-format"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"report", "[SQL]", "Stream all rows to any combination of --csv, --html and --xlsx. Use --limit to cap rows"},
 	{"render", "", "Display or export JSON, JSON Lines or CSV from stdin or --file without a database"},
@@ -100,6 +100,8 @@ type options struct {
 	timeout                              time.Duration
 	json, help, version                  bool
 	params                               []string
+	outputDir                            string
+	outputFormats                        []string
 }
 
 func (o *options) flags() *pflag.FlagSet {
@@ -121,7 +123,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.csvPath, "csv", "", "New CSV file for report or render")
 	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report or render")
 	f.StringVar(&o.xlsxPath, "xlsx", "", "New XLSX workbook with literal text cells for report or render")
-	f.StringVar(&o.title, "title", "", "Title for --html")
+	f.StringVar(&o.title, "title", "", "Title for HTML output")
 	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
 	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows or catalog results (1–10000 unless otherwise specified)")
@@ -133,6 +135,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report run (repeat once per name)")
+	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for new report run files (requires --output-format, excludes explicit file paths)")
+	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run --output-dir ("+strings.Join(reportFormats, ", ")+"). Repeat once per format")
 	return f
 }
 
@@ -175,13 +179,17 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.interactive && (o.json || o.format == "json") {
 		return errors.New("--interactive conflicts with JSON output")
 	}
-	fileFlags := f.Changed("csv") || f.Changed("html") || f.Changed("xlsx") || f.Changed("title")
+	fileFlags := slices.ContainsFunc(reportFormats, f.Changed) || f.Changed("title")
 	if fileFlags && cmd != "report" && cmd != "render" {
 		return errors.New("--csv, --html, --xlsx and --title require report or render")
 	}
-	if cmd == "report" || fileFlags {
+	if f.Changed("output-dir") || f.Changed("output-format") {
+		if err := o.validateReportDirectory(f); err != nil {
+			return err
+		}
+	} else if cmd == "report" || fileFlags {
 		seen := make(map[string]bool)
-		for _, name := range []string{"csv", "html", "xlsx"} {
+		for _, name := range reportFormats {
 			if !f.Changed(name) {
 				continue
 			}
@@ -476,6 +484,11 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		if cmd == "report" && f.Arg(1) == "run" {
 			template, err = bindReport(f.Arg(2), o.params)
+			if err == nil && o.outputDir != "" {
+				if err := o.setReportPaths(template.Name); err != nil {
+					return fail(1, err)
+				}
+			}
 		} else {
 			sql, err = readSQL(f.Arg(1), o.file, in)
 		}

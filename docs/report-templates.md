@@ -59,7 +59,9 @@ lazydb --demo report run orders --param minimum=50 --param status=paid \
 ```
 
 The demo writes two rows to each file and reports `"truncated":true`.
-Omit `--limit` to stream all matching rows. Choose new paths each time.
+Omit `--limit` to stream all matching rows. Choose new paths each time or
+[generate filenames in an existing directory](report-output-directory.md)
+with `--output-dir DIR --output-format csv --output-format html`.
 Timeouts, cancellation, file permissions and cleanup follow the same rules
 as [ad hoc SQL reports](reports.md). Existing `report -f PATH`, SQL arguments
 and stdin remain available. Only `report run` accepts `--param`.

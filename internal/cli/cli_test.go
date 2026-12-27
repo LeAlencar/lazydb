@@ -11,6 +11,7 @@ import (
 
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 )
 
@@ -201,6 +202,42 @@ func TestHumanRowCounts(t *testing.T) {
 		if !strings.HasPrefix(out, tc.want+"\n") {
 			t.Fatal(out)
 		}
+	}
+}
+
+func TestReportDirectoryReceipts(t *testing.T) {
+	isolatedCLI(t)
+	saveReportSQL(t, "Sales_Q4", "SELECT id, {{note:text}} AS label FROM orders ORDER BY id")
+	dir := filepath.Join(t.TempDir(), "São Paulo 東京")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--demo", "report", "run", "Sales_Q4", "--param", "note=private-value", "--output-dir", dir, "--output-format", "html"}
+	out, _ := run(t, "", 0, append(args, "--output-format", "csv", "--title", "Summary", "--mask", "label", "--limit", "2", "--json")...)
+	var receipt export.Summary
+	if err := json.Unmarshal([]byte(out), &receipt); err != nil || receipt.RowCount != 2 || !receipt.Truncated ||
+		len(receipt.Files) != 2 || strings.Contains(out, "private") {
+		t.Fatal(out)
+	}
+	base, ok := strings.CutSuffix(receipt.Files[0], ".csv")
+	if !ok || !strings.HasPrefix(base, filepath.Join(dir, "Sales_Q4-")) || receipt.Files[1] != base+".html" {
+		t.Fatal(receipt.Files)
+	}
+	for _, path := range receipt.Files {
+		data, err := os.ReadFile(path)
+		if err != nil || bytes.Count(data, []byte("[REDACTED]")) != 2 || bytes.Contains(data, []byte("private")) ||
+			(path == receipt.Files[1] && !bytes.Contains(data, []byte("Summary"))) {
+			t.Fatalf("unexpected contents for %s, err %v", path, err)
+		}
+	}
+	out, _ = run(t, "", 0, append(args, "--format", "table")...)
+	path, ok := strings.CutPrefix(out, "7 rows · complete\n")
+	if !ok || !strings.HasPrefix(path, filepath.Join(dir, "Sales_Q4-")) || !strings.HasSuffix(path, ".html\n") || strings.Contains(out, "private") {
+		t.Fatal(out)
+	}
+	_, msg := run(t, "", 2, append(args, "--csv", "private.csv", "--json")...)
+	if !json.Valid([]byte(msg)) || !strings.Contains(msg, "--output-dir") || strings.Contains(msg, "private") {
+		t.Fatal(msg)
 	}
 }
 
