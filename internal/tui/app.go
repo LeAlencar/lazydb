@@ -62,8 +62,6 @@ type Model struct {
 }
 
 type workspace struct {
-	profileName                                             string
-	restoreTable                                            *savedTable
 	ssh                                                     *sshtunnel.Config
 	production, skipCount, keyring                          bool
 	queries                                                 history.Store
@@ -74,6 +72,8 @@ type workspace struct {
 	demoCities                                              map[string]string
 	demoResults                                             bool
 	jump                                                    objectFocus
+	profileName                                             string
+	restoreTable                                            *savedTable
 	dsn                                                     string
 	pool                                                    db.Backend
 	session, selection                                      context.Context

@@ -131,6 +131,12 @@ func (m *Model) addWorkspaceWithSSH(dsn string, ssh *sshtunnel.Config) {
 	w := &workspace{dsn: dsn, ssh: ssh, session: ctx, cancelSession: cancel, sidebar: sidebar.New(), tableview: tableview.New(), queryeditor: queryeditor.New(), statusbar: statusbar.New()}
 	w.skipCount = m.cfg.SkipCount
 	if dsn != "" {
+		// Every duplicate, whether opened from the tab strip, palette or
+		// keyboard, inherits the active profile. An explicit profile choice
+		// subsequently supplies its own name via applyProfile.
+		if m.workspace != nil && m.dsn == dsn && m.ssh == ssh {
+			w.profileName = m.profileName
+		}
 		for _, profile := range m.cfg.Connections {
 			if profile.Production && profile.DSN() == dsn {
 				w.production = true
@@ -173,13 +179,6 @@ func (m *Model) applyProfile(profile config.Connection) {
 	m.profileName = profile.Name
 	m.production = m.production || profile.Production
 	m.keyring = m.keyring || profile.Keyring != ""
-}
-
-func (m *Model) duplicateWorkspace() tea.Cmd {
-	name := m.profileName
-	cmd := m.openConnection(m.dsn, m.ssh)
-	m.profileName = name
-	return cmd
 }
 
 func (m *Model) openProfile(profile config.Connection) tea.Cmd {

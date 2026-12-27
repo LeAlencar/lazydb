@@ -317,7 +317,7 @@ func TestSessionTabLimitKeepsActive(t *testing.T) {
 	cfg, path := sessionFixture(t)
 	m, _ := startSession(t, cfg)
 	for i := 0; i < maxSessionTabs+1; i++ {
-		m.duplicateWorkspace()
+		m.openConnection(m.dsn, m.ssh)
 	}
 	m.queryeditor.SetQuery("SELECT 'active'")
 	saveAndRead(t, m, path)

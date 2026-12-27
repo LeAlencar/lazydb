@@ -25,13 +25,13 @@ type dialogMode int
 
 const (
 	messageDialog dialogMode = iota
+	restoreDialog
 	runDialog
 	valueDialog
 	commitDialog
 	exportDialog
 	planDialog
 	savingDialog
-	restoreDialog
 )
 
 type dialog struct {
