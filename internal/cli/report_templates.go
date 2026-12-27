@@ -41,8 +41,9 @@ func templateGuide() any {
 			"text": "UTF-8 without NUL", "int": "signed 64-bit integer", "bool": "true or false",
 			"date": "YYYY-MM-DD", "month": "YYYY-MM",
 		},
-		"parameters": "Supply each name exactly once. Arguments are bound as values in marker order.",
-		"outputs":    "Use the same destination flags and receipt as report.",
+		"parameters":     "Supply each name exactly once. Arguments are bound as values in marker order.",
+		"outputs":        "Use explicit report paths or --output-dir DIR with one --output-format per file. Both return the report receipt.",
+		"output_formats": reportFormats,
 	}
 }
 
