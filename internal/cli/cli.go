@@ -232,9 +232,6 @@ func isTerminal(f any) bool {
 
 func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	cmd := f.Arg(0)
-	if f.Changed("profile") && !addingClient(f) {
-		return errors.New("--profile requires clients add NAME")
-	}
 	if reportDiscovery(f) {
 		cmd += " " + f.Arg(1)
 	}
@@ -586,6 +583,10 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			}
 		}
 		return fail(2, err)
+	}
+	// Reject a misplaced --profile before a missing command falls back to help.
+	if f.Changed("profile") && !addingClient(f) && !o.help && !o.version && cmd != "help" {
+		return fail(2, errors.New("--profile requires clients add NAME"))
 	}
 	if o.version {
 		if machine {

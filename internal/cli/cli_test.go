@@ -1797,6 +1797,7 @@ func TestClientsAddRejectsPartialChanges(t *testing.T) {
 		{"clients", "add", "new", "--demo=false"}, {"clients", "add", "new", "--json"},
 		{"clients", "add", "--profile", "free"}, {"clients", "taken", "--profile", "free"},
 		{"connections", "add", "new", "--env", "A", "--profile", "free"}, {"drivers", "--profile", "free"},
+		{"--profile", "free"}, {"--profile=private"},
 	}
 	for _, name := range []string{"", "free", "FREE", "missing", "owned", "twice", "broken", "postgres://private@host/db"} {
 		invalid = append(invalid, []string{"clients", "add", "new", "--profile", "free", "--profile", name})
