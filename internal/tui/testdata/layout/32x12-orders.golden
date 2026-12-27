@@ -1,0 +1,12 @@
+ ▞ lazydb  ●  demo / main.…  +
+ 1 Data   2   3   4      7 rows
+    id    customer_id     total
+   101              1     92.75
+›  102              2    154.25
+   103              3     53.75
+   104              4     86.25
+   105              5     41.75
+   106              1     118.5
+   107              2      18.5
+
+ ? help  ctrl+k palette  / find

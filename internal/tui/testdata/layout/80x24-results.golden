@@ -1,0 +1,24 @@
+ ▞ lazydb  ●  demo / main.orders  +                 5 rows   SQLite   READ ONLY
+ EXPLORER         /  1 Data   2 Columns   3 Indexes   4 Links            7 rows
+ ▾ main                     id        customer_id         total   status
+ › customers               101                  1         92.75   paid
+   orders                  102                  2        154.25   paid
+ ◇ pending_orders          103                  3         53.75   shipped
+                           104                  4         86.25   paid
+                           105                  5         41.75   pending
+ RECORD         2/7        106                  1         118.5   paid
+                           107                  2          18.5   shipped
+ id             102
+ customer_id    2 ↗  SQL                                            demo / main
+ total       154.25  1  SELECT name, '東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 → 深
+ status        paid     圳 → 香港 → 新加坡 → München → Zürich → Bogotá → São Pa
+                        ulo → ' || city AS route
+                     2  FROM customers
+ RELATED             Results  ·  5 rows                     row 2/5  ·  col 1/2
+                      name               route
+ ↳ customers          Marina             東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 →…
+ customer_id 2      › João               東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 →…
+                      Akira              東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 →…
+                      Iara               東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 →…
+                      Alice              東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 →…
+ esc edit  hjkl move  enter record  y copy  g/G first/last  pgup/dn scroll

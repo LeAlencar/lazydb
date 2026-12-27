@@ -1,0 +1,44 @@
+ ▞ lazydb  ●  demo / main.orders  +                                                                                 5 rows   SQLite   READ ONLY
+ EXPLORER                         /  1 Data   2 Columns   3 Indexes   4 Links                                              main.orders   7 rows
+ ▾ main                                            id               customer_id                total   status
+ › customers                                      101                         1                92.75   paid
+   orders                                         102                         2               154.25   paid
+ ◇ pending_orders                                 103                         3                53.75   shipped
+                                                  104                         4                86.25   paid
+                                                  105                         5                41.75   pending
+                                                  106                         1                118.5   paid
+                                                  107                         2                 18.5   shipped
+
+
+
+
+
+
+
+
+
+                                     row 2/7  ·  col 2/4
+                                     SQL   demo / main                                                                             Ln 3  Col 22
+                                     1  SELECT name,
+                                        '東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 → 深圳 → 香港 → 新加坡 → München → Zürich → Bogotá → São Paulo → '
+ RECORD                         2/7      || city AS route
+                                     2  FROM customers
+ id                             102  3  ORDER BY customer_id;
+ customer_id                    2 ↗
+ total                       154.25
+ status                        paid
+                                     Results  ·  5 rows                                                                           ctrl+o browse
+                                      name                 route
+                                      Marina               東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 → 深圳 → 香港 → 新加坡 → Mü…
+                                      João                 東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 → 深圳 → 香港 → 新加坡 → Mü…
+                                      Akira                東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 → 深圳 → 香港 → 新加坡 → Mü…
+                                      Iara                 東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 → 深圳 → 香港 → 新加坡 → Mü…
+                                      Alice                東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 → 深圳 → 香港 → 新加坡 → Mü…
+ RELATED
+
+ ↳ customers
+ customer_id 2
+
+
+
+ F1 help  F5 run all  F6 run selection/statement  F2 complete  F3 search history  F4 plan  ctrl+o results  ctrl+f expand  esc close

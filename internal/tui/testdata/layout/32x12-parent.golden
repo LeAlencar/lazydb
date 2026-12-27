@@ -1,0 +1,12 @@
+ ▞ lazydb  ●  main.custome…  +
+ 1 Data   2   3   4       1 row
+   customer_id   name    city
+›            2   João    Belém
+
+
+
+
+
+
+ customer_id = "2"    esc clear
+ ? help  ctrl+k palette
