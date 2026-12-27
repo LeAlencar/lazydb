@@ -469,20 +469,20 @@ func (m Model) switcherView(background string) string {
 	}
 	w, h, start, entries := m.switcherSize()
 	t := theme.Active
-	title, placeholder, hint := "Command palette", "Search tabs, tables and commands", "↑↓ move   enter select   esc close"
+	title, placeholder := "Command palette", "Search tabs, tables and commands"
+	compact := "enter select   esc close"
+	hint := theme.Symbol("↑↓", "up/down") + " move   " + compact
 	if m.picker.title != "" {
-		title, placeholder, hint = m.picker.title, "Filter choices", "↑↓ move   enter select   esc close"
+		title, placeholder = m.picker.title, "Filter choices"
 	}
 	if m.picker.history {
 		title, placeholder, hint = "SQL history", "Search this connection", "enter open   ctrl+s star   ctrl+d delete   esc close"
-		if w < 58 {
-			hint = "enter open  ^S star  ^D del"
-		}
+		compact = "enter open ^S star ^D del"
 	}
 	if m.picker.commands() {
 		placeholder, hint = "Tabs, tables and commands", "* favorites  # catalog  @ SQL history  enter select  esc close"
-		if w < 44 {
-			hint = "* stars  # catalog  @ SQL"
+		if m.picker.filter == "" {
+			compact = "* stars  # catalog  @ SQL"
 		}
 	}
 	if m.picker.catalog {
@@ -490,14 +490,20 @@ func (m Model) switcherView(background string) string {
 	}
 	if m.picker.favorites {
 		placeholder, hint = "Search tables and views", "enter open  ctrl+s remove  esc close"
+		compact = "ctrl+s remove  enter open"
 		if m.cfg.History {
 			placeholder = "Search tables, views and SQL"
 		}
 	} else if m.picker.row < len(entries) && entries[m.picker.row].action == "table" {
-		hint = "ctrl+s star   enter open   esc close"
+		action := "ctrl+s star"
 		if m.favorites.stars[entries[m.picker.row].object()] {
-			hint = "ctrl+s unstar   enter open   esc close"
+			action = "ctrl+s unstar"
 		}
+		hint = action + "   enter open   esc close"
+		compact = action + "  enter open"
+	}
+	if ansi.StringWidth(hint) > w-4 {
+		hint = compact
 	}
 	query := m.picker.filter + components.Title(theme.Symbol("▏", "_"))
 	if m.picker.filter == "" {
@@ -512,6 +518,16 @@ func (m Model) switcherView(background string) string {
 		title, detail := e.title, e.detail
 		icon := components.Muted(theme.Symbol("·", "."))
 		switch e.action {
+		case "results", "page":
+			// Keep formats distinguishable when the common prefix alone
+			// would fill a compact palette row.
+			if ansi.StringWidth(title) > w-9 {
+				source := "SQL"
+				if e.action == "page" {
+					source = "page"
+				}
+				title = "Export " + source + " " + strings.ToUpper(e.value)
+			}
 		case "tab":
 			tab := m.tabs[e.tab]
 			icon = tab.indicator(e.tab == m.current)
@@ -556,6 +572,12 @@ func (m Model) switcherView(background string) string {
 }
 
 func overlay(background, dialog string, width, height, w, h int) string {
+	if width-w == 2 {
+		// Hide stray row markers in the one-cell left margin. Leave the
+		// styled right margin intact so the compositor keeps the width.
+		dialog = " " + strings.ReplaceAll(dialog, "\n", "\n ")
+		w++
+	}
 	background = lipgloss.NewStyle().Foreground(theme.Active.Border).Render(ansi.Strip(background))
 	return lipgloss.NewCompositor(lipgloss.NewLayer(background), lipgloss.NewLayer(dialog).X((width-w)/2).Y((height-h)/2).Z(1)).Render()
 }

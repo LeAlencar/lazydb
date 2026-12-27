@@ -131,13 +131,16 @@ func (m *Model) startExport(source, format string) tea.Cmd {
 		return nil
 	}
 	scope := fmt.Sprintf("%s · %d rows", label, len(data.Rows))
+	d := &dialog{mode: exportDialog, title: "Export " + format, format: format, data: data, input: newInput("path to new file")}
+	// Only two lines may be visible above the input. Keep both warnings
+	// whole and ahead of a scope or file notice that can wrap.
 	if data.Truncated {
-		scope += " · truncated"
+		d.lines = append(d.lines, "Result truncated")
 	}
-	d := &dialog{mode: exportDialog, title: "Export " + format, format: format, data: data, input: newInput("path to new file"), lines: []string{scope, "Existing files are preserved."}}
 	if visible < len(data.Columns) {
-		d.lines = append([]string{"Includes hidden columns."}, d.lines...)
+		d.lines = append(d.lines, "Includes hidden columns.")
 	}
+	d.lines = append(d.lines, scope, "Existing files are preserved.")
 	m.dialog = d
 	return d.input.Focus()
 }
@@ -346,9 +349,12 @@ func (m Model) dialogView(background string) string {
 	start := max(0, min(d.offset, len(lines)-n))
 	title := components.Title(d.title)
 	if m.production {
+		if d.mode == runDialog && ansi.StringWidth(title)+6 > w-4 {
+			title = components.Title("Run SQL?")
+		}
 		title = lipgloss.NewStyle().Foreground(theme.Active.Error).Bold(true).Render("PROD  ") + title
 	}
-	hint := "esc close"
+	hint, inputHint := "esc close", ""
 	switch d.mode {
 	case restoreDialog:
 		hint = "ctrl+y restore   esc skip"
@@ -363,7 +369,10 @@ func (m Model) dialogView(background string) string {
 	case commitDialog:
 		hint = "ctrl+y save   esc cancel"
 	case valueDialog:
-		hint = "enter preview  ^N NULL  esc"
+		hint = "enter preview  ^N NULL  esc cancel"
+		if len(hint) > w-4 {
+			hint, inputHint = "enter preview  esc cancel", "ctrl+n set NULL"
+		}
 	case exportDialog:
 		hint = "enter save    esc cancel"
 	case planDialog:
@@ -371,11 +380,12 @@ func (m Model) dialogView(background string) string {
 	case savingDialog:
 		hint = ""
 	}
+	scroll := ""
 	if len(lines) > n {
-		if w < 48 {
-			hint = strings.NewReplacer("ctrl+", "^", "   ", " ", "esc cancel", "esc", "preview", "view").Replace(hint)
+		scroll = fmt.Sprintf("%s %d/%d", theme.Symbol("↑↓", "up/down"), start+1, len(lines))
+		if ansi.StringWidth(hint+scroll)+2 <= w-4 {
+			hint, scroll = components.Across(w-4, hint, scroll), ""
 		}
-		hint = components.Across(w-4, hint, fmt.Sprintf("↑↓ %d/%d", start+1, len(lines)))
 	}
 	body := []string{title, ""}
 	body = append(body, lines[start:min(len(lines), start+n)]...)
@@ -386,9 +396,9 @@ func (m Model) dialogView(background string) string {
 		in := d.input
 		in.SetWidth(w - 7)
 		in.SetCursor(in.Position())
-		body = append(body, "", components.Title("> ")+in.View())
+		body = append(body, components.Muted(inputHint), components.Title("> ")+in.View())
 	}
-	body = append(body, "", components.Muted(hint))
+	body = append(body, components.Muted(scroll), components.Muted(hint))
 	panel := components.Panel(w, h, true, strings.Join(body, "\n"))
 	return overlay(background, panel, m.width, m.height, w, h)
 }

@@ -42,7 +42,7 @@ func Panel(w, h int, focused bool, content string) string {
 	if focused {
 		edge = t.Primary
 	}
-	line := lipgloss.NewStyle().Foreground(edge).Render(strings.Repeat("─", w))
+	line := lipgloss.NewStyle().Foreground(edge).Render(strings.Repeat(theme.Symbol("─", "-"), w))
 	body := Surface(w-4, h-2, t.Sidebar, content)
 	return line + "\n" + Surface(w, h-2, t.Sidebar, "  "+strings.ReplaceAll(body, "\n", "\n  ")) + "\n" + line
 }

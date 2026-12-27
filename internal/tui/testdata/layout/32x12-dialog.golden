@@ -1,12 +1,12 @@
  ▞ lazydb  ●  main.custome…  +
  ──────────────────────────────
    Table SQL
-›
+
    1 │ SELECT *
    2 │ FROM "main".
      │ "customers"
    3 │ WHERE "customer_id" =
-
-   y copy SQL esc close
+   ↑↓ 1/12
+   y copy SQL   esc close
  ──────────────────────────────
  ? help  F7 columns  ^K palette

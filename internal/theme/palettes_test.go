@@ -51,21 +51,39 @@ func luminance(c color.Color) float64 {
 	return 0.2126*linear(r) + 0.7152*linear(g) + 0.0722*linear(b)
 }
 
-func TestPresetContrast(t *testing.T) {
-	for _, p := range Presets {
-		t.Run(p.Label, func(t *testing.T) {
-			surfaces := map[string]color.Color{"canvas": p.Bg, "selected": p.Selected, "bar": p.Bar, "sidebar": p.Sidebar}
-			text := map[string]color.Color{
-				"text": p.Fg, "keywords": p.Primary, "functions": p.Secondary, "strings": p.Success,
-				"comments and NULL": p.Muted, "warnings and numbers": p.Warning, "PROD and errors": p.Error,
+func contrast(fg, bg color.Color) float64 {
+	a, b := luminance(fg), luminance(bg)
+	return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+}
+
+func TestBuiltinContrast(t *testing.T) {
+	// Only opaque RGB palettes have known luminances. Terminal colors
+	// are indexes into the user's palette, even on a truecolor terminal.
+	palettes := []Theme{darkTheme, lightTheme}
+	for _, preset := range Presets {
+		palettes = append(palettes, preset.Theme)
+	}
+	for _, p := range palettes {
+		t.Run(string(p.Name), func(t *testing.T) {
+			type role struct {
+				name  string
+				color color.Color
 			}
-			for surface, bg := range surfaces {
-				for role, fg := range text {
-					if ratio := (luminance(fg) + 0.05) / (luminance(bg) + 0.05); ratio < 4.5 {
-						t.Errorf("%s on %s has contrast %.3f, want at least 4.5", role, surface, ratio)
+			surfaces := []role{{"canvas", p.Bg}, {"selected", p.Selected}, {"bar", p.Bar}, {"sidebar", p.Sidebar}}
+			text := []role{
+				{"text", p.Fg}, {"accent", p.Primary}, {"secondary", p.Secondary},
+				{"success", p.Success}, {"muted", p.Muted}, {"warning", p.Warning}, {"error", p.Error},
+			}
+			for _, fg := range text {
+				for _, bg := range surfaces {
+					ratio := contrast(fg.color, bg.color)
+					t.Logf("%s on %s %.2f:1", fg.name, bg.name, ratio)
+					if ratio < 4.5 {
+						t.Errorf("%s on %s has contrast %.3f, want at least 4.5", fg.name, bg.name, ratio)
 					}
 				}
 			}
+			t.Logf("selection on canvas %.2f:1, border on canvas %.2f:1", contrast(p.Selected, p.Bg), contrast(p.Border, p.Bg))
 			if p.Selected == p.Bg || p.Selected == p.Sidebar || p.Selected == p.Bar {
 				t.Error("selection blends into its background")
 			}

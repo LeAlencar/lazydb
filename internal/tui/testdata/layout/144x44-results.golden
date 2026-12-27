@@ -23,8 +23,8 @@
                                         '東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 → 深圳 → 香港 → 新加坡 → München → Zürich → Bogotá → São Paulo → '
  RECORD                         2/7      || city AS route
                                      2  FROM customers
- id                             102  Results 2/2  F8/F9  ·  5 rows                                                          row 2/5  ·  col 1/2
- customer_id                    2 ↗   name                 route
+ id                             102  › Results 2/2  F8/F9  ·  5 rows                                                        row 2/5  ·  col 1/2
+ customer_id                    2 ↗ › name                 route
  total                       154.25   Marina               東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 → 深圳 → 香港 → 新加坡 → Mü…
  status                        paid › João                 東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 → 深圳 → 香港 → 新加坡 → Mü…
                                       Akira                東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 → 深圳 → 香港 → 新加坡 → Mü…

@@ -273,6 +273,8 @@ After the cursor rests for 120 ms, the visible inspector reads the target column
 <details>
 <summary><strong>Appearance</strong> · colors, profiles and keybindings</summary>
 
+See [keyboard cues and measured theme contrast](docs/terminal-cues.md) for plain markers, reduced motion and a color-vision checklist.
+
 Press **Ctrl+K** and search for **Appearance** to try [Catppuccin Mocha, Tokyo Night, Gruvbox Dark or Nord](docs/palettes.md). To start with a preset, set `appearance.theme` to `catppuccin`, `tokyo-night`, `gruvbox` or `nord`.
 
 Run `lazydb config path` to locate your user configuration. Add the optional `appearance` object alongside any existing `connections` and `active_conn_index` fields. Run `lazydb config check` to validate the JSON and appearance settings offline, then restart lazydb. Both commands support `--json` and omit connection details. For a purple accent and plain navigation markers, use the [custom theme example](config.example.json).

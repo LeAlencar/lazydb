@@ -232,7 +232,7 @@ func (m Model) View() string {
 	w := max(1, m.width-2)
 	title := components.Muted("EXPLORER")
 	if m.focused {
-		title = components.Title("EXPLORER")
+		title = components.Title(theme.Symbol("› ", "> ") + "EXPLORER")
 	}
 	hint := components.Muted("/")
 	if m.Filtering() {
@@ -244,7 +244,7 @@ func (m Model) View() string {
 	lines := []string{components.Bar(m.width, title, hint)}
 	switch {
 	case m.loading:
-		lines = append(lines, " "+m.spinner.View()+" Loading…")
+		lines = append(lines, " "+theme.Symbol(m.spinner.View()+" Loading…", "~ Loading..."))
 	case len(m.items) == 0:
 		label := "No tables"
 		if m.filter.Value() != "" {
@@ -270,10 +270,10 @@ func (m Model) View() string {
 			}
 			name = render.Cell(name)
 			if start == m.cursor {
-				if e.name != "" {
-					icon = theme.Symbol("› ", "> ")
+				if e.name != "" && !e.view {
+					icon = ""
 				}
-				label := " " + ansi.Truncate(icon+name, w, "…")
+				label := " " + ansi.Truncate(theme.Symbol("› ", "> ")+icon+name, w, "…")
 				lines = append(lines, lipgloss.NewStyle().Width(m.width).Foreground(t.Primary).Bold(theme.Bold).Background(t.Selected).Render(label))
 			} else {
 				lines = append(lines, " "+components.Muted(ansi.Truncate(icon+name, w, "…")))

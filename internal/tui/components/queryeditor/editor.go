@@ -1,6 +1,7 @@
 package queryeditor
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -266,7 +267,11 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	case QueryErrMsg:
 		m.loading, m.browsing, m.partial = false, false, false
-		m.err = queryError(msg)
+		if errors.Is(msg.Err, context.Canceled) {
+			m.err = "Query cancelled"
+		} else {
+			m.err = "Error: " + queryError(msg)
+		}
 		m.resultSet = &resultSet{}
 		return m, nil
 	case tea.KeyPressMsg:
@@ -478,7 +483,7 @@ func (m Model) ViewWithHint(resultHint string) string {
 	t := theme.Active
 	title := func(label string, active bool) string {
 		if m.focused && active {
-			return components.Title(label)
+			return components.Title(theme.Symbol("› ", "> ") + label)
 		}
 		return lipgloss.NewStyle().Bold(theme.Bold).Render(label)
 	}
@@ -500,8 +505,9 @@ func (m Model) ViewWithHint(resultHint string) string {
 	case m.menu != nil:
 		label, hint, body = m.suggestionView()
 	case m.loading && !m.partial:
-		body = m.spinner.View() + " Executing query…"
+		body = theme.Symbol(m.spinner.View()+" Executing query…", "~ Executing query...")
 	case m.notice != "":
+		label = lipgloss.NewStyle().Foreground(t.Warning).Render("Warning")
 		body = lipgloss.NewStyle().Foreground(t.Warning).Render(ansi.Hardwrap(m.notice, w, true))
 	case m.err != "":
 		if len(m.recent) > 0 {
@@ -511,7 +517,7 @@ func (m Model) ViewWithHint(resultHint string) string {
 	case m.results.Data != nil:
 		result := m.results.Data
 		if m.partial {
-			label += " " + m.spinner.View() + components.Muted(" "+result.Summary()+" · partial")
+			label += " " + theme.Symbol(m.spinner.View(), "~") + components.Muted(" partial  "+result.Summary())
 		}
 		if resultHint != "" {
 			hint = resultHint
