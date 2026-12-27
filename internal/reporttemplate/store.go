@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -17,7 +16,6 @@ import (
 const MaxBytes = 1 << 20
 
 var (
-	reportName   = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]{0,63}$`)
 	errDirectory = errors.New("cannot access the reports directory beside config.json")
 	errRead      = errors.New("cannot read report template")
 )
@@ -65,7 +63,7 @@ func list(suffix string) ([]string, error) {
 
 // ValidName checks a saved report identifier without accessing the filesystem.
 func ValidName(name string) bool {
-	return reportName.MatchString(name) && filepath.IsLocal(name+".sql")
+	return config.ValidReportName(name)
 }
 
 func Load(name string) (*Template, error) {
@@ -88,7 +86,7 @@ func Load(name string) (*Template, error) {
 	if len(raw) > MaxBytes {
 		return nil, errors.New("report template exceeds 1 MiB")
 	}
-	return parse(name, string(raw))
+	return Parse(name, string(raw))
 }
 
 func openDefinition(dir, file string, missing, unreadable error) (*os.File, error) {

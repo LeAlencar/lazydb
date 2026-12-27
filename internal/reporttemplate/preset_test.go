@@ -8,7 +8,7 @@ import (
 )
 
 func TestPresetDefaults(t *testing.T) {
-	report, err := parse("sales", "SELECT {{note:text}}, {{n:int}}, {{ok:bool}}, {{note:text}}, {{when:date}}, {{month:month}}, {{other:text}}")
+	report, err := Parse("sales", "SELECT {{note:text}}, {{n:int}}, {{ok:bool}}, {{note:text}}, {{when:date}}, {{month:month}}, {{other:text}}")
 	if err != nil {
 		t.Fatal(err)
 	}

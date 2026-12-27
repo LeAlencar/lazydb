@@ -203,3 +203,27 @@ func TestReportPresetFailuresRemoveOutputs(t *testing.T) {
 		t.Fatal("changed existing HTML", err)
 	}
 }
+
+func TestReportPresetProfileAndHelp(t *testing.T) {
+	reportMaskProfiles(t)
+	dir := saveReportSQL(t, "orders", "SELECT 'one' AS email, 'two' AS label, 'three' AS tag, 'four' AS keep")
+	savePreset(t, dir, "private", "report = 'orders'\nmask = ['label']\nformats = ['csv']\n")
+	for _, path := range []string{"report describe", "report preview", "report run"} {
+		form := readCommandHelp(t, path).Forms[0]
+		if form.Flags["preset"] == nil {
+			t.Fatal("preset missing from", path)
+		}
+	}
+	desc, _ := run(t, "", 0, "report", "describe", "--preset", "private", "--json")
+	checkHelpSchema(t, readCommandHelp(t, "report describe").Forms[0].Result, desc, true)
+	out, _ := run(t, "", 0, "--conn", "reader", "report", "preview", "--preset", "private", "--mask", "tag", "--json")
+	if !strings.Contains(out, `["[REDACTED]","[REDACTED]","[REDACTED]","four"]`) {
+		t.Fatal("preview needs profile, preset and per-call masks")
+	}
+	dest := filepath.Join(t.TempDir(), "out.csv")
+	run(t, "", 0, "--conn", "reader", "report", "run", "--preset", "private", "--mask", "tag", "--csv", dest, "--json")
+	csv, err := os.ReadFile(dest)
+	if err != nil || !strings.Contains(string(csv), `"[REDACTED]","[REDACTED]","[REDACTED]","four"`) {
+		t.Fatal("export needs the same three masks", err)
+	}
+}

@@ -100,12 +100,24 @@ func TestApprovedReports(t *testing.T) {
 	in := args{"name": "orders", "params": []string{"minimum=102", "paid=true", "day=2024-02-29", "month=2025-01", "label=private_value' OR 1=1 --"}}
 	got := call(t, s, "run_report", in, false)
 	var receipt export.Summary
-	if err := json.Unmarshal([]byte(got), &receipt); err != nil || receipt.RowCount != 2 || !receipt.Truncated || len(receipt.Files) != 3 || strings.Contains(got, "private_value") || strings.Contains(got, "2024") || strings.Contains(got, "SELECT") {
+	if err := json.Unmarshal([]byte(got), &receipt); err != nil || len(receipt.Files) != 3 {
 		t.Fatalf("invalid receipt %s: %v", got, err)
+	}
+	// call verifies that text and structured content agree. Allow only these
+	// fields and the server-generated file IDs, even for duplicate labels.
+	want, err := json.Marshal(map[string]any{
+		"files": receipt.Files, "row_count": 2, "truncated": true,
+		"metadata": map[string]any{
+			"scope": "query_result", "completeness": "incomplete", "limit": 2,
+			"max_bytes": 1048576, "output_truncated": true, "masked_columns": []int{1, 2},
+		},
+	})
+	if err != nil || got != string(want) {
+		t.Fatalf("unexpected report content %s: %v", got, err)
 	}
 	for i, ext := range []string{".csv", ".html", ".xlsx"} {
 		id := receipt.Files[i]
-		if !filepath.IsLocal(id) || filepath.Base(id) != id || filepath.Ext(id) != ext || strings.Contains(id, "orders") {
+		if !filepath.IsLocal(id) || filepath.Base(id) != id || filepath.Ext(id) != ext || strings.Contains(id, "orders") || strings.Contains(id, "private_value") {
 			t.Fatal(id)
 		}
 		path := filepath.Join(dir, id)
@@ -151,6 +163,25 @@ func TestReportDenialsAndSeparateGrants(t *testing.T) {
 	call(t, s, "list_reports", args{"conn": "private_value"}, true)
 	call(t, s, "describe_report", args{"name": "orders", "sql": "private_value"}, true)
 	assertEmpty(t, dir)
+}
+
+func TestApprovedReportExactAndEmpty(t *testing.T) {
+	_, dir := reportFixtures(t, "SELECT NULL AS secret FROM orders WHERE id < {{end:int}} ORDER BY id")
+	s, _ := connectPolicy(t, demo(t), time.Second, loadPolicy(t, reportsPolicy(dir)))
+	for _, tc := range []struct {
+		bound string
+		count int
+	}{
+		{"end=103", 2}, {"end=101", 0},
+	} {
+		got := call(t, s, "run_report", args{"name": "orders", "params": []string{tc.bound}}, false)
+		var receipt export.Summary
+		if err := json.Unmarshal([]byte(got), &receipt); err != nil || receipt.RowCount != tc.count || receipt.Truncated ||
+			receipt.Metadata == nil || receipt.Metadata.Limit != 2 || receipt.Metadata.OutputTruncated ||
+			receipt.Metadata.Completeness != "complete" || !slices.Equal(receipt.Metadata.MaskedColumns, []int{0}) {
+			t.Fatalf("unexpected exact or empty receipt %s: %v", got, err)
+		}
+	}
 }
 
 func TestInvalidReportPolicy(t *testing.T) {

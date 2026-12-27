@@ -91,7 +91,8 @@ definitions and invalid defaults fail even if a command overrides a default.
   override a default for this invocation, for example `--param first=105`.
   Values are bound through the driver. Store only non-secret values.
   Presets are plain text and command arguments may appear in shell history.
-- Add masks with `--mask total`. All preset and command-line labels must
+- [Required profile masks](masking.md#require-masks-on-a-saved-profile) apply to the named report inside the preset.
+  Add masks with `--mask total`. All profile, preset and command-line labels must
   match, even for an empty result. A mismatch suppresses preview output
   or discards every new export file. No command can remove a preset mask.
 - Choose an [existing directory](report-output-directory.md) for fresh

@@ -7,7 +7,12 @@ import "slices"
 type Column struct {
 	Index  int
 	Hidden bool
+	Width  int // requested terminal cells, zero for automatic sizing
 }
+
+// BoundColumnWidth leaves room for a wide character and an ellipsis. The
+// viewport can temporarily clip a request without changing the saved width.
+func BoundColumnWidth(width int) int { return max(3, min(width, 120)) }
 
 // Projection is immutable so navigation bookmarks can share it without
 // retaining rows. A nil projection is the original order with all fields shown.
@@ -15,9 +20,15 @@ type Projection struct {
 	names             []string
 	order             []Column
 	visible, position []int
+	widths            []int
 }
 
 func (g Grid) Projection() *Projection { return g.projection }
+
+// Snapshot is used only when a bookmark needs remapping to changed headers.
+func (p *Projection) Snapshot() ([]string, []Column) {
+	return slices.Clone(p.names), slices.Clone(p.order)
+}
 
 // SetProjection restores a bookmark only if the source schema still matches.
 func (g *Grid) SetProjection(p *Projection) {
@@ -47,7 +58,7 @@ func (g *Grid) Arrange(order []Column) {
 		return
 	}
 	const unseen = -2
-	p := &Projection{position: make([]int, n)}
+	p := &Projection{position: make([]int, n), order: slices.Clone(order)}
 	for c := range p.position {
 		p.position[c] = unseen
 	}
@@ -57,7 +68,14 @@ func (g *Grid) Arrange(order []Column) {
 		if c < 0 || c >= n || p.position[c] != unseen {
 			return
 		}
-		original = original && i == c && !slot.Hidden
+		if slot.Width != 0 {
+			if p.widths == nil {
+				p.widths = make([]int, n)
+			}
+			p.widths[c] = BoundColumnWidth(slot.Width)
+			p.order[i].Width = p.widths[c]
+		}
+		original = original && i == c && !slot.Hidden && slot.Width == 0
 		p.position[c] = -1
 		if !slot.Hidden {
 			p.position[c] = len(p.visible)
@@ -72,8 +90,24 @@ func (g *Grid) Arrange(order []Column) {
 		return
 	}
 	p.names = slices.Clone(g.Data.Columns)
-	p.order = slices.Clone(order)
 	g.projection = p
+}
+
+func (g Grid) fixedWidth(col int) int {
+	if g.projection != nil && g.projection.widths != nil {
+		return g.projection.widths[col]
+	}
+	return 0
+}
+
+// Resize from the actual width, including automatic padding and clipping.
+// A hidden field has no viewport slot, so use its measured width instead.
+func (g Grid) ColumnWidth(width, col int) int {
+	v := g.viewport(width, 1, 0, col)
+	if i := slices.Index(v.columns, col); i >= 0 {
+		return v.widths[i]
+	}
+	return g.columnWidth(col)
 }
 
 func (g Grid) ColumnCount() int {

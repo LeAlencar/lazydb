@@ -288,7 +288,11 @@ func (g Grid) columnViewport(width, col int) gridViewport {
 		width -= 2
 	}
 	if pin >= 0 {
-		w := min(g.columnWidth(pin)+2, width/3)
+		w := g.fixedWidth(pin)
+		if w == 0 {
+			w = g.columnWidth(pin) + 2
+		}
+		w = min(w, width/3)
 		v.columns = append(v.columns, pin)
 		v.widths = append(v.widths, w)
 		width -= w + gridGap
@@ -301,10 +305,14 @@ func (g Grid) columnViewport(width, col int) gridViewport {
 		if i == pin {
 			continue
 		}
-		w := min(g.columnWidth(i), width, max(16, width/2))
-		if g.ColumnCount() == 1 {
-			w = min(g.columnWidth(i), width)
+		w := g.fixedWidth(i)
+		if w == 0 {
+			w = g.columnWidth(i)
+			if g.ColumnCount() > 1 {
+				w = min(w, max(16, width/2))
+			}
 		}
+		w = min(w, width)
 		for used+w > width && len(widths) > 0 && pos <= selected && col != pin {
 			used -= widths[0] + gridGap
 			columns, widths = columns[1:], widths[1:]
@@ -320,7 +328,9 @@ func (g Grid) columnViewport(width, col int) gridViewport {
 	if len(widths) > 1 {
 		extra := min(12, (width-used+gridGap)/len(widths))
 		for i := range widths {
-			widths[i] += extra
+			if g.fixedWidth(columns[i]) == 0 {
+				widths[i] += extra
+			}
 		}
 	}
 	if pin < 0 {

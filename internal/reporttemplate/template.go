@@ -34,7 +34,8 @@ var (
 	errMarker = errors.New("expected {{name:type}} with type text, int, bool, date or month")
 )
 
-func parse(name, sql string) (*Template, error) {
+// Parse validates a template in memory without reading a file or selecting a target.
+func Parse(name, sql string) (*Template, error) {
 	sql = strings.TrimPrefix(sql, "\ufeff")
 	if !utf8.ValidString(sql) || strings.ContainsRune(sql, 0) || strings.TrimSpace(sql) == "" {
 		return nil, errors.New("expected non-empty UTF-8 report SQL without NUL bytes")
@@ -121,7 +122,7 @@ func (t *Template) Args(params []string) ([]any, error) {
 		if _, exists := values[name]; exists {
 			return nil, errors.New("duplicate --param name")
 		}
-		v, ok := p.parse(value)
+		v, ok := p.Parse(value)
 		if !ok {
 			return nil, fmt.Errorf("invalid %s value for --param %s", p.Type, p.Name)
 		}
@@ -143,7 +144,8 @@ func (t *Template) Args(params []string) ([]any, error) {
 	return args, nil
 }
 
-func (p Parameter) parse(s string) (any, bool) {
+// Parse checks a single value using the same rules as Args.
+func (p Parameter) Parse(s string) (any, bool) {
 	switch p.Type {
 	case "text":
 		return s, utf8.ValidString(s) && !strings.ContainsRune(s, 0)

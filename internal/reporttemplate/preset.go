@@ -104,7 +104,7 @@ func (t *Template) setDefaults(defaults map[string]any) error {
 			valid = p.Type == "bool"
 		case string:
 			if p.Type == "text" || p.Type == "date" || p.Type == "month" {
-				_, valid = p.parse(v)
+				_, valid = p.Parse(v)
 			}
 		}
 		if !valid {

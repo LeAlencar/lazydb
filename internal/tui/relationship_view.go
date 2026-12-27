@@ -19,7 +19,11 @@ func (m Model) relationshipView(background string) string {
 	width := min(96, m.width-6)
 	compact := width < 62
 	title := components.Title(m.picker.title)
+	if p.diagram {
+		title = components.Title("Relationship diagram")
+	}
 	name := render.Cell(p.center.String())
+	root := render.Cell(m.tableview.Schema() + "." + m.tableview.TableName())
 	var lines []string
 	if len(links) == 0 || m.picker.note != "" {
 		message := "No visible foreign keys"
@@ -32,15 +36,17 @@ func (m Model) relationshipView(background string) string {
 			message = "Incomplete metadata"
 		}
 		lines = []string{title, name, "", components.Muted(message), "", components.Muted("esc close")}
+	} else if p.diagram {
+		width = min(150, m.width-6)
+		lines = p.diagramLines(width, m.height-4, title, root)
 	} else {
 		position := fmt.Sprintf("%d/%d", p.row+1, len(links))
 		lines = append(lines, components.Across(width, title, components.Muted(position)))
-		root := render.Cell(m.tableview.Schema() + "." + m.tableview.TableName())
 		lines = append(lines, p.scope(width, root))
-		hints := []string{"↑↓ select   → explore   ← back   enter open table   esc close"}
+		hints := []string{theme.Symbol("↑↓  → explore  ← back", "jk  l explore  h back") + "  d diagram  i key  enter open  esc close"}
 		if compact {
 			lines = append(lines, components.Title(name))
-			hints = []string{"↑↓ pick  → explore  ← back", "enter open   esc close"}
+			hints = []string{theme.Symbol("↑↓ → explore ← back  i key", "jk l explore h back  i key"), "enter open   esc close"}
 		}
 		// Reserve the controls and at least one pair even at 32 × 12.
 		room := m.height - 4 - len(lines) - len(hints) - 1
@@ -69,7 +75,8 @@ func (m Model) relationshipView(background string) string {
 }
 
 func (p *relationshipMap) scope(width int, root string) string {
-	scope := fmt.Sprintf("Up to %d hops · %d table", catalog.RelationshipDepth, len(p.graph.Links))
+	sep := theme.Symbol(" · ", " / ")
+	scope := fmt.Sprintf("Up to %d hops%s%d table", catalog.RelationshipDepth, sep, len(p.graph.Links))
 	if len(p.graph.Links) != 1 {
 		scope += "s"
 	}
@@ -81,7 +88,7 @@ func (p *relationshipMap) scope(width int, root string) string {
 		warnings = append(warnings, "Limited")
 	}
 	if len(warnings) > 0 {
-		warning := lipgloss.NewStyle().Foreground(theme.Active.Warning).Render(strings.Join(warnings, " · "))
+		warning := lipgloss.NewStyle().Foreground(theme.Active.Warning).Render(strings.Join(warnings, sep))
 		return components.Across(width, warning, components.Muted(scope))
 	}
 	return components.Across(width, components.Muted(scope), components.Muted("Root  "+root))
@@ -92,6 +99,16 @@ func relationshipArrow(edge catalog.Relationship) string {
 		return theme.Symbol("←", "<")
 	}
 	return theme.Symbol("→", ">")
+}
+
+func relationshipTag(edge catalog.Relationship) string {
+	if edge.From == edge.To {
+		return "self"
+	}
+	if edge.Cycle {
+		return "cycle"
+	}
+	return ""
 }
 
 // The highlighted branch meets the current table. Incoming arrows always
@@ -122,13 +139,7 @@ func (p *relationshipMap) branch(width int, name string, i int, compact bool) st
 		}
 		lead += theme.Symbol(joint+"──", "+--")
 	}
-	tag := ""
-	switch {
-	case edge.From == edge.To:
-		tag = "self"
-	case edge.Cycle:
-		tag = "cycle"
-	}
+	tag := relationshipTag(edge)
 	lead += relationshipArrow(edge) + " "
 	target := ansi.Truncate(render.Cell(edge.To.String()), width-ansi.StringWidth(lead)-len(tag)-2, "…")
 	detail := tag
@@ -155,18 +166,14 @@ func (p *relationshipMap) details(width, rows int) []string {
 	if !edge.Incomplete && len(edge.Columns) > 1 {
 		paging = fmt.Sprintf("tab %d/%d", p.pair+1, len(edge.Columns))
 	}
-	header := ansi.Truncate(label+" · "+render.Cell(edge.Key), width-len(paging)-2, "…")
+	header := ansi.Truncate(label+theme.Symbol(" · ", " / ")+render.Cell(edge.Key), width-len(paging)-2, theme.Symbol("…", "~"))
 	lines := []string{components.Across(width, components.Title(header), components.Muted(paging))}
 	if edge.Incomplete {
 		lines = append(lines, "Incomplete column pairs")
 	} else {
 		first := min(p.pair, max(0, len(edge.Columns)-rows))
 		for i := first; i < min(first+rows, len(edge.Columns)); i++ {
-			left, right := render.Cell(edge.Columns[i]), render.Cell(edge.Targets[i])
-			space := width - 3
-			left = ansi.Truncate(left, max(space/2, space-ansi.StringWidth(right)), "…")
-			right = ansi.Truncate(right, space-ansi.StringWidth(left), "…")
-			line := left + " " + relationshipArrow(edge) + " " + right
+			line := relationshipPair(width, edge, edge.Columns[i], edge.Targets[i])
 			if i == p.pair && len(edge.Columns) > 1 {
 				line = components.Title(line)
 			}
@@ -177,4 +184,38 @@ func (p *relationshipMap) details(width, rows int) []string {
 		lines = append(lines, "")
 	}
 	return lines
+}
+
+func relationshipPair(width int, edge catalog.Relationship, from, to string) string {
+	left, right := render.Cell(from), render.Cell(to)
+	space := width - 3
+	tail := theme.Symbol("…", "~")
+	left = ansi.Truncate(left, max(space/2, space-ansi.StringWidth(right)), tail)
+	right = ansi.Truncate(right, space-ansi.StringWidth(left), tail)
+	return left + " " + relationshipArrow(edge) + " " + right
+}
+
+// The standard dialog wraps long identifiers and scrolls independently of
+// the graph. Show the declaring table first regardless of traversal order.
+func relationshipInspector(edge catalog.Relationship) *dialog {
+	child, parent := edge.From, edge.To
+	columns, targets := edge.Columns, edge.Targets
+	if edge.Reverse {
+		child, parent = parent, child
+		columns, targets = targets, columns
+	}
+	lines := []string{
+		"Key         " + render.Cell(edge.Key),
+		"Table       " + render.Cell(child.String()),
+		"References  " + render.Cell(parent.String()),
+		"",
+	}
+	if edge.Incomplete {
+		lines = append(lines, "Incomplete column pairs")
+	} else {
+		for i, column := range columns {
+			lines = append(lines, render.Cell(column)+theme.Symbol(" → ", " > ")+render.Cell(targets[i]))
+		}
+	}
+	return &dialog{title: "Foreign key", lines: lines}
 }
