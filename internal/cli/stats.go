@@ -91,6 +91,7 @@ func (p printer) stats(ctx context.Context, o options, read func(func(*db.QueryR
 		return report(p.err, p.machine, 1, err)
 	}
 	result := stats.Result(truncated)
+	p.audit.Result(result.RowCount, truncated)
 	if p.machine {
 		err = json.NewEncoder(p.out).Encode(result)
 	} else {

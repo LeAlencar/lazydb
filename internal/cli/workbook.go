@@ -75,6 +75,7 @@ func (p printer) workbook(ctx context.Context, o options) int {
 		return fail(1, err)
 	}
 	if p.machine {
+		p.audit.Result(result.Summary.RowCount, result.Summary.Truncated)
 		return output(p.out, p.err, result)
 	}
 	for _, sheet := range result.Sheets {

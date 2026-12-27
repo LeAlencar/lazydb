@@ -110,6 +110,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		},
 		"dashboard":    dashboardGuide(),
 		"report_theme": reportThemeGuide(),
+		"audit":        auditHelp,
 	}
 }
 
@@ -202,7 +203,7 @@ func usage(f *pflag.FlagSet) string {
 	for _, cmd := range commands {
 		fmt.Fprintf(&b, "  %-27s %s\n", cmd.Name+" "+cmd.Args, cmd.Description)
 	}
-	b.WriteString("\n" + f.FlagUsages() + "\n")
+	b.WriteString("\n" + f.FlagUsages() + "\n" + auditHelp + "\n")
 	b.WriteString("Use lazydb drivers for URLs. Piped database results default to JSON.\n\n  lazydb --demo\n  lazydb --demo describe orders --json\n  lazydb --demo query 'SELECT * FROM orders' --limit 3\n  lazydb connections add dev --env DATABASE_URL\n  lazydb --conn dev tables --json\n  lazydb sql -f report.sql\n")
 	return b.String()
 }
@@ -467,7 +468,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 }
 
 // Run returns 0 on success, 2 for usage errors and 1 for other failures.
-func Run(ctx context.Context, version string, args []string, in io.Reader, out, stderr io.Writer) int {
+func Run(ctx context.Context, version string, args []string, in io.Reader, out, stderr io.Writer) (code int) {
 	var o options
 	f := o.flags()
 	var duplicate string
@@ -477,8 +478,26 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		return f.Set(flag.Name, value)
 	})
-	tty := isTerminal(out)
 	cmd := f.Arg(0)
+	// Bubble Tea owns SIGINT in the browser. Its handler steps aside while
+	// an external editor has the terminal, so Ctrl+C cancels only the edit.
+	if cmd != "" {
+		var stop context.CancelFunc
+		ctx, stop = signal.NotifyContext(ctx, os.Interrupt)
+		defer stop()
+	}
+	op := o.startAudit(stderr, f, err != nil)
+	session := ctx
+	defer func() {
+		// Only the caller can cancel the session. Cleanup also cancels
+		// the shorter database context, but preserves a fired deadline.
+		cause := session.Err()
+		if ctx.Err() == context.DeadlineExceeded {
+			cause = context.DeadlineExceeded
+		}
+		op.Finish(cause, code != 0)
+	}()
+	tty := isTerminal(out)
 	if f.Changed("page-token") && !f.Changed("page") {
 		o.page = true
 	}
@@ -531,13 +550,6 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if o.interactive && !tty {
 		return fail(2, errors.New("--interactive requires terminal output"))
 	}
-	// Bubble Tea owns SIGINT in the browser. Its handler steps aside while
-	// an external editor has the terminal, so Ctrl+C cancels only the edit.
-	if cmd != "" {
-		var stop context.CancelFunc
-		ctx, stop = signal.NotifyContext(ctx, os.Interrupt)
-		defer stop()
-	}
 	if cmd == "stats" {
 		if err := o.stats.validate(); err != nil {
 			return fail(2, err)
@@ -570,7 +582,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			width = w
 		}
 	}
-	p := printer{out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
+	p := printer{audit: op, out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
 	if cmd == "workbook" {
 		return p.workbook(ctx, o)
 	}
@@ -687,6 +699,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(2, err)
 		}
 		o.name = policy.Profile()
+		op.Target(o.name, false)
 		failTarget = func(code int, _ error) int {
 			return fail(code, errors.New("cannot resolve MCP policy profile"))
 		}
@@ -775,7 +788,6 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	// For MCP the deadline bounds connection setup and each tool call separately.
-	session := ctx
 	ctx, cancel := context.WithTimeout(session, o.timeout)
 	defer cancel()
 	pool, err := db.OpenWithSSH(ctx, o.dsn, true, ssh)
@@ -832,7 +844,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "mcp" {
 		cancel()
-		if err := mcpserver.Serve(session, pool, version, o.timeout, in, out, policy); err != nil && session.Err() == nil {
+		if err := mcpserver.Serve(op.Context(session), pool, version, o.timeout, in, out, policy); err != nil && session.Err() == nil {
 			return fail(1, err)
 		}
 		return 0

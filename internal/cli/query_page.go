@@ -34,6 +34,7 @@ func (p printer) queryPage(ctx context.Context, pool db.Backend, sql string, o o
 		}
 		return err
 	}
+	p.audit.Result(len(r.Rows), r.Truncated)
 	return export.WritePageJSON(p.out, r, next)
 }
 

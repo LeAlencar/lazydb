@@ -64,6 +64,7 @@ func (p printer) diffSchemas(ctx context.Context, o options) int {
 	if err != nil {
 		return fail(1, err)
 	}
+	p.audit.Result(len(d.Changes), false)
 	if p.machine {
 		return output(p.out, p.err, d)
 	}

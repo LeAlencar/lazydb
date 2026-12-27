@@ -67,6 +67,7 @@ func addReportTool[In, Out any](r registry, name, description string, run func(c
 	}
 	mcp.AddTool(r.server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 		out, err := run(ctx, in)
+		auditResult(ctx, out)
 		return nil, out, err
 	})
 }

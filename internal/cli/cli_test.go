@@ -787,6 +787,30 @@ func TestAgentEntrypoints(t *testing.T) {
 	}
 }
 
+func TestAuditStorageWarning(t *testing.T) {
+	isolatedCLI(t)
+	for _, flag := range []string{"--help", "--help --json"} {
+		out, _ := run(t, "", 0, strings.Fields(flag)...)
+		if !strings.Contains(out, "LAZYDB_AUDIT_DIR") {
+			t.Fatal("audit opt-in missing from guide")
+		}
+	}
+	const sql = "SELECT 1"
+	want, _ := run(t, "", 0, "--demo", "query", sql)
+	// A non-directory is deterministic even when running as root.
+	path := filepath.Join(t.TempDir(), "private_path")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("LAZYDB_AUDIT_DIR", path)
+	var out, stderr bytes.Buffer
+	code := Run(t.Context(), "test", []string{"--demo", "query", sql}, nil, &out, &stderr)
+	if code != 0 || out.String() != want || !json.Valid(stderr.Bytes()) ||
+		!strings.Contains(stderr.String(), "audit log") || strings.Contains(stderr.String(), "private_path") {
+		t.Fatalf("unexpected output %d %q %q", code, out.String(), stderr.String())
+	}
+}
+
 func TestProductionProfileFlag(t *testing.T) {
 	for _, name := range []string{"HOME", "XDG_CONFIG_HOME", "APPDATA"} {
 		t.Setenv(name, t.TempDir())

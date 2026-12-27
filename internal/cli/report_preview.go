@@ -41,6 +41,7 @@ func (p printer) previewReport(ctx context.Context, pool db.Backend, template *b
 		return fail(errors.New("report preview failed, check the read-only SQL and result columns"))
 	}
 	sample.Truncated = truncated
+	p.audit.Result(len(sample.Rows), truncated)
 	if p.machine {
 		err = export.WriteJSON(p.out, &sample)
 	} else if err = p.table(&sample); err == nil {

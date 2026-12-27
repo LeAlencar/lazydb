@@ -34,9 +34,13 @@ func connect(t *testing.T, pool db.Backend, timeout time.Duration) (*mcp.ClientS
 
 func connectPolicy(t *testing.T, pool db.Backend, timeout time.Duration, policy *Policy) (*mcp.ClientSession, context.CancelFunc) {
 	t.Helper()
+	return connectContext(t, context.Background(), pool, timeout, policy)
+}
+func connectContext(t *testing.T, parent context.Context, pool db.Backend, timeout time.Duration, policy *Policy) (*mcp.ClientSession, context.CancelFunc) {
+	t.Helper()
 	stdin, toServer := io.Pipe()
 	fromServer, stdout := io.Pipe()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
 	done := make(chan error, 1)
 	go func() {
 		err := Serve(ctx, pool, "test", timeout, stdin, stdout, policy)

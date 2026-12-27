@@ -122,6 +122,8 @@ For a real database, use a restricted database role. Save an environment profile
 
 Use [`mcp --policy FILE`](docs/mcp-policy.md) to fix a saved profile and grant only selected tools and catalog objects to one assistant. A [reports-only policy](docs/mcp-reports.md) can export masked files from approved templates and return just a receipt.
 
+Set `LAZYDB_AUDIT_DIR` to a private absolute directory to [log CLI and MCP operations](docs/audit.md), including counts, truncation and outcomes. Auditing is off by default and excludes SQL, connection details and rows.
+
 ## Reference
 
 [SQL completion](docs/autocomplete.md) · [Query plans](docs/explain.md) · [Exports](docs/exports.md) · [Catalog and joins](docs/catalog.md) · [Shell completion](docs/completion.md)

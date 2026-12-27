@@ -120,6 +120,7 @@ func addTool[In, Out any](r registry, name, description string, run func(tools, 
 			return nil, zero, err
 		}
 		result, err := run(tools{pool: pool, pages: pages}, ctx, args)
+		auditResult(ctx, result)
 		return nil, result, err
 	})
 }
@@ -145,7 +146,7 @@ func failure(message toolError, code errcode.Code) *mcp.CallToolResult {
 
 func toolCalls(parent context.Context, timeout time.Duration) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
-		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+		return func(ctx context.Context, method string, req mcp.Request) (response mcp.Result, err error) {
 			if method != "tools/call" {
 				return next(ctx, method, req)
 			}
@@ -155,6 +156,13 @@ func toolCalls(parent context.Context, timeout time.Duration) mcp.Middleware {
 			defer cancel()
 			stop := context.AfterFunc(parent, cancel)
 			defer stop()
+
+			op := auditCall(parent, req)
+			ctx = op.Context(ctx)
+			defer func() {
+				r, _ := response.(*mcp.CallToolResult)
+				op.Finish(ctx.Err(), err != nil || r == nil || r.IsError)
+			}()
 
 			result, err := next(ctx, method, req)
 			if ctx.Err() == context.DeadlineExceeded {

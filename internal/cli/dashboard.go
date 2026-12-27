@@ -234,6 +234,11 @@ func (p printer) dashboard(ctx context.Context, pool db.Backend, layout *dashboa
 	if err != nil {
 		return err
 	}
+	var rows int
+	for _, section := range receipt.Sections {
+		rows += section.RowCount
+	}
+	p.audit.Result(rows, !receipt.Complete)
 	if p.machine {
 		return json.NewEncoder(p.out).Encode(receipt)
 	}
