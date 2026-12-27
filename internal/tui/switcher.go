@@ -230,6 +230,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.previewSQL()
 	case "result-sql":
 		m.previewResultSQL()
+	case "compare-results":
+		m.openComparison()
 	case "filters":
 		return m.manageFilters()
 	case "drop-filter":
@@ -327,6 +329,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	if m.queryeditor.ResultSQL() != "" {
 		entries = append(entries, paletteEntry{title: "Show SQL for current result", action: "result-sql"})
 	}
+	if m.queryeditor.CanCompareResults() {
+		entries = append(entries, paletteEntry{title: "Compare SQL results", detail: "F11", action: "compare-results", keyword: "diff"})
+	}
 	for _, name := range slices.Sorted(maps.Keys(m.cfg.Snippets)) {
 		entries = append(entries, paletteEntry{title: "Snippet  " + name, action: "snippet", value: m.cfg.Snippets[name]})
 	}
@@ -418,6 +423,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " " + e.detail + " " + e.value
 		case "relationships":
 			labels[i] += " foreign keys graph"
+		case "compare-results":
+			labels[i] += " diff"
 		}
 	}
 	return entries, labels
