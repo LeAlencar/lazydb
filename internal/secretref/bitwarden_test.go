@@ -68,3 +68,8 @@ func TestBitwardenArgsRejectInvalidReferences(t *testing.T) {
 		})
 	}
 }
+
+func TestBitwardenProvider(t *testing.T) {
+	t.Setenv("BW_SESSION", "synthetic-session")
+	checkProvider(t, "bw://a1b2c3d4-5e6f-4789-abcd-0123456789ef/password", "get password a1b2c3d4-5e6f-4789-abcd-0123456789ef --raw --nointeraction")
+}

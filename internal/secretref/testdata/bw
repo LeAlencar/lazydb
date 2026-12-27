@@ -1,0 +1,8 @@
+#!/bin/sh
+# The test replaces PATH with this directory alone.
+set -eu
+printf '%s\n' "$*" >> "$LAZYDB_FAKE_LOG"
+[ "$#" = 5 ] || exit 1
+[ "$1" = get ] && [ "$2" = password ] && [ "bw://$3/password" = "$LAZYDB_FAKE_REF" ] || exit 1
+[ "$4" = --raw ] && [ "$5" = --nointeraction ] && [ "$BW_SESSION" = synthetic-session ] || exit 1
+. "${0%/*}/response.sh"

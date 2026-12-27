@@ -158,6 +158,8 @@ Mark a profile with `--production` when adding it, or add `"production": true` t
 
 An environment profile saves only the variable name. A file profile stores an absolute path. Removing a profile leaves the database intact. The connection form saves new server credentials in the [OS keyring](docs/keyring.md). Existing inline credentials stay in your configuration until you explicitly move them with `lazydb connections migrate NAME --keyring --yes`. Keep passwords out of command arguments. Temporary targets are never saved.
 
+For [Bitwarden Password Manager](docs/bitwarden.md), use `--secret-ref bw://<item-uuid>/password` with the exact UUID of a Login item. The `bw` CLI reads the database URL from its password field.
+
 Keep a complete server URL in a [1Password field](docs/1password.md) with `lazydb connections add acme-prod --secret-ref op://work/acme/database_url --production`. The profile stores the public reference. Each new connection reads the current field using the official `op` CLI. See the guide for private sign-in and unattended MCP setup.
 
 ### Connect by profile name
