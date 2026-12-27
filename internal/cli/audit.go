@@ -27,7 +27,7 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 			action += " " + sub
 		}
 	case "connections":
-		if sub := f.Arg(1); sub == "add" || sub == "migrate" || sub == "remove" {
+		if sub := f.Arg(1); sub == "add" || sub == "import" || sub == "migrate" || sub == "remove" {
 			action += " " + sub
 		}
 	case "stats":

@@ -15,8 +15,9 @@ jump host itself.
 2. Verify the jump host's public key with your administrator and provision
    it in `~/.ssh/known_hosts` or another trusted OpenSSH known_hosts file.
    For port 2222 the entry uses `[jump.example]:2222`.
-3. Save the connection using an existing environment variable or the
-   [OS keyring](keyring.md). Choose one of the following examples.
+3. Save the connection using an existing environment variable, a
+   [1Password reference](1password.md) or the [OS keyring](keyring.md).
+   Choose one of the following examples.
 
 ```sh
 lazydb connections add orders --env ORDERS_URL --ssh reader@jump.example
@@ -52,8 +53,8 @@ MCP keeps its tunnel open after setup and applies the timeout to each call.
 
 Run `lazydb config path` to find the file. This example shows a complete
 environment profile. You can also add the same `ssh` object to an existing
-keyring or inline server profile. Migrating inline credentials to the
-keyring preserves the route.
+keyring, secret reference or inline server profile. Migrating inline
+credentials to the keyring preserves the route.
 
 ```json
 {

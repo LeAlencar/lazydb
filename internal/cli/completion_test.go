@@ -106,6 +106,8 @@ _lazydb
 				{"lazydb --timeout 2s jo", "join"},
 				{"lazydb config ", "check"},
 				{"lazydb connections ", "list"},
+				{"lazydb connections im", "import"},
+				{"lazydb connections import --ap", "--apply"},
 				{"lazydb connections r", "remove"},
 				{"lazydb connections add demo --ssh-known-hosts kno", "known_hosts"},
 				{"lazydb render --report-theme the", "theme.json"},

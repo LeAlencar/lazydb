@@ -158,6 +158,8 @@ Mark a profile with `--production` when adding it, or add `"production": true` t
 
 An environment profile saves only the variable name. A file profile stores an absolute path. Removing a profile leaves the database intact. The connection form saves new server credentials in the [OS keyring](docs/keyring.md). Existing inline credentials stay in your configuration until you explicitly move them with `lazydb connections migrate NAME --keyring --yes`. Keep passwords out of command arguments. Temporary targets are never saved.
 
+Keep a complete server URL in a [1Password field](docs/1password.md) with `lazydb connections add acme-prod --secret-ref op://work/acme/database_url --production`. The profile stores the public reference. Each new connection reads the current field using the official `op` CLI. See the guide for private sign-in and unattended MCP setup.
+
 ### Connect by profile name
 
 Set up the profile once in a trusted terminal. Use a dedicated read-only database role. Enter the database URL at the hidden prompt. The keyring must be available in the session running lazydb.
@@ -168,6 +170,13 @@ lazydb --conn acme ping --json
 ```
 
 A profile name keeps credentials out of prompts. Access to the same unlocked OS account can still grant access to its keyring. To constrain an agent to one database, expose only the [read-only MCP tools](docs/mcp.md) for that profile and keep shell and keyring access separate.
+
+To [import several profiles offline](docs/connections-import.md), adapt the [version 1 JSON manifest](docs/profiles.example.json). Review the plan before saving. The import can assign new profiles to existing clients and never replaces a saved name.
+
+```sh
+lazydb connections import --file profiles.json --dry-run --json
+lazydb connections import --file profiles.json --apply --json
+```
 
 ### Supported engines
 

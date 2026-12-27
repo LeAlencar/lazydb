@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	"github.com/lealencar/lazydb/internal/secretref"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 )
 
@@ -36,18 +37,19 @@ var connectionStringName = regexp.MustCompile(`(?i)://|^sqlite:|(?:^|\s)(?:host|
 
 // Connection preserves legacy PostgreSQL profiles when Driver is empty.
 type Connection struct {
-	Production bool              `json:"production,omitempty"`
-	Name       string            `json:"name"`
-	Driver     string            `json:"driver,omitempty"`
-	Env        string            `json:"env,omitempty"`
-	Keyring    string            `json:"keyring,omitempty"`
-	SSH        *sshtunnel.Config `json:"ssh,omitempty"`
-	Host       string            `json:"host,omitempty"`
-	Port       int               `json:"port,omitempty"`
-	Database   string            `json:"database,omitempty"`
-	Username   string            `json:"username,omitempty"`
-	Password   string            `json:"password,omitempty"`
-	SSLMode    string            `json:"ssl_mode,omitempty"`
+	Production bool                `json:"production,omitempty"`
+	Name       string              `json:"name"`
+	Driver     string              `json:"driver,omitempty"`
+	Env        string              `json:"env,omitempty"`
+	SecretRef  secretref.Reference `json:"secret_ref,omitempty"`
+	Keyring    string              `json:"keyring,omitempty"`
+	SSH        *sshtunnel.Config   `json:"ssh,omitempty"`
+	Host       string              `json:"host,omitempty"`
+	Port       int                 `json:"port,omitempty"`
+	Database   string              `json:"database,omitempty"`
+	Username   string              `json:"username,omitempty"`
+	Password   string              `json:"password,omitempty"`
+	SSLMode    string              `json:"ssl_mode,omitempty"`
 
 	ReportMasks reportMasks `json:"required_report_masks,omitzero"`
 }
@@ -65,9 +67,9 @@ func SQLiteDSN(path string) string {
 	return "sqlite:" + (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath()
 }
 
-// DSN never opens the keyring. Use ResolveDSN when connecting.
+// DSN never contacts a secret provider. Use ResolveDSNContext when connecting.
 func (c Connection) DSN() string {
-	if c.Keyring != "" {
+	if c.Keyring != "" || c.SecretRef != "" {
 		return ""
 	}
 	if c.Env != "" {
@@ -103,7 +105,7 @@ func ValidateConnectionName(name string) error {
 	return nil
 }
 
-// Validate checks the profile offline, without accessing the keyring.
+// Validate checks the profile offline, without resolving any credentials.
 func (c Connection) Validate() error {
 	if err := ValidateConnectionName(c.Name); err != nil {
 		return err
@@ -115,6 +117,14 @@ func (c Connection) Validate() error {
 		if c.Driver == "sqlite" {
 			return errors.New("SSH requires a network database")
 		}
+	}
+	if c.SecretRef != "" {
+		if c != (Connection{
+			Name: c.Name, Production: c.Production, SecretRef: c.SecretRef, SSH: c.SSH, ReportMasks: c.ReportMasks,
+		}) {
+			return errors.New("secret_ref conflicts with other connection settings")
+		}
+		return c.SecretRef.Validate()
 	}
 	if c.Keyring != "" {
 		if !keyringRef.MatchString(c.Keyring) || c != (Connection{
