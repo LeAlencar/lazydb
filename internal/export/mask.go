@@ -19,6 +19,15 @@ type Mask struct {
 	names []string
 }
 
+// WithRequired adds validated profile labels without changing the original
+// mask. Match still requires every label from both sources.
+func (m Mask) WithRequired(labels []string) Mask {
+	if len(labels) == 0 {
+		return m
+	}
+	return Mask{names: slices.Concat(m.names, labels)}
+}
+
 func ParseMask(lists []string) (Mask, error) {
 	var m Mask
 	for _, list := range lists {

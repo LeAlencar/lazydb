@@ -68,6 +68,8 @@ and stdin remain available. Both `report run` and [`report preview`](report-prev
 accept the same `--param` values. Preview reads a bounded sample on an explicit
 target and writes only to stdout.
 The [dashboard command](dashboards.md) can share `--param` values across named reports.
+Set [required masks on a saved profile](masking.md#require-masks-on-a-saved-profile)
+to protect the same columns across previews, exports, dashboards and approved MCP runs.
 
 ## Definition and value rules
 

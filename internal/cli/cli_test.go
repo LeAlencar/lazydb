@@ -729,6 +729,27 @@ func TestSessionSettingsStayOffline(t *testing.T) {
 	}
 }
 
+func TestInvalidRequiredReportMasks(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("MASK_TEST_URL", db.DemoDSN)
+	saveReportSQL(t, "orders", "SELECT 'private-value' AS email")
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const raw = `{"connections":[{"name":"client","env":"MASK_TEST_URL",
+		"required_report_masks":{"orders":["private-label"],"orders":["email"]}}]}`
+	if err := os.WriteFile(path, []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"config", "check"}, {"--conn", "client", "report", "preview", "orders"}} {
+		_, msg := run(t, "", 1, append(args, "--json")...)
+		if !json.Valid([]byte(msg)) || !strings.Contains(msg, "invalid_profile") || strings.Contains(msg, "private") {
+			t.Fatal("unexpected profile error", msg)
+		}
+	}
+}
+
 func TestMCPReportGuideAndStartup(t *testing.T) {
 	isolatedCLI(t)
 	guide, _ := run(t, "", 0, "--help", "--json")

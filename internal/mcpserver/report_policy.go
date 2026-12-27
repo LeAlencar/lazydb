@@ -1,12 +1,28 @@
 package mcpserver
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
 
+	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/export"
 )
+
+// WithProfile pins the selected profile's required masks for this session.
+// Only existing run_report grants are eligible. Keep credentials out of Policy.
+func (p *Policy) WithProfile(c config.Connection) (*Policy, error) {
+	if c.Name != p.profile || c.Validate() != nil {
+		return nil, errPolicy
+	}
+	bound := *p
+	bound.masks = maps.Clone(p.masks)
+	for name, mask := range p.masks {
+		bound.masks[name] = mask.WithRequired(c.RequiredReportMasks(name))
+	}
+	return &bound, nil
+}
 
 type reportOutput struct {
 	Directory string   `toml:"directory"`
