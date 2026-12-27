@@ -287,7 +287,7 @@ Open `lazydb` to see **North / north-reports** marked **PROD** and
 **South / south-local** in Connections. Omitting `--client` leaves the
 client lists unchanged and omits `client` from the receipt.
 
-Use `--client` with `--env`, `--sqlite`, [`--secret-ref`](1password.md) or [`--keyring`](keyring.md).
+Use `--client` with `--env`, `--sqlite`, [`--secret-ref`](1password.md), [`--op-item`](1password-fields.md) or [`--keyring`](keyring.md).
 Server profiles can also use [`--ssh`](ssh.md). Lazydb checks the exact
 client name and profile ownership before prompting for a URL. An unknown
 client or a name reserved by another client fails without saving anything.

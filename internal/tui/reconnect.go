@@ -37,8 +37,8 @@ func (m *Model) reconnect() tea.Cmd {
 	w := newWorkspace(old.dsn, old.ssh)
 	w.clientName = old.clientName
 	w.profileName, w.production, w.keyring = old.profileName, old.production, old.keyring
-	w.skipCount, w.secretRef = old.skipCount, old.secretRef
-	if old.secretRef == "" {
+	w.skipCount, w.secretProfile = old.skipCount, old.secretProfile
+	if old.secretProfile == nil {
 		w.queries = old.queries
 	}
 	w.queryeditor = old.queryeditor
@@ -58,7 +58,7 @@ func (m *Model) connectCmd() tea.Cmd {
 	owner, cancel := context.WithCancel(m.session)
 	m.cancelConnect = cancel
 	open, target, ssh := m.open, m.dsn, m.ssh
-	ref, restore := m.secretRef, m.restoreSecret
+	profile, restore := m.secretProfile, m.restoreSecret
 	name := clientProfileKey(m.clientName, m.profileName)
 	return request(owner, 15*time.Second, func(ctx context.Context) tea.Msg {
 		if ctx.Err() != nil {
@@ -66,8 +66,8 @@ func (m *Model) connectCmd() tea.Cmd {
 		}
 		dsn := target
 		var id string
-		if ref != "" {
-			resolved, err := ref.Resolve(ctx)
+		if profile != nil {
+			resolved, err := profile.ResolveDSNContext(ctx)
 			if err != nil {
 				return connectionMsg{err: err}
 			}
@@ -83,7 +83,7 @@ func (m *Model) connectCmd() tea.Cmd {
 		go func() {
 			start := time.Now()
 			pool, err := open(ctx, dsn, false, ssh)
-			if ref != "" && err != nil {
+			if profile != nil && err != nil {
 				err = errors.New("cannot open saved database connection")
 			}
 			select {

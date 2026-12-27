@@ -33,7 +33,7 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 		return 0
 	}
 	if len(args) != 2 {
-		return fail(2, errors.New("usage: connections add NAME [--client NAME] (--keyring | --secret-ref REF | --env VAR | --sqlite FILE), migrate NAME --keyring --yes or remove NAME --yes"))
+		return fail(2, errors.New("usage: connections add NAME [--client NAME] (--keyring | --secret-ref REF | --op-item REF --op-driver DRIVER | --env VAR | --sqlite FILE), migrate NAME --keyring --yes or remove NAME --yes"))
 	}
 	action, name := args[0], args[1]
 	if err := config.ValidateConnectionName(name); err != nil {
@@ -46,13 +46,13 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 	switch action {
 	case "add":
 		sources := 0
-		for _, set := range []bool{o.keyring, o.secretRef != "", o.env != "", o.sqlite != ""} {
+		for _, set := range []bool{o.keyring, o.secretRef != "", o.opFields.Item != "", o.env != "", o.sqlite != ""} {
 			if set {
 				sources++
 			}
 		}
 		if sources != 1 {
-			return fail(2, errors.New("choose one of --keyring, --secret-ref REF, --env VARIABLE or --sqlite FILE"))
+			return fail(2, errors.New("choose one of --keyring, --secret-ref REF, --op-item REF, --env VARIABLE or --sqlite FILE"))
 		}
 		for _, c := range cfg.Connections {
 			if c.Name == name {
@@ -65,7 +65,7 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 				return fail(2, err)
 			}
 		}
-		c := config.Connection{Name: name, Env: o.env, SecretRef: secretref.Reference(o.secretRef), Production: o.production}
+		c := config.Connection{Name: name, Env: o.env, SecretRef: secretref.Reference(o.secretRef), OPFields: o.opFields, Production: o.production}
 		if o.sshEndpoint != "" {
 			ssh, err := sshtunnel.Parse(o.sshEndpoint, o.knownHosts)
 			if err != nil {

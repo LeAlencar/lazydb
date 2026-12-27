@@ -112,7 +112,7 @@ func (m *Model) resumeSession(s *savedSession) tea.Cmd {
 			continue
 		}
 		var cmd tea.Cmd
-		if c.SecretRef != "" {
+		if c.HasSecretRef() {
 			// Check the fingerprint in the connection command before
 			// opening a pool or applying saved SQL and table state.
 			cmd = m.openTarget("", c.SSH, &c, &tab)
