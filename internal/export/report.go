@@ -14,6 +14,7 @@ type Options struct {
 	Mask             Mask
 	CSV, HTML, Title string
 	XLSX             string
+	Parquet          string
 	Limit            int
 	Progress         func(int) // cumulative row count after each batch
 	Args             []any     // bound by the driver for live reports
@@ -46,8 +47,8 @@ func Snapshot(ctx context.Context, data *db.QueryResult, opts Options) (Summary,
 }
 
 func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryResult) error) (bool, error)) (summary Summary, err error) {
-	if opts.CSV == "" && opts.HTML == "" && opts.XLSX == "" {
-		return Summary{}, errors.New("expected a CSV, HTML or XLSX report path")
+	if opts.CSV == "" && opts.HTML == "" && opts.XLSX == "" && opts.Parquet == "" {
+		return Summary{}, errors.New("expected a CSV, HTML, XLSX or Parquet report path")
 	}
 	if opts.Limit < 0 {
 		return Summary{}, errors.New("report limit must be non-negative")
@@ -99,8 +100,13 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 	if err != nil {
 		return Summary{}, err
 	}
+	parquet, err := open(opts.Parquet)
+	if err != nil {
+		return Summary{}, err
+	}
 
 	var book *workbook
+	var columnar *parquetWriter
 	columns := 0
 	summary.Truncated, err = stream(func(batch *db.QueryResult) error {
 		if err := validateBatch(batch, html != nil || xlsx != nil, summary.RowCount); err != nil {
@@ -120,6 +126,17 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 				}
 			}
 			if err := book.writeRows(batch.Rows, batch.IsNull); err != nil {
+				return err
+			}
+		}
+		if parquet != nil {
+			if first {
+				columnar, err = newParquetWriter(parquet, batch.Columns)
+				if err != nil {
+					return err
+				}
+			}
+			if err := columnar.writeRows(ctx, batch); err != nil {
 				return err
 			}
 		}
@@ -157,7 +174,15 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 		if err := book.finish(summary.Truncated); err != nil {
 			return Summary{}, err
 		}
-		err = xlsx.Flush()
+		if err := xlsx.Flush(); err != nil {
+			return Summary{}, err
+		}
+	}
+	if columnar != nil {
+		if err := columnar.finish(ctx, summary.Truncated); err != nil {
+			return Summary{}, err
+		}
+		err = parquet.Flush()
 	}
 	return summary, err
 }

@@ -55,7 +55,7 @@ var commands = []command{
 	{"report describe", "NAME", "Show required parameters offline"},
 	{"report run", "NAME", "Run a saved report with repeatable --param NAME=VALUE"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
-	{"report", "[SQL]", "Stream all rows to any combination of --csv, --html and --xlsx. Use --limit to cap rows"},
+	{"report", "[SQL]", "Stream all rows to any combination of --csv, --html, --xlsx and --parquet. Use --limit to cap rows"},
 	{"render", "", "Display or export JSON, JSON Lines or CSV from stdin or --file without a database"},
 	{"sql", "[SQL]", "Read SQL with highlighting and line numbers, without connecting"},
 }
@@ -72,7 +72,7 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
 		"query_read_only": true, "default_limit": defaultLimit,
-		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--html", "--xlsx"}, "result": []string{"row_count", "truncated", "files"}},
+		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--html", "--xlsx", "--parquet"}, "result": []string{"row_count", "truncated", "files"}},
 		"render":       renderGuide(),
 		"diff":         diffGuide(),
 		"workflow":     []string{"ping", "schemas", "tables SCHEMA", "describe SCHEMA TABLE", "query --limit 20"},
@@ -91,6 +91,7 @@ type options struct {
 	sshEndpoint, knownHosts              string
 	name, dsn, file, format, sqlite, env string
 	csvPath, htmlPath, xlsxPath, title   string
+	parquetPath                          string
 	demo, yes, production                bool
 	limit                                int
 	table                                string
@@ -121,6 +122,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.csvPath, "csv", "", "New CSV file for report or render")
 	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report or render")
 	f.StringVar(&o.xlsxPath, "xlsx", "", "New XLSX workbook with literal text cells for report or render")
+	f.StringVar(&o.parquetPath, "parquet", "", "New Parquet file with nullable text and binary columns for report or render")
 	f.StringVar(&o.title, "title", "", "Title for --html")
 	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
@@ -175,13 +177,13 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.interactive && (o.json || o.format == "json") {
 		return errors.New("--interactive conflicts with JSON output")
 	}
-	fileFlags := f.Changed("csv") || f.Changed("html") || f.Changed("xlsx") || f.Changed("title")
+	fileFlags := f.Changed("csv") || f.Changed("html") || f.Changed("xlsx") || f.Changed("parquet") || f.Changed("title")
 	if fileFlags && cmd != "report" && cmd != "render" {
-		return errors.New("--csv, --html, --xlsx and --title require report or render")
+		return errors.New("--csv, --html, --xlsx, --parquet and --title require report or render")
 	}
 	if cmd == "report" || fileFlags {
 		seen := make(map[string]bool)
-		for _, name := range []string{"csv", "html", "xlsx"} {
+		for _, name := range []string{"csv", "html", "xlsx", "parquet"} {
 			if !f.Changed(name) {
 				continue
 			}
@@ -192,7 +194,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 			seen[path] = true
 		}
 		if !o.writesFiles() {
-			return errors.New("choose at least one of --csv FILE, --html FILE or --xlsx FILE")
+			return errors.New("choose at least one of --csv FILE, --html FILE, --xlsx FILE or --parquet FILE")
 		}
 		if f.Changed("title") && o.htmlPath == "" {
 			return errors.New("--title requires --html")

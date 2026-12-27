@@ -79,7 +79,7 @@ lazydb --demo query --file sales.sql --format csv > sales.csv
 
 ## Render rows from another tool
 
-An agent that already has data can [render JSON, JSON Lines or CSV](docs/render.md) without a profile or database connection. Explore the rows interactively, print a terminal table or save new CSV, HTML and XLSX files.
+An agent that already has data can [render JSON, JSON Lines or CSV](docs/render.md) without a profile or database connection. Explore the rows interactively, print a terminal table or save new CSV, HTML, XLSX and [Parquet](docs/parquet.md) files.
 
 ```sh
 printf '%s\n' '[{"city":"Belém","orders":2},{"city":"Porto","orders":1}]' |
@@ -348,6 +348,8 @@ lazydb --conn acme report -f orders.sql --csv orders.csv --html orders.html \
 ```
 
 The [report](docs/reports.md) streams all rows unless you pass a positive `--limit`. It creates new files and returns `row_count`, `truncated` and `files`. The HTML works offline and contains no automatic query or connection details. The CSV preserves raw fields. Import them as text in spreadsheets. Both files contain the data you selected. Review them before sharing.
+
+For columnar analysis, use [`--parquet FILE`](docs/parquet.md) alone or alongside the other report formats. It preserves exact decimal text, binary values and NULLs.
 
 ### Read and run SQL
 

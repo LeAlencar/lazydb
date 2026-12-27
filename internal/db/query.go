@@ -17,18 +17,18 @@ type QueryResult struct {
 	Numeric   []bool
 	Truncated bool
 	Command   string
-	binary    [][]bool
+	binary    [][]binaryEncoding
 }
 
 // AppendBatch joins consecutive results from one ExecuteBatches call. Rows
 // keep their original storage, including the optional per-cell BLOB flags.
 func (r *QueryResult) AppendBatch(batch *QueryResult) {
 	if batch.binary != nil && r.binary == nil {
-		r.binary = make([][]bool, len(r.Rows))
+		r.binary = make([][]binaryEncoding, len(r.Rows))
 	}
 	if r.binary != nil {
 		if batch.binary == nil {
-			r.binary = append(r.binary, make([][]bool, len(batch.Rows))...)
+			r.binary = append(r.binary, make([][]binaryEncoding, len(batch.Rows))...)
 		} else {
 			r.binary = append(r.binary, batch.binary...)
 		}
@@ -42,7 +42,7 @@ func (r *QueryResult) AppendBatch(batch *QueryResult) {
 // IsBinary reports cells whose formatted text cannot safely be bound back
 // to the database. SQLite permits BLOB values even in declared TEXT columns.
 func (r *QueryResult) IsBinary(row, col int) bool {
-	return row >= 0 && row < len(r.binary) && col >= 0 && col < len(r.binary[row]) && r.binary[row][col]
+	return row >= 0 && row < len(r.binary) && col >= 0 && col < len(r.binary[row]) && r.binary[row][col] != 0
 }
 
 func (r *QueryResult) IsNull(row, col int) bool {
@@ -121,8 +121,15 @@ func (out readOptions) query(ctx context.Context, q querier, sql string, stop co
 	defer rows.Close()
 
 	r := &QueryResult{Columns: []string{}}
-	for _, f := range rows.FieldDescriptions() {
+	var encodings []binaryEncoding
+	for i, f := range rows.FieldDescriptions() {
 		r.Columns = append(r.Columns, f.Name)
+		if out.consume != nil && f.DataTypeOID == pgtype.ByteaOID {
+			if encodings == nil {
+				encodings = make([]binaryEncoding, len(rows.FieldDescriptions()))
+			}
+			encodings[i] = postgresBytea
+		}
 		var numeric bool
 		switch f.DataTypeOID {
 		case pgtype.Int2OID, pgtype.Int4OID, pgtype.Int8OID, pgtype.NumericOID, pgtype.Float4OID, pgtype.Float8OID:
@@ -141,6 +148,9 @@ func (out readOptions) query(ctx context.Context, q querier, sql string, stop co
 		}
 		r.Rows = append(r.Rows, row)
 		r.Nulls = append(r.Nulls, nulls)
+		if encodings != nil {
+			r.binary = append(r.binary, encodings)
+		}
 		return nil
 	})
 	if stop != nil && (err != nil || r.Truncated) {

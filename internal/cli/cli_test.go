@@ -204,6 +204,37 @@ func TestHumanRowCounts(t *testing.T) {
 	}
 }
 
+func TestParquetReceiptsAndErrors(t *testing.T) {
+	isolatedCLI(t)
+	dir := t.TempDir()
+	csv, xlsx, path := filepath.Join(dir, "out.csv"), filepath.Join(dir, "out.xlsx"), filepath.Join(dir, "out.parquet")
+	args := []string{"--demo", "report", "--csv", csv, "--xlsx", xlsx, "--parquet", path, "--limit", "1", "--json"}
+	_, msg := run(t, "SELECT 'private' AS a, 2 AS a", 1, args...)
+	if !json.Valid([]byte(msg)) || !strings.Contains(msg, "duplicate Parquet") || strings.Contains(msg, "private") {
+		t.Fatal(msg)
+	}
+	out, _ := run(t, "SELECT id FROM orders ORDER BY id", 0, args...)
+	var receipt struct {
+		RowCount  int `json:"row_count"`
+		Truncated bool
+		Files     []string
+	}
+	if json.Unmarshal([]byte(out), &receipt) != nil || receipt.RowCount != 1 || !receipt.Truncated || !slices.Equal(receipt.Files, []string{csv, xlsx, path}) {
+		t.Fatal(out)
+	}
+	for _, args := range [][]string{
+		{"query", "--demo", "SELECT 1", "--parquet", path},
+		{"render", "--parquet", "-"}, {"render", "--parquet", "", "--csv", csv},
+		{"render", "--parquet", path, "--title", "needs HTML"},
+		{"report", "--demo", "SELECT 1", "--parquet", path, "--xlsx", path},
+	} {
+		_, msg := run(t, "", 2, append(args, "--json")...)
+		if !json.Valid([]byte(msg)) {
+			t.Fatal(msg)
+		}
+	}
+}
+
 func TestResultFormats(t *testing.T) {
 	r := &db.QueryResult{Columns: []string{"a", "a", "b", "c"}, Rows: [][]string{{"", "NULL", "", "a,\nβ"}}, Nulls: [][]bool{{true, false, false, false}}, Truncated: true}
 	var out, stderr bytes.Buffer
@@ -462,7 +493,7 @@ func TestInteractiveRenderContract(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "rows.csv")
 	for _, args := range [][]string{
 		{}, {"--json"}, {"--format", "json"}, {"--csv", path},
-		{"--xlsx", path}, {"--html", path}, {"--key", "id"}, {"--demo"}, {"--conn", "client"},
+		{"--xlsx", path}, {"--parquet", path}, {"--html", path}, {"--key", "id"}, {"--demo"}, {"--conn", "client"},
 	} {
 		_, msg := run(t, `[{"id":"private"}]`, 2, append([]string{"render", "--interactive"}, args...)...)
 		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") {

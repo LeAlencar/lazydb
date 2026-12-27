@@ -56,6 +56,7 @@ func (m Mask) Apply(src *db.QueryResult) (*db.QueryResult, error) {
 		}
 	}
 	out := *src
+	out.ClearBinaryColumns(hide)
 	out.Numeric = slices.Clone(src.Numeric)
 	for i, selected := range hide {
 		if selected && i < len(out.Numeric) {
