@@ -4,6 +4,9 @@ Use `lazydb report` to run one read-only statement and save the rows to
 `--csv FILE`, [`--pdf FILE`](pdf.md), `--html FILE` or [`--xlsx FILE`](xlsx.md).
 You can combine formats. Each receives the same rows from one query.
 
+Add [`--dry-run`](report-dry-run.md) to check the proposed export offline
+before choosing a database or creating any files.
+
 Try this example in a directory where `orders.csv` and `orders.html` do
 not already exist.
 

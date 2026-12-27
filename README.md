@@ -376,6 +376,8 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 
 ### Reports for a client
 
+Add [`--dry-run`](docs/report-dry-run.md) to `report` or `report run` to check inputs and plan the export offline. For example, `lazydb report -f orders.sql --csv orders.csv --dry-run --json` lists the formats and deferred checks without opening a database or creating files.
+
 For a [saved report](docs/report-templates.md), inspect parameters offline with `lazydb report describe NAME`. Then [preview a masked sample](docs/report-preview.md) with `lazydb --conn acme report preview NAME --mask email --limit 5`. Preview runs a read-only query and creates no files.
 
 Set [required report masks](docs/masking.md#require-masks-on-a-saved-profile) on a client profile to hide selected columns in named previews, exports, dashboards and approved MCP runs even when you omit `--mask`. Direct SQL, including `report -f`, stays outside these rules.

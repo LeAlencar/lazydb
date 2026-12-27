@@ -27,7 +27,8 @@ and returns each parameter once, in order of first use.
 ```
 
 Use the names exactly as returned. Pass each required value once, in any
-order. The run returns the usual [export receipt](receipts.md). Check
+order. Add [`--dry-run`](report-dry-run.md) to `report run` to check the
+bindings and output options offline. The run returns the usual [export receipt](receipts.md). Check
 `metadata.completeness` and `metadata.masked_columns` before sharing the files.
 Neither discovery nor the receipt prints the statement, supplied values or
 database rows. Omit `--json` for interactive use or specify `--format table`.

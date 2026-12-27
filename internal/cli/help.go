@@ -316,7 +316,9 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			break
 		}
 		target(false)
-		rule("Without a chart or --limit, export all rows. JSON requires a file destination.")
+		add("dry-run")
+		rule("--dry-run validates report inputs offline and returns a plan. A live export requires a target and JSON requires a file destination. Without a chart or --limit, export all rows.")
+		form.Result = &schema{OneOf: []*schema{form.Result, schemas.of(reportPlan{})}}
 		form.AtLeastOne = append([]string{"chart"}, reportFormats...)
 		if cmd.Name == "report" {
 			sql()
@@ -325,7 +327,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			add("param", "output-dir", "output-format", "preset")
 			flags["output-format"].Enum = reportFormats
 			flags["output-format"].Requires = []string{"output-dir"}
-			rule("--output-dir requires --output-format or --preset. Presets require an explicit target and fix the formats, masks and theme. Omit --output-format, --report-theme, --title and --chart with --preset.")
+			rule("--output-dir requires --output-format or --preset. Live presets require an explicit target and fix the formats, masks and theme. Omit --output-format, --report-theme, --title and --chart with --preset.")
 			form.AtLeastOne = append(form.AtLeastOne, "output-dir")
 			rule("Supply each required parameter once. Directory output excludes explicit paths and requires distinct formats. --mask adds to required profile and preset masks.")
 			form.Example = "lazydb --demo report run sales --param month=2026-01 --csv sales.csv --json"
