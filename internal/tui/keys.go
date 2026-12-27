@@ -51,7 +51,7 @@ func helpModel() help.Model {
 }
 
 var workspaceKeys = []key.Binding{
-	hint("c", "new tab"), hint("w", "jump"), hint("⌫", "history"), hint("n/p", "next/prev"), hint("z", "zoom"), hint("x", "close tab"), hint("h/j/k/l", "focus"), hint("1–9", "tab"), hint("b", "explorer"), hint("r", "reset splits"),
+	hint("c", "new tab"), hint("w", "jump"), hint("⌫", "history"), hint("n/p", "next/prev"), hint("z", "zoom"), hint("x", "close tab"), hint("h/j/k/l", "focus"), hint("1–9", "tab"), hint("b", "explorer"), hint("r", "reset splits"), hint("m", "query bookmarks"),
 }
 
 func (m Model) shortHelp() string {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/privatedb"
 )
 
 // ObjectStore contains only explicitly starred catalog identifiers. It works
@@ -33,7 +34,7 @@ func (s ObjectStore) open() (*sql.DB, error) {
 	if s.path == "" {
 		return nil, errors.New("favorites unavailable")
 	}
-	return openPrivate(s.path, `CREATE TABLE IF NOT EXISTS objects (
+	return privatedb.Open(s.path, `CREATE TABLE IF NOT EXISTS objects (
 		target BLOB NOT NULL,
 		schema_name TEXT NOT NULL,
 		object_name TEXT NOT NULL,

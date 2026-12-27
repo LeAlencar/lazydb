@@ -146,7 +146,9 @@ type queryMsg struct {
 	err      error
 }
 
-func executeUserQueryCmd(owner context.Context, pool db.Backend, query string) tea.Cmd {
+type batchQuery func(context.Context, string, func(*db.QueryResult) error) (*db.QueryResult, error)
+
+func executeUserQueryCmd(owner context.Context, query string, execute batchQuery) tea.Cmd {
 	return func() tea.Msg {
 		if owner.Err() != nil {
 			return nil
@@ -178,7 +180,7 @@ func executeUserQueryCmd(owner context.Context, pool db.Backend, query string) t
 					return ctx.Err()
 				}
 			}
-			r, err := pool.ExecuteBatches(ctx, query, func(batch *db.QueryResult) error {
+			r, err := execute(ctx, query, func(batch *db.QueryResult) error {
 				return send(batch, next, nil)
 			})
 			send(r, nil, err)

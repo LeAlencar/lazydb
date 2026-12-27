@@ -66,7 +66,8 @@ printf '%s\n' '{"id":"0007","total":12.50}' '{"id":"0008","total":null}' |
 ```
 
 This writes two new [report files](reports.md). Stdout contains only the
-receipt with `row_count`, `truncated` and `files`. Existing paths are protected.
+[export receipt](receipts.md). Here `metadata.completeness` is `unknown`
+because JSON Lines carries no upstream flag. Existing paths are protected.
 Treat reports as private data. Import raw CSV fields as text in spreadsheets.
 Add `--report-theme FILE` to [customize the HTML](report-themes.md) offline.
 
@@ -90,7 +91,8 @@ lazydb render --input csv --file sales.csv --format table
 ```
 
 The first command preserves the upstream truncation flag in the receipt and
-HTML. Check it before presenting the result as complete.
+HTML. Here `metadata.input_truncated` is true and `metadata.output_truncated`
+is false. All supplied rows were written, but more rows existed upstream.
 
 ## Contract for scripts
 

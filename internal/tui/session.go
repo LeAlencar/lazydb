@@ -206,6 +206,7 @@ func (m *Model) openCheckedTable(msg checkedTable) tea.Cmd {
 		return nil
 	}
 	t := msg.table
+	msg.view.LoadLayout, msg.view.SessionPin = true, true
 	cmd := m.loadView(t.Schema, t.Name, msg.view, true)
 	m.tableview.SelectTab(t.Tab)
 	return cmd
