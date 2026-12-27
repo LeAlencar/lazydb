@@ -44,12 +44,18 @@ func completion(shell string) (string, error) {
 		if f.NoOptDefVal == "" {
 			values = append(values, opts...)
 			switch f.Name {
-			case "file", "sqlite", "html", "csv", "xlsx", "report-theme":
+			case "file", "policy", "sqlite", "html", "csv", "xlsx", "report-theme":
 				fishFlags.WriteString(" -r -F")
+			case "chart":
+				fishFlags.WriteString(" -x -a 'line bar auto'")
 			case "input":
 				fishFlags.WriteString(" -x -a 'json jsonl csv'")
 			case "format":
 				fishFlags.WriteString(" -x -a 'table json csv'")
+			case "output-dir":
+				fishFlags.WriteString(" -x -a '(__fish_complete_directories)'")
+			case "output-format":
+				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(reportFormats, " "))
 			case "ssh-known-hosts":
 				fishFlags.WriteString(" -r -F -d 'OpenSSH known_hosts file'")
 			default:
@@ -74,11 +80,12 @@ func completion(shell string) (string, error) {
 	case "fish":
 		return fmt.Sprintf(fishCompletion, strings.Join(values, " "), strings.Join(names, " "), cases.String(), fishFlags.String()), nil
 	case "bash", "zsh":
-		start, files, end := bashStart, bashFiles, bashEnd
+		start, end := bashStart, bashEnd
+		files, dirs := fmt.Sprintf(bashFiles, "-f"), fmt.Sprintf(bashFiles, "-d")
 		if shell == "zsh" {
-			start, files, end = zshStart, "_files", zshEnd
+			start, files, dirs, end = zshStart, "_files", "_files -/", zshEnd
 		}
-		return start + fmt.Sprintf(completionBody, strings.Join(values, "|"), files,
+		return start + fmt.Sprintf(completionBody, strings.Join(values, "|"), strings.Join(reportFormats, " "), dirs, files,
 			strings.Join(flags, " "), strings.Join(names, " "), cases.String()) + end, nil
 	default:
 		return "", errors.New("usage: lazydb completion bash|zsh|fish")
@@ -91,7 +98,7 @@ const bashStart = `_lazydb() {
     set -- "${COMP_WORDS[@]:1:COMP_CWORD-1}"
 `
 const bashFiles = `if type compopt >/dev/null 2>&1; then compopt -o filenames 2>/dev/null || :; fi
-        while IFS= read -r word; do COMPREPLY+=("$word"); done < <(compgen -f -- "$cur")`
+        while IFS= read -r word; do COMPREPLY+=("$word"); done < <(compgen %s -- "$cur")`
 const bashEnd = `    for word in "${candidates[@]}"; do
         if [[ $word == "$cur"* ]]; then COMPREPLY+=("$word"); fi
     done
@@ -118,7 +125,7 @@ const completionBody = `    local word cmd='' pending=''
         fi
         case "$word" in
             --) return 0 ;;
-            --ssh-known-hosts|--report-theme) pending=--file ;;
+            --ssh-known-hosts|--policy|--report-theme) pending=--file ;;
             %s) pending=$word ;;
             -*) ;;
             *) if [[ -z $cmd ]]; then cmd=$word; else cmd=done; fi ;;
@@ -126,9 +133,16 @@ const completionBody = `    local word cmd='' pending=''
     done
     if [[ $pending == --input ]]; then
         candidates=(json jsonl csv)
+    elif [[ $pending == --chart ]]; then
+        candidates=(line bar auto)
     elif [[ $pending == --format ]]; then
         candidates=(table json)
         if [[ $cmd == query || -z $cmd ]]; then candidates+=(csv); fi
+    elif [[ $pending == --output-format ]]; then
+        candidates=(%s)
+    elif [[ $pending == --output-dir ]]; then
+        %s
+        return 0
     elif [[ $pending == --file || $pending == -f || $pending == --sqlite || $pending == --html || $pending == --csv || $pending == --xlsx ]]; then
         %s
         return 0

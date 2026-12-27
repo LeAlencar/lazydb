@@ -12,7 +12,7 @@ import (
 )
 
 func (o options) writesFiles() bool {
-	return o.csvPath != "" || o.htmlPath != "" || o.xlsxPath != ""
+	return o.outputDir != "" || o.csvPath != "" || o.htmlPath != "" || o.xlsxPath != ""
 }
 
 func reportThemeGuide() any {
@@ -29,7 +29,7 @@ func reportThemeGuide() any {
 }
 
 func (o options) reportOptions() export.Options {
-	return export.Options{
+	opts := export.Options{
 		Mask:  o.mask,
 		CSV:   o.csvPath,
 		HTML:  o.htmlPath,
@@ -38,11 +38,22 @@ func (o options) reportOptions() export.Options {
 		Theme: o.reportTheme,
 		Limit: o.limit,
 	}
+	if o.chart.Kind != "" {
+		opts.Chart = &o.chart
+	}
+	return opts
 }
 
-// Keep stdout machine-readable. Only an interactive session receives progress,
-// and no result values or connection details appear in the receipt.
+// Without files the chart itself goes to stdout. File receipts omit data and
+// connection details, and only an interactive session receives progress.
 func (p printer) reportFiles(ctx context.Context, pool db.Backend, sql string, o options, args ...any) error {
+	if !o.writesFiles() {
+		data, err := export.ReadBounded(ctx, pool, sql, o.limit, o.mask, args...)
+		if err != nil {
+			return err
+		}
+		return p.printChart(data, o.chart)
+	}
 	opts := o.reportOptions()
 	opts.Args = args
 	if !p.machine && isTerminal(p.err) {

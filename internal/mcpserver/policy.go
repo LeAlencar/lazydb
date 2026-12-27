@@ -1,0 +1,119 @@
+package mcpserver
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"os"
+	"strings"
+
+	"github.com/BurntSushi/toml"
+	"github.com/lealencar/lazydb/internal/catalog"
+	"github.com/lealencar/lazydb/internal/config"
+	"github.com/lealencar/lazydb/internal/export"
+	"github.com/lealencar/lazydb/internal/reporttemplate"
+)
+
+// Policy is an immutable, per-process grant. Only a nil policy selects the
+// legacy tool set. Empty allowlists never mean "all".
+type Policy struct {
+	profile string
+	tools   map[string]bool
+	reports map[string]bool
+	catalog map[catalog.Name]bool
+	output  *reportOutput
+	masks   map[string]export.Mask
+}
+
+func (p *Policy) Profile() string { return p.profile }
+
+type policyFile struct {
+	Profile string         `toml:"profile"`
+	Mode    string         `toml:"mode"`
+	Tools   []string       `toml:"tools"`
+	Reports []string       `toml:"reports"`
+	Catalog []catalog.Name `toml:"catalog"`
+	Output  *reportOutput  `toml:"output"`
+}
+
+var errPolicy = errors.New("cannot read or validate MCP policy")
+
+// LoadPolicy never includes a path, TOML excerpt or grant in an error.
+func LoadPolicy(path string) (*Policy, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, errPolicy
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil || len(data) > maxBytes {
+		return nil, errPolicy
+	}
+	var file policyFile
+	meta, err := toml.NewDecoder(bytes.NewReader(data)).Decode(&file)
+	if err != nil || len(meta.Undecoded()) != 0 {
+		return nil, errPolicy
+	}
+	// The decoder also matches struct fields case-insensitively. Reject
+	// aliases so two spellings cannot grant conflicting permissions.
+	for _, key := range meta.Keys() {
+		for _, part := range key {
+			if strings.Trim(part, "abcdefghijklmnopqrstuvwxyz_") != "" {
+				return nil, errPolicy
+			}
+		}
+	}
+	if config.ValidateConnectionName(file.Profile) != nil || !meta.IsDefined("tools") {
+		return nil, errPolicy
+	}
+	p := &Policy{profile: file.Profile, tools: make(map[string]bool), reports: make(map[string]bool)}
+	switch file.Mode {
+	case "catalog":
+		p.catalog = make(map[catalog.Name]bool)
+		for _, n := range file.Catalog {
+			if strings.TrimSpace(n.Schema) == "" || strings.TrimSpace(n.Table) == "" ||
+				strings.ContainsRune(n.Schema, 0) || strings.ContainsRune(n.Table, 0) || p.catalog[n] {
+				return nil, errPolicy
+			}
+			p.catalog[n] = true
+		}
+	case "reports-only", "database-role":
+		if meta.IsDefined("catalog") {
+			return nil, errPolicy
+		}
+	default:
+		return nil, errPolicy
+	}
+	for _, name := range file.Tools {
+		if p.tools[name] {
+			return nil, errPolicy
+		}
+		switch name {
+		case "ping", "schemas", "tables", "describe", "context", "join":
+			if file.Mode == "reports-only" {
+				return nil, errPolicy
+			}
+		case "list_reports", "describe_report", "run_report":
+			// Each report tool also needs an explicit set of names.
+		case "query":
+			// SQL can read system catalogs and cross schemas. Never
+			// advertise a catalog filter alongside arbitrary SQL.
+			if file.Mode != "database-role" {
+				return nil, errPolicy
+			}
+		default:
+			return nil, errPolicy
+		}
+		p.tools[name] = true
+	}
+	for _, name := range file.Reports {
+		if !reporttemplate.ValidName(name) || p.reports[name] {
+			return nil, errPolicy
+		}
+		p.reports[name] = true
+	}
+	if err := p.configureReports(file.Output); err != nil {
+		return nil, err
+	}
+	return p, nil
+}

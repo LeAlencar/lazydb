@@ -16,13 +16,17 @@ var reportCSS string
 var themeCSS string
 
 // Only escaped text, validated colors and a re-encoded PNG can vary.
-func writeHTMLHeader(w *bufio.Writer, title string, columns []string, theme *ReportTheme) {
+func writeHTMLHeader(w *bufio.Writer, title string, theme *ReportTheme) {
 	if title == "" && theme != nil {
 		title = theme.title
 	}
 	if title == "" {
 		title = "Query results"
 	}
+	writePageHeader(w, title, "", theme)
+}
+
+func writePageHeader(w *bufio.Writer, title, extraCSS string, theme *ReportTheme) {
 	title = template.HTMLEscapeString(title)
 	w.WriteString(`<!doctype html>
 <html lang="en">
@@ -38,6 +42,7 @@ func writeHTMLHeader(w *bufio.Writer, title string, columns []string, theme *Rep
 	w.WriteString(title)
 	w.WriteString("</title>\n<style>\n")
 	w.WriteString(reportCSS)
+	w.WriteString(extraCSS)
 	if theme != nil {
 		fmt.Fprintf(w, ":root { --primary: %s; --on-primary: %s; --accent: %s; }\n", theme.primary, theme.onPrimary, theme.accent)
 		w.WriteString(themeCSS)
@@ -67,9 +72,18 @@ func writeHTMLHeader(w *bufio.Writer, title string, columns []string, theme *Rep
 		fmt.Fprintf(w, `<p class="subtitle" dir="auto">%s</p>`+"\n", template.HTMLEscapeString(theme.subtitle))
 	}
 	w.WriteString(`</header>
-<div class="results" role="region" aria-label="Result rows" tabindex="0">
+`)
+}
+
+func writeTableHeader(w *bufio.Writer, columns []string) {
+	w.WriteString(`<div class="results" role="region" aria-label="Result rows" tabindex="0">
 <table aria-labelledby="title" aria-describedby="summary">
-<thead><tr>`)
+`)
+	writeTableColumns(w, columns)
+}
+
+func writeTableColumns(w *bufio.Writer, columns []string) {
+	w.WriteString(`<thead><tr>`)
 	for _, name := range columns {
 		w.WriteString(`<th scope="col" dir="auto">`)
 		w.WriteString(template.HTMLEscapeString(name))
