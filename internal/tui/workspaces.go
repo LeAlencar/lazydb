@@ -122,6 +122,11 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 	}
+	if !m.connmanager.Active() && !m.showHelp && m.picker == nil && !m.confirming && !m.prefix {
+		if g := m.activeGrid(); g != nil && g.FieldInput(msg) {
+			return nil
+		}
+	}
 	if paste, ok := msg.(tea.PasteMsg); ok && (m.picker != nil || m.confirming || m.prefix) {
 		if m.picker != nil {
 			return bind(m.workspace, m.filterPicker(m.picker.filter+render.Cell(paste.Content)))

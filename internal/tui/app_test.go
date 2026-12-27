@@ -219,6 +219,97 @@ func TestLayoutFitsWindow(t *testing.T) {
 	}
 }
 
+func TestRecordFocusLookupAndMouse(t *testing.T) {
+	t.Setenv("LAZYDB_MOUSE", "1")
+	m := testApp(t)
+	m.focus(panelMain)
+	m.tableview.SetLoading("public", "customers")
+	data := &db.QueryResult{
+		Columns:   []string{"id", "city", "city"},
+		Rows:      [][]string{{"1", "Kyoto", strings.Repeat("東京", 42)}, {"2", "Porto", "Belém"}},
+		Truncated: true,
+	}
+	m.tableview.SetData(data)
+	m.tableview.SetPage(1)
+	press := func(code rune) { step(&m, tea.KeyPressMsg{Code: code}) }
+	press(tea.KeyEnter)
+	step(&m, controlKey('k'))
+	typeText(&m, "find field in record")
+	press(tea.KeyEnter)
+	typeText(&m, "q?1234/:fJ")
+	step(&m, controlKey('k'))
+	step(&m, tea.MouseWheelMsg{X: m.leftWidth() + 2, Y: 3, Button: tea.MouseWheelRight})
+	if m.activePanel != panelMain || m.showHelp || m.picker != nil || m.filter != nil || !m.activeGrid().FindingField() {
+		t.Fatal("field lookup leaked a browser or workspace shortcut")
+	}
+	step(&m, controlKey('u'))
+	step(&m, tea.PasteMsg{Content: "CITY"})
+	if s := checkFrame(t, &m, 32, 12); !strings.Contains(s, "/ Field  CITY") || !strings.Contains(s, "esc cancel") {
+		t.Fatal(s)
+	}
+	press(tea.KeyEnter)
+	for _, key := range []rune{'n', 'p'} {
+		if step(&m, tea.KeyPressMsg{Code: key}) != nil {
+			t.Fatalf("record action %q requested a page", key)
+		}
+	}
+	if s := checkFrame(t, &m, 32, 12); !strings.Contains(s, "Row 1 · #3 city") || !strings.Contains(s, "←→ row") {
+		t.Fatal(s)
+	}
+	before := m.View().Content
+	step(&m, tea.MouseClickMsg{X: 4, Y: 2, Button: tea.MouseLeft, Mod: tea.ModShift})
+	step(&m, tea.MouseWheelMsg{X: 4, Y: 3, Button: tea.MouseWheelDown})
+	if m.filter != nil || m.View().Content == before || m.activeGrid().Data != data {
+		t.Fatal("record wheel did not scroll locally or click reached grid header")
+	}
+	step(&m, tea.MouseWheelMsg{X: 4, Y: 1, Button: tea.MouseWheelRight})
+	if r, _ := m.activeGrid().Cursor(); r != 0 {
+		t.Fatal("wheel over tab bar moved records")
+	}
+	step(&m, tea.MouseWheelMsg{X: 4, Y: 3, Button: tea.MouseWheelRight})
+	if s := checkFrame(t, &m, 85, 20); !strings.Contains(s, "Row 2 · #3 city") || !strings.Contains(s, "Belém") {
+		t.Fatal(s)
+	}
+	press(tea.KeyEnter)
+	if b := m.tableview.Bookmark(); b.Page != 1 || b.Row != 1 || b.Column != 2 || m.activeGrid().Detail() {
+		t.Fatal("return changed page or source cell", b)
+	}
+	typeText(&m, "/")
+	if !m.sidebar.Filtering() {
+		t.Fatal("ordinary table search no longer focuses Explorer")
+	}
+}
+
+func TestRecordSearchInSQLResults(t *testing.T) {
+	m := testApp(t)
+	typeText(&m, ":select 1")
+	data := &db.QueryResult{Columns: []string{"id", "city"}, Rows: [][]string{{"1", "東京"}, {"2", "Porto"}}}
+	m.queryeditor, _ = m.queryeditor.Update(queryeditor.QueryResultMsg{Result: data})
+	step(&m, controlKey('o'))
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	step(&m, enter)
+	typeText(&m, "/VJf")
+	step(&m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	typeText(&m, "/city")
+	step(&m, enter)
+	typeText(&m, "l")
+	for _, size := range [][2]int{{32, 12}, {70, 22}, {125, 36}} {
+		if s := checkFrame(t, &m, size[0], size[1]); !strings.Contains(s, "Row 2 · #2 city") || !strings.Contains(s, "Porto") {
+			t.Fatal(s)
+		}
+	}
+	top, _ := m.panelHeights()
+	step(&m, tea.MouseWheelMsg{X: m.leftWidth() + 3, Y: top + 2, Button: tea.MouseWheelLeft})
+	if _, row, _ := m.queryeditor.SelectedCell(); row != 1 {
+		t.Fatal("scroll over SQL reached the record")
+	}
+	step(&m, tea.MouseWheelMsg{X: m.leftWidth() + 3, Y: m.height - 2, Button: tea.MouseWheelLeft})
+	step(&m, enter)
+	if got, r, c := m.queryeditor.SelectedCell(); got != data || r != 0 || c != 1 || !m.queryeditor.Browsing() || m.activeGrid().Detail() || m.queryeditor.SQL() != "select 1" {
+		t.Fatal("record navigation changed draft or lost result selection")
+	}
+}
+
 func TestLoadingTableLayoutAndFocus(t *testing.T) {
 	t.Setenv("LAZYDB_MOUSE", "1")
 	m := testApp(t)

@@ -156,6 +156,10 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.openHistory()
 	case "columns":
 		m.openColumns()
+	case "record", "record-field":
+		if g := m.activeGrid(); g != nil {
+			return g.Key(e.value, 0, 0)
+		}
 	case "json":
 		m.openJSON()
 	case "statement":
@@ -263,6 +267,14 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	if m.columnGrid() != nil {
 		entries = append(entries, paletteEntry{title: "Choose columns", detail: "F7", action: "columns"})
 	}
+	if g := m.activeGrid(); g != nil && g.Data != nil && len(g.Data.Rows) > 0 {
+		if g.Detail() {
+			entries = append(entries, paletteEntry{title: "Find field in record", detail: "/", action: "record-field", value: "/"},
+				paletteEntry{title: "Return to grid", detail: "enter", action: "record", value: "enter"})
+		} else {
+			entries = append(entries, paletteEntry{title: "View record", detail: "enter", action: "record", value: "enter"})
+		}
+	}
 	if m.tableview.DataActive() || m.activePanel == panelQuery && m.queryeditor.Browsing() {
 		entries = append(entries, paletteEntry{title: "Inspect JSON cell", detail: "J", action: "json"})
 	}
@@ -332,7 +344,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	}
 	labels := make([]string, len(entries))
 	for i, e := range entries {
-		if k, ok := m.keyLabel[e.detail]; ok && e.action != "tab" {
+		if k, ok := m.keyLabel[e.detail]; ok && e.action != "tab" && e.action != "record-field" {
 			entries[i].detail = k
 		}
 		labels[i] = e.title

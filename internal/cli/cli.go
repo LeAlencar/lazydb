@@ -129,7 +129,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.table, "table", "", "Start context at this exact table name")
 	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
 	f.StringArrayVar(&o.keys, "key", nil, "Exact diff key column, repeat for a composite key")
-	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal")
+	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal. Enter opens a record, left/right change rows and / finds a field")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report run (repeat once per name)")

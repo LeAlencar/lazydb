@@ -60,6 +60,9 @@ func (m Model) shortHelp() string {
 	if m.confirming {
 		return " " + ansi.Truncate(components.Title("Close tab and discard draft?")+"  y yes   esc cancel", m.width-2, "…")
 	}
+	if g := m.activeGrid(); g != nil && g.Detail() && !m.prefix {
+		return " " + components.Title(g.RecordHint(m.width-2))
+	}
 	h := helpModel()
 	h.SetWidth(m.width - 2)
 	var keys []key.Binding
@@ -131,6 +134,10 @@ func (m Model) helpLines() []string {
 		return components.Title(name) + "\n" + h.FullHelpView([][]key.Binding{keys})
 	}
 	left := group("Navigation", m.labels(append(globalKeys, hint("ctrl+k", "command palette")))) + "\n\n" + group("Explorer", m.labels(explorerKeys)) + "\n\n" + group("After ctrl+b", workspaceKeys)
+	left += "\n\n" + group("Open record", []key.Binding{
+		hint("←/→ or h/l", "previous/next row"), hint("↑/↓ or j/k", "scroll lines"),
+		hint("/", "find field"), hint("n/N", "next/previous match"), hint("enter", "return to grid"),
+	})
 	right := group("Rows and columns", m.resultKeys()) + "\n\n" + group("Query Editor", append(sqlKeys(), hint("ctrl+z", "undo format"))) + "\n\n" + group("Table", m.labels(tableKeys))
 	if m.width >= 68 {
 		return strings.Split(lipgloss.JoinHorizontal(lipgloss.Top, lipgloss.NewStyle().Width(m.width/2-2).Render(left), right), "\n")
