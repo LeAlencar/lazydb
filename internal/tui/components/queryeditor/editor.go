@@ -48,6 +48,7 @@ type listing struct {
 type Model struct {
 	listing                    *listing
 	menu                       *completionMenu
+	undoFormat                 *FormatEdit
 	textarea                   textarea.Model
 	spinner                    spinner.Model
 	focused, loading, browsing bool
@@ -142,6 +143,7 @@ func (m *Model) CancelRun() { m.loading = false }
 
 func (m *Model) SetQuery(sql string) {
 	m.dismiss()
+	m.undoFormat = nil
 	m.notice = ""
 	m.edit()
 	m.historyIdx, m.draft = -1, ""
@@ -152,6 +154,7 @@ func (m *Model) SetQuery(sql string) {
 // snippet was selected from the palette while browsing query results.
 func (m *Model) InsertSQL(sql string) {
 	m.dismiss()
+	m.undoFormat = nil
 	m.notice = ""
 	m.edit()
 	m.historyIdx, m.draft = -1, ""
@@ -259,7 +262,11 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		case "ctrl+enter", "f5":
 			cmd := m.Run()
 			return m, cmd
+		case "ctrl+z":
+			m.restoreFormat()
+			return m, nil
 		case "ctrl+r":
+			m.undoFormat = nil
 			m.textarea.Reset()
 			m.historyIdx, m.draft = -1, ""
 			return m, nil
@@ -267,6 +274,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			if len(m.history) == 0 {
 				return m, nil
 			}
+			m.undoFormat = nil
 			if m.historyIdx == -1 {
 				m.draft = m.textarea.Value()
 				m.historyIdx = len(m.history) - 1
@@ -279,6 +287,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			if m.historyIdx == -1 {
 				return m, nil
 			}
+			m.undoFormat = nil
 			if m.historyIdx < len(m.history)-1 {
 				m.historyIdx++
 				m.textarea.SetValue(m.history[m.historyIdx])
@@ -294,6 +303,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.textarea, cmd = m.textarea.Update(msg)
+	if m.undoFormat != nil && m.SQL() != m.undoFormat.after {
+		m.undoFormat = nil
+	}
 	return m, cmd
 }
 

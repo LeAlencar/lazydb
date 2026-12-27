@@ -19,6 +19,7 @@ import (
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
 	"github.com/lealencar/lazydb/internal/tui/components/grid"
+	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
 )
 
 type dialogMode int
@@ -31,6 +32,7 @@ const (
 	exportDialog
 	planDialog
 	savingDialog
+	formatDialog
 )
 
 type dialog struct {
@@ -42,6 +44,7 @@ type dialog struct {
 	cancel        context.CancelFunc
 	sql, format   string
 	copyText      string
+	edit          *queryeditor.FormatEdit
 	data          *db.QueryResult
 	row, col      int
 	schema, table string
@@ -274,8 +277,13 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 			return m.beginSave(d)
 		}
 	case "enter", "q":
+		if d.mode == formatDialog && key == "enter" {
+			m.applyFormat()
+			return nil
+		}
 		if d.mode == messageDialog {
 			m.dialog = nil
+			return nil
 		}
 	case "up", "k":
 		d.offset--
@@ -326,6 +334,8 @@ func (m Model) dialogView(background string) string {
 		}
 	case runDialog:
 		hint = "ctrl+y run    esc cancel"
+	case formatDialog:
+		hint = "enter apply   esc cancel"
 	case commitDialog:
 		hint = "ctrl+y save   esc cancel"
 	case valueDialog:

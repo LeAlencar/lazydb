@@ -550,6 +550,9 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	if isKey && k == "f6" && m.activePanel == panelQuery && !m.queryeditor.Browsing() {
 		return m.runStatement()
 	}
+	if isKey && k == "f7" && m.activePanel == panelQuery && m.queryeditor.CanFormat() {
+		return m.previewFormat()
+	}
 	if isKey && k == m.keyLabel["J"] && m.activePanel == panelQuery && m.queryeditor.Browsing() {
 		m.openJSON()
 		return nil
