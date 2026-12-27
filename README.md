@@ -187,7 +187,8 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Focus | Keys | Action |
 | --- | --- | --- |
 | Browser | `?` or `F1` | Show shortcuts. F1 works while typing SQL |
-| Browser | `Ctrl+K` | Search tabs, tables and commands. Prefix with `#` for [catalog objects](docs/search.md) or `@` for saved SQL |
+| Browser | `Ctrl+K` | Search tabs, tables and commands. Prefix with `*` for [favorites](docs/favorites.md), `#` for [catalog objects](docs/search.md) or `@` for saved SQL |
+| Explorer, table or palette | `Ctrl+S` | Star or unstar a table or view for this profile |
 | Browser | `Tab` / `Shift+Tab` | Next / previous pane |
 | Browser | `c` / `t` / `q` | Connect in a new tab / change theme / quit |
 | Browser | `/` then type | Find tables across schemas. Arrows select, Enter opens, Esc clears |

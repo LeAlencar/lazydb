@@ -65,6 +65,7 @@ type workspace struct {
 	ssh                                                     *sshtunnel.Config
 	production, skipCount, keyring                          bool
 	queries                                                 history.Store
+	favorites                                               objectFavorites
 	dialog                                                  *dialog
 	tree                                                    *jsonview.Model
 	preview                                                 previewRequest
@@ -407,12 +408,10 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.demoResults = false
 		m.queryeditor.SetTarget(target)
 		m.statusbar.SetStatus("loading schema…")
-		cmd = m.loadSchemas()
+		cmd = tea.Batch(m.loadSchemas(), m.initFavorites())
 	case schemasMsg:
 		m.finishWork(schemaWork, msg.err != nil)
-		if m.picker != nil && m.picker.commands() && m.workspace == m.tabs[m.current] {
-			m.picker.entries, m.picker.source, m.picker.labels = nil, nil, nil
-		}
+		m.invalidateCommands()
 		m.sidebar.SetSchemas(msg.entries)
 		if msg.err != nil {
 			m.finishPage()
@@ -494,6 +493,12 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		return m.finishDialog(msg)
 	case historyResult:
 		return m.finishHistory(msg)
+	case favoritesResult:
+		m.finishFavorites(msg)
+	case favoriteChange:
+		return m.finishFavoriteChange(msg)
+	case checkedFavorite:
+		return m.finishFavoriteCheck(msg)
 	case queryeditor.ExecuteQueryMsg:
 		if m.pool == nil {
 			m.statusbar.SetStatus("not connected")
@@ -656,6 +661,12 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 			}
 		}
 		if !typing {
+			if k == "ctrl+s" {
+				if object, ok := m.focusedObject(); ok {
+					return m.starEntry(objectEntry(object))
+				}
+				return nil
+			}
 			if m.activePanel == panelMain && k == "F" && len(m.tableview.Bookmark().Query.Filters) > 0 {
 				return m.manageFilters()
 			}

@@ -23,6 +23,7 @@ type switcher struct {
 	title, note      string
 	cancel           context.CancelFunc
 	history, loading bool
+	favorites        bool
 	filter           string
 	row              int
 	matched          string
@@ -33,6 +34,12 @@ type switcher struct {
 }
 
 func (p *switcher) commands() bool { return p.title == "" && !p.history }
+
+func (w *workspace) invalidateCommands() {
+	if p := w.picker; p != nil && p.commands() {
+		p.source, p.entries, p.labels = nil, nil, nil
+	}
+}
 
 func (m *Model) closePicker() {
 	if m.picker != nil && m.picker.cancel != nil {
@@ -60,6 +67,10 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, true
 		}
 		switch key {
+		case "ctrl+s":
+			if entries := m.matches(); m.picker.row < len(entries) {
+				return m.starEntry(entries[m.picker.row]), true
+			}
 		case "esc", "ctrl+k":
 			m.closePicker()
 		case "up":
@@ -74,7 +85,7 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 			return m.filterPicker(""), true
 		case "backspace":
 			r := []rune(m.picker.filter)
-			if len(r) == 0 && m.picker.catalog {
+			if len(r) == 0 && (m.picker.catalog || m.picker.favorites) {
 				m.closePicker()
 				m.picker = &switcher{row: m.current}
 				return nil, true
@@ -130,9 +141,13 @@ type paletteEntry struct {
 	action               string
 	tab                  int
 	table                sidebar.TableSelectedMsg
+	isView               bool
 }
 
 func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
+	if m.picker != nil && m.picker.favorites && e.action == "table" {
+		return m.checkFavorite(e.object())
+	}
 	m.closePicker()
 	switch e.action {
 	case "snippet", "restore":
@@ -154,6 +169,10 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.useAppearance(m.cfg.AppearanceProfiles[e.value])
 	case "history":
 		return m.openHistory()
+	case "favorites":
+		return m.openFavorites("")
+	case "star":
+		return m.starEntry(e)
 	case "columns":
 		m.openColumns()
 	case "json":
@@ -321,13 +340,20 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			entries = append(entries, paletteEntry{title: name, detail: fmt.Sprint(i + 1), action: "view", tab: i})
 		}
 	}
+	entries = append(entries, paletteEntry{title: "Search favorites", detail: "*", action: "favorites"})
+	if object, ok := m.focusedObject(); ok {
+		title := "Add to favorites"
+		if m.favorites.stars[object] {
+			title = "Remove from favorites"
+		}
+		e := objectEntry(object)
+		e.title, e.detail, e.action = title, e.title, "star"
+		entries = append(entries, e)
+	}
 	for _, s := range m.sidebar.Schemas() {
 		for _, t := range s.Tables {
-			kind := "table"
-			if t.IsView {
-				kind = "view"
-			}
-			entries = append(entries, paletteEntry{title: render.Cell(s.Name + "." + t.Name), detail: kind, action: "table", table: sidebar.TableSelectedMsg{Schema: s.Name, Table: t.Name}})
+			t.Schema = s.Name
+			entries = append(entries, objectEntry(t))
 		}
 	}
 	labels := make([]string, len(entries))
@@ -394,10 +420,24 @@ func (m Model) switcherView(background string) string {
 		}
 	}
 	if m.picker.commands() {
-		placeholder, hint = "Tabs, tables and commands", "# catalog   @ SQL history   enter select   esc close"
+		placeholder, hint = "Tabs, tables and commands", "* favorites  # catalog  @ SQL history  enter select  esc close"
+		if w < 44 {
+			hint = "* stars  # catalog  @ SQL"
+		}
 	}
 	if m.picker.catalog {
 		placeholder = "Table, view, column or index name"
+	}
+	if m.picker.favorites {
+		placeholder, hint = "Search tables and views", "enter open  ctrl+s remove  esc close"
+		if m.cfg.History {
+			placeholder = "Search tables, views and SQL"
+		}
+	} else if m.picker.row < len(entries) && entries[m.picker.row].action == "table" {
+		hint = "ctrl+s star   enter open   esc close"
+		if m.favorites.stars[entries[m.picker.row].object()] {
+			hint = "ctrl+s unstar   enter open   esc close"
+		}
 	}
 	query := m.picker.filter + components.Title(theme.Symbol("▏", "_"))
 	if m.picker.filter == "" {
@@ -428,6 +468,9 @@ func (m Model) switcherView(background string) string {
 			icon = " "
 		case "table":
 			icon = components.Muted(theme.Symbol("▦", "#"))
+		}
+		if m.picker.favorites || e.action == "table" && m.favorites.stars[e.object()] {
+			icon = theme.Symbol("★", "*")
 		}
 		line := components.Across(w-9, title, detail)
 		style := lipgloss.NewStyle().Width(w - 7).Foreground(t.Fg)
