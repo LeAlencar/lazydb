@@ -2,6 +2,7 @@ package cli
 
 import (
 	"io"
+	"strings"
 
 	"github.com/lealencar/lazydb/internal/audit"
 	"github.com/spf13/pflag"
@@ -39,6 +40,11 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 		}
 	}
 	op := audit.StartCLI(stderr, action)
+	// A slash may introduce a client alias. Wait for selection before
+	// hashing these names, even if input validation fails before lookup.
+	if strings.Contains(o.name, "/") {
+		return op
+	}
 	switch action {
 	case "databases", "ping", "schemas", "tables", "describe", "search", "context", "join", "mcp", "report", "report run", "query", "report preview", "dashboard", "stats query", "explain", "watch":
 		op.Target(o.name, o.demo)

@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/lealencar/lazydb/internal/audit"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
@@ -64,7 +65,7 @@ func (p printer) doctor(ctx context.Context, o options) int {
 	case !r.OK:
 		r.add("ping", "skipped", "Fix the offline checks before connecting.")
 	default:
-		r.ping(ctx, cfg, o)
+		r.ping(ctx, cfg, o, p.audit)
 		if r.Driver == "" {
 			r.add("ping", "skipped", "Fix the target before connecting.")
 		}
@@ -219,19 +220,20 @@ func doctorDriver(dsn string) string {
 	return (config.Connection{Driver: u.Scheme}).Engine().ID
 }
 
-func (r *doctorReport) ping(ctx context.Context, cfg *config.Config, o options) {
+func (r *doctorReport) ping(ctx context.Context, cfg *config.Config, o options, op *audit.Operation) {
 	ctx, cancel := context.WithTimeout(ctx, o.timeout)
 	defer cancel()
 	var ssh *sshtunnel.Config
 	dsn := o.dsn
 	switch {
 	case o.name != "":
-		index, err := cfg.Find(o.name)
+		index, err := cfg.ResolveConnection(o.name)
 		if err != nil {
-			r.fail("target", "profile_missing", "Choose a saved profile from lazydb connections.")
+			r.fail("target", "profile_missing", "Choose a saved profile from lazydb connections or a valid alias from lazydb clients.")
 			return
 		}
 		c := cfg.Connections[index]
+		op.Target(c.Name, false)
 		ssh = c.SSH
 		dsn, err = c.ResolveDSNContext(ctx)
 		if err != nil {

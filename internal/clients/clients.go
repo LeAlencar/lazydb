@@ -18,9 +18,10 @@ type Workspace struct {
 }
 
 type Profile struct {
-	Name       string `json:"name"`
-	Production bool   `json:"production"`
-	Status     string `json:"status"`
+	Name       string   `json:"name"`
+	Aliases    []string `json:"aliases,omitempty"`
+	Production bool     `json:"production"`
+	Status     string   `json:"status"`
 }
 
 type Resource struct {
@@ -56,6 +57,16 @@ func List(cfg *config.Config, name string) ([]Workspace, error) {
 				default:
 					p.Status = "ok"
 				}
+			}
+			// Only advertise ready-to-use selectors. Stale references keep
+			// their canonical name and status for diagnosis.
+			if p.Status == "ok" {
+				for alias, target := range client.Aliases {
+					if target == profile {
+						p.Aliases = append(p.Aliases, client.Name+"/"+alias)
+					}
+				}
+				slices.Sort(p.Aliases)
 			}
 			w.Profiles = append(w.Profiles, p)
 		}

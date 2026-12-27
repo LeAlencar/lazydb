@@ -43,7 +43,7 @@ var commands = []command{
 	{"drivers", "", "List database engines and URL examples"},
 	{"config path", "", "Locate config.json without opening it"},
 	{"config check", "", "Check JSON, appearance, client references, required report masks, secret references and SSH settings offline"},
-	{"clients", "[NAME]", "List client workspaces, profiles, snippets and saved reports offline"},
+	{"clients", "[NAME]", "List client workspaces, profiles, aliases, snippets and saved reports offline"},
 	{"doctor", "[--ping TARGET]", "Check configuration offline. To ping, choose --conn, --dsn, --sqlite or --demo"},
 	{"connections", "[list]", "List names without credentials"},
 	{"connections add", "NAME", "Save a --keyring, --secret-ref, --env or --sqlite connection, optional --ssh for servers"},
@@ -114,7 +114,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"error_codes": errcode.Codes(),
 		"templates":   templateGuide(),
 		"mcp": map[string]any{
-			"policy":              "mcp --policy FILE fixes a saved profile and explicit tool grants",
+			"policy":              "mcp --policy FILE requires an exact saved profile name and explicit tool grants. Client aliases are not expanded.",
 			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report"},
 			"run_report":          "Use an approved name and params as NAME=VALUE strings. The operator sets masks, files and limits.",
 		},
@@ -167,7 +167,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.chart.Y, "y", "", "Exact numeric column for --chart line or bar")
 	f.StringVar(&o.chart.Unit, "unit", "", "Display unit for --chart values")
 	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in report, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
-	f.StringVar(&o.name, "conn", "", "Saved connection name")
+	f.StringVar(&o.name, "conn", "", "Saved connection name or explicit CLIENT/ALIAS from lazydb clients --json")
 	f.StringVar(&o.policyPath, "policy", "", "MCP only: TOML policy fixing the saved profile, tools, catalog and report names")
 	f.StringVar(&o.dsn, "dsn", "", "Database URL (or set LAZYDB_DSN)")
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
@@ -517,7 +517,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	f := o.flags()
 	var duplicate string
 	err := f.ParseAll(args, func(flag *pflag.Flag, value string) error {
-		if _, repeatable := flag.Value.(pflag.SliceValue); flag.Changed && !repeatable {
+		// Every command rejects ambiguous --conn selections, even if a
+		// later repeated flag would normally be allowed.
+		if _, repeatable := flag.Value.(pflag.SliceValue); flag.Changed && !repeatable && duplicate != "conn" {
 			duplicate = flag.Name
 		}
 		return f.Set(flag.Name, value)
@@ -624,7 +626,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (o.dryRun || f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
+	if duplicate != "" && (duplicate == "conn" || o.dryRun || f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	preset, err := o.preparePreset(f)
@@ -855,12 +857,20 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	var ssh *sshtunnel.Config
 	switch {
 	case o.name != "":
-		index, err := cfg.Find(o.name)
+		// A policy can only bind its exact saved profile. Alias expansion
+		// belongs exclusively to the user's --conn selector.
+		find := cfg.Find
+		if policy == nil {
+			find = cfg.ResolveConnection
+		}
+		index, err := find(o.name)
 		if err != nil {
 			return failTarget(2, profileError(err))
 		}
 		cfg.ActiveConnIndex = index
 		c := cfg.ActiveConnection()
+		o.name = c.Name
+		op.Target(c.Name, false)
 		if policy != nil {
 			policy, err = policy.WithProfile(*c)
 			if err != nil {

@@ -186,7 +186,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 	case "drivers":
 		form.Result = object(properties{"drivers": schemas.of([]config.Engine{})})
 	case "clients":
-		rule("List client references offline. Check each status and choose a saved profile explicitly.")
+		rule("List client references offline. Check each status and choose --conn NAME or a listed --conn CLIENT/ALIAS such as acme/prod.")
 		form.Result = object(properties{"clients": schemas.of([]clients.Workspace{})})
 	case "config path":
 		form.Result = object(properties{"path": {Type: "string"}})
@@ -221,6 +221,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Result = schemas.of(importResult{})
 		form.Example = "lazydb connections import --file profiles.json --dry-run --json"
 	case "connections add", "connections migrate", "connections remove":
+		rule("Use an exact saved connection name. Client aliases are only for --conn.")
 		_, action, _ := strings.Cut(cmd.Name, " ")
 		if action == "add" {
 			form.ExactlyOne = []string{"env", "keyring", "secret-ref", "sqlite"}
@@ -278,7 +279,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		add(targets...)
 		add("timeout", "policy")
 		form.AtMostOne = append(targets, "policy")
-		rule("Use a single target, LAZYDB_DSN or a policy file. --policy fixes the profile.")
+		rule("Use a single target, LAZYDB_DSN or a policy file. --policy requires an exact saved profile name and never expands aliases.")
 		form.Outputs = []string{"mcp_stdio"}
 		form.Example = "lazydb --demo mcp"
 	case "completion":

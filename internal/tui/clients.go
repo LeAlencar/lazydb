@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -115,6 +116,9 @@ func (m *Model) showClient(name string) {
 	}
 	for _, profile := range group.Profiles {
 		title := "Open " + render.Cell(profile.Name)
+		if len(profile.Aliases) > 0 {
+			title += " · " + render.Cell(strings.Join(profile.Aliases, ", "))
+		}
 		if profile.Production {
 			title = "PROD " + title
 		}

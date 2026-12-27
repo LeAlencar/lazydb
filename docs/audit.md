@@ -38,8 +38,11 @@ a record like this one.
   `action`. An unrecognized name becomes `unknown`.
 - `profile` is `demo`, `direct` for unnamed targets, `none` for operations
   without a target, or `profile:` followed by the first 32 hexadecimal digits
-  of SHA-256 of the exact saved name. This identifies a requested profile
-  even when connection setup fails. A renamed profile gets a new ID. An
+  of SHA-256 of the exact saved name. A [client alias](clients.md) uses
+  the same ID as its saved profile, even when connection setup fails.
+  If a `--conn` value contains a slash and selection never succeeds, the
+  log records `none` because the saved identity is unknown.
+  A renamed profile gets a new ID. An
   operator can match a known name with `printf %s analytics | sha256sum`.
 - `status` is `ok`, `error`, `cancelled` or `timeout`. A successful `count`
   is the number of rows returned or exported, differences, names, matches,

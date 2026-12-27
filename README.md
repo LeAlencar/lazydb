@@ -139,7 +139,7 @@ Set `LAZYDB_AUDIT_DIR` to a private absolute directory to [log CLI and MCP opera
 
 Run `lazydb` and press **a** to add a profile or **s** to try the demo. For scripts, supply a single explicit target or set `LAZYDB_DSN`. A flag overrides the environment. Only the interactive browser can reopen the last active ungrouped profile automatically.
 
-Use [client workspaces](docs/clients.md) to group profiles, snippets and saved reports by name. Press **Ctrl+B**, then **s** to browse clients or run `lazydb clients --json` for offline discovery. Opening a client list leaves your current target and draft in place.
+Use [client workspaces](docs/clients.md) to group profiles, snippets and saved reports by name. Define a local alias such as `acme/prod` and use `lazydb --conn acme/prod` to open its saved profile. Press **Ctrl+B**, then **s** to browse clients or run `lazydb clients --json` for offline discovery. Opening a client list leaves your current target and draft in place.
 
 Run [`lazydb doctor`](docs/doctor.md) to check configuration, file permissions and saved profiles offline. To test connectivity, use `lazydb doctor --ping --conn staging --json` with your saved name. Doctor never falls back to `LAZYDB_DSN`.
 
@@ -154,7 +154,7 @@ lazydb --sqlite ./reports.db
 lazydb connections remove reports --yes
 ```
 
-Mark a profile with `--production` when adding it, or add `"production": true` to its existing connection object. The browser displays **PROD** on the active connection and previews every SQL editor submission, including reads. Review the target and scroll through the statement with the arrow keys. **Ctrl+Y** executes it and **Esc** cancels. Duplicating a guarded tab keeps the confirmation. Mark each production profile, including aliases. The database role still controls permissions.
+Mark a profile with `--production` when adding it, or add `"production": true` to its existing connection object. The browser displays **PROD** on the active connection and previews every SQL editor submission, including reads. Review the target and scroll through the statement with the arrow keys. **Ctrl+Y** executes it and **Esc** cancels. Duplicating a guarded tab keeps the confirmation. Mark each saved production profile. Client aliases inherit its guard. The database role still controls permissions.
 
 An environment profile saves only the variable name. A file profile stores an absolute path. Removing a profile leaves the database intact. The connection form saves new server credentials in the [OS keyring](docs/keyring.md). Existing inline credentials stay in your configuration until you explicitly move them with `lazydb connections migrate NAME --keyring --yes`. Keep passwords out of command arguments. Temporary targets are never saved.
 
