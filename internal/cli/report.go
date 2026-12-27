@@ -17,6 +17,7 @@ func (o options) writesFiles() bool {
 
 func (o options) reportOptions() export.Options {
 	return export.Options{
+		Mask:  o.mask,
 		CSV:   o.csvPath,
 		HTML:  o.htmlPath,
 		Title: o.title,

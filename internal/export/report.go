@@ -11,6 +11,7 @@ import (
 
 // Options selects one or both new report files. A zero Limit reads all rows.
 type Options struct {
+	Mask             Mask
 	CSV, HTML, Title string
 	Limit            int
 	Progress         func(int) // cumulative row count after each batch
@@ -96,6 +97,10 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 	columns := 0
 	summary.Truncated, err = stream(func(batch *db.QueryResult) error {
 		if err := validateBatch(batch, html != nil, summary.RowCount); err != nil {
+			return err
+		}
+		batch, err := opts.Mask.Apply(batch)
+		if err != nil {
 			return err
 		}
 		first := columns == 0

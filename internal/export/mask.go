@@ -1,0 +1,84 @@
+package export
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/lealencar/lazydb/internal/db"
+)
+
+const redacted = "[REDACTED]"
+
+// Mask selects whole columns by their output labels. An empty mask leaves
+// the result untouched. Parse user-supplied lists with ParseMask.
+type Mask struct {
+	names []string
+}
+
+func ParseMask(lists []string) (Mask, error) {
+	var m Mask
+	for _, list := range lists {
+		for name := range strings.SplitSeq(list, ",") {
+			name = strings.TrimSpace(name)
+			if name == "" || !utf8.ValidString(name) {
+				return Mask{}, errors.New("--mask requires comma-separated, nonempty column labels")
+			}
+			m.names = append(m.names, name)
+		}
+	}
+	return m, nil
+}
+
+// Apply checks every selector, even for zero rows. Matching all occurrences
+// avoids exposing a second column returned under the same name by a JOIN.
+// Keep the database or caller's batch unchanged.
+func (m Mask) Apply(src *db.QueryResult) (*db.QueryResult, error) {
+	if len(m.names) == 0 {
+		return src, nil
+	}
+	if src == nil {
+		return nil, errors.New("no result to mask")
+	}
+	hide := make([]bool, len(src.Columns))
+	for i, name := range m.names {
+		found := false
+		for j, label := range src.Columns {
+			if strings.EqualFold(name, strings.TrimSpace(label)) {
+				hide[j] = true
+				found = true
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("mask entry %d did not match any output column", i+1)
+		}
+	}
+	out := *src
+	out.Numeric = slices.Clone(src.Numeric)
+	for i, selected := range hide {
+		if selected && i < len(out.Numeric) {
+			out.Numeric[i] = false
+		}
+	}
+	out.Rows = make([][]string, len(src.Rows))
+	for i, row := range src.Rows {
+		if len(row) != len(hide) {
+			return nil, errors.New("cannot mask an inconsistent row")
+		}
+		cells := slices.Clone(row)
+		for j, selected := range hide {
+			if !selected {
+				continue
+			}
+			if src.IsNull(i, j) {
+				cells[j] = ""
+			} else {
+				cells[j] = redacted
+			}
+		}
+		out.Rows[i] = cells
+	}
+	return &out, nil
+}

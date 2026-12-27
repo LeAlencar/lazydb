@@ -17,6 +17,7 @@ import (
 	"github.com/lealencar/lazydb/internal/catalog"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/mcpserver"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
@@ -76,6 +77,8 @@ func guide(f *pflag.FlagSet, version string) any {
 }
 
 type options struct {
+	maskArgs                             []string
+	mask                                 export.Mask
 	input                                string
 	keyring                              bool
 	sshEndpoint, knownHosts              string
@@ -92,6 +95,7 @@ type options struct {
 func (o *options) flags() *pflag.FlagSet {
 	f := pflag.NewFlagSet("lazydb", pflag.ContinueOnError)
 	f.SetOutput(io.Discard)
+	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact all matching report or render columns by name (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name")
 	f.StringVar(&o.dsn, "dsn", "", "Database URL (or set LAZYDB_DSN)")
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
@@ -308,6 +312,15 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if err := o.validate(f, tty && isTerminal(in)); err != nil {
 		return fail(2, err)
+	}
+	if f.Changed("mask") {
+		if cmd != "report" && cmd != "render" {
+			return fail(2, errors.New("--mask requires report or render"))
+		}
+		o.mask, err = export.ParseMask(o.maskArgs)
+		if err != nil {
+			return fail(2, err)
+		}
 	}
 	width := 100
 	if file, ok := out.(*os.File); ok && tty {

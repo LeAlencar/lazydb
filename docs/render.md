@@ -18,6 +18,8 @@ Porto │      1
 2 rows
 ```
 
+Use [column masking](masking.md) to redact selected fields in terminal, JSON and file output.
+
 ## Produce files from the same input
 
 ```sh

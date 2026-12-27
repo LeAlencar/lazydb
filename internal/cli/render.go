@@ -67,6 +67,10 @@ func (p printer) renderRows(ctx context.Context, o options, in io.Reader) int {
 		}
 		return 0
 	}
+	data, err = o.mask.Apply(data)
+	if err != nil {
+		return fail(1, err)
+	}
 	if p.machine {
 		if err := export.WriteJSON(p.out, data); err != nil {
 			return fail(1, err)
