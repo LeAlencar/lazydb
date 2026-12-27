@@ -314,14 +314,16 @@ func (m Model) tabs() []string {
 		if m.width < 40 && i != m.activeTab {
 			label = label[:1]
 		}
+		left, right := " ", " "
 		style := lipgloss.NewStyle().Foreground(t.Muted)
 		if i == m.activeTab {
 			style = style.Bold(theme.Bold).Foreground(t.Primary)
 			if m.focused {
+				left, right = "[", "]"
 				style = style.Reverse(true)
 			}
 		}
-		labels[i] = style.Render(" " + label + " ")
+		labels[i] = style.Render(left + label + right)
 	}
 	return labels
 }

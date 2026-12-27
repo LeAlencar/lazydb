@@ -130,6 +130,10 @@ func styleList(l *list.Model) {
 	d.Styles.NormalDesc = d.Styles.NormalDesc.Foreground(t.Muted)
 	d.Styles.SelectedTitle = d.Styles.SelectedTitle.BorderForeground(t.Primary).Foreground(t.Primary).Bold(theme.Bold)
 	d.Styles.SelectedDesc = d.Styles.SelectedDesc.BorderForeground(t.Primary).Foreground(t.Fg)
+	if !theme.Icons {
+		d.Styles.SelectedTitle = d.Styles.SelectedTitle.BorderStyle(lipgloss.Border{Left: ">"})
+		d.Styles.SelectedDesc = d.Styles.SelectedDesc.BorderStyle(lipgloss.Border{Left: "|"})
+	}
 	d.Styles.DimmedTitle = d.Styles.NormalDesc
 	d.Styles.DimmedDesc = d.Styles.NormalDesc
 	l.SetDelegate(d)
@@ -329,8 +333,11 @@ func (m Model) View() string {
 			title := "Delete saved connection?"
 			if item.conn.Keyring != "" {
 				title = "Delete profile and keyring entry?"
+				if w < len(title) {
+					title = "Delete profile and\nkeyring entry?"
+				}
 			}
-			content = components.Title(title) + "\n\n" + item.Title() + "\n\n" + "y  delete   ·   any other key to cancel"
+			content = components.Title(title) + "\n\n" + item.Title() + "\n\ny delete   esc cancel"
 		} else {
 			content = m.list.View()
 		}
@@ -338,7 +345,7 @@ func (m Model) View() string {
 		content = components.Title("New connection") + "  " + components.Muted("esc cancel") + "\n" + m.form.View()
 	}
 	if m.err != "" {
-		content += "\n" + lipgloss.NewStyle().Foreground(theme.Active.Error).Render(render.Cell(m.err))
+		content += "\n" + lipgloss.NewStyle().Foreground(theme.Active.Error).Render("Error: "+render.Cell(m.err))
 	}
 	h := lipgloss.Height(content) + 2
 	if m.height > 0 {

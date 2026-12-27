@@ -9,7 +9,7 @@
  RECORD         2/7        106                  1         118.5   paid
                            107                  2          18.5   shipped
  id             102
- customer_id    2 ↗  SQL   demo / main                             Ln 3  Col 22
+ customer_id    2 ↗  › SQL   demo / main                           Ln 3  Col 22
  total       154.25     圳 → 香港 → 新加坡 → München → Zürich → Bogotá → São Pa
  status        paid     ulo → ' || city AS route
                      2  FROM customers

@@ -386,6 +386,11 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			cmd = animTick()
 		}
 	case spinner.TickMsg:
+		// Plain loading markers are static. Stop pending ticks too when
+		// switching to a reduced-motion appearance during a request.
+		if m.reducedMotion || !theme.Icons {
+			return nil
+		}
 		var a tea.Cmd
 		m.sidebar, a = m.sidebar.Update(msg)
 		m.queryeditor, cmd = m.queryeditor.Update(msg)
@@ -653,7 +658,7 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 		m.stopQuery()
 		m.running &^= sqlWork
 		m.statusbar.SetStatus("query cancelled")
-		m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Query cancelled")})
+		m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: context.Canceled})
 		return cmd
 	}
 	if isKey && k == "ctrl+x" && m.activePanel == panelMain && m.cancelPage != nil {

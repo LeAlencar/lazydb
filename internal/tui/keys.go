@@ -59,7 +59,11 @@ func (m Model) shortHelp() string {
 		return m.filterFooter()
 	}
 	if m.confirming {
-		return " " + ansi.Truncate(components.Title("Close tab and discard draft?")+"  y yes   esc cancel", m.width-2, "…")
+		question, choices := "Close tab and discard draft?", "  y yes   esc cancel"
+		if len(question+choices) > m.width-2 {
+			question, choices = "Drop draft?", " y close esc cancel"
+		}
+		return " " + components.Title(question) + choices
 	}
 	if g := m.activeGrid(); g != nil && g.Detail() && !m.prefix {
 		return " " + components.Title(g.RecordHint(m.width-2))

@@ -3,8 +3,8 @@
  1  SELECT name, '東京 · Café
     👩‍💻 · 京都 → 大阪 → 上海 →
     深圳 → 香港 → 新加坡 → Münc
- Results 2/2  F8/F9  ·  5 rows
-  name       route
+ › Results 2/2  F8/F9  5 rows
+› name       route
   Marina     東京 · Café 👩‍💻 · …
 › João       東京 · Café 👩‍💻 · …
   Akira      東京 · Café 👩‍💻 · …

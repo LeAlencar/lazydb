@@ -1,5 +1,5 @@
  ▞ lazydb  ●  demo / main.…  +
- SQL                demo / main
+ › SQL              demo / main
      Paulo → ' || city AS route
  2  FROM customers
  3  ORDER BY customer_id;

@@ -1,6 +1,6 @@
  ▞ lazydb  ●  demo / orders › main.customers  +              SQLite   READ ONLY
- EXPLORER         /  1 Data   2 Columns   3 Indexes   4 Links             1 row
- ▾ main                         customer_id   name             city
+ EXPLORER         / [1 Data]  2 Columns   3 Indexes   4 Links             1 row
+ ▾ main                       › customer_id   name             city
  › customers        ›                     2   João             Belém
    orders
  ◇ pending_orders

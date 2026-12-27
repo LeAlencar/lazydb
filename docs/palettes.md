@@ -29,4 +29,6 @@ The default `auto` still follows the terminal background. You can also set `dark
 
 ## Contrast
 
+See the [measured ratios and manual color-vision checks](terminal-cues.md#measured-contrast) for dark, light and all four presets.
+
 The presets adapt the original colors for selected rows, SQL highlighting and the **PROD** label. Tests check a minimum [text contrast ratio of 4.5:1](https://www.w3.org/TR/WCAG22/#contrast-minimum) on the canvas, sidebar, bars and selection. These checks use the built-in RGB values. Custom overrides and terminals with limited color support can change the result.

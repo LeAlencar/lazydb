@@ -334,6 +334,9 @@ func (m Model) dialogLayout() (w, h, visible int, lines []string) {
 		lines = append(lines, strings.Split(ansi.Hardwrap(line, w-4, true), "\n")...)
 	}
 	extra := 6
+	if d.profile != nil {
+		extra++ // Two scope lines replace the spacer below the title.
+	}
 	if d.editing() {
 		extra += 2
 	}
@@ -351,9 +354,12 @@ func (m Model) dialogView(background string) string {
 	start := max(0, min(d.offset, len(lines)-n))
 	title := components.Title(d.title)
 	if m.production {
+		if d.mode == runDialog && ansi.StringWidth(title)+6 > w-4 {
+			title = components.Title("Run SQL?")
+		}
 		title = lipgloss.NewStyle().Foreground(theme.Active.Error).Bold(true).Render("PROD  ") + title
 	}
-	hint := "esc close"
+	hint, inputHint := "esc close", ""
 	switch d.mode {
 	case bookmarkMode:
 		hint = d.bookmark.hint(w)
@@ -375,7 +381,10 @@ func (m Model) dialogView(background string) string {
 	case commitDialog:
 		hint = "ctrl+y save   esc cancel"
 	case valueDialog:
-		hint = "enter preview  ^N NULL  esc"
+		hint = "enter preview  ^N NULL  esc cancel"
+		if len(hint) > w-4 {
+			hint, inputHint = "enter preview  esc cancel", "ctrl+n set NULL"
+		}
 	case planDialog:
 		hint = "esc cancel"
 	case savingDialog:
@@ -386,11 +395,12 @@ func (m Model) dialogView(background string) string {
 	case reportDialog:
 		hint = d.report.hint()
 	}
+	scroll := ""
 	if len(lines) > n {
-		if w < 48 {
-			hint = strings.NewReplacer("ctrl+", "^", "   ", " ", "esc cancel", "esc", "preview", "view").Replace(hint)
+		scroll = fmt.Sprintf("%s %d/%d", theme.Symbol("↑↓", "up/down"), start+1, len(lines))
+		if ansi.StringWidth(hint+scroll)+2 <= w-4 {
+			hint, scroll = components.Across(w-4, hint, scroll), ""
 		}
-		hint = components.Across(w-4, hint, fmt.Sprintf("↑↓ %d/%d", start+1, len(lines)))
 	}
 	body := []string{title}
 	if d.profile != nil {
@@ -398,20 +408,18 @@ func (m Model) dialogView(background string) string {
 	} else {
 		body = append(body, "")
 	}
+	bodyHeight := len(body) + n
 	body = append(body, lines[start:min(len(lines), start+n)]...)
-	for len(body) < n+2 {
+	for len(body) < bodyHeight {
 		body = append(body, "")
 	}
 	if d.editing() {
 		in := d.input
 		in.SetWidth(w - 7)
 		in.SetCursor(in.Position())
-		body = append(body, "", components.Title("> ")+in.View())
+		body = append(body, components.Muted(inputHint), components.Title("> ")+in.View())
 	}
-	for len(body) < h-3 {
-		body = append(body, "")
-	}
-	body = append(body, components.Muted(hint))
+	body = append(body, components.Muted(scroll), components.Muted(hint))
 	panel := components.Panel(w, h, true, strings.Join(body, "\n"))
 	return overlay(background, panel, m.width, m.height, w, h)
 }

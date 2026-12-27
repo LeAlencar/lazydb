@@ -137,7 +137,7 @@ func (m *Model) MoveResult(delta int) bool {
 func (m Model) resultLabel(label, hint string) string {
 	r := m.resultSet
 	if r.bytes > maxResultBytes {
-		label += " · live only"
+		label += " live only"
 	} else if i := slices.Index(m.recent, r); i >= 0 && len(m.recent) > 1 {
 		label += fmt.Sprintf(" %d/%d", i+1, len(m.recent))
 	}
@@ -154,7 +154,11 @@ func (m Model) resultLabel(label, hint string) string {
 	if m.CanSwitchResults() && ansi.StringWidth(label+summary)+12 <= m.width {
 		label += "  " + components.Muted("F8/F9")
 	}
-	label += "  " + components.Muted("·  "+summary)
+	separator := "·  "
+	if ansi.StringWidth(label+summary)+7 > m.width {
+		separator = ""
+	}
+	label += "  " + components.Muted(separator+summary)
 	// Show the source when the draft no longer describes this grid. Keep
 	// the row/column hint and bound work per frame, even for large queries.
 	room := m.width - ansi.StringWidth(label+hint) - 7

@@ -36,7 +36,10 @@ func Cell(s string) string {
 }
 
 func pad(s string, width int, right bool) string {
-	s = ansi.Truncate(s, width, "…")
+	return align(ansi.Truncate(s, width, "…"), width, right)
+}
+
+func align(s string, width int, right bool) string {
 	spaces := strings.Repeat(" ", max(0, width-ansi.StringWidth(s)))
 	if right {
 		return spaces + s
@@ -397,8 +400,12 @@ func (g Grid) window(width, height, row, col int, active bool) string {
 				prefix = paint(theme.Symbol("‹ ", "< "), t.Muted, false, true)
 			}
 		}
-		cells := make([]string, len(v.widths))
+		var line strings.Builder
 		for i, w := range v.widths {
+			gap := prefix
+			if i > 0 {
+				gap = strings.Repeat(" ", gridGap)
+			}
 			c := v.columns[i]
 			number := c < len(g.Data.Numeric) && g.Data.Numeric[c]
 			value := Cell(g.Data.Columns[c])
@@ -436,9 +443,22 @@ func (g Grid) window(width, height, row, col int, active bool) string {
 					style = style.Foreground(t.Success).Underline(true)
 				}
 			}
-			cells[i] = style.Render(pad(value, w, number))
+			value = ansi.Truncate(value, w, theme.Symbol("…", strings.Repeat(".", min(w, 3))))
+			if r < 0 && active && c == col && v.gutter > 0 {
+				// Borrow two cells from the gap before the selected heading.
+				// Right-aligned labels keep the marker beside the name.
+				mark := theme.Symbol("› ", "> ")
+				if i == 0 && v.leftHidden {
+					mark = theme.Symbol("‹›", "<>")
+				}
+				gap = strings.Repeat(" ", max(0, ansi.StringWidth(gap)-2))
+				value, w = mark+value, w+2
+				style = style.Foreground(t.Primary)
+			}
+			line.WriteString(gap)
+			line.WriteString(style.Render(align(value, w, number)))
 		}
-		out := prefix + strings.Join(cells, strings.Repeat(" ", gridGap))
+		out := line.String()
 		if selected {
 			out = theme.Fill(out+strings.Repeat(" ", max(0, width-ansi.StringWidth(out))), t.Selected)
 		}

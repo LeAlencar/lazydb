@@ -1,5 +1,5 @@
  ▞ lazydb  ●  demo / main.orders  +                                                                                          SQLite   READ ONLY
- EXPLORER                         /  1 Data   2 Columns   3 Indexes   4 Links                                              main.orders   7 rows
+ › EXPLORER                       /  1 Data   2 Columns   3 Indexes   4 Links                                              main.orders   7 rows
  ▾ main                                            id               customer_id                total   status
  › customers                                      101                         1                92.75   paid
    orders                                         102                         2               154.25   paid

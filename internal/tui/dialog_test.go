@@ -47,7 +47,7 @@ func TestProductionAndEdit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	m, dispatch := configuredApp(t, &config.Config{Connections: []config.Connection{c}}, c.DSN())
+	m, dispatch := plainApp(t, &config.Config{Connections: []config.Connection{c}}, c.DSN())
 	press := func(r rune) { dispatch(step(m, tea.KeyPressMsg{Code: r})) }
 	value := func(want string, null bool) {
 		t.Helper()
@@ -61,7 +61,9 @@ func TestProductionAndEdit(t *testing.T) {
 	if m.dialog == nil || m.dialog.mode != valueDialog {
 		t.Fatal("missing editor")
 	}
+	checkCues(t, m, panelMain, "PROD Edit cell", "NULL", "enter preview", "esc cancel")
 	press(tea.KeyEnter)
+	checkCues(t, m, panelMain, "PROD Commit one change?", "ctrl+y save", "esc cancel")
 	for _, size := range [][2]int{{32, 12}, {51, 17}, {90, 34}} {
 		if !strings.Contains(checkFrame(t, m, size[0], size[1]), "PROD") {
 			t.Fatal("production target is not marked")

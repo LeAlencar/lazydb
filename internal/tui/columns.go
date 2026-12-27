@@ -372,16 +372,17 @@ func (m Model) columnView(background string) string {
 	if i := p.slot(p.row); i >= 0 && p.order[i].Hidden {
 		apply, toggle = "apply", "show"
 	}
+	movement := theme.Symbol("↑↓ select   ←→ move", "up/down  <-/-> move")
 	if w < 58 {
 		lines = append(lines,
-			components.Muted("↑↓ select   ←→ move"),
-			components.Muted("shift+←/→ width   ^A auto"),
+			components.Muted(movement),
+			components.Muted(theme.Symbol("shift+←/→ width   ^A auto", "shift+<> width  ^A auto")),
 			components.Muted("space "+toggle+"  ctrl+r reset"),
 			components.Muted("enter "+apply+"   esc cancel"))
 	} else {
 		lines = append(lines,
-			components.Muted("↑↓ select   ←→ move   space hide/show   ctrl+r reset"),
-			components.Muted("shift+←/→ width   ctrl+a auto width"),
+			components.Muted(movement+"   space hide/show   ctrl+r reset"),
+			components.Muted(theme.Symbol("shift+←/→ width", "shift+left/right width")+"   ctrl+a auto width"),
 			components.Muted("enter "+apply+"   esc cancel   ctrl+u clear search"))
 	}
 	return overlay(background, components.Panel(w, h, true, strings.Join(lines, "\n")), m.width, m.height, w, h)
