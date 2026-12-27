@@ -377,7 +377,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.statusbar.SetStatus("loading schema…")
 		cmd = tea.Batch(loadSchemasCmd(m.session, m.pool), m.sidebar.StartLoading())
 	case schemasMsg:
-		if m.picker != nil && !m.picker.history {
+		if m.picker != nil && m.picker.commands() && m.workspace == m.tabs[m.current] {
 			m.picker.entries, m.picker.source, m.picker.labels = nil, nil, nil
 		}
 		m.sidebar.SetSchemas(msg.entries)
@@ -410,6 +410,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.statusbar.SetStatus("copy failed: " + msg.Err.Error())
 	case relatedMsg:
 		m.tableview.SetRelated(msg.result)
+	case pickerResult:
+		m.finishPicker(msg)
 	case tableMsg:
 		m.demoCities = msg.cities
 		if msg.err != nil {
@@ -578,6 +580,8 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 					return m.startEdit()
 				case "o":
 					return m.followRecord()
+				case "O":
+					return m.showChildren()
 				case "s":
 					return m.sortColumn()
 				case "f":
@@ -599,11 +603,7 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 				m.sidebar, cmd = m.sidebar.Update(msg)
 				return tea.Batch(cmd, m.transition())
 			case "backspace":
-				if n := len(m.back); n > 0 {
-					prev := m.back[n-1]
-					m.back = m.back[:n-1]
-					return m.navigate(prev, false)
-				}
+				return m.goBack(len(m.back) - 1)
 			case "c":
 				return m.connections()
 			case ":":

@@ -38,7 +38,7 @@ func helpModel() help.Model {
 }
 
 var workspaceKeys = []key.Binding{
-	hint("c", "new tab"), hint("w", "jump"), hint("n/p", "next/prev"), hint("z", "zoom"), hint("x", "close tab"), hint("h/j/k/l", "focus"), hint("1–9", "tab"), hint("b", "explorer"), hint("r", "reset splits"),
+	hint("c", "new tab"), hint("w", "jump"), hint("⌫", "history"), hint("n/p", "next/prev"), hint("z", "zoom"), hint("x", "close tab"), hint("h/j/k/l", "focus"), hint("1–9", "tab"), hint("b", "explorer"), hint("r", "reset splits"),
 }
 
 func (m Model) shortHelp() string {
@@ -69,7 +69,7 @@ func (m Model) shortHelp() string {
 			keys = append(keys, hint("enter", "follow"), hint("⌫", "back"), hint("1", "data"))
 		} else {
 			if m.tableview.DataActive() {
-				keys = append(keys, hint("s", "sort"), hint("f", "filter"), hint("P", "pin"), hint("o", "parent"), gridKeys[1], gridKeys[2])
+				keys = append(keys, hint("s", "sort"), hint("f", "filter"), hint("P", "pin"), hint("o", "parent"), hint("O", "children"), gridKeys[1], gridKeys[2])
 			} else {
 				keys = append(keys, gridKeys[1], gridKeys[2], hint("1–4", "views"))
 			}
@@ -86,6 +86,7 @@ func (m Model) shortHelp() string {
 }
 
 func (m Model) helpLines() []string {
+	tableKeys := append(tableKeys, hint("O", "child records"))
 	h := helpModel()
 	group := func(name string, keys []key.Binding) string {
 		return components.Title(name) + "\n" + h.FullHelpView([][]key.Binding{keys})
