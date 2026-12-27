@@ -8,6 +8,7 @@ import (
 	"os"
 	"unicode/utf8"
 
+	"github.com/lealencar/lazydb/internal/chart"
 	"github.com/lealencar/lazydb/internal/db"
 )
 
@@ -15,6 +16,7 @@ import (
 type Options struct {
 	Root             *os.Root // optional directory for all output names
 	MaxBytes         int64    // combined encoded output budget, zero for unlimited
+	Chart            *chart.Spec
 	Mask             Mask
 	CSV, HTML, Title string
 	XLSX             string
@@ -33,6 +35,18 @@ type Summary struct {
 // Report streams one read-only query into all requested files. Reserve all
 // paths before querying and discard the entire set if any output fails.
 func Report(ctx context.Context, b db.Backend, sql string, opts Options) (Summary, error) {
+	// Only a chart needs the entire masked series before writing the table.
+	if opts.Chart != nil {
+		mask := opts.Mask
+		opts.Mask = Mask{}
+		return writeReport(ctx, opts, func(consume func(*db.QueryResult) error) (bool, error) {
+			data, err := ReadBounded(ctx, b, sql, opts.Limit, mask, opts.Args...)
+			if err != nil {
+				return false, err
+			}
+			return data.Truncated, consume(data)
+		})
+	}
 	return writeReport(ctx, opts, func(consume func(*db.QueryResult) error) (bool, error) {
 		return db.StreamRead(ctx, b, sql, opts.Limit, consume, opts.Args...)
 	})
@@ -55,6 +69,9 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 	}
 	if opts.MaxBytes < 0 {
 		return Summary{}, errors.New("report byte limit must be non-negative")
+	}
+	if opts.Chart != nil && opts.HTML == "" {
+		return Summary{}, errors.New("chart file output requires HTML")
 	}
 	if opts.Limit < 0 {
 		return Summary{}, errors.New("report limit must be non-negative")
@@ -142,7 +159,15 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 		}
 		if html != nil {
 			if first {
-				writeHTMLHeader(html, opts.Title, batch.Columns)
+				writeHTMLHeader(html, opts.Title)
+				if opts.Chart != nil {
+					plot, err := chart.New(*opts.Chart, batch)
+					if err != nil {
+						return err
+					}
+					plot.HTML(html)
+				}
+				writeTableHeader(html, batch.Columns)
 			}
 			writeHTMLRows(html, batch)
 			if err := html.Flush(); err != nil {

@@ -155,3 +155,20 @@ func TestReportDirectoryRollback(t *testing.T) {
 		}
 	}
 }
+
+func TestReportDirectoryChart(t *testing.T) {
+	isolatedCLI(t)
+	saveReportSQL(t, "daily", "SELECT id, total FROM orders ORDER BY id")
+	dir := t.TempDir()
+	args := []string{"--demo", "report", "run", "daily", "--chart", "bar", "--x", "id", "--y", "total", "--json", "--output-dir", dir, "--output-format"}
+	run(t, "", 2, append(args, "csv")...)
+	out, _ := run(t, "", 0, append(args, "html")...)
+	var got export.Summary
+	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.Files) != 1 {
+		t.Fatal(out, err)
+	}
+	html, err := os.ReadFile(got.Files[0])
+	if err != nil || !bytes.Contains(html, []byte("<svg")) {
+		t.Fatal("expected HTML chart", err)
+	}
+}

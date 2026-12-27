@@ -86,6 +86,8 @@ printf '%s\n' '[{"city":"Belém","orders":2},{"city":"Porto","orders":1}]' |
   lazydb render --format table
 ```
 
+Use [line and bar charts](docs/charts.md) to plot result columns in the terminal or in a printable HTML report.
+
 For a grid you can navigate, pipe a result into `lazydb render --interactive`. Try the demo, press **/** to find a value, **Enter** to inspect a row and **q** to quit.
 
 ```sh

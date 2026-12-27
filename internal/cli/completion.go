@@ -46,6 +46,8 @@ func completion(shell string) (string, error) {
 			switch f.Name {
 			case "file", "policy", "sqlite", "html", "csv", "xlsx":
 				fishFlags.WriteString(" -r -F")
+			case "chart":
+				fishFlags.WriteString(" -x -a 'line bar auto'")
 			case "input":
 				fishFlags.WriteString(" -x -a 'json jsonl csv'")
 			case "format":
@@ -131,6 +133,8 @@ const completionBody = `    local word cmd='' pending=''
     done
     if [[ $pending == --input ]]; then
         candidates=(json jsonl csv)
+    elif [[ $pending == --chart ]]; then
+        candidates=(line bar auto)
     elif [[ $pending == --format ]]; then
         candidates=(table json)
         if [[ $cmd == query || -z $cmd ]]; then candidates+=(csv); fi

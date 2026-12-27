@@ -105,6 +105,7 @@ _lazydb
 				{"lazydb query --format ", "csv"},
 				{"lazydb report run orders --output-dir exp", "exports"},
 				{"lazydb report run orders --output-format x", "xlsx"},
+				{"lazydb render --chart ", "line"},
 				{"lazydb --dsn ", ""},
 				{"lazydb connections remove ", ""},
 			} {
