@@ -46,6 +46,7 @@ type dialog struct {
 	sql, format   string
 	copyText      string
 	edit          *queryeditor.FormatEdit
+	profile       *columnProfile
 	data          *db.QueryResult
 	row, col      int
 	schema, table string
@@ -231,6 +232,9 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 	if key == "ctrl+c" {
 		return tea.Quit
 	}
+	if key == "ctrl+x" && d.profile != nil && d.profile.partial && m.cancelQuery != nil {
+		return m.input(msg)
+	}
 	if d.mode == savingDialog {
 		return nil
 	}
@@ -353,7 +357,12 @@ func (m Model) dialogView(background string) string {
 	case restoreDialog:
 		hint = "ctrl+y restore   esc skip"
 	case messageDialog:
-		if d.copyText != "" {
+		if d.profile != nil && d.profile.partial {
+			hint = "ctrl+x cancel   esc close"
+			if w < 48 {
+				hint = "^X cancel  esc"
+			}
+		} else if d.copyText != "" {
 			hint = "y copy SQL   esc close"
 		}
 	case runDialog:
@@ -377,7 +386,12 @@ func (m Model) dialogView(background string) string {
 		}
 		hint = components.Across(w-4, hint, fmt.Sprintf("↑↓ %d/%d", start+1, len(lines)))
 	}
-	body := []string{title, ""}
+	body := []string{title}
+	if d.profile != nil {
+		body = append(body, d.profile.header(w-4)...)
+	} else {
+		body = append(body, "")
+	}
 	body = append(body, lines[start:min(len(lines), start+n)]...)
 	for len(body) < n+2 {
 		body = append(body, "")
@@ -388,7 +402,10 @@ func (m Model) dialogView(background string) string {
 		in.SetCursor(in.Position())
 		body = append(body, "", components.Title("> ")+in.View())
 	}
-	body = append(body, "", components.Muted(hint))
+	for len(body) < h-3 {
+		body = append(body, "")
+	}
+	body = append(body, components.Muted(hint))
 	panel := components.Panel(w, h, true, strings.Join(body, "\n"))
 	return overlay(background, panel, m.width, m.height, w, h)
 }

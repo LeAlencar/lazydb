@@ -48,6 +48,9 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.dispatch(msg)
+	if m.dialog != nil && m.dialog.profile != nil {
+		m.syncColumnProfile()
+	}
 	if m.motion.source != nil {
 		m.checkMotion(msg)
 	}

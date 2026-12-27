@@ -100,6 +100,10 @@ func (c *columnStats) add(text string, numeric bool) {
 	}
 }
 
+func (c *columnStats) mean() string {
+	return exactString(new(big.Rat).Quo(&c.sum, big.NewRat(int64(c.numeric), 1)))
+}
+
 func (c *columnStats) value(metric string, rows int) any {
 	switch metric {
 	case "row_count":
@@ -126,7 +130,7 @@ func (c *columnStats) value(metric string, rows int) any {
 	case "sum":
 		return exactString(&c.sum)
 	case "mean":
-		return exactString(new(big.Rat).Quo(&c.sum, big.NewRat(int64(c.numeric), 1)))
+		return c.mean()
 	}
 	return nil
 }
