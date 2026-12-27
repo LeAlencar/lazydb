@@ -185,6 +185,11 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb diff before.json after.json --key id --json"
 	case "drivers":
 		form.Result = object(properties{"drivers": schemas.of([]config.Engine{})})
+	case "setup":
+		rule("Only bare setup with terminal input and output starts the wizard. A save requires explicit confirmation.")
+		rule("Use --json or --format for offline discovery. A pipe on either stream defaults to JSON. Executable presence does not imply sign-in.")
+		form.Outputs = append(form.Outputs, "interactive")
+		form.Result = schemas.of(setupStatus{})
 	case "clients":
 		rule("List client references offline. Check each status and choose --conn NAME or a listed --conn CLIENT/ALIAS such as acme/prod.")
 		rule("Names are exact. Use clients add to look up a client named add.")

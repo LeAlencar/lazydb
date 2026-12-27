@@ -39,6 +39,19 @@ Click **Belém** in the results to see both orders from that city. Click again o
 
 Press **Ctrl+K** to find tables and commands, **F1** for shortcuts or **Ctrl+C** to quit.
 
+## Set up your first connection
+
+Run [`lazydb setup`](docs/setup.md) in a terminal. Choose an existing SQLite file, the name of an environment variable or a public secret reference. Review the profile, press **p** for production confirmation if needed, then **Ctrl+Y** to save. **Esc** cancels. The demo and OS keyring choices show separate instructions.
+
+For example, choose **Environment variable name**, name the profile `analytics` and enter `DATABASE_URL`. Set that variable privately before testing and opening the profile.
+
+```sh
+lazydb --conn analytics ping --json
+lazydb --conn analytics
+```
+
+Use `lazydb setup --json` to discover sources and provider executables without prompts, saved profiles or network access.
+
 ## Run the same query from the shell
 
 Save the demo query as `sales.sql`.

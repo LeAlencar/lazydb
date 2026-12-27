@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
@@ -62,6 +63,24 @@ func Formats() []string {
 	}
 	slices.Sort(formats)
 	return formats
+}
+
+// ProviderStatus describes only the public syntax and local executable.
+// Never run the CLI or expose the resolved path or session environment.
+type ProviderStatus struct {
+	Executable string `json:"executable"`
+	Format     string `json:"format"`
+	Available  bool   `json:"available"`
+}
+
+func CheckProviders() []ProviderStatus {
+	status := make([]ProviderStatus, 0, len(providers))
+	for _, p := range providers {
+		_, err := exec.LookPath(p.program)
+		status = append(status, ProviderStatus{p.program, p.format, err == nil})
+	}
+	slices.SortFunc(status, func(a, b ProviderStatus) int { return strings.Compare(a.Format, b.Format) })
+	return status
 }
 
 func (r Reference) command() (provider, []string, error) {
