@@ -7,19 +7,11 @@ import (
 	"math"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/sijms/go-ora/v2/network"
 )
-
-// Filters are ANDed before pagination. NULL and the literal "NULL" must
-// remain distinguishable, including for composite parent keys.
-type Filter struct {
-	Column, Value string
-	Null          bool
-}
 
 type TableQuery struct {
 	Filters []Filter
@@ -66,25 +58,6 @@ func (d browser) read(ctx context.Context, statement string, args []any, limit i
 	return scanSQLResult(ctx, d.pool, d.driver == "sqlite", statement, limit, args...)
 }
 
-func (d browser) from(schema, table string, filters []Filter) (string, []any) {
-	from := " FROM " + d.quote(schema) + "." + d.quote(table)
-	var terms []string
-	var args []any
-	for _, f := range filters {
-		name := d.quote(f.Column)
-		if f.Null {
-			terms = append(terms, name+" IS NULL")
-			continue
-		}
-		args = append(args, f.Value)
-		terms = append(terms, name+" = "+d.bind(len(args)))
-	}
-	if len(terms) > 0 {
-		from += " WHERE " + strings.Join(terms, " AND ")
-	}
-	return from, args
-}
-
 func (v TableQuery) Count(ctx context.Context, b Backend, schema, table string) (int, error) {
 	if len(v.Filters) == 0 {
 		return b.CountRows(ctx, schema, table)
@@ -97,7 +70,10 @@ func (v TableQuery) Count(ctx context.Context, b Backend, schema, table string) 
 	if d.driver == "sqlserver" {
 		count = "COUNT_BIG(*)"
 	}
-	from, args := d.from(schema, table, v.Filters)
+	from, args, err := d.from(schema, table, v.Filters)
+	if err != nil {
+		return 0, err
+	}
 	result, err := d.read(ctx, "SELECT "+count+from, args, 1)
 	if err != nil {
 		return 0, err
@@ -128,34 +104,18 @@ func (v TableQuery) page(ctx context.Context, b Backend, schema, table string, c
 	if err != nil {
 		return nil, err
 	}
-	colsInOrder, err := v.ordering(cols)
+	view, err := d.selectRows(schema, table, cols, v, cursor)
 	if err != nil {
 		return nil, err
 	}
-	from, args := d.from(schema, table, v.Filters)
 	offset, limit := size*page, size
 	if lookahead {
 		limit++
 	}
-	reverse := false
-	if cursor.matches(colsInOrder) {
-		condition, params := d.seek(cursor, args)
-		if len(v.Filters) == 0 {
-			from += " WHERE "
-		} else {
-			from += " AND "
-		}
-		from += "(" + condition + ")"
-		args, offset, reverse = params, 0, cursor.backward
+	if view.seek {
+		offset = 0
 	}
-	var order []string
-	for _, c := range colsInOrder {
-		term := d.quote(c.info.Name)
-		if c.desc != reverse {
-			term += " DESC"
-		}
-		order = append(order, term)
-	}
+	order := view.order
 	if len(order) == 0 {
 		switch d.driver {
 		case "sqlserver":
@@ -165,16 +125,13 @@ func (v TableQuery) page(ctx context.Context, b Backend, schema, table string, c
 		}
 	}
 	readPage := func(order []string) (*QueryResult, error) {
-		statement := "SELECT *" + from
-		if len(order) > 0 {
-			statement += " ORDER BY " + strings.Join(order, ", ")
-		}
+		statement := view.statement(order)
 		if d.driver == "sqlserver" || d.driver == "oracle" {
 			statement += fmt.Sprintf(" OFFSET %d ROWS FETCH NEXT %d ROWS ONLY", offset, limit)
 		} else {
 			statement += fmt.Sprintf(" LIMIT %d OFFSET %d", limit, offset)
 		}
-		return d.read(ctx, statement, args, size)
+		return d.read(ctx, statement, view.args, size)
 	}
 	result, err := readPage(order)
 	// Joined or aggregate Oracle views can lack a usable ROWID.
@@ -192,7 +149,7 @@ func (v TableQuery) page(ctx context.Context, b Backend, schema, table string, c
 			return readPage(fallback)
 		}
 	}
-	if err == nil && reverse {
+	if err == nil && view.reverse {
 		slices.Reverse(result.Rows)
 		slices.Reverse(result.Nulls)
 		slices.Reverse(result.binary)

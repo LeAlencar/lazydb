@@ -17,6 +17,7 @@ func checkParentPage(t *testing.T, b Backend, key ForeignKey, values []string) {
 		t.Fatal(err)
 	}
 	checkKeysetPages(t, b, key.Schema, key.Table, columns)
+	checkAdvancedFilters(t, b, key, columns)
 	v.Sort, v.Desc = key.References[0], true
 	count, err := v.Count(ctx, b, key.Schema, key.Table)
 	if err != nil || count != 1 {

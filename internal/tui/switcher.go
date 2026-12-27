@@ -180,6 +180,12 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.sortColumn()
 	case "filter":
 		return m.startFilter()
+	case "preview":
+		return m.previewSQL()
+	case "filters":
+		return m.manageFilters()
+	case "drop-filter":
+		return m.removeFilter(e.tab)
 	case "match":
 		return m.filterSelected()
 	case "follow":
@@ -263,12 +269,16 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		entries = append(entries,
 			paletteEntry{title: "Pin or unpin column", detail: "P", action: "pin"},
 			paletteEntry{title: "Sort column", detail: "s", action: "sort"},
+			paletteEntry{title: "Preview table SQL", detail: "V", action: "preview"},
 			paletteEntry{title: "Filter column", detail: "f", action: "filter"},
 			paletteEntry{title: "Filter by selected cell", detail: "=", action: "match"})
 		entries = append(entries, paletteEntry{title: "Open child records", detail: "O", action: "children"})
 		if _, keys := m.tableview.Record(); len(keys) > 0 {
 			entries = append(entries, paletteEntry{title: "Open parent record", detail: "o", action: "follow"})
 		}
+	}
+	if len(m.tableview.Bookmark().Query.Filters) > 0 {
+		entries = append(entries, paletteEntry{title: "Remove a filter", detail: "F", action: "filters"})
 	}
 	if m.tableview.Bookmark().Query.Active() {
 		entries = append(entries, paletteEntry{title: "Clear filters and sorting", detail: "esc", action: "clear"})

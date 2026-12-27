@@ -107,7 +107,8 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Table | `e` | [Edit one cell](docs/edit.md), preview the row key and change, then confirm with Ctrl+Y |
 | Table | `P` | Pin the selected column on the left or unpin it. Also available in Ctrl+K |
 | Table | `s` or click a header | Cycle through ascending, descending and default order |
-| Table | `f` or Shift+click a header | Filter by equality. Enter applies the value, Ctrl+N matches SQL NULL and Esc cancels |
+| Table | `f` or Shift+click a header | [Filter a column](docs/filters.md). Tab cycles operators, Enter applies, Ctrl+N matches SQL NULL and Esc cancels |
+| Table | `F` / `V` | Remove one filter / preview SQL and parameters. Press `y` to copy SQL |
 | Table | `=` / `Esc` | Match the selected cell / clear filters and sorting |
 | Table and results | `h j k l` or arrows | Select a cell, including columns outside the viewport |
 | Table and results | `Enter` / `y` | Toggle full record / copy cell |
@@ -132,9 +133,11 @@ The UI adapts down to 32×12. Below 68 columns it shows one upper pane at a time
 
 Large tables use [keyset pagination](docs/paging.md) on supported primary keys. Set `"skip_count": true` at the top level of the configuration to avoid a separate row count. A plus sign after the page number means more rows are available.
 
+Configure the `filters` and `preview` bindings to customize **F** and **V**.
+
 In **Data**, select `status` and press **f**, type `paid` and press **Enter**. Select `total` and press **s** twice to see the largest paid orders first. The demo shows four matches, with order 102 at the top. The SQL draft stays untouched.
 
-The database applies the criteria before pagination. Filters on different columns use `AND`. Filtering the same column replaces its previous value. Type `NULL` for the literal text or use **Ctrl+N** for a missing value. Each engine uses its own comparison rules. The footer shows the criteria, and the header shows the matching count once available. Tables use primary key order by default and to break ties when sorting. Without a primary key, tied rows can change order between pages.
+The database applies the criteria before pagination. Filters use `AND`. Different operators on the same column combine, and repeating an operator replaces that criterion. **Ctrl+N** replaces the criteria for the selected column. Type `NULL` for the literal text or use **Ctrl+N** for a missing value. Each engine uses its own comparison rules. The footer shows the criteria, and the header shows the matching count once available. Tables use primary key order by default and to break ties when sorting. Without a primary key, tied rows can change order between pages.
 
 ### Record inspector
 
