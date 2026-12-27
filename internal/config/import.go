@@ -61,9 +61,12 @@ func validImportValue(d *json.Decoder, manifest bool, depth int, parent string) 
 			if manifest && strings.Trim(name, "abcdefghijklmnopqrstuvwxyz_") != "" {
 				return false
 			}
-			// These two maps contain case-sensitive user labels. Everywhere
-			// else a case variant could overwrite the same struct field.
-			if !manifest && !(depth == 1 && (parent == "snippets" || parent == "appearance_profiles")) {
+			// Preserve user labels in maps. Struct fields, by contrast, are
+			// matched case-insensitively by encoding/json. The typed decoder
+			// still rejects unsupported fields in the saved configuration.
+			labels := depth == 1 && (parent == "snippets" || parent == "appearance_profiles") ||
+				depth == 3 && parent == "aliases"
+			if !manifest && !labels {
 				if utf8.RuneCountInString(name) != len(name) {
 					return false
 				}

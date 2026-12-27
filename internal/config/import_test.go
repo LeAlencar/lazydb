@@ -110,6 +110,25 @@ func TestPlanImportIsolatedCandidate(t *testing.T) {
 	}
 }
 
+func TestImportConfigKeys(t *testing.T) {
+	// Test the duplicate-key pass independently of the installed config schema.
+	for _, tc := range []struct {
+		raw string
+		ok  bool
+	}{
+		{`{"clients":[{"aliases":{"prod":"a","Prod":"b","produção":"c"}}]}`, true},
+		{`{"clients":[{"aliases":{"prod":"a","prod":"b"}}]}`, false},
+		{`{"clients":[{"aliases":{"prod":"a"},"Aliases":{"prod":"b"}}]}`, false},
+		{`{"clients":[{"name":"a","Name":"b"}]}`, false},
+		{`{"profiles":[{"env":"A","Env":"B"}]}`, false},
+	} {
+		var cfg map[string]any
+		if decodeImportJSON([]byte(tc.raw), &cfg, false) != tc.ok {
+			t.Errorf("unexpected config key validation for %s", tc.raw)
+		}
+	}
+}
+
 func TestLoadForImportPreservesConfig(t *testing.T) {
 	home := t.TempDir()
 	for _, env := range []string{"XDG_CONFIG_HOME", "APPDATA", "HOME", "USERPROFILE"} {

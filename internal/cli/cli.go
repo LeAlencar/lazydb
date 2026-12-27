@@ -237,9 +237,6 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if cmd == "connections" && f.Arg(1) == "import" {
 		return o.validateProfileImport(f)
 	}
-	if f.Changed("apply") {
-		return errors.New("--apply requires connections import")
-	}
 	if f.Changed("dry-run") && (cmd != "report" || f.Arg(1) == "preview") {
 		return errors.New("--dry-run requires connections import, report or report run")
 	}
@@ -567,6 +564,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		machine = false
 	}
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
+	// A misplaced --apply must not fall through to implicit help and exit 0.
+	if f.Changed("apply") && !o.help && !o.version && cmd != "help" {
+		if !importing || duplicate != "" {
+			return fail(2, errProfileImportUsage)
+		}
+	}
 	if err != nil {
 		if cmd == "clients" || cmd == "" && slices.Contains(args, "clients") {
 			return fail(2, errors.New("invalid clients flag or missing value, see lazydb --help"))
@@ -608,7 +611,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (o.dryRun || importing || f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
+	if duplicate != "" && (o.dryRun || f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	preset, err := o.preparePreset(f)

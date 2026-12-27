@@ -98,22 +98,6 @@ func TestAuditCLI(t *testing.T) {
 	}
 }
 
-func TestAuditStatsAndPages(t *testing.T) {
-	isolatedCLI(t)
-	dir := filepath.Join(t.TempDir(), "audit")
-	t.Setenv(audit.Environment, dir)
-	run(t, "", 0, "--demo", "query", "SELECT id FROM orders ORDER BY id", "--page", "--limit", "1")
-	run(t, "", 0, "--demo", "stats", "query", "SELECT id FROM orders", "--limit", "2")
-	data, err := os.ReadFile(filepath.Join(dir, "audit.jsonl"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
-	if len(lines) != 2 || !bytes.Contains(lines[0], []byte(`"count":1,"truncated":true`)) || !bytes.Contains(lines[1], []byte(`"action":"stats query"`)) || !bytes.Contains(lines[1], []byte(`"count":2,"truncated":true`)) {
-		t.Fatal("missing audit counts")
-	}
-}
-
 func TestAuditProfileImport(t *testing.T) {
 	isolatedCLI(t)
 	dir := filepath.Join(t.TempDir(), "audit")
@@ -132,5 +116,21 @@ func TestAuditProfileImport(t *testing.T) {
 		!bytes.Contains(data, []byte(`"action":"connections import","profile":"none"`)) ||
 		!bytes.Contains(data, []byte(`"status":"ok","count":1`)) {
 		t.Fatal("missing or unsafe import audit event", err)
+	}
+}
+
+func TestAuditStatsAndPages(t *testing.T) {
+	isolatedCLI(t)
+	dir := filepath.Join(t.TempDir(), "audit")
+	t.Setenv(audit.Environment, dir)
+	run(t, "", 0, "--demo", "query", "SELECT id FROM orders ORDER BY id", "--page", "--limit", "1")
+	run(t, "", 0, "--demo", "stats", "query", "SELECT id FROM orders", "--limit", "2")
+	data, err := os.ReadFile(filepath.Join(dir, "audit.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.Split(bytes.TrimSpace(data), []byte("\n"))
+	if len(lines) != 2 || !bytes.Contains(lines[0], []byte(`"count":1,"truncated":true`)) || !bytes.Contains(lines[1], []byte(`"action":"stats query"`)) || !bytes.Contains(lines[1], []byte(`"count":2,"truncated":true`)) {
+		t.Fatal("missing audit counts")
 	}
 }
