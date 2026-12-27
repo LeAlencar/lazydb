@@ -52,6 +52,8 @@ title suitable for the people who will receive the files.
 
 ## Choosing a format
 
+For columnar data, add [`--parquet FILE`](parquet.md) or use it on its own.
+
 **CSV** preserves raw values. Every text field is quoted, including the
 header. Embedded double quotes are doubled. An unquoted `\N` means SQL
 NULL, `""` means empty text and `"\N"` is literal backslash-N. Check the

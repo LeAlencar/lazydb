@@ -13,7 +13,7 @@ import (
 )
 
 // In the order used by the report receipt, independent of flag order.
-var reportFormats = []string{"csv", "pdf", "html", "xlsx"}
+var reportFormats = []string{"csv", "pdf", "html", "xlsx", "parquet"}
 
 func (o options) validateReportDirectory(f *pflag.FlagSet) error {
 	if f.Arg(0) != "report" || f.Arg(1) != "run" {
@@ -64,6 +64,8 @@ func (o *options) setReportPaths(name string) error {
 			o.pdfPath = path
 		case "html":
 			o.htmlPath = path
+		case "parquet":
+			o.parquetPath = path
 		case "xlsx":
 			o.xlsxPath = path
 		}

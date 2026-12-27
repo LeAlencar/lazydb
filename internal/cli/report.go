@@ -12,7 +12,7 @@ import (
 )
 
 func (o options) writesFiles() bool {
-	return o.outputDir != "" || o.csvPath != "" || o.pdfPath != "" || o.htmlPath != "" || o.xlsxPath != ""
+	return o.outputDir != "" || o.csvPath != "" || o.pdfPath != "" || o.htmlPath != "" || o.xlsxPath != "" || o.parquetPath != ""
 }
 
 func reportThemeGuide() any {
@@ -30,14 +30,15 @@ func reportThemeGuide() any {
 
 func (o options) reportOptions() export.Options {
 	opts := export.Options{
-		Mask:  o.mask,
-		CSV:   o.csvPath,
-		PDF:   o.pdfPath,
-		HTML:  o.htmlPath,
-		XLSX:  o.xlsxPath,
-		Title: o.title,
-		Theme: o.reportTheme,
-		Limit: o.limit,
+		Mask:    o.mask,
+		CSV:     o.csvPath,
+		PDF:     o.pdfPath,
+		HTML:    o.htmlPath,
+		XLSX:    o.xlsxPath,
+		Parquet: o.parquetPath,
+		Title:   o.title,
+		Theme:   o.reportTheme,
+		Limit:   o.limit,
 	}
 	if o.chart.Kind != "" {
 		opts.Chart = &o.chart

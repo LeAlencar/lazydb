@@ -60,7 +60,7 @@ var commands = []command{
 	{"report preview", "NAME", fmt.Sprintf("Show a read-only sample on an explicit target, no files (--limit 1–%d, default %d)", maxPreviewLimit, defaultPreviewLimit)},
 	{"report run", "NAME", "Run a saved report with repeatable --param NAME=VALUE. Choose new files or --output-dir DIR with --output-format"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
-	{"report", "[SQL]", "Stream all rows to any combination of --csv, --pdf, --html and --xlsx. Use --limit to cap rows"},
+	{"report", "[SQL]", "Stream all rows to any combination of --csv, --pdf, --html, --xlsx and --parquet. Use --limit to cap rows"},
 	{"render", "", "Display or export JSON, JSON Lines or CSV from stdin or --file without a database"},
 	{"sql", "[SQL]", "Read SQL with highlighting and line numbers, without connecting"},
 }
@@ -77,7 +77,7 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
 		"query_read_only": true, "default_limit": defaultLimit,
-		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--pdf", "--html", "--xlsx", "--chart"}, "result": []string{"row_count", "truncated", "files"}},
+		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--pdf", "--html", "--xlsx", "--parquet", "--chart"}, "result": []string{"row_count", "truncated", "files"}},
 		"render":       renderGuide(),
 		"chart":        chartGuide(),
 		"diff":         diffGuide(),
@@ -110,6 +110,7 @@ type options struct {
 	csvPath, htmlPath, xlsxPath, title   string
 	reportThemePath                      string
 	reportTheme                          *export.ReportTheme
+	parquetPath                          string
 	demo, yes, production                bool
 	limit                                int
 	table                                string
@@ -148,6 +149,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.pdfPath, "pdf", "", "New paginated PDF file for report or render")
 	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report, render or dashboard")
 	f.StringVar(&o.xlsxPath, "xlsx", "", "New XLSX workbook with literal text cells for report or render")
+	f.StringVar(&o.parquetPath, "parquet", "", "New Parquet file with nullable text and binary columns for report or render")
 	f.StringVar(&o.title, "title", "", "Title for --pdf and --html")
 	f.StringVar(&o.reportThemePath, "report-theme", "", "Local JSON theme for --html with report or render (version 1, --title overrides its title)")
 	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
@@ -217,7 +219,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	}
 	fileFlags := slices.ContainsFunc(reportFormats, f.Changed) || f.Changed("title")
 	if fileFlags && cmd != "report" && cmd != "render" {
-		return errors.New("--csv, --pdf, --html, --xlsx and --title require report or render")
+		return errors.New("--csv, --pdf, --html, --xlsx, --parquet and --title require report or render")
 	}
 	if f.Changed("output-dir") || f.Changed("output-format") {
 		if err := o.validateReportDirectory(f); err != nil {
@@ -243,7 +245,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 			seen[path] = true
 		}
 		if !o.writesFiles() && o.chart.Kind == "" {
-			return errors.New("choose at least one of --csv FILE, --pdf FILE, --html FILE or --xlsx FILE")
+			return errors.New("choose at least one of --csv FILE, --pdf FILE, --html FILE, --xlsx FILE or --parquet FILE")
 		}
 		if f.Changed("title") && o.pdfPath == "" && o.htmlPath == "" {
 			return errors.New("--title requires --pdf or --html")

@@ -79,7 +79,7 @@ lazydb --demo query --file sales.sql --format csv > sales.csv
 
 ## Render rows from another tool
 
-An agent that already has data can [render JSON, JSON Lines or CSV](docs/render.md) without a profile or database connection. Explore the rows interactively, print a terminal table or save new CSV, HTML and XLSX files.
+An agent that already has data can [render JSON, JSON Lines or CSV](docs/render.md) without a profile or database connection. Explore the rows interactively, print a terminal table or save new CSV, HTML, XLSX and [Parquet](docs/parquet.md) files.
 
 For a [paginated PDF](docs/pdf.md), add `--pdf sales.pdf --title 'Sales'` to `render` or `report`.
 
@@ -368,6 +368,8 @@ The [report](docs/reports.md) streams all rows unless you pass a positive `--lim
 For repeated [saved reports](docs/report-templates.md), use `report run NAME --output-dir DIR --output-format csv` to [generate fresh filenames](docs/report-output-directory.md). Repeat `--output-format` for each additional file.
 
 Add `--report-theme client.json` to [reuse a logo, colors, headings and footer](docs/report-themes.md) across HTML files from `report`, `report run` and `render`.
+
+For columnar analysis, use [`--parquet FILE`](docs/parquet.md) alone or alongside the other report formats. It preserves exact decimal text, binary values and NULLs.
 
 ### Read and run SQL
 
