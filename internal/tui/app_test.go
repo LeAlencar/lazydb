@@ -1118,9 +1118,9 @@ func TestSQLTimeoutAndCancelledSubmission(t *testing.T) {
 			m.cancelQuery != nil || m.running != 0 || len(pool.calls) != 1 || !m.statusbar.Failed() {
 			t.Fatal("timeout did not release the reader and settle the tab")
 		}
-		for _, width := range []int{32, 68, 120} {
-			frame := checkFrame(t, &m, width, 20)
-			if !strings.Contains(frame, "deadline exceeded") || !strings.Contains(frame, "F12 reconnect") ||
+		for _, size := range [][2]int{{32, 12}, {32, 20}, {68, 20}, {120, 20}} {
+			frame := checkFrame(t, &m, size[0], size[1])
+			if !strings.Contains(frame, "Error: query deadline exceeded") || !strings.Contains(frame, "F12 reconnect") ||
 				m.activePanel != panelQuery || m.queryeditor.SQL() != "SELECT 1 + 3" {
 				t.Fatal(frame)
 			}

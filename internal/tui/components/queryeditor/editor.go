@@ -301,9 +301,12 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	case QueryErrMsg:
 		m.loading, m.browsing, m.partial = false, false, false
-		if errors.Is(msg.Err, context.Canceled) {
+		switch {
+		case errors.Is(msg.Err, context.Canceled):
 			m.err = "Query cancelled"
-		} else {
+		case errors.Is(msg.Err, context.DeadlineExceeded):
+			m.err = "Error: query deadline exceeded"
+		default:
 			m.err = "Error: " + queryError(msg)
 		}
 		m.resultSet = &resultSet{}
