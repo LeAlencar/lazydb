@@ -4,14 +4,24 @@ import (
 	"context"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/lealencar/lazydb/internal/db"
 )
 
 type tools struct {
-	pool   db.Backend
-	policy *Policy
-	pages  func() (*db.QueryPager, error)
+	reports *reportService
+	pool    db.Backend
+	policy  *Policy
+	pages   func() (*db.QueryPager, error)
+}
+
+func newTools(pool db.Backend, p *Policy, reports *reportService) tools {
+	t := tools{pool: pool, policy: p, reports: reports}
+	if p == nil || p.tools["query"] {
+		t.pages = sync.OnceValues(func() (*db.QueryPager, error) { return db.NewQueryPager(pool, nil) })
+	}
+	return t
 }
 
 type connection struct {

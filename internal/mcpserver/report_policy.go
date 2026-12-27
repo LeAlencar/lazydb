@@ -71,8 +71,8 @@ func (p *Policy) configureReports(output *reportOutput) error {
 		p.masks[entry.Report] = mask
 	}
 	output.MaxRows = p.rowLimit(output.MaxRows)
-	if p.limits.MaxBytes > 0 {
-		output.MaxBytes = min(output.MaxBytes, p.limits.MaxBytes)
+	if p.limits.MaxBytes != nil {
+		output.MaxBytes = min(output.MaxBytes, *p.limits.MaxBytes)
 	}
 	p.output = output
 	return nil
