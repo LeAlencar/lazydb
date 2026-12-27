@@ -204,6 +204,52 @@ func TestHumanRowCounts(t *testing.T) {
 	}
 }
 
+func TestExplainCLI(t *testing.T) {
+	isolatedCLI(t)
+	// Evaluating abs would overflow. Only the plan should be requested.
+	const sql = `SELECT abs(-9223372036854775808),
+		(SELECT sum(total) FROM orders WHERE orders.customer_id = c.customer_id)
+		FROM customers c; -- end`
+	path := filepath.Join(t.TempDir(), "query.sql")
+	if err := os.WriteFile(path, []byte(sql), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := run(t, "", 0, "--demo", "explain", "--file", path, "--json")
+	type node struct {
+		ID, Parent int
+		Detail     string
+		Children   []node
+	}
+	var result struct {
+		Driver    string
+		Plan      []node
+		Truncated *bool
+	}
+	if err := json.Unmarshal([]byte(out), &result); err != nil || result.Driver != "sqlite" ||
+		result.Truncated == nil || *result.Truncated || len(result.Plan) != 2 {
+		t.Fatalf("plan = %s, %v", out, err)
+	}
+	sub := result.Plan[1]
+	if !strings.Contains(sub.Detail, "SUBQUERY") || sub.ID == 0 || len(sub.Children) != 1 ||
+		sub.Children[0].Parent != sub.ID || !strings.Contains(sub.Children[0].Detail, "orders_customer") {
+		t.Fatalf("missing nested index search: %s", out)
+	}
+	for _, args := range [][]string{{}, {"-f", "-", "--format", "json"}, {sql, "--json"}} {
+		got, _ := run(t, sql, 0, append([]string{"--demo", "explain"}, args...)...)
+		if got != out {
+			t.Fatalf("%v: different plan %s", args, got)
+		}
+	}
+	tree, _ := run(t, sql, 0, "--demo", "explain", "--format", "table")
+	if !strings.Contains(tree, "\n   └─ SEARCH orders") || strings.Contains(tree, "abs(") {
+		t.Fatal(tree)
+	}
+	_, msg := run(t, "DELETE FROM orders", 1, "--demo", "explain", "--format", "table")
+	if !strings.HasPrefix(msg, "lazydb: ") || !strings.Contains(msg, "SELECT or VALUES") {
+		t.Fatal(msg)
+	}
+}
+
 func TestResultFormats(t *testing.T) {
 	r := &db.QueryResult{Columns: []string{"a", "a", "b", "c"}, Rows: [][]string{{"", "NULL", "", "a,\nβ"}}, Nulls: [][]bool{{true, false, false, false}}, Truncated: true}
 	var out, stderr bytes.Buffer

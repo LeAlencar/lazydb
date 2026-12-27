@@ -91,6 +91,7 @@ _lazydb
 			}
 			for _, tc := range []struct{ line, want string }{
 				{"lazydb --demo qu", "query"},
+				{"lazydb --demo exp", "explain"},
 				{"lazydb --conn config con", "context"},
 				{"lazydb --timeout 2s jo", "join"},
 				{"lazydb config ", "check"},

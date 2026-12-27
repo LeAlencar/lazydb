@@ -55,6 +55,7 @@ var commands = []command{
 	{"report describe", "NAME", "Show required parameters offline"},
 	{"report run", "NAME", "Run a saved report with repeatable --param NAME=VALUE"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
+	{"explain", "[SQL]", "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)"},
 	{"report", "[SQL]", "Stream all rows to any combination of --csv, --html and --xlsx. Use --limit to cap rows"},
 	{"render", "", "Display or export JSON, JSON Lines or CSV from stdin or --file without a database"},
 	{"sql", "[SQL]", "Read SQL with highlighting and line numbers, without connecting"},
@@ -72,6 +73,7 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
 		"query_read_only": true, "default_limit": defaultLimit,
+		"explain":      explainGuide(),
 		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--html", "--xlsx"}, "result": []string{"row_count", "truncated", "files"}},
 		"render":       renderGuide(),
 		"diff":         diffGuide(),
@@ -254,8 +256,8 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.yes && !(cmd == "connections" && (f.Arg(1) == "remove" || f.Arg(1) == "migrate")) {
 		return errors.New("--yes requires connections remove or migrate")
 	}
-	if o.file != "" && cmd != "sql" && cmd != "query" && cmd != "report" && cmd != "render" {
-		return errors.New("--file requires sql, query, report or render")
+	if o.file != "" && cmd != "sql" && cmd != "query" && cmd != "explain" && cmd != "report" && cmd != "render" {
+		return errors.New("--file requires sql, query, explain, report or render")
 	}
 	if f.Changed("param") && !(cmd == "report" && f.Arg(1) == "run") {
 		return errors.New("--param requires report run")
@@ -325,7 +327,10 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if extra || cmd == "report list" && f.NArg() != 2 || cmd == "report describe" && f.NArg() != 3 {
 			return errors.New("use report list or report describe NAME with only --format or --json")
 		}
-	case "query", "sql", "report":
+	case "query", "explain", "sql", "report":
+		if cmd == "explain" && f.Changed("file") && o.file == "" {
+			return errors.New("--file requires a path or - for stdin")
+		}
 		if cmd == "report" && f.Arg(1) == "run" {
 			if f.NArg() != 3 || f.Changed("file") {
 				return errors.New("usage: lazydb report run NAME [--param NAME=VALUE]... without --file")
@@ -385,7 +390,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && cmd == "report" && (reportDiscovery(f) || f.Arg(1) == "run") {
+	if duplicate != "" && (cmd == "explain" || cmd == "report" && (reportDiscovery(f) || f.Arg(1) == "run")) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	if err := o.validate(f, tty && isTerminal(in)); err != nil {
@@ -467,7 +472,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	var sql string
 	var template *boundReport
-	if cmd == "query" || cmd == "sql" || cmd == "report" {
+	if cmd == "query" || cmd == "explain" || cmd == "sql" || cmd == "report" {
 		if reportDiscovery(f) {
 			return p.discoverReports(f.Arg(1), f.Arg(2))
 		}
@@ -563,6 +568,11 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if o.dsn == "" {
 		return fail(2, errors.New("set LAZYDB_DSN or supply --conn, --dsn, --sqlite or --demo"))
+	}
+	if cmd == "explain" {
+		if err := checkExplainTarget(o.dsn); err != nil {
+			return fail(1, err)
+		}
 	}
 	// For MCP the deadline bounds connection setup and each tool call separately.
 	session := ctx
