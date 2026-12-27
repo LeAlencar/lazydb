@@ -34,6 +34,8 @@ lazydb --conn staging report -f revenue.sql --csv revenue.csv
 lazydb --conn staging report -f inventory.sql --html inventory.html --title 'Inventory'
 ```
 
+To hide whole columns in every output, [mask their labels](masking.md) with `--mask cpf,email`.
+
 ## File handling
 
 Choose a distinct new path for each output in an existing directory.
