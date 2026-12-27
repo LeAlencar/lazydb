@@ -105,6 +105,8 @@ lazydb --demo query 'SELECT id, status, total FROM orders ORDER BY id' --json |
 
 ## Use an AI assistant
 
+For clients that load skills, [install the portable lazydb skill and try the demo tasks](docs/agent-skill.md). The [skill](skills/lazydb/SKILL.md) discovers the installed CLI and checks which tools the current MCP server grants.
+
 For clients that support `mcpServers`, add this entry and restart the client. It launches the [read-only MCP server](docs/mcp.md) over stdio with the same sample data. If the client cannot find `lazydb`, use the full path to the binary.
 
 ```json
