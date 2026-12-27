@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -423,4 +424,37 @@ func TestRenderRejectsInvalidInput(t *testing.T) {
 		t.Fatal("invalid input wrote a file")
 	}
 	run(t, "", 2, "query", "--input", "csv", "--json")
+}
+
+func TestInteractiveRenderContract(t *testing.T) {
+	isolatedCLI(t)
+	path := filepath.Join(t.TempDir(), "rows.csv")
+	for _, args := range [][]string{
+		{}, {"--json"}, {"--format", "json"}, {"--csv", path},
+		{"--xlsx", path}, {"--html", path}, {"--key", "id"}, {"--demo"}, {"--conn", "client"},
+	} {
+		_, msg := run(t, `[{"id":"private"}]`, 2, append([]string{"render", "--interactive"}, args...)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") {
+			t.Fatalf("unexpected diagnostics for %v: %s", args, msg)
+		}
+	}
+	run(t, "", 2, "render", "--interactive", "--format", "csv")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("interactive mode created a file")
+	}
+	out, _ := run(t, "", 0, "--help", "--json")
+	var guide struct {
+		Render struct {
+			Outputs     []string
+			Interactive string
+		}
+	}
+	if json.Unmarshal([]byte(out), &guide) != nil || !slices.Contains(guide.Render.Outputs, "--interactive") || guide.Render.Interactive == "" {
+		t.Fatal("missing interactive render discovery")
+	}
+	// Redirected render still defaults to JSON, with no terminal UI.
+	out, _ = run(t, `[{"x":1}]`, 0, "render", "--interactive=false")
+	if !json.Valid([]byte(out)) || !strings.Contains(out, `"rows":[["1"]]`) {
+		t.Fatal(out)
+	}
 }
