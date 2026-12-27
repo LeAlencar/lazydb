@@ -206,6 +206,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Table | `=` / `Esc` | Match the selected cell / clear filters and sorting |
 | Table and results | `F7` | [Find, hide, show or reorder columns](docs/columns.md) in the grid |
 | Table and results | `h j k l` or arrows | Select a cell, including columns outside the viewport |
+| Table and results | `Ctrl+K` → Enable Vim navigation | [Optional Vim motions](docs/vim-navigation.md) for counts, column boundaries and text search |
 | Table and results | `Enter` / `y` | Toggle full record / copy cell |
 | Table and results | `J` | [Explore JSON](docs/json.md). Customize the `json` binding. Copy a path with `p` or a value with `y` |
 | Table and results | `g G` / `PgUp PgDn` | First or last row / scroll |

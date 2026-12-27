@@ -98,6 +98,18 @@ func (m *Model) SelectTab(tab int) { m.activeTab = tab }
 func (m Model) ActiveTab() int     { return m.activeTab }
 func (m Model) ShowingLinks() bool { return m.activeTab == TabLinks }
 
+// BrowseGrid exposes the current grid only while its cells are on screen.
+func (m *Model) BrowseGrid() *grid.Model {
+	if m.Blocked() || m.ShowingLinks() || m.activeTab == TabIndexes && (m.metadataLoading || m.indexError != "") {
+		return nil
+	}
+	g := &m.grids[m.activeTab]
+	if g.ColumnCount() == 0 || g.Detail() {
+		return nil
+	}
+	return g
+}
+
 // SetFocused sets whether the tableview has focus.
 func (m *Model) SetFocused(focused bool) {
 	m.focused = focused
@@ -356,7 +368,9 @@ func (m Model) header() string {
 	return components.Surface(m.width, 1, theme.Active.Bar, components.Across(m.width-1, tabs, components.Muted(right)))
 }
 
-func (m Model) View() string {
+func (m Model) View() string { return m.ViewWithPageKey("n") }
+
+func (m Model) ViewWithPageKey(next string) string {
 	w, h := max(1, m.width-1), max(1, m.height-2)
 	t := theme.Active
 	if m.schema == "" && m.err == "" && !m.loading {
@@ -401,7 +415,7 @@ func (m Model) View() string {
 			if m.totalRows < end {
 				page = fmt.Sprintf("%d–%d", first, end)
 				if g.Data.Truncated {
-					page += "  n next"
+					page += "  " + next + " next"
 				}
 			} else if m.query.Active() || ansi.StringWidth(page) > w-1 {
 				page = fmt.Sprintf("%d–%d/%d", first, end, m.totalRows)
