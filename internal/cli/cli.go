@@ -20,7 +20,6 @@ import (
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/mcpserver"
 	"github.com/lealencar/lazydb/internal/render"
-	"github.com/lealencar/lazydb/internal/reporttemplate"
 	"github.com/lealencar/lazydb/internal/tui"
 	"github.com/spf13/pflag"
 )
@@ -266,9 +265,14 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 			return errors.New("usage: lazydb describe [schema] table")
 		}
 	case "report list", "report describe":
-		if targets != 0 || f.Changed("timeout") || f.Changed("file") ||
-			cmd == "report list" && f.NArg() != 2 || cmd == "report describe" && f.NArg() != 3 {
-			return errors.New("use report list or report describe NAME without a database target, timeout or file")
+		var extra bool
+		f.Visit(func(flag *pflag.Flag) {
+			if flag.Name != "format" && flag.Name != "json" {
+				extra = true
+			}
+		})
+		if extra || cmd == "report list" && f.NArg() != 2 || cmd == "report describe" && f.NArg() != 3 {
+			return errors.New("use report list or report describe NAME with only --format or --json")
 		}
 	case "query", "sql", "report":
 		if cmd == "report" && f.Arg(1) == "run" {
@@ -295,7 +299,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	f := o.flags()
 	var duplicate string
 	err := f.ParseAll(args, func(flag *pflag.Flag, value string) error {
-		if flag.Changed && flag.Name != "param" {
+		if _, repeatable := flag.Value.(pflag.SliceValue); flag.Changed && !repeatable {
 			duplicate = flag.Name
 		}
 		return f.Set(flag.Name, value)
@@ -388,8 +392,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return p.drivers()
 	}
 	var sql string
-	var template *reporttemplate.Template
-	var reportArgs []any
+	var template *boundReport
 	if cmd == "query" || cmd == "sql" || cmd == "report" {
 		if reportDiscovery(f) {
 			return p.discoverReports(f.Arg(1), f.Arg(2))
@@ -398,10 +401,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			o.limit = 0
 		}
 		if cmd == "report" && f.Arg(1) == "run" {
-			template, err = reporttemplate.Load(f.Arg(2))
-			if err == nil {
-				reportArgs, err = template.Args(o.params)
-			}
+			template, err = bindReport(f.Arg(2), o.params)
 		} else {
 			sql, err = readSQL(f.Arg(1), o.file, in)
 		}
@@ -496,8 +496,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	defer pool.Close()
 	if cmd == "report" {
+		var reportArgs []any
 		if template != nil {
-			sql = template.SQL(pool.Driver())
+			sql, reportArgs = template.SQL(pool.Driver()), template.args
 		}
 		if err := p.reportFiles(ctx, pool, sql, o, reportArgs...); err != nil {
 			if template != nil {

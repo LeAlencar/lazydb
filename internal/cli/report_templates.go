@@ -11,6 +11,25 @@ import (
 	"github.com/spf13/pflag"
 )
 
+// Keep validated values with their definition until we know the driver's
+// placeholder syntax. Binding must finish before any profile is opened.
+type boundReport struct {
+	*reporttemplate.Template
+	args []any
+}
+
+func bindReport(name string, params []string) (*boundReport, error) {
+	t, err := reporttemplate.Load(name)
+	if err != nil {
+		return nil, err
+	}
+	args, err := t.Args(params)
+	if err != nil {
+		return nil, err
+	}
+	return &boundReport{Template: t, args: args}, nil
+}
+
 func templateGuide() any {
 	return map[string]any{
 		"source":    "reports/NAME.sql beside config.json (see config path)",

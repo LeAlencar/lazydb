@@ -87,6 +87,7 @@ func TestReportTemplateValidationBeforeTarget(t *testing.T) {
 	}
 	dest := filepath.Join(t.TempDir(), "sales.csv")
 	for _, args := range [][]string{
+		{"report", "list", "--demo=false"}, {"report", "list", "--yes=false"},
 		{"report", "list", "extra"}, {"report", "describe"}, {"report", "describe", "sales", "extra"},
 		{"report", "list", "--timeout", "2s"}, {"report", "list", "--conn", "client"}, {"report", "list", "--csv", dest},
 		{"report", "describe", "sales", "--limit", "1"}, {"report", "describe", "sales", "--demo"},
