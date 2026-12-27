@@ -60,6 +60,12 @@ func TestCompletionShells(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(home, "known_hosts"), nil, 0600); err != nil {
 				t.Fatal(err)
 			}
+			if err := os.Mkdir(filepath.Join(home, "exports"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(home, "theme.json"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
 			t.Setenv("HOME", home)
 			t.Setenv("XDG_CONFIG_HOME", home)
 			t.Setenv("XDG_DATA_HOME", home)
@@ -98,9 +104,17 @@ _lazydb
 				{"lazydb connections ", "list"},
 				{"lazydb connections r", "remove"},
 				{"lazydb connections add demo --ssh-known-hosts kno", "known_hosts"},
+				{"lazydb render --report-theme the", "theme.json"},
 				{"lazydb completion ", "fish"},
+				{"lazydb --demo report pre", "preview"},
 				{"lazydb query --li", "--limit"},
+				{"lazydb dash", "dashboard"},
 				{"lazydb query --format ", "csv"},
+				{"lazydb report run orders --output-dir exp", "exports"},
+				{"lazydb report run orders --output-format x", "xlsx"},
+				{"lazydb render --chart ", "line"},
+				{"lazydb stats ", "query"},
+				{"lazydb stats --metrics ", "distribution"},
 				{"lazydb --dsn ", ""},
 				{"lazydb connections remove ", ""},
 			} {
@@ -112,7 +126,7 @@ _lazydb
 				cmd.Dir = home
 				out, err := cmd.CombinedOutput()
 				matches := strings.Fields(string(out))
-				found := slices.Contains(matches, tc.want)
+				found := slices.Contains(matches, tc.want) || slices.Contains(matches, tc.want+"/")
 				if tc.want == "" {
 					found = len(matches) == 0
 				}

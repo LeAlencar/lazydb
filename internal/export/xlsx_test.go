@@ -22,6 +22,7 @@ type sheetCell struct {
 	Type    string  `xml:"t,attr"`
 	Style   int     `xml:"s,attr"`
 	Text    *string `xml:"is>t"`
+	Value   *string `xml:"v"`
 	Formula *string `xml:"f"`
 }
 

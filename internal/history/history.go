@@ -77,16 +77,26 @@ func privateFile(path string) error {
 		return err
 	}
 	if !info.Mode().IsRegular() {
-		return errors.New("expected a regular history database file")
+		return errors.New("expected a regular database file")
 	}
 	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return errors.New("history.db must be private to its owner (mode 0600)")
+		return errors.New(filepath.Base(path) + " must be private to its owner (mode 0600)")
 	}
 	return nil
 }
 
 func (s Store) open() (*sql.DB, error) {
-	path, err := filepath.Abs(s.path)
+	return openPrivate(s.path, `CREATE TABLE IF NOT EXISTS history (
+		id INTEGER PRIMARY KEY,
+		target BLOB NOT NULL,
+		query TEXT NOT NULL,
+		favorite INTEGER NOT NULL DEFAULT 0,
+		UNIQUE (target, query)
+	)`)
+}
+
+func openPrivate(file, schema string) (*sql.DB, error) {
+	path, err := filepath.Abs(file)
 	if err != nil {
 		return nil, err
 	}
@@ -107,13 +117,7 @@ func (s Store) open() (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS history (
-		id INTEGER PRIMARY KEY,
-		target BLOB NOT NULL,
-		query TEXT NOT NULL,
-		favorite INTEGER NOT NULL DEFAULT 0,
-		UNIQUE (target, query)
-	)`)
+	_, err = db.Exec(schema)
 	if err != nil {
 		db.Close()
 		return nil, err
@@ -197,6 +201,11 @@ func (s Store) Search(term string) ([]Entry, error) {
 // Toggle changes an existing favorite flag without reviving deleted entries.
 func (s Store) Toggle(query string) error {
 	return s.edit(`UPDATE history SET favorite = NOT favorite WHERE target = ? AND query = ?`, query)
+}
+
+// Unstar keeps the saved query even if a different session removed its star.
+func (s Store) Unstar(query string) error {
+	return s.edit(`UPDATE history SET favorite = 0 WHERE target = ? AND query = ?`, query)
 }
 
 func (s Store) Delete(query string) error {
