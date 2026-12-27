@@ -127,6 +127,7 @@ func (m Model) Close() {
 
 func (w *workspace) close() {
 	w.cancelSession()
+	w.queryeditor.ClearResults()
 	if w.pool != nil {
 		w.pool.Close()
 	}
@@ -381,6 +382,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		if m.dsn == db.DemoDSN {
 			target = "demo / main"
 		}
+		m.stopQuery()
+		m.demoResults = false
 		m.queryeditor.SetTarget(target)
 		m.statusbar.SetStatus("loading schema…")
 		cmd = tea.Batch(loadSchemasCmd(m.session, m.pool), m.sidebar.StartLoading())
@@ -469,26 +472,20 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		return m.executeSQL(msg.Query)
 	case queryMsg:
 		if msg.err == nil {
-			m.queryeditor.AddBatch(msg.batch, msg.next != nil)
-			result, _ := m.queryeditor.SelectedResult()
+			m.queryeditor.AddBatch(msg.query, msg.batch, msg.next != nil)
 			if msg.next != nil {
+				result, _ := m.queryeditor.SelectedResult()
 				m.statusbar.SetRunning(result.Summary() + " · ctrl+x cancel")
 				return msg.next
 			}
-			m.statusbar.SetStatus(result.Summary())
+			m.showResult()
 		}
-		m.demoResults = m.dsn == db.DemoDSN && msg.err == nil && msg.query == db.DemoQuery
-		if m.cancelQuery != nil {
-			m.cancelQuery()
-			m.cancelQuery = nil
-		}
+		m.stopQuery()
 		if msg.err != nil {
 			m.statusbar.SetStatus("query failed")
 			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: msg.err, Query: msg.query})
 		}
-		if m.demoResults {
-			m.statusbar.SetStatus("")
-		} else {
+		if !m.demoResults {
 			m.statusbar.SetExecDuration(msg.duration)
 		}
 	default:
@@ -522,8 +519,7 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 		return nil
 	}
 	if isKey && k == "ctrl+x" && m.cancelQuery != nil {
-		m.cancelQuery()
-		m.cancelQuery = nil
+		m.stopQuery()
 		m.statusbar.SetStatus("query cancelled")
 		m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Query cancelled")})
 		return cmd
@@ -549,6 +545,9 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	}
 	if isKey && k == "f6" && m.activePanel == panelQuery && !m.queryeditor.Browsing() {
 		return m.runStatement()
+	}
+	if isKey && m.activePanel == panelQuery && m.resultKey(k) {
+		return nil
 	}
 	if isKey && k == m.keyLabel["J"] && m.activePanel == panelQuery && m.queryeditor.Browsing() {
 		m.openJSON()

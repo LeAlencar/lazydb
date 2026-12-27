@@ -193,6 +193,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.startFilter()
 	case "preview":
 		return m.previewSQL()
+	case "result-sql":
+		m.previewResultSQL()
 	case "filters":
 		return m.manageFilters()
 	case "drop-filter":
@@ -252,6 +254,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Explain query plan", detail: "F4", action: "plan"})
 	if !m.queryeditor.Browsing() && m.pool != nil && strings.TrimSpace(m.queryeditor.SQL()) != "" {
 		entries = append(entries, paletteEntry{title: "Run selection or current statement", detail: "F6", action: "statement"})
+	}
+	if m.queryeditor.ResultSQL() != "" {
+		entries = append(entries, paletteEntry{title: "Show SQL for current result", action: "result-sql"})
 	}
 	if m.tableview.DataActive() || m.activePanel == panelQuery && m.queryeditor.Browsing() {
 		entries = append(entries, paletteEntry{title: "Inspect JSON cell", detail: "J", action: "json"})
