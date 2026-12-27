@@ -225,6 +225,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Table and results | `F7` | [Find, hide, show or reorder columns](docs/columns.md) in the grid |
 | Table and results | `Ctrl+K` → Show sparkline | [Plot a numeric column](docs/sparklines.md) against a visible, ordered number or date |
 | Table and results | `h j k l` or arrows | Select a cell, including columns outside the viewport |
+| Table and results | `Ctrl+K` → Enable Vim navigation | [Optional Vim motions](docs/vim-navigation.md) for counts, column boundaries and text search |
 | Table and results | `Enter` / `y` | Toggle [record view](docs/records.md) / copy cell |
 | Open record | `← →` / `↑ ↓` / `/` | Compare rows at the same field / scroll lines / find a field |
 | Table and results | `J` | [Explore JSON](docs/json.md). Customize the `json` binding. Copy a path with `p` or a value with `y` |

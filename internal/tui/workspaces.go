@@ -48,6 +48,9 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.dispatch(msg)
+	if m.motion.source != nil {
+		m.checkMotion(msg)
+	}
 	// Appended batches keep the same result. Errors and replacement pages
 	// invalidate a draft, even if the next result has identical labels.
 	if m.columns != nil {

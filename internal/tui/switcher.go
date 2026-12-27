@@ -185,6 +185,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		if g := m.activeGrid(); g != nil {
 			return g.Key(e.value, 0, 0)
 		}
+	case "vim":
+		m.vimEnabled = !m.vimEnabled
 	case "json":
 		m.openJSON()
 	case "statement":
@@ -314,6 +316,11 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			entries = append(entries, paletteEntry{title: "View record", detail: "enter", action: "record", value: "enter"})
 		}
 	}
+	vim := "Enable Vim navigation"
+	if m.vimEnabled {
+		vim = "Disable Vim navigation"
+	}
+	entries = append(entries, paletteEntry{title: vim, detail: "grids", action: "vim"})
 	if m.tableview.DataActive() || m.activePanel == panelQuery && m.queryeditor.Browsing() {
 		entries = append(entries, paletteEntry{title: "Inspect JSON cell", detail: "J", action: "json"})
 	}
@@ -372,7 +379,11 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	if m.tableview.TableName() != "" {
 		entries = append(entries, paletteEntry{title: "Refresh table", detail: "r", action: "refresh"})
 		for i, name := range []string{"Data", "Columns", "Indexes", "Foreign key links"} {
-			entries = append(entries, paletteEntry{title: name, detail: fmt.Sprint(i + 1), action: "view", tab: i})
+			key := fmt.Sprint(i + 1)
+			if m.vimEnabled && m.tableview.BrowseGrid() != nil {
+				key = "alt+" + key
+			}
+			entries = append(entries, paletteEntry{title: name, detail: key, action: "view", tab: i})
 		}
 	}
 	entries = append(entries, paletteEntry{title: "Search favorites", detail: "*", action: "favorites"})

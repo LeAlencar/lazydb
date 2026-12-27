@@ -253,6 +253,53 @@ func TestFavoriteViewKeyboardFocusAndWidths(t *testing.T) {
 	}
 }
 
+func TestVimPromptLayoutAndFocus(t *testing.T) {
+	m, _ := configuredApp(t, &config.Config{VimNavigation: true}, db.DemoDSN)
+	m.relatedPreview = false
+	esc := tea.KeyPressMsg{Code: tea.KeyEscape}
+	typeText(m, "24")
+	if view := checkFrame(t, m, 32, 12); !strings.Contains(view, "Vim 24") || !strings.Contains(view, "esc cancel") {
+		t.Fatal(view)
+	}
+	step(m, esc)
+	typeText(m, "2/")
+	step(m, tea.PasteMsg{Content: strings.Repeat("東京", 18) + "\x1b[2Jé👩‍💻"})
+	step(m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	for _, width := range []int{32, 47, 48, 68, 120} {
+		view := checkFrame(t, m, width, 12)
+		if !strings.Contains(view, "2/") || !strings.Contains(view, "é") || !strings.Contains(view, "esc cancel") || strings.Contains(view, "👩") {
+			t.Fatalf("prompt lost its direction, tail or cancel hint at %d\n%s", width, view)
+		}
+	}
+	step(m, esc)
+	if m.activePanel != panelMain || m.tableview.Bookmark().Row != 0 || m.motionHelp() != "" {
+		t.Fatal("Escape did more than cancel search")
+	}
+	typeText(m, "3")
+	step(m, tea.KeyPressMsg{Code: tea.KeyTab})
+	m.queryeditor.SetQuery("")
+	const text = "3j0$/?nN"
+	typeText(m, text)
+	if m.activePanel != panelQuery || m.queryeditor.SQL() != text || m.motionHelp() != "" {
+		t.Fatal("grid commands consumed SQL or survived a focus change")
+	}
+	step(m, controlKey('o'))
+	typeText(m, "?SÃO")
+	step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if value, _ := m.columnGrid().Selected(); value != "São Paulo" || m.queryeditor.SQL() != text {
+		t.Fatalf("selected %q or modified the draft", value)
+	}
+	typeText(m, "2/")
+	step(m, esc)
+	if !m.queryeditor.Browsing() || m.motionHelp() != "" {
+		t.Fatal("cancelling search left results or retained a prefix")
+	}
+	step(m, esc)
+	if m.queryeditor.Browsing() || m.motion.source != nil {
+		t.Fatal("returning to SQL retained grid state")
+	}
+}
+
 func TestStaleResponseIgnored(t *testing.T) {
 	m := testApp(t)
 	ctx, cancel := context.WithCancel(t.Context())

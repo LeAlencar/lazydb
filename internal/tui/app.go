@@ -44,6 +44,8 @@ type Model struct {
 	sessionPath         string
 	openedProfile       bool
 	keyLabel, keyAction map[string]string
+	vimEnabled          bool
+	motion              gridMotion
 	*workspace
 	tabs                        []*workspace
 	current                     int
@@ -114,6 +116,7 @@ func newModel(cfg *config.Config) Model {
 		spring:        harmonica.NewSpring(harmonica.FPS(60), 49, 1),
 		reducedMotion: a.ReducedMotion || os.Getenv("LAZYDB_REDUCE_MOTION") == "1",
 		mouseEnabled:  (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"}
+	m.vimEnabled = cfg.VimNavigation
 	m.configureKeys()
 	return m
 }
@@ -618,6 +621,11 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	if cmd, handled := m.completionInput(msg); handled {
 		return cmd
 	}
+	if m.vimEnabled {
+		if cmd, handled := m.vimInput(msg); handled {
+			return cmd
+		}
+	}
 	typing := m.activePanel == panelQuery || m.sidebar.Filtering()
 	if isKey && !typing {
 		if canonical, ok := m.keyAction[k]; ok {
@@ -792,7 +800,7 @@ func (m Model) View() tea.View {
 			if (m.zoomed && m.activePanel == panelSidebar) || (m.width < 68 && m.activePanel == panelSidebar) {
 				body = m.sidebar.View()
 			} else {
-				body = m.tableview.View()
+				body = m.tableview.ViewWithPageKey(m.nextPageKey())
 			}
 		}
 		if q > 0 {
