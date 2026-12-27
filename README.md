@@ -264,6 +264,7 @@ Run `lazydb config path` to locate your user configuration. Add the optional `ap
 - Supply colors as `"#RRGGBB"` or quoted ANSI palette indexes from `"0"` to `"255"`. Available keys are `accent`, `secondary`, `background`, `foreground`, `sidebar`, `bar`, `selection`, `muted`, `border`, `error`, `warning` and `success`.
 - Use `sidebar_width` from 16 to 80 terminal cells or `0` for automatic sizing. Dragging a divider changes the current tab. **Ctrl+B** then **r** restores your configured layout.
 - Choose the font family, size and ligatures in your terminal emulator. The app controls bold and italic styling. Set `icons` to `false` for plain navigation markers. The environment switches for mouse and motion take precedence over the configuration.
+- On Linux, set `"omarchy": true` in an appearance to [use the active Omarchy palette](docs/omarchy.md). Your explicit colors take precedence.
 
 ### Profiles and shortcuts
 
