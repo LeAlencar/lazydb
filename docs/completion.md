@@ -60,10 +60,11 @@ Type each prefix and press **Tab** without executing it.
 | `lazydb --demo que` | `query` |
 | `lazydb config ch` | `check` |
 | `lazydb connections rem` | `remove` |
+| `lazydb connections add dev --cl` | `--client` |
 | `lazydb query --li` | `--limit` |
 | `lazydb query --format c` | `csv` |
 | `lazydb completion fi` | `fish` |
 
 The script offers file paths for `--file`, `-f` and `--sqlite`.
-Supply connection names, URLs and SQL yourself. Run `lazydb --help`
+Supply client names, connection names, URLs and SQL yourself. Run `lazydb --help`
 to check which flags apply to a particular command.

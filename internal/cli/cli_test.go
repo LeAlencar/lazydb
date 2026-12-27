@@ -11,11 +11,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
+	"github.com/lealencar/lazydb/internal/tui/components/connmanager"
+	"github.com/zalando/go-keyring"
 )
 
 func run(t *testing.T, input string, wantCode int, args ...string) (string, string) {
@@ -1669,6 +1672,153 @@ func TestReportDryRunHelp(t *testing.T) {
 		!slices.Equal(plan.Commands, []string{"report --dry-run", "report run NAME --dry-run"}) ||
 		!slices.Contains(guide.Templates.Offline, "report run NAME --dry-run") {
 		t.Fatal("missing dry run discovery")
+	}
+}
+
+func TestConnectionsAddClient(t *testing.T) {
+	isolatedKeyringCLI(t)
+	const dsn = "postgres://user:never_print@database.invalid/db"
+	t.Setenv("ACME_PROD_URL", dsn)
+	file := filepath.Join(t.TempDir(), "local.db")
+	if err := os.WriteFile(file, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{
+		History:     true,
+		Connections: []config.Connection{{Name: "dev", Env: "DEV_URL"}, {Name: "Dev", Env: "OTHER_URL"}},
+		Clients: []config.Client{
+			{Name: "Acme", Profiles: []string{"Dev"}},
+			{Name: "acme", Profiles: []string{"dev"}, Queries: []config.ClientResource{{Name: "orders"}}},
+		},
+		Snippets: map[string]string{"orders": "SELECT 1"},
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	form := readCommandHelp(t, "connections add").Forms[0]
+	if flag := form.Flags["client"]; flag == nil || flag.Required || flag.Repeatable || flag.Type != "string" {
+		t.Fatal("missing optional client name")
+	}
+	for _, path := range []string{"connections list", "connections migrate", "connections remove", "clients"} {
+		if readCommandHelp(t, path).Forms[0].Flags["client"] != nil {
+			t.Errorf("%s advertises --client", path)
+		}
+	}
+	out, _ := run(t, "", 0, "connections", "add", "acme-prod", "--client", "acme", "--env", "ACME_PROD_URL", "--production", "--json")
+	checkHelpSchema(t, form.Result, out, true)
+	if strings.TrimSpace(out) != `{"action":"add","client":"acme","name":"acme-prod"}` {
+		t.Fatal("expected only public names and action")
+	}
+	out, _ = run(t, "", 0, "connections", "add", "local", "--sqlite", file, "--client=Acme", "--format", "table")
+	if strings.TrimSpace(out) != "Saved local for client Acme" {
+		t.Fatal(out)
+	}
+	out, _ = run(t, dsn, 0, "connections", "add", "remote", "--client", "acme", "--keyring", "--ssh", "reader@jump.invalid", "--json")
+	if strings.TrimSpace(out) != `{"action":"add","client":"acme","name":"remote"}` || strings.Contains(readProfileConfig(t), "never_print") {
+		t.Fatal("unexpected keyring receipt or saved credentials")
+	}
+	saved, err := config.Load()
+	if err != nil || len(saved.Connections) != 5 || saved.ActiveConnIndex != 4 || !saved.History ||
+		!reflect.DeepEqual(saved.Connections[:2], cfg.Connections) || !reflect.DeepEqual(saved.Snippets, cfg.Snippets) {
+		t.Fatal("missing profile or changed unrelated configuration")
+	}
+	cfg.Clients[0].Profiles = []string{"Dev", "local"}
+	cfg.Clients[1].Profiles = []string{"dev", "acme-prod", "remote"}
+	if !reflect.DeepEqual(saved.Clients, cfg.Clients) || saved.Connections[2].Env != "ACME_PROD_URL" ||
+		saved.Connections[3].Database != file || saved.ActiveConnection().SSH == nil || saved.ActiveConnection().Keyring == "" {
+		t.Fatal("wrong ownership or lost source settings")
+	}
+	if got, err := saved.ActiveConnection().ResolveDSN(); err != nil || got != dsn {
+		t.Fatal("keyring entry was not saved")
+	}
+	run(t, "", 0, "config", "check", "--json")
+	out, _ = run(t, "", 0, "clients", "acme", "--json")
+	if !strings.Contains(out, `{"name":"acme-prod","production":true,"status":"ok"},{"name":"remote","production":false,"status":"ok"}`) ||
+		strings.Contains(out, "local") || strings.Contains(out, "never_print") {
+		t.Fatal("client discovery disagrees with saved membership")
+	}
+	browser := connmanager.New(saved)
+	browser.SetSize(100, 36)
+	browser.SetActive(true)
+	view := ansi.Strip(browser.View())
+	for _, label := range []string{"PROD  acme / acme-prod", "Acme / local", "SSH  acme / remote"} {
+		if !strings.Contains(view, label) {
+			t.Errorf("connection browser missing %q", label)
+		}
+	}
+	out, _ = run(t, "", 0, "connections", "add", "standalone", "--env", "STANDALONE_URL", "--json")
+	checkHelpSchema(t, form.Result, out, true)
+	saved, err = config.Load()
+	if err != nil || strings.TrimSpace(out) != `{"action":"add","name":"standalone"}` || !reflect.DeepEqual(saved.Clients, cfg.Clients) {
+		t.Fatal("adding without --client changed client memberships or receipt")
+	}
+}
+
+func TestConnectionsAddClientValidatesBeforeInput(t *testing.T) {
+	isolatedKeyringCLI(t)
+	const dsn = "postgres://user:never_print@host.invalid/db"
+	run(t, "", 2, "connections", "add", "new", "--env", "DEV_URL", "--client", "North")
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("missing client must not create a config")
+	}
+	cfg := &config.Config{
+		Connections: []config.Connection{{Name: "dev", Env: "DEV_URL"}},
+		Clients:     []config.Client{{Name: "North", Profiles: []string{"dev"}}, {Name: "South", Profiles: []string{"reserved"}}},
+	}
+	reject := func(args ...string) {
+		t.Helper()
+		if err := config.Save(cfg); err != nil {
+			t.Fatal(err)
+		}
+		before := readProfileConfig(t)
+		in := strings.NewReader(dsn)
+		var out, stderr bytes.Buffer
+		code := Run(t.Context(), "test", append([]string{"--json"}, args...), in, &out, &stderr)
+		if code != 2 || in.Len() != len(dsn) || out.Len() != 0 || !json.Valid(stderr.Bytes()) ||
+			strings.Contains(stderr.String(), "never_print") || readProfileConfig(t) != before {
+			t.Errorf("%v: expected a safe usage error before input or save", args)
+		}
+	}
+	for _, args := range [][]string{
+		{"new", "--client", "north"}, {"new", "--client", " North"}, {"new", "--client="}, {"new", "--client"},
+		{"new", "--client", dsn}, {dsn, "--client", "North"}, {" new", "--client", "North"},
+		{"dev", "--client", "North"}, {"reserved", "--client", "North"},
+		{"new", "--client", "North", "--client", "South"}, {"new", "--client", "North", "--production=" + dsn},
+	} {
+		reject(append([]string{"connections", "add", "--keyring"}, args...)...)
+	}
+	reject("connections", "add", "new", "--env", dsn, "--client", "North")
+	reject("connections", "list", "--client", "North")
+	reject("connections", "remove", "dev", "--yes", "--client", "North")
+	reject("connections", "migrate", "dev", "--keyring", "--yes", "--client", "North")
+	reject("clients", "--client", "North")
+	reject("--demo", "ping", "--client", "North")
+	reject("--client", "North")
+	for _, invalid := range []config.Client{
+		{Name: "North", Profiles: []string{"other"}},
+		{Name: "Other", Profiles: []string{"dev"}},
+		{Name: "Other", Profiles: []string{dsn}},
+	} {
+		cfg.Clients = append(cfg.Clients[:2], invalid)
+		reject("connections", "add", "new", "--client", "North", "--keyring")
+	}
+	if users, err := keyring.ListUsers("lazydb"); err != nil || len(users) != 0 {
+		t.Fatal("invalid client assignment provisioned a secret")
+	}
+	// A reference left by a removal can be restored in place by its owner.
+	cfg.Clients = cfg.Clients[:2]
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	run(t, "", 0, "connections", "add", "reserved", "--client", "South", "--env", "SOUTH_URL")
+	run(t, "", 0, "config", "check")
+	saved, err := config.Load()
+	if err != nil || !reflect.DeepEqual(saved.Clients, cfg.Clients) {
+		t.Fatal("duplicated or reassigned an existing reference")
 	}
 }
 

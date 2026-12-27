@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/x/term"
@@ -31,7 +32,7 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 		return 0
 	}
 	if len(args) != 2 {
-		return fail(2, errors.New("usage: connections add NAME (--keyring | --env VAR | --sqlite FILE), migrate NAME --keyring --yes or remove NAME --yes"))
+		return fail(2, errors.New("usage: connections add NAME [--client NAME] (--keyring | --env VAR | --sqlite FILE), migrate NAME --keyring --yes or remove NAME --yes"))
 	}
 	action, name := args[0], args[1]
 	if err := config.ValidateConnectionName(name); err != nil {
@@ -54,6 +55,12 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 				return fail(2, fmt.Errorf("connection %q already exists", name))
 			}
 		}
+		next := *cfg
+		if o.client != "" {
+			if err := next.AddClientProfile(o.client, name); err != nil {
+				return fail(2, err)
+			}
+		}
 		c := config.Connection{Name: name, Env: o.env, Production: o.production}
 		if o.sshEndpoint != "" {
 			ssh, err := sshtunnel.Parse(o.sshEndpoint, o.knownHosts)
@@ -65,7 +72,7 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 		if o.keyring {
 			dsn, err := readProfileDSN(in, p.err)
 			if err == nil {
-				err = cfg.AddKeyringProfile(c, dsn)
+				err = next.AddKeyringProfile(c, dsn)
 			}
 			if errors.Is(err, config.ErrInvalidDSN) {
 				return fail(2, profileError(err))
@@ -73,6 +80,7 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 			if err != nil {
 				return fail(1, err)
 			}
+			*cfg = next
 			break
 		}
 		if o.sqlite != "" {
@@ -92,10 +100,12 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 		if err := c.Validate(); err != nil {
 			return fail(2, profileError(err))
 		}
-		cfg.AddConnection(c)
-		if err := config.Save(cfg); err != nil {
+		next.Connections = slices.Clip(cfg.Connections)
+		next.AddConnection(c)
+		if err := config.Save(&next); err != nil {
 			return fail(1, err)
 		}
+		*cfg = next
 	case "migrate":
 		if !o.keyring || !o.yes {
 			return fail(2, errors.New("pass --keyring --yes to migrate an inline server profile"))
@@ -125,7 +135,15 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 		return fail(2, errors.New("expected connections list, add, migrate or remove"))
 	}
 	if p.machine {
-		return output(p.out, p.err, map[string]string{"action": action, "name": name})
+		receipt := map[string]string{"action": action, "name": name}
+		if o.client != "" {
+			receipt["client"] = o.client
+		}
+		return output(p.out, p.err, receipt)
+	}
+	if o.client != "" {
+		fmt.Fprintln(p.out, "Saved", render.Cell(name), "for client", render.Cell(o.client))
+		return 0
 	}
 	fmt.Fprintln(p.out, map[string]string{"add": "Saved", "migrate": "Migrated", "remove": "Removed"}[action], render.Cell(name))
 	return 0

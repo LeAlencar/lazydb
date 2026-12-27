@@ -121,6 +121,35 @@ Production prompts apply to the browser. Offline discovery shows the
 profile's own flag. A browser tab can also inherit the guard from another
 profile using the same connection. Mark every production alias.
 
+## Add profiles to existing clients
+
+With the two fixtures above, save another profile for each client. The
+first command reuses the North environment variable. The second points
+directly to the South SQLite file.
+
+```sh
+lazydb connections add north-reports --client North --env NORTH_DEMO --production --json
+lazydb connections add south-local --client South --sqlite "$XDG_CONFIG_HOME/south.db" --json
+lazydb clients --json
+lazydb config check
+```
+
+The first receipt is `{"action":"add","client":"North","name":"north-reports"}`.
+Open `lazydb` to see **North / north-reports** marked **PROD** and
+**South / south-local** in Connections. Omitting `--client` leaves the
+client lists unchanged and omits `client` from the receipt.
+
+Use `--client` with `--env`, `--sqlite` or [`--keyring`](keyring.md).
+Server profiles can also use [`--ssh`](ssh.md). Lazydb checks the exact
+client name and profile ownership before prompting for a URL. An unknown
+client or a name reserved by another client fails without saving anything.
+If the requested client already lists the profile as `missing`, adding it
+restores that reference in place.
+
+Lazydb saves the profile and membership together without connecting. If
+the save fails after a new keyring entry was created, lazydb removes that
+entry and reports any cleanup failure.
+
 ## Naming and persistence
 
 - Names are exact and case-sensitive. Each client needs a unique name and

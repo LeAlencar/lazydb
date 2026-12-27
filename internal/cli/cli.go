@@ -45,7 +45,7 @@ var commands = []command{
 	{"clients", "[NAME]", "List client workspaces, profiles, snippets and saved reports offline"},
 	{"doctor", "[--ping TARGET]", "Check configuration offline. To ping, choose --conn, --dsn, --sqlite or --demo"},
 	{"connections", "[list]", "List names without credentials"},
-	{"connections add", "NAME", "Save a --keyring, --env or --sqlite connection, optional --ssh for servers"},
+	{"connections add", "NAME [--client NAME]", "Save a --keyring, --env or --sqlite connection, optional --ssh for servers"},
 	{"connections migrate", "NAME --keyring --yes", "Move a saved server profile into the OS keyring"},
 	{"connections remove", "NAME --yes", "Remove a saved profile and its keyring entry"},
 	{"ping", "", "Verify the target and show its default schema"},
@@ -129,6 +129,7 @@ type options struct {
 	input                                string
 	stats                                statsOptions
 	keyring                              bool
+	client                               string
 	sshEndpoint, knownHosts              string
 	name, dsn, file, format, sqlite, env string
 	policyPath                           string
@@ -170,6 +171,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
 	f.BoolVar(&o.ping, "ping", false, "Check connectivity with doctor and one explicit target")
+	f.StringVar(&o.client, "client", "", "Assign the new profile to an existing client by exact name (connections add)")
 	f.StringVar(&o.env, "env", "", "Variable name for connections add")
 	f.StringVar(&o.sshEndpoint, "ssh", "", "SSH agent jump host USER@HOST[:PORT] for connections add")
 	f.StringVar(&o.knownHosts, "ssh-known-hosts", "", "Absolute known_hosts file for --ssh (default ~/.ssh/known_hosts)")
@@ -229,6 +231,9 @@ func isTerminal(f any) bool {
 
 func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	cmd := f.Arg(0)
+	if f.Changed("client") && (cmd != "connections" || f.Arg(1) != "add" || o.client == "") {
+		return errors.New("use --client NAME with connections add and an existing client")
+	}
 	if reportDiscovery(f) {
 		cmd += " " + f.Arg(1)
 	}
@@ -577,6 +582,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			if strings.HasPrefix(arg, "--keyring=") {
 				return fail(2, errors.New("pass --keyring without a value and enter the URL on stdin"))
 			}
+			if arg == "--client" || strings.HasPrefix(arg, "--client=") {
+				return fail(2, errors.New("invalid flag or missing value, see lazydb help connections add --json"))
+			}
 		}
 		return fail(2, err)
 	}
@@ -587,14 +595,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprintln(out, "lazydb", version)
 		return 0
 	}
-	if o.help || cmd == "help" || (cmd == "" && !o.dryRun && (machine || (!tty && o.format == ""))) {
+	if o.help || cmd == "help" || (cmd == "" && !o.dryRun && !f.Changed("client") && (machine || (!tty && o.format == ""))) {
 		if o.json || o.format == "json" {
 			return output(out, stderr, guide(f, version))
 		}
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (o.dryRun || f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
+	if duplicate != "" && (o.dryRun || f.Changed("client") || f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	preset, err := o.preparePreset(f)

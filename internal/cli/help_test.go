@@ -132,6 +132,13 @@ func prepareHelpExample(t *testing.T, path string) {
 		}
 	}
 	switch path {
+	case "connections add":
+		if err := config.Save(&config.Config{
+			Connections: []config.Connection{{Name: "acme-dev", Env: "ACME_DEV_URL"}},
+			Clients:     []config.Client{{Name: "acme", Profiles: []string{"acme-dev"}}},
+		}); err != nil {
+			t.Fatal(err)
+		}
 	case "connections migrate", "connections remove":
 		cfg := &config.Config{}
 		cfg.AddConnection(config.Connection{Name: "dev", Host: "host.invalid", Port: 5432, Database: "example", Username: "dummy", SSLMode: "verify-full"})

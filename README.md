@@ -141,6 +141,8 @@ Run `lazydb` and press **a** to add a profile or **s** to try the demo. For scri
 
 Use [client workspaces](docs/clients.md) to group profiles, snippets and saved reports by name. Press **Ctrl+B**, then **s** to browse clients or run `lazydb clients --json` for offline discovery. Opening a client list leaves your current target and draft in place.
 
+To save a profile under an existing client, use its exact name, as in `lazydb connections add acme-prod --client acme --env ACME_PROD_URL --production`. The [two-client example](docs/clients.md#add-profiles-to-existing-clients) shows how to verify both groups offline.
+
 Run [`lazydb doctor`](docs/doctor.md) to check configuration, file permissions and saved profiles offline. To test connectivity, use `lazydb doctor --ping --conn staging --json` with your saved name. Doctor never falls back to `LAZYDB_DSN`.
 
 ```sh

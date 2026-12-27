@@ -209,13 +209,16 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Result = object(properties{key: schemas.of([]string{})})
 	case "connections add", "connections migrate", "connections remove":
 		_, action, _ := strings.Cut(cmd.Name, " ")
+		form.Result = object(properties{"action": constant(action), "name": {Type: "string"}})
 		if action == "add" {
 			form.ExactlyOne = []string{"env", "keyring", "sqlite"}
 			add(form.ExactlyOne...)
-			add("production", "ssh", "ssh-known-hosts")
+			add("client", "production", "ssh", "ssh-known-hosts")
 			flags["ssh-known-hosts"].Requires = []string{"ssh"}
 			rule("--keyring reads a URL privately from stdin. --ssh requires --env or --keyring.")
-			form.Example = "lazydb connections add dev --env DATABASE_URL --json"
+			rule("--client requires an exact existing client name. A profile can belong to only one client.")
+			form.Result.Properties["client"] = &schema{Type: "string"}
+			form.Example = "lazydb connections add acme-prod --client acme --env ACME_PROD_URL --production --json"
 		} else {
 			add("yes")
 			flags["yes"].Required = true
@@ -226,7 +229,6 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 				form.Example += " --keyring"
 			}
 		}
-		form.Result = object(properties{"action": constant(action), "name": {Type: "string"}})
 	case "ping":
 		target(false)
 		form.Result = object(properties{"ok": constant(true), "driver": {Type: "string"}, "database": {Type: "string"}, "schema": {Type: "string"}})
