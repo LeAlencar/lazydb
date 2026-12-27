@@ -72,6 +72,7 @@ func (p printer) diffRows(ctx context.Context, o options, before, after string, 
 		}
 		return fail(2, err)
 	}
+	p.audit.Result(d.RowCount, d.Truncated)
 	if p.machine {
 		if err := json.NewEncoder(p.out).Encode(d); err != nil {
 			return fail(1, err)

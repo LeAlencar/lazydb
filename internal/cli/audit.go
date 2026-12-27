@@ -1,0 +1,40 @@
+package cli
+
+import (
+	"io"
+
+	"github.com/lealencar/lazydb/internal/audit"
+	"github.com/spf13/pflag"
+)
+
+const auditHelp = "Set " + audit.Environment + " to a private absolute directory to log CLI and MCP operation metadata. Off by default."
+
+func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool) *audit.Operation {
+	cmd := f.Arg(0)
+	if !parseFailed && (cmd == "" || cmd == "help" || o.help || o.version) {
+		return nil // The database browser and help/version are outside the audit scope.
+	}
+	// Only recognize fixed subcommands. The second word of a report or
+	// query can be an entire SQL statement.
+	action := cmd
+	switch cmd {
+	case "config":
+		if sub := f.Arg(1); sub == "path" || sub == "check" {
+			action += " " + sub
+		}
+	case "connections":
+		if sub := f.Arg(1); sub == "add" || sub == "migrate" || sub == "remove" {
+			action += " " + sub
+		}
+	case "report":
+		if sub := f.Arg(1); sub == "run" || sub == "list" || sub == "describe" {
+			action += " " + sub
+		}
+	}
+	op := audit.StartCLI(stderr, action)
+	switch action {
+	case "databases", "ping", "schemas", "tables", "describe", "search", "context", "join", "mcp", "report", "report run", "query":
+		op.Target(o.name, o.demo)
+	}
+	return op
+}

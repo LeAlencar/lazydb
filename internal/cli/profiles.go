@@ -36,6 +36,7 @@ func (p printer) profiles(cfg *config.Config, args []string, o options, in io.Re
 	if err := config.ValidateConnectionName(name); err != nil {
 		return fail(2, err)
 	}
+	p.audit.Target(name, false)
 	switch action {
 	case "add":
 		sources := 0
@@ -209,6 +210,7 @@ func readHiddenURL(file *os.File, prompt io.Writer) (data []byte, err error) {
 }
 
 func (p printer) drivers() int {
+	p.audit.Result(len(config.Engines), false)
 	if p.machine {
 		return output(p.out, p.err, map[string]any{"drivers": config.Engines})
 	}

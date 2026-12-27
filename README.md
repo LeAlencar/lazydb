@@ -112,6 +112,8 @@ For clients that support `mcpServers`, add this entry and restart the client. It
 
 For a real database, use a restricted database role. Save an environment profile with `lazydb connections add analytics --env ANALYTICS_DATABASE_URL` and make that variable available to the client process. Replace the demo arguments with `["mcp", "--conn", "analytics"]`. Keep credentials out of prompts and client configuration.
 
+Set `LAZYDB_AUDIT_DIR` to a private absolute directory to [log CLI and MCP operations](docs/audit.md), including counts, truncation and outcomes. Auditing is off by default and excludes SQL, connection details and rows.
+
 ## Reference
 
 [SQL completion](docs/autocomplete.md) · [Query plans](docs/explain.md) · [Exports](docs/exports.md) · [Catalog and joins](docs/catalog.md) · [Shell completion](docs/completion.md)

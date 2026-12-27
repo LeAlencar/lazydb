@@ -65,6 +65,7 @@ func (p printer) discoverReports(action, name string) int {
 	if err != nil {
 		return report(p.err, p.machine, 2, err)
 	}
+	p.audit.Result(len(t.Parameters), false)
 	if p.machine {
 		return output(p.out, p.err, t)
 	}

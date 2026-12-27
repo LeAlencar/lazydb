@@ -73,6 +73,7 @@ func (p printer) renderRows(ctx context.Context, o options, in io.Reader) int {
 	if err != nil {
 		return fail(1, err)
 	}
+	p.audit.Result(len(data.Rows), data.Truncated)
 	if o.interactive {
 		return p.browseOffline(ctx, in, "render", newRenderView(data, o.input))
 	}

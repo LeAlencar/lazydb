@@ -80,6 +80,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"query_result": map[string]string{"columns": "ordered names", "rows": "arrays of text or null", "row_count": "returned rows", "truncated": "more rows exist"},
 		"exit_codes":   map[string]string{"0": "success", "1": "runtime error", "2": "usage error"},
 		"templates":    templateGuide(),
+		"audit":        auditHelp,
 	}
 }
 
@@ -142,7 +143,7 @@ func usage(f *pflag.FlagSet) string {
 	for _, cmd := range commands {
 		fmt.Fprintf(&b, "  %-27s %s\n", cmd.Name+" "+cmd.Args, cmd.Description)
 	}
-	b.WriteString("\n" + f.FlagUsages() + "\n")
+	b.WriteString("\n" + f.FlagUsages() + "\n" + auditHelp + "\n")
 	b.WriteString("Use lazydb drivers for URLs. Piped database results default to JSON.\n\n  lazydb --demo\n  lazydb --demo describe orders --json\n  lazydb --demo query 'SELECT * FROM orders' --limit 3\n  lazydb connections add dev --env DATABASE_URL\n  lazydb --conn dev tables --json\n  lazydb sql -f report.sql\n")
 	return b.String()
 }
@@ -345,7 +346,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 }
 
 // Run returns 0 on success, 2 for usage errors and 1 for other failures.
-func Run(ctx context.Context, version string, args []string, in io.Reader, out, stderr io.Writer) int {
+func Run(ctx context.Context, version string, args []string, in io.Reader, out, stderr io.Writer) (code int) {
 	var o options
 	f := o.flags()
 	var duplicate string
@@ -355,6 +356,17 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		return f.Set(flag.Name, value)
 	})
+	op := o.startAudit(stderr, f, err != nil)
+	session := ctx
+	defer func() {
+		// Only the caller can cancel the session. Cleanup also cancels
+		// the shorter database context, but preserves a fired deadline.
+		cause := session.Err()
+		if ctx.Err() == context.DeadlineExceeded {
+			cause = context.DeadlineExceeded
+		}
+		op.Finish(cause, code != 0)
+	}()
 	tty := isTerminal(out)
 	cmd := f.Arg(0)
 	machine := o.json || o.format == "json" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
@@ -409,7 +421,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			width = w
 		}
 	}
-	p := printer{out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
+	p := printer{audit: op, out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
 	if cmd == "render" {
 		if !f.Changed("limit") && (machine || o.writesFiles() || o.interactive) {
 			o.limit = 0
@@ -565,7 +577,6 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return fail(2, errors.New("set LAZYDB_DSN or supply --conn, --dsn, --sqlite or --demo"))
 	}
 	// For MCP the deadline bounds connection setup and each tool call separately.
-	session := ctx
 	ctx, cancel := context.WithTimeout(session, o.timeout)
 	defer cancel()
 	pool, err := db.OpenWithSSH(ctx, o.dsn, true, ssh)
@@ -604,7 +615,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "mcp" {
 		cancel()
-		if err := mcpserver.Serve(session, pool, version, o.timeout, in, out); err != nil && session.Err() == nil {
+		if err := mcpserver.Serve(op.Context(session), pool, version, o.timeout, in, out); err != nil && session.Err() == nil {
 			return fail(1, err)
 		}
 		return 0

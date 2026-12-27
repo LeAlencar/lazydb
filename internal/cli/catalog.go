@@ -21,6 +21,7 @@ func (p printer) catalog(ctx context.Context, pool db.Backend, cmd string, args 
 		if err != nil {
 			return err
 		}
+		p.audit.Result(len(result.Paths), result.Truncated)
 		if p.machine {
 			return json.NewEncoder(p.out).Encode(result)
 		}
@@ -34,6 +35,7 @@ func (p printer) catalog(ctx context.Context, pool db.Backend, cmd string, args 
 	if err != nil {
 		return err
 	}
+	p.audit.Result(len(snapshot.Tables), snapshot.Truncated)
 	if p.machine {
 		return json.NewEncoder(p.out).Encode(snapshot)
 	}

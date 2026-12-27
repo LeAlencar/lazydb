@@ -48,6 +48,7 @@ func (p printer) reportFiles(ctx context.Context, pool db.Backend, sql string, o
 }
 
 func (p printer) receipt(result export.Summary, truncated string) error {
+	p.audit.Result(result.RowCount, result.Truncated)
 	if p.machine {
 		return json.NewEncoder(p.out).Encode(result)
 	}
