@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"sync"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -88,6 +89,9 @@ func addTool[In, Out any](r registry, name, description string, run func(tools, 
 	if offset := input.Properties["offset"]; offset != nil {
 		offset.Minimum = new(0.0)
 	}
+	if token := input.Properties["page_token"]; token != nil {
+		token.MinLength, token.MaxLength = new(1), new(128)
+	}
 	if depth := input.Properties["depth"]; depth != nil {
 		// The pointer distinguishes an omitted depth from a request for
 		// just the root. Reject explicit nulls and depth without a table.
@@ -104,13 +108,18 @@ func addTool[In, Out any](r registry, name, description string, run func(tools, 
 		Name: name, Description: description, InputSchema: input,
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
 	}
+	// Only a granted query tool can start a paged session.
+	var pages func() (*db.QueryPager, error)
+	if name == "query" {
+		pages = sync.OnceValues(func() (*db.QueryPager, error) { return db.NewQueryPager(r.pool, nil) })
+	}
 	mcp.AddTool(r.server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, args In) (*mcp.CallToolResult, Out, error) {
 		pool, err := r.policy.scope(ctx, r.pool)
 		if err != nil {
 			var zero Out
 			return nil, zero, err
 		}
-		result, err := run(tools{pool}, ctx, args)
+		result, err := run(tools{pool: pool, pages: pages}, ctx, args)
 		return nil, result, err
 	})
 }

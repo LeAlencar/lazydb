@@ -110,6 +110,11 @@ func validateBatch(result *db.QueryResult, text bool, offset int) error {
 // WriteJSON encodes the positional query contract. Keep duplicate labels,
 // column order, SQL NULL and empty strings distinct across CLI and file output.
 func WriteJSON(out io.Writer, result *db.QueryResult) error {
+	return WritePageJSON(out, result, "")
+}
+
+// WritePageJSON adds a continuation only when a paged query has another row.
+func WritePageJSON(out io.Writer, result *db.QueryResult, next string) error {
 	rows := make([][]*string, len(result.Rows))
 	for i, row := range result.Rows {
 		rows[i] = make([]*string, len(row))
@@ -119,9 +124,13 @@ func WriteJSON(out io.Writer, result *db.QueryResult) error {
 			}
 		}
 	}
-	return json.NewEncoder(out).Encode(map[string]any{
+	data := map[string]any{
 		"columns": result.Columns, "rows": rows, "row_count": len(rows), "truncated": result.Truncated,
-	})
+	}
+	if next != "" {
+		data["next_page_token"] = next
+	}
+	return json.NewEncoder(out).Encode(data)
 }
 
 func writeResult(out io.Writer, format string, result *db.QueryResult) error {

@@ -12,7 +12,10 @@ import (
 // the complete key and edit restrictions on the transaction's own connection.
 // Each query returns name, base type, primary, generated and nullable in order.
 const sqliteEditCatalog = `
-	SELECT name, type, pk > 0, hidden <> 0, "notnull" = 0
+	SELECT name, type, pk > 0, hidden <> 0, "notnull" = 0 AND NOT (
+		pk = 1 AND upper(type) = 'INTEGER' AND NOT EXISTS (
+			SELECT 1 FROM pragma_index_list(?2, ?1) WHERE origin = 'pk'
+		))
 	FROM pragma_table_xinfo(?2, ?1)
 	WHERE hidden <> 1 AND EXISTS (
 		SELECT 1 FROM pragma_table_list WHERE schema = ?1 AND name = ?2
@@ -107,16 +110,23 @@ func (e editTx) checkMySQLTable(ctx context.Context, schema, table string) error
 }
 
 func (e editTx) columns(ctx context.Context, schema, table string) ([]editColumn, error) {
+	if e.driver == "mysql" || e.driver == "mariadb" {
+		if err := e.checkMySQLTable(ctx, schema, table); err != nil {
+			return nil, err
+		}
+	}
+	return keyColumns(ctx, e.driver, e.pgTx, e.sqlTx, schema, table)
+}
+
+// Use the same checks for complete, enforced keys when paging and editing.
+func keyColumns(ctx context.Context, driver string, pg querier, pool SQLQuerier, schema, table string) ([]editColumn, error) {
 	var stmt string
-	switch e.driver {
+	switch driver {
 	case "postgres":
 		stmt = postgresEditCatalog
 	case "sqlite":
 		stmt = sqliteEditCatalog
 	case "mysql", "mariadb":
-		if err := e.checkMySQLTable(ctx, schema, table); err != nil {
-			return nil, err
-		}
 		stmt = mysqlEditCatalog
 	case "sqlserver":
 		stmt = sqlServerEditCatalog
@@ -130,15 +140,15 @@ func (e editTx) columns(ctx context.Context, schema, table string) ([]editColumn
 		Scan(...any) error
 		Err() error
 	}
-	if e.pgTx != nil {
-		r, err := e.pgTx.Query(ctx, stmt, pgx.QueryExecModeExec, schema, table)
+	if driver == "postgres" {
+		r, err := pg.Query(ctx, stmt, pgx.QueryExecModeExec, schema, table)
 		if err != nil {
 			return nil, err
 		}
 		defer r.Close()
 		rows = r
 	} else {
-		r, err := e.sqlTx.QueryContext(ctx, stmt, schema, table)
+		r, err := pool.QueryContext(ctx, stmt, schema, table)
 		if err != nil {
 			return nil, err
 		}

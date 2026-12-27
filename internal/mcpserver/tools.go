@@ -8,7 +8,10 @@ import (
 	"github.com/lealencar/lazydb/internal/db"
 )
 
-type tools struct{ pool db.Backend }
+type tools struct {
+	pool  db.Backend
+	pages func() (*db.QueryPager, error)
+}
 
 type connection struct {
 	Driver string `json:"driver"`
@@ -107,15 +110,18 @@ func (t tools) describe(ctx context.Context, args describeArgs) (description, er
 }
 
 type queryArgs struct {
-	SQL   string `json:"sql" jsonschema:"One read-only statement starting with SELECT, WITH or VALUES as supported by the driver."`
-	Limit int    `json:"limit,omitempty" jsonschema:"Maximum rows to return."`
+	SQL       string `json:"sql" jsonschema:"One read-only statement starting with SELECT, WITH or VALUES as supported by the driver."`
+	Limit     int    `json:"limit,omitempty" jsonschema:"Maximum rows to return."`
+	Page      bool   `json:"page,omitempty" jsonschema:"Start paging SELECT columns FROM schema.table ORDER BY columns ending with the full non-null primary key. No other clauses. Returns next_page_token if truncated."`
+	PageToken string `json:"page_token,omitempty" jsonschema:"Continue with next_page_token and identical SQL in this session within 15 minutes. Implies page."`
 }
 
 type queryResult struct {
-	Columns   []string    `json:"columns"`
-	Rows      [][]*string `json:"rows"`
-	RowCount  int         `json:"row_count"`
-	Truncated bool        `json:"truncated"`
+	Columns       []string    `json:"columns"`
+	Rows          [][]*string `json:"rows"`
+	RowCount      int         `json:"row_count"`
+	Truncated     bool        `json:"truncated"`
+	NextPageToken string      `json:"next_page_token,omitempty"`
 }
 
 // Exclude session and transaction commands even on engines where they are
@@ -126,7 +132,22 @@ func (t tools) query(ctx context.Context, args queryArgs) (queryResult, error) {
 	if !queryStart.MatchString(args.SQL) || strings.ContainsRune(args.SQL, 0) {
 		return queryResult{}, toolError("start the query with SELECT, WITH or VALUES")
 	}
-	r, err := t.pool.ReadQuery(ctx, args.SQL, args.Limit)
+	var r *db.QueryResult
+	var next string
+	var err error
+	if args.Page || args.PageToken != "" {
+		pager, initErr := t.pages()
+		if initErr != nil {
+			return queryResult{}, toolError("cannot initialize query paging")
+		}
+		r, next, err = pager.Read(ctx, args.SQL, args.Limit, args.PageToken)
+		switch err {
+		case db.ErrPageShape, db.ErrPageSchema, db.ErrPageOrder, db.ErrPageToken:
+			return queryResult{}, toolError(err.Error())
+		}
+	} else {
+		r, err = t.pool.ReadQuery(ctx, args.SQL, args.Limit)
+	}
 	if err != nil {
 		return queryResult{}, toolError("read-only query failed, check syntax, names and permissions").causedBy(err)
 	}
@@ -145,5 +166,5 @@ func (t tools) query(ctx context.Context, args queryArgs) (queryResult, error) {
 			}
 		}
 	}
-	return queryResult{r.Columns, rows, len(rows), r.Truncated}, nil
+	return queryResult{r.Columns, rows, len(rows), r.Truncated, next}, nil
 }

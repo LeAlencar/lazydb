@@ -181,7 +181,6 @@ func TestOracleIntegration(t *testing.T) {
 	if n, err := b.CountRows(ctx, schema, parent); err != nil || n != 3 {
 		t.Fatalf("count: %d %v", n, err)
 	}
-	checkParentPage(t, b, keys[0], []string{"1", "2"})
 	preview, err := RelatedRow(ctx, b, keys[0], []string{"1", "2"})
 	if err != nil || preview == nil || len(preview.Rows) != 1 || !slices.Equal(preview.Rows[0], []string{"9007199254740993.01"}) {
 		t.Fatalf("related row: %+v %v", preview, err)
@@ -236,4 +235,7 @@ func TestOracleIntegration(t *testing.T) {
 	if r, err := read("SELECT * FROM " + c + " WHERE 1=0"); err != nil || len(r.Rows) != 0 || len(r.Columns) != 3 {
 		t.Fatalf("empty result after truncation: %+v %v", r, err)
 	}
+	// Query pages use read-only transactions too. Check them once those
+	// snapshots can see both fixture tables.
+	checkParentPage(t, b, keys[0], []string{"1", "2"})
 }

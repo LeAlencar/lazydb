@@ -98,6 +98,9 @@ reports=["two_report"]`)
 	assertTools(t, b, "query")
 	deniedTool(t, a, "query")
 	deniedTool(t, b, "tables")
+	if got := call(t, b, "query", args{"sql": "SELECT id FROM orders ORDER BY id", "page": true, "limit": 1}, false); !strings.Contains(got, "next_page_token") {
+		t.Fatal("expected a page for approved query tool")
+	}
 	deniedTool(t, a, "private_value")
 	if got := call(t, b, "query", args{"sql": "SELECT 42"}, false); !strings.Contains(got, `[["42"]]`) {
 		t.Fatal(got)

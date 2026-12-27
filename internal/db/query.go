@@ -85,6 +85,11 @@ func (pool *postgresBackend) readQuery(ctx context.Context, sql string, out read
 		return nil, err
 	}
 	defer tx.Rollback(ctx)
+	if out.orderedPage {
+		// LIMIT already bounds this cursor to the page plus one. Drain it
+		// normally so a truncated page does not cancel the pooled connection.
+		return out.query(ctx, tx, sql, nil)
+	}
 	// Stop receiving rows at the limit instead of draining an unbounded SELECT.
 	queryCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
