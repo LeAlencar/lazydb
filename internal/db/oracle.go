@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 	go_ora "github.com/sijms/go-ora/v2"
 	"github.com/sijms/go-ora/v2/network"
@@ -52,7 +53,7 @@ func oracleURL(dsn string) (*url.URL, error) {
 func openOracle(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunnel) (Backend, error) {
 	u, err := oracleURL(dsn)
 	if err != nil {
-		return nil, err
+		return nil, errcode.InvalidProfile.Wrap(err)
 	}
 	// With the default of 25, go-ora recalculates the fetch size after the
 	// first batch. Narrow projections with an untyped NULL can then fail
@@ -73,11 +74,12 @@ func openOracle(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunne
 			return nil, ctx.Err()
 		}
 		// Driver errors can include the connection string. Retain only an ORA code.
+		message := "Oracle connection failed"
 		var ora *network.OracleError
 		if errors.As(err, &ora) {
-			return nil, fmt.Errorf("Oracle connection failed (ORA-%05d)", ora.ErrCode)
+			message = fmt.Sprintf("Oracle connection failed (ORA-%05d)", ora.ErrCode)
 		}
-		return nil, errors.New("Oracle connection failed")
+		return nil, errcode.Classify(err, errcode.ConnectionFailed).New(message)
 	}
 	return b, nil
 }
@@ -122,7 +124,7 @@ func (b *oracleBackend) ReadQuery(ctx context.Context, statement string, limit i
 func (b *oracleBackend) readQuery(ctx context.Context, statement string, out readOptions) (*QueryResult, error) {
 	statement, _, err := oracleStatement(statement, true)
 	if err != nil {
-		return nil, err
+		return nil, errcode.InvalidInput.Wrap(err)
 	}
 	if b.schema == "SYS" {
 		return nil, errors.New("Oracle does not enforce read-only transactions for SYS")

@@ -4,16 +4,25 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"io"
+	"os"
 	"unicode/utf8"
 
+	"github.com/lealencar/lazydb/internal/chart"
 	"github.com/lealencar/lazydb/internal/db"
 )
 
 // Options selects one or more new report files. A zero Limit reads all rows.
 type Options struct {
+	Root             *os.Root // optional directory for all output names
+	MaxBytes         int64    // combined encoded output budget, zero for unlimited
+	Chart            *chart.Spec
 	Mask             Mask
+	PDF              string
 	CSV, HTML, Title string
+	Theme            *ReportTheme
 	XLSX             string
+	Parquet          string
 	Limit            int
 	Progress         func(int) // cumulative row count after each batch
 	Args             []any     // bound by the driver for live reports
@@ -29,6 +38,18 @@ type Summary struct {
 // Report streams one read-only query into all requested files. Reserve all
 // paths before querying and discard the entire set if any output fails.
 func Report(ctx context.Context, b db.Backend, sql string, opts Options) (Summary, error) {
+	// Only a chart needs the entire masked series before writing the table.
+	if opts.Chart != nil {
+		mask := opts.Mask
+		opts.Mask = Mask{}
+		return writeReport(ctx, opts, func(consume func(*db.QueryResult) error) (bool, error) {
+			data, err := ReadBounded(ctx, b, sql, opts.Limit, mask, opts.Args...)
+			if err != nil {
+				return false, err
+			}
+			return data.Truncated, consume(data)
+		})
+	}
 	return writeReport(ctx, opts, func(consume func(*db.QueryResult) error) (bool, error) {
 		return db.StreamRead(ctx, b, sql, opts.Limit, consume, opts.Args...)
 	})
@@ -46,13 +67,19 @@ func Snapshot(ctx context.Context, data *db.QueryResult, opts Options) (Summary,
 }
 
 func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryResult) error) (bool, error)) (summary Summary, err error) {
-	if opts.CSV == "" && opts.HTML == "" && opts.XLSX == "" {
-		return Summary{}, errors.New("expected a CSV, HTML or XLSX report path")
+	if opts.CSV == "" && opts.PDF == "" && opts.HTML == "" && opts.XLSX == "" && opts.Parquet == "" {
+		return Summary{}, errors.New("expected a CSV, PDF, HTML, XLSX or Parquet report path")
+	}
+	if opts.MaxBytes < 0 {
+		return Summary{}, errors.New("report byte limit must be non-negative")
+	}
+	if opts.Chart != nil && opts.HTML == "" {
+		return Summary{}, errors.New("chart file output requires HTML")
 	}
 	if opts.Limit < 0 {
 		return Summary{}, errors.New("report limit must be non-negative")
 	}
-	if opts.HTML != "" && !utf8.ValidString(opts.Title) {
+	if (opts.PDF != "" || opts.HTML != "") && !utf8.ValidString(opts.Title) {
 		return Summary{}, errors.New("invalid UTF-8 in report title")
 	}
 	if err := ctx.Err(); err != nil {
@@ -75,19 +102,27 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 		}
 	}()
 
+	remaining := opts.MaxBytes
 	open := func(path string) (*bufio.Writer, error) {
 		if path == "" {
 			return nil, nil
 		}
-		f, err := createPrivate(path)
+		f, err := createPrivate(opts.Root, path)
 		if err != nil {
 			return nil, err
 		}
 		files = append(files, f)
 		summary.Files = append(summary.Files, path)
+		if opts.MaxBytes > 0 {
+			return bufio.NewWriter(budgetWriter{f, &remaining}), nil
+		}
 		return bufio.NewWriter(f), nil
 	}
 	csv, err := open(opts.CSV)
+	if err != nil {
+		return Summary{}, err
+	}
+	pdf, err := open(opts.PDF)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -99,8 +134,14 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 	if err != nil {
 		return Summary{}, err
 	}
+	parquet, err := open(opts.Parquet)
+	if err != nil {
+		return Summary{}, err
+	}
 
+	var doc *pdfReport
 	var book *workbook
+	var columnar *parquetWriter
 	columns := 0
 	summary.Truncated, err = stream(func(batch *db.QueryResult) error {
 		if err := validateBatch(batch, html != nil || xlsx != nil, summary.RowCount); err != nil {
@@ -123,15 +164,45 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 				return err
 			}
 		}
+		if parquet != nil {
+			if first {
+				columnar, err = newParquetWriter(parquet, batch.Columns)
+				if err != nil {
+					return err
+				}
+			}
+			if err := columnar.writeRows(ctx, batch); err != nil {
+				return err
+			}
+		}
 		if csv != nil {
 			writeCSV(csv, batch, first)
 			if err := csv.Flush(); err != nil {
 				return err
 			}
 		}
+		if pdf != nil {
+			if first {
+				doc, err = newPDF(opts.Title, batch.Columns)
+				if err != nil {
+					return err
+				}
+			}
+			if err := doc.writeBatch(ctx, batch, summary.RowCount); err != nil {
+				return err
+			}
+		}
 		if html != nil {
 			if first {
-				writeHTMLHeader(html, opts.Title, batch.Columns)
+				writeHTMLHeader(html, opts.Title, opts.Theme)
+				if opts.Chart != nil {
+					plot, err := chart.New(*opts.Chart, batch)
+					if err != nil {
+						return err
+					}
+					plot.HTML(html)
+				}
+				writeTableHeader(html, batch.Columns)
 			}
 			writeHTMLRows(html, batch)
 			if err := html.Flush(); err != nil {
@@ -147,8 +218,13 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 	if err != nil {
 		return Summary{}, err
 	}
+	if doc != nil {
+		if err := doc.finish(ctx, pdf, summary); err != nil {
+			return Summary{}, err
+		}
+	}
 	if html != nil {
-		writeHTMLFooter(html, summary.RowCount, columns, summary.Truncated)
+		writeHTMLFooter(html, summary.RowCount, columns, summary.Truncated, opts.Theme)
 		if err := html.Flush(); err != nil {
 			return Summary{}, err
 		}
@@ -157,7 +233,31 @@ func writeReport(ctx context.Context, opts Options, stream func(func(*db.QueryRe
 		if err := book.finish(summary.Truncated); err != nil {
 			return Summary{}, err
 		}
-		err = xlsx.Flush()
+		if err := xlsx.Flush(); err != nil {
+			return Summary{}, err
+		}
+	}
+	if columnar != nil {
+		if err := columnar.finish(ctx, summary.Truncated); err != nil {
+			return Summary{}, err
+		}
+		err = parquet.Flush()
 	}
 	return summary, err
+}
+
+// The report writes all formats synchronously. Count actual bytes, including
+// headers, escaping and the compressed workbook, against one shared limit.
+type budgetWriter struct {
+	out       io.Writer
+	remaining *int64
+}
+
+func (w budgetWriter) Write(p []byte) (int, error) {
+	if int64(len(p)) > *w.remaining {
+		return 0, errors.New("report exceeds byte limit")
+	}
+	n, err := w.out.Write(p)
+	*w.remaining -= int64(n)
+	return n, err
 }

@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 )
 
 const redacted = "[REDACTED]"
@@ -45,7 +46,7 @@ func (m Mask) Match(columns []string) ([]bool, error) {
 			}
 		}
 		if !found {
-			return nil, fmt.Errorf("mask entry %d did not match any output column", i+1)
+			return nil, errcode.InvalidInput.Wrap(fmt.Errorf("mask entry %d did not match any output column", i+1))
 		}
 	}
 	return hide, nil
@@ -64,6 +65,7 @@ func (m Mask) Apply(src *db.QueryResult) (*db.QueryResult, error) {
 		return nil, err
 	}
 	out := *src
+	out.ClearBinaryColumns(hide)
 	out.Numeric = slices.Clone(src.Numeric)
 	for i, selected := range hide {
 		if selected && i < len(out.Numeric) {

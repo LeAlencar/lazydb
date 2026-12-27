@@ -129,10 +129,11 @@ func (m *Model) Key(key string, w, h int) tea.Cmd {
 		value, _ := m.Selected()
 		return Copy(value)
 	}
-	line, last := &m.row, len(m.Data.Rows)-1
+	line, last, page := &m.row, len(m.Data.Rows)-1, m.PageRows(h)
 	if m.detail {
 		line = &m.offset
 		last = max(0, strings.Count(m.Record(m.row, w, false), "\n")+1-h)
+		page = h - 1
 	}
 	switch key {
 	case "up", "k":
@@ -144,9 +145,9 @@ func (m *Model) Key(key string, w, h int) tea.Cmd {
 	case "G", "end":
 		*line = last
 	case "pgup":
-		*line -= max(1, h-1)
+		*line -= max(1, page)
 	case "pgdown":
-		*line += max(1, h-1)
+		*line += max(1, page)
 	default:
 		return nil
 	}

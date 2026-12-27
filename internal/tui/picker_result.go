@@ -6,10 +6,11 @@ func (p *switcher) add(e paletteEntry) {
 }
 
 type pickerResult struct {
-	target  *switcher
-	entries []paletteEntry
-	note    string
-	failed  bool
+	target        *switcher
+	relationships *relationshipMap
+	entries       []paletteEntry
+	note          string
+	failed        bool
 }
 
 func (m *Model) finishPicker(msg pickerResult) {
@@ -20,6 +21,10 @@ func (m *Model) finishPicker(msg pickerResult) {
 	m.finishWork(searchWork, msg.failed)
 	p.loading = false
 	p.note = msg.note
+	if msg.relationships != nil {
+		p.relationships = msg.relationships
+		return
+	}
 	p.entries, p.source, p.labels = nil, []paletteEntry{}, nil
 	for _, e := range msg.entries {
 		p.add(e)

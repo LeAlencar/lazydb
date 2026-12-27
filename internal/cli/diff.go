@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/rowdata"
 )
 
@@ -51,7 +52,7 @@ func (p printer) diffRows(ctx context.Context, o options, before, after string, 
 		if path != "-" {
 			f, openErr := os.Open(path)
 			if openErr != nil {
-				return fail(1, fmt.Errorf("%s: cannot open diff input file", side))
+				return fail(1, errcode.Redact(openErr, side+": cannot open diff input file"))
 			}
 			inputs[i], err = rowdata.Read(ctx, f, o.input)
 			f.Close()
