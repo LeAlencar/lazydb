@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 )
 
 // Write creates a new private file. Exclusive creation protects existing files
@@ -42,6 +43,9 @@ type privateFile struct {
 func createPrivate(path string) (*privateFile, error) {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			err = errcode.ExportConflict.Wrap(err)
+		}
 		return nil, err
 	}
 	info, err := f.Stat()

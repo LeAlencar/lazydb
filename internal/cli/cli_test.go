@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
@@ -182,6 +184,96 @@ func TestMachineErrors(t *testing.T) {
 	if !json.Valid([]byte(msg)) || strings.Contains(msg, "never_print") {
 		t.Fatal(msg)
 	}
+}
+
+func checkErrorCode(t *testing.T, msg, code, action string) {
+	t.Helper()
+	var result struct{ Error map[string]any }
+	if err := json.Unmarshal([]byte(msg), &result); err != nil || strings.Count(msg, "\n") != 1 {
+		t.Fatal("expected one error object on stderr")
+	}
+	e := result.Error
+	if e["code"] != code || e["action"] != action || e["message"] == nil || e["message"] == "" {
+		t.Fatalf("got code %v, action %v, want %s, %s", e["code"], e["action"], code, action)
+	}
+	if retry, present := e["retryable"]; present != (code == "busy") || present && retry != true {
+		t.Fatalf("unexpected retry hint on %s", code)
+	}
+}
+
+func TestErrorCodes(t *testing.T) {
+	isolatedCLI(t)
+	saveReportSQL(t, "sample", "SELECT 1")
+	path := filepath.Join(t.TempDir(), "private.csv")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		exit         int
+		code, action string
+		args         []string
+	}{
+		{2, "invalid_input", "correct_input", []string{"query", "--limit", "0"}},
+		{2, "invalid_input", "correct_input", []string{"render", "--json"}},
+		{1, "invalid_input", "correct_input", []string{"--demo", "query", "SELECT 1; SELECT 2"}},
+		{2, "invalid_profile", "check_profile", []string{"--conn", "missing", "ping"}},
+		{1, "invalid_profile", "check_profile", []string{"mcp", "--dsn", "invalid"}},
+		{2, "invalid_profile", "check_profile", []string{"--conn", "missing", "report", "run", "sample", "--csv", path}},
+		{1, "permission_denied", "check_permissions", []string{"--demo", "query", "WITH x AS (SELECT 1) DELETE FROM orders"}},
+		{1, "export_conflict", "choose_new_file", []string{"--demo", "report", "SELECT 1", "--csv", path}},
+		{1, "export_conflict", "choose_new_file", []string{"--demo", "report", "run", "sample", "--csv", path}},
+		{1, "export_conflict", "choose_new_file", []string{"render", "--csv", path}},
+		{1, "timeout", "review_timeout", []string{"--demo", "ping", "--timeout", "1ns"}},
+	} {
+		input := ""
+		if tc.code == "export_conflict" {
+			input = `[{"v":"private_value"}]`
+		}
+		_, msg := run(t, input, tc.exit, tc.args...)
+		checkErrorCode(t, msg, tc.code, tc.action)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	var stdout, stderr bytes.Buffer
+	if code := Run(ctx, "test", []string{"ping", "--demo", "--json"}, nil, &stdout, &stderr); code != 1 || stdout.Len() != 0 {
+		t.Fatal("expected cancelled command with empty stdout")
+	}
+	checkErrorCode(t, stderr.String(), "cancelled", "stop")
+
+	_, msg := run(t, "", 2, "query", "--format", "table", "--limit", "0")
+	if msg != "lazydb: --timeout and --limit must be positive\n" {
+		t.Fatalf("changed human diagnostic %q", msg)
+	}
+	out, _ := run(t, "", 0, "--help", "--json")
+	if !strings.Contains(out, `"error_codes":["busy","cancelled","connection_failed","export_conflict","invalid_input","invalid_profile","operation_failed","permission_denied","timeout"]`) {
+		t.Error("missing error vocabulary")
+	}
+}
+
+func TestPostgresErrorFieldsAndRedaction(t *testing.T) {
+	pg := &pgconn.PgError{Code: "42501", Message: "private_value", Hint: "private_hint", Position: 7}
+	var stderr bytes.Buffer
+	report(&stderr, true, 1, pg)
+	checkErrorCode(t, stderr.String(), "permission_denied", "check_permissions")
+	for _, key := range []string{`"message":"private_value"`, `"hint":"private_hint"`, `"position":7`, `"sqlstate":"42501"`} {
+		if !strings.Contains(stderr.String(), key) {
+			t.Errorf("missing %s", key)
+		}
+	}
+	stderr.Reset()
+	report(&stderr, true, 1, templateRunError(t.Context(), pg))
+	checkErrorCode(t, stderr.String(), "permission_denied", "check_permissions")
+	if strings.Contains(stderr.String(), "private") || strings.Contains(stderr.String(), "sqlstate") {
+		t.Fatal("template exposed driver details")
+	}
+	stderr.Reset()
+	pg.Code = "40P01"
+	report(&stderr, true, 1, pg)
+	checkErrorCode(t, stderr.String(), "busy", "retry")
+	stderr.Reset()
+	pg.Code = "08006"
+	report(&stderr, true, 1, pg)
+	checkErrorCode(t, stderr.String(), "connection_failed", "reconnect")
 }
 
 func TestHumanRowCounts(t *testing.T) {

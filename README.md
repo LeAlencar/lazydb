@@ -336,7 +336,7 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 - Each result row is an array in column order, preserving duplicate labels. SQL NULL becomes JSON `null`. Other values are strings. Numeric formatting depends on the driver. Oracle NUMBER can omit trailing fractional zeros.
 - `row_count` counts returned rows. The default `query` limit is 200, adjustable with `--limit` from 1 to 10,000. When `truncated` is true, narrow the query or page with deterministic ordering. The default `--timeout 15s` covers connection and database work.
 - Database commands default to JSON on redirected stdout and a table on a terminal. Use `--json` or `--format table` to pin the format. JSON contains no terminal styling. Use `NO_COLOR=1` for plain CLI text.
-- Exit codes are **0** for success, **1** for runtime errors and **2** for invalid usage. In JSON mode errors appear on stderr as one object, such as `{"error":{"message":"division by zero","sqlstate":"22012"}}`. PostgreSQL errors include position and hint when available.
+- Exit codes are **0** for success, **1** for runtime errors and **2** for invalid usage. In JSON mode stderr carries one error object with `message`, `code` and `action`. PostgreSQL errors include `sqlstate` and optional `position` and `hint`. See [CLI and MCP error codes](docs/errors.md) for retry guidance and a Python example.
 
 ### Reports for a client
 

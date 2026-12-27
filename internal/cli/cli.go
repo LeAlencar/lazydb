@@ -18,6 +18,7 @@ import (
 	"github.com/lealencar/lazydb/internal/catalog"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/mcpserver"
 	"github.com/lealencar/lazydb/internal/render"
@@ -79,6 +80,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"foreign_keys": "Pair columns with target_columns by index. Preserve object names and case from the catalog.",
 		"query_result": map[string]string{"columns": "ordered names", "rows": "arrays of text or null", "row_count": "returned rows", "truncated": "more rows exist"},
 		"exit_codes":   map[string]string{"0": "success", "1": "runtime error", "2": "usage error"},
+		"error_codes":  errcode.Codes(),
 		"templates":    templateGuide(),
 	}
 }
@@ -430,14 +432,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		cfg, err := config.LoadFromPath(path)
 		if err != nil {
-			return fail(1, err)
+			return fail(1, profileError(err))
 		}
 		if err = cfg.ValidatePreferences(); err != nil {
 			return fail(2, err)
 		}
 		for _, profile := range cfg.Connections {
 			if profile.SSH != nil && profile.Validate() != nil {
-				return fail(2, errors.New("invalid SSH database profile"))
+				return fail(2, errcode.InvalidProfile.New("invalid SSH database profile"))
 			}
 		}
 		if machine {
@@ -494,18 +496,18 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 
 	failTarget := fail
 	if template != nil {
-		failTarget = func(code int, _ error) int {
+		failTarget = func(code int, err error) int {
 			if ctx.Err() != nil {
 				return fail(1, ctx.Err())
 			}
-			return fail(code, errors.New("cannot resolve or open the report database target"))
+			return fail(code, errcode.Redact(err, "cannot resolve or open the report database target"))
 		}
 	}
 	cfg := &config.Config{ActiveConnIndex: -1}
 	if cmd == "" || cmd == "connections" || o.name != "" {
 		cfg, err = config.Load()
 		if err != nil {
-			return failTarget(1, err)
+			return failTarget(1, profileError(err))
 		}
 	}
 	if cmd == "connections" {
@@ -516,7 +518,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	case o.name != "":
 		index, err := cfg.Find(o.name)
 		if err != nil {
-			return failTarget(2, err)
+			return failTarget(2, profileError(err))
 		}
 		cfg.ActiveConnIndex = index
 		c := cfg.ActiveConnection()
@@ -527,10 +529,10 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		o.dsn, err = c.ResolveDSN()
 		if err != nil {
-			return failTarget(1, err)
+			return failTarget(1, profileError(err))
 		}
 		if o.dsn == "" {
-			return failTarget(2, fmt.Errorf("set %s to use this connection", c.Env))
+			return failTarget(2, profileError(fmt.Errorf("set %s to use this connection", c.Env)))
 		}
 	case o.demo:
 		o.dsn = db.DemoDSN
@@ -570,11 +572,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	defer cancel()
 	pool, err := db.OpenWithSSH(ctx, o.dsn, true, ssh)
 	if err != nil {
+		err = databaseError(ctx, err, errcode.ConnectionFailed)
 		if cmd == "mcp" {
-			return fail(1, errors.New("cannot open MCP database target"))
+			return fail(1, errcode.Redact(err, "cannot open MCP database target"))
 		}
 		if o.name != "" && cfg.ActiveConnection().Keyring != "" && ssh == nil {
-			return fail(1, errors.New("cannot open saved database connection"))
+			return fail(1, errcode.Redact(err, "cannot open saved database connection"))
 		}
 		return failTarget(1, err)
 	}
@@ -598,7 +601,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			if template != nil {
 				err = templateRunError(ctx, err)
 			}
-			return fail(1, err)
+			return fail(1, databaseError(ctx, err, errcode.Failed))
 		}
 		return 0
 	}
@@ -610,7 +613,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return 0
 	}
 	if err := p.database(ctx, pool, cmd, f.Args()[1:], sql, o); err != nil {
-		return fail(1, err)
+		return fail(1, databaseError(ctx, err, errcode.Failed))
 	}
 	return 0
 }
@@ -636,8 +639,16 @@ func readSQL(arg, path string, in io.Reader) (string, error) {
 }
 
 func report(stderr io.Writer, machine bool, code int, err error) int {
+	if !machine {
+		fmt.Fprintln(stderr, "lazydb:", render.Cell(err.Error()))
+		return code
+	}
+	fallback := errcode.Failed
+	if code == 2 {
+		fallback = errcode.InvalidInput
+	}
 	message := err.Error()
-	details := map[string]any{}
+	details := errcode.Classify(err, fallback).Fields()
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) {
 		message = pg.Message
@@ -649,19 +660,14 @@ func report(stderr io.Writer, machine bool, code int, err error) int {
 			details["hint"] = pg.Hint
 		}
 	}
-	if machine {
-		details["message"] = message
-		_ = json.NewEncoder(stderr).Encode(map[string]any{"error": details})
-	} else {
-		fmt.Fprintln(stderr, "lazydb:", render.Cell(err.Error()))
-	}
+	details["message"] = message
+	_ = json.NewEncoder(stderr).Encode(map[string]any{"error": details})
 	return code
 }
 
 func output(out, stderr io.Writer, v any) int {
 	if err := json.NewEncoder(out).Encode(v); err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
+		return report(stderr, true, 1, err)
 	}
 	return 0
 }

@@ -104,7 +104,8 @@ out of SQL and command arguments, which can appear in shell history and
 process listings. Use saved connection profiles for credentials. Output
 files contain the selected data.
 
-With `--json`, failures go to stderr as `{"error":{"message":"..."}}`.
+With `--json`, failures go to stderr with a message and a
+[machine-readable error code](errors.md).
 An invalid name, definition or argument returns status 2. Connection, query
 and export failures return status 1. Database error details are withheld
 because they can contain SQL, values or credentials.
