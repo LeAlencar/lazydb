@@ -81,7 +81,7 @@ func TestMCPAuditCancellation(t *testing.T) {
 		if status == "timeout" {
 			timeout = time.Nanosecond
 		}
-		handler := toolCalls(session.Context(t.Context()), timeout)(func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
+		handler := (*Policy)(nil).toolCalls(session.Context(t.Context()), timeout)(func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
 			if status == "cancelled" {
 				cancel()
 			}

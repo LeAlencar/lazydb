@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/lealencar/lazydb/internal/export"
 )
 
 func TestMaskRender(t *testing.T) {
@@ -22,14 +25,37 @@ func TestMaskRender(t *testing.T) {
 	}
 	dir := t.TempDir()
 	csv, html := filepath.Join(dir, "x.csv"), filepath.Join(dir, "x.html")
-	out, _ := run(t, input, 0, "render", "--csv", csv, "--html", html, "--mask", "email,cpf", "--json")
-	if !strings.Contains(out, `"row_count":2`) || strings.Contains(out, "private") {
-		t.Fatal("unexpected receipt")
+	out, _ := run(t, input, 0, "render", "--csv", csv, "--html", html, "--mask", "email,cpf", "--mask", "CPF", "--json")
+	var receipt export.Summary
+	if err := json.Unmarshal([]byte(out), &receipt); err != nil || receipt.RowCount != 2 || !receipt.Truncated ||
+		receipt.Metadata == nil || !slices.Equal(receipt.Metadata.MaskedColumns, []int{1, 2, 3}) ||
+		strings.Contains(out, "private") || strings.Contains(strings.ToLower(out), "email") {
+		t.Fatal("unexpected receipt", out)
 	}
 	for _, path := range []string{csv, html} {
 		data, err := os.ReadFile(path)
 		if err != nil || strings.Contains(string(data), "private") || strings.Count(string(data), "[REDACTED]") != 5 {
 			t.Fatal("unmasked snapshot", err)
+		}
+	}
+}
+
+func TestMaskedChartReceipt(t *testing.T) {
+	isolatedCLI(t)
+	dir := t.TempDir()
+	csv, html := filepath.Join(dir, "chart.csv"), filepath.Join(dir, "chart.html")
+	out, _ := run(t, "SELECT 'private' AS secret, id AS n FROM orders ORDER BY id", 0,
+		"--demo", "report", "--chart", "bar", "--x", "secret", "--y", "n", "--mask", "secret", "--csv", csv, "--html", html, "--json")
+	var receipt export.Summary
+	if err := json.Unmarshal([]byte(out), &receipt); err != nil || receipt.Metadata == nil ||
+		receipt.Metadata.Limit != defaultLimit || receipt.Metadata.Completeness != "complete" ||
+		!slices.Equal(receipt.Metadata.MaskedColumns, []int{0}) || strings.Contains(out, "secret") {
+		t.Fatal(out)
+	}
+	for _, path := range []string{csv, html} {
+		data, err := os.ReadFile(path)
+		if err != nil || strings.Contains(string(data), "private") || strings.Count(string(data), "[REDACTED]") < 7 {
+			t.Fatal("unmasked chart output", err)
 		}
 	}
 }

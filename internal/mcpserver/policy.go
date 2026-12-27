@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/BurntSushi/toml"
 	"github.com/lealencar/lazydb/internal/catalog"
@@ -17,23 +18,27 @@ import (
 // Policy is an immutable, per-process grant. Only a nil policy selects the
 // legacy tool set. Empty allowlists never mean "all".
 type Policy struct {
-	profile string
-	tools   map[string]bool
-	reports map[string]bool
-	catalog map[catalog.Name]bool
-	output  *reportOutput
-	masks   map[string]export.Mask
+	profile   string
+	expiresAt *time.Time
+	limits    executionLimits
+	tools     map[string]bool
+	reports   map[string]bool
+	catalog   map[catalog.Name]bool
+	output    *reportOutput
+	masks     map[string]export.Mask
 }
 
 func (p *Policy) Profile() string { return p.profile }
 
 type policyFile struct {
-	Profile string         `toml:"profile"`
-	Mode    string         `toml:"mode"`
-	Tools   []string       `toml:"tools"`
-	Reports []string       `toml:"reports"`
-	Catalog []catalog.Name `toml:"catalog"`
-	Output  *reportOutput  `toml:"output"`
+	Profile   string          `toml:"profile"`
+	ExpiresAt *string         `toml:"expires_at"`
+	Limits    executionLimits `toml:"limits"`
+	Mode      string          `toml:"mode"`
+	Tools     []string        `toml:"tools"`
+	Reports   []string        `toml:"reports"`
+	Catalog   []catalog.Name  `toml:"catalog"`
+	Output    *reportOutput   `toml:"output"`
 }
 
 var errPolicy = errors.New("cannot read or validate MCP policy")
@@ -67,6 +72,9 @@ func LoadPolicy(path string) (*Policy, error) {
 		return nil, errPolicy
 	}
 	p := &Policy{profile: file.Profile, tools: make(map[string]bool), reports: make(map[string]bool)}
+	if err := p.configureLimits(file, meta); err != nil {
+		return nil, err
+	}
 	switch file.Mode {
 	case "catalog":
 		p.catalog = make(map[catalog.Name]bool)

@@ -1,0 +1,24 @@
+ ▞ lazydb  ●  shop.db / main.orders  +                                   SQLite
+ ──────────────────────────────────────────────────────────────────────────────
+   Relationship diagram                                                   2/6
+   Up to 2 hops · 4 tables                                  Root  main.orders
+
+   ┌─ main.orders ──────┐    ┌─ main.customers ───┐
+   │ tenant, shipping   ├───→┤ org, id            │    ┌─ main.regions ─────┐
+   │                    │    │ region             ├━━━→┤ code               │
+   │                    │    └────────────────────┘    └────────────────────┘
+   │                    │    ┌─ main.customers ───┐
+   │ tenant, billing    ├───→┤ org, id            │
+   │                    │    └────────────────────┘
+   │                    │    ┌─ main.orders ──────┐
+   │ parent             ├───→┤ id                 │
+   │                    │    └────────────────────┘
+   │                    │
+   ↓ More below
+   main.customers → main.regions
+   Outgoing · fk_1
+   region → code
+   ↑↓ select   → center   ← back   pgup/dn scroll
+   i inspect   tab pair   d map   enter open table   esc close
+ ──────────────────────────────────────────────────────────────────────────────
+ ? help  F7 columns  ctrl+k palette  / find  : SQL  s sort  f filter  P pin

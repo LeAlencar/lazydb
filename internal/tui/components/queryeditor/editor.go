@@ -156,6 +156,20 @@ func (m *Model) TakeRun(msg ExecuteQueryMsg) bool {
 	return true
 }
 
+// BeginRead reserves the results pane for a confirmed read without changing
+// the editor draft, its selection or its history.
+func (m *Model) BeginRead() bool {
+	if m.loading {
+		return false
+	}
+	m.DismissCompletion()
+	m.edit()
+	m.notice = ""
+	m.loading = true
+	m.runID++ // Invalidate queued submissions from before this read.
+	return true
+}
+
 func (m *Model) SetQuery(sql string) {
 	m.resetDraft()
 	m.textarea.SetValue(sql)
