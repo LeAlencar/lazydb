@@ -30,7 +30,7 @@ func (m Model) Bookmark() Bookmark {
 		view.record = nil // filters and new pages don't target the historical row
 		return view
 	}
-	row, col := m.grids[TabData].Cursor()
+	row, col := m.grids[TabData].GridCursor()
 	return Bookmark{
 		Query: m.query, Cursor: m.cursor, Page: m.currentPage, Row: row, Column: col,
 		Pin: m.pinned, City: m.filter, projection: m.grids[TabData].Projection(),

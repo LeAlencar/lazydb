@@ -212,6 +212,14 @@ func TestInteractiveDiff(t *testing.T) {
 		t.Fatal(m.View().Content)
 	}
 	resize(24, 5)
+	press(tea.KeyLeft)
+	press('/')
+	press('i')
+	press('d')
+	press(tea.KeyEnter)
+	if r, c := m.grid.Cursor(); r != 1 || c != 1 || !m.grid.Detail() || !strings.Contains(ansi.Strip(m.View().Content), "Row 2 · #2 id") {
+		t.Fatal("diff record lost field", m.View().Content)
+	}
 	press(tea.KeyEnter)
 	press(tea.KeyHome)
 	resize(70, 12)

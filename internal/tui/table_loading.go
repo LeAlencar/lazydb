@@ -36,6 +36,8 @@ func tableDelayCmd(owner context.Context, columns <-chan []db.ColumnInfo) tea.Cm
 }
 
 func (m *Model) finishPage() {
+	// Only the original post-commit refresh may confirm a cell.
+	m.pendingEdit = nil
 	m.recordMove = nil
 	if m.cancelPage != nil {
 		m.cancelPage()

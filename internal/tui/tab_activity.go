@@ -41,7 +41,7 @@ func (a *tabActivity) beginWork(work tabWork) {
 // Selection cancellation is handled on the UI thread. The request router
 // drops cancelled replies, so they cannot clear their own activity markers.
 func (w *workspace) startSelection() {
-	ctx, cancel := context.WithCancel(w.session)
+	ctx, cancel := context.WithCancel(w.catalogCtx)
 	w.selection = ctx
 	w.cancelSelection = func() {
 		cancel()
@@ -65,13 +65,19 @@ func (a *tabActivity) beginTableLoad(metadata, count bool) {
 }
 
 func (m *Model) loadSchemas() tea.Cmd {
-	// Refreshes share the session context. Coalesce repeats so an older
-	// catalog can't replace a newer one or clear its busy marker.
+	// Coalesce repeated manual refreshes. A schema-changing statement
+	// always supersedes any older catalog read.
 	if m.running&schemaWork != 0 {
 		return nil
 	}
+	return m.reloadCatalog(false)
+}
+
+func (m *Model) reloadCatalog(afterSQL bool) tea.Cmd {
+	m.discardCatalog()
+	catalog := m.metadata()
 	m.beginWork(schemaWork)
-	return tea.Batch(loadSchemasCmd(m.session, m.pool), m.sidebar.StartLoading())
+	return tea.Batch(loadSchemasCmd(m.catalogCtx, catalog, afterSQL), m.sidebar.StartLoading())
 }
 
 // Replies reach the owning workspace only after cancellation and target

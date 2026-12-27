@@ -77,14 +77,24 @@ lazydb --demo query --file sales.sql --json
 lazydb --demo query --file sales.sql --format csv > sales.csv
 ```
 
+To [watch changes by key](docs/watch.md), run `lazydb --demo watch --file sales.sql --key city --interval 5s`. Review the SQL and press **Enter** to start. Press **p** to pause or resume and **q** to quit.
+
 ## Render rows from another tool
 
-An agent that already has data can [render JSON, JSON Lines or CSV](docs/render.md) without a profile or database connection. Explore the rows interactively, print a terminal table or save new CSV, HTML and XLSX files.
+An agent that already has data can [render JSON, JSON Lines or CSV](docs/render.md) without a profile or database connection. Explore the rows interactively, print a terminal table or save new CSV, HTML, XLSX and [Parquet](docs/parquet.md) files.
+
+For a [paginated PDF](docs/pdf.md), add `--pdf sales.pdf --title 'Sales'` to `render` or `report`.
 
 ```sh
 printf '%s\n' '[{"city":"Belém","orders":2},{"city":"Porto","orders":1}]' |
   lazydb render --format table
 ```
+
+Use [line and bar charts](docs/charts.md) to plot result columns in the terminal or in a printable HTML report.
+
+Use [`lazydb workbook`](docs/workbook.md) to combine reviewed local files in named Excel tabs. Choose number, date or boolean columns per sheet and keep other values as literal text.
+
+Use [`lazydb stats`](docs/stats.md) to check NULLs, exact totals and distributions before opening a wide result. It accepts the same offline data as `render`. For a live report, try `lazydb --demo stats query 'SELECT total FROM orders' --metrics sum,mean --format table`.
 
 For a grid you can navigate, pipe a result into `lazydb render --interactive`. Try the demo, press **/** to find a value, **Enter** to inspect a row and **q** to quit.
 
@@ -112,6 +122,10 @@ For clients that support `mcpServers`, add this entry and restart the client. It
 
 For a real database, use a restricted database role. Save an environment profile with `lazydb connections add analytics --env ANALYTICS_DATABASE_URL` and make that variable available to the client process. Replace the demo arguments with `["mcp", "--conn", "analytics"]`. Keep credentials out of prompts and client configuration.
 
+Use [`mcp --policy FILE`](docs/mcp-policy.md) to fix a saved profile and grant only selected tools and catalog objects to one assistant. A [reports-only policy](docs/mcp-reports.md) can export masked files from approved templates and return just a receipt.
+
+Set `LAZYDB_AUDIT_DIR` to a private absolute directory to [log CLI and MCP operations](docs/audit.md), including counts, truncation and outcomes. Auditing is off by default and excludes SQL, connection details and rows.
+
 ## Reference
 
 [SQL completion](docs/autocomplete.md) · [Query plans](docs/explain.md) · [Exports](docs/exports.md) · [Catalog and joins](docs/catalog.md) · [Shell completion](docs/completion.md)
@@ -122,6 +136,8 @@ For a real database, use a restricted database role. Save an environment profile
 <summary><strong>Connect</strong> · profiles, production safeguards and database URLs</summary>
 
 Run `lazydb` and press **a** to add a profile or **s** to try the demo. For scripts, supply a single explicit target or set `LAZYDB_DSN`. A flag overrides the environment. Only the interactive browser can reopen the last active profile automatically.
+
+Run [`lazydb doctor`](docs/doctor.md) to check configuration, file permissions and saved profiles offline. To test connectivity, use `lazydb doctor --ping --conn staging --json` with your saved name. Doctor never falls back to `LAZYDB_DSN`.
 
 ```sh
 lazydb drivers
@@ -187,26 +203,31 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Focus | Keys | Action |
 | --- | --- | --- |
 | Browser | `?` or `F1` | Show shortcuts. F1 works while typing SQL |
-| Browser | `Ctrl+K` | Search tabs, tables and commands. Prefix with `#` for [catalog objects](docs/search.md) or `@` for saved SQL |
+| Browser | `Ctrl+K` | Search tabs, tables and commands. Prefix with `*` for [favorites](docs/favorites.md), `#` for [catalog objects](docs/search.md) or `@` for saved SQL |
+| Explorer, table or palette | `Ctrl+S` | Star or unstar a table or view for this profile |
 | Browser | `Tab` / `Shift+Tab` | Next / previous pane |
 | Browser | `c` / `t` / `q` | Connect in a new tab / change theme / quit |
 | Browser | `/` then type | Find tables across schemas. Arrows select, Enter opens, Esc clears |
-| Explorer | `j k` / `h l` / `r` | Move / fold or open / reload catalog |
+| Explorer | `j k` / `h l` / `r` | Move / fold or open / [reload catalog](docs/metadata-cache.md) |
 | Table | `1 2 3 4` | Data / columns / indexes / foreign keys |
 | Links | `Enter` | Browse the full referenced table |
 | Table | `o` / `O` | [Open the parent or choose a child relationship](docs/relationships.md) |
+| Table | `Ctrl+K` → `Relationship map` | [Explore nearby tables and foreign keys](docs/relationship-map.md) |
 | Table | `Backspace` / `Ctrl+B` then `Backspace` | Return to the previous cell / jump back several steps |
 | Table | `n p` / `r` | Page forward or back by 200 rows / refresh |
 | Table | `Ctrl+X` | [Cancel a table load](docs/table-loading.md) when no SQL query is running |
-| Table | `e` | [Edit one cell](docs/edit.md), preview the row key and change, then confirm with Ctrl+Y |
+| Table | `e` | [Edit one cell](docs/edit.md), preview the row key and change, then confirm with Ctrl+Y. The [saved cell](docs/edit-highlight.md) is briefly underlined after refresh |
 | Table | `P` | Pin the selected column on the left or unpin it. Also available in Ctrl+K |
 | Table | `s` or click a header | Cycle through ascending, descending and default order |
 | Table | `f` or Shift+click a header | [Filter a column](docs/filters.md). Tab cycles operators, Enter applies, Ctrl+N matches SQL NULL and Esc cancels |
 | Table | `F` / `V` | Remove one filter / preview SQL and parameters. Press `y` to copy SQL |
 | Table | `=` / `Esc` | Match the selected cell / clear filters and sorting |
 | Table and results | `F7` | [Find, hide, show or reorder columns](docs/columns.md) in the grid |
+| Table and results | `Ctrl+K` → Show sparkline | [Plot a numeric column](docs/sparklines.md) against a visible, ordered number or date |
 | Table and results | `h j k l` or arrows | Select a cell, including columns outside the viewport |
-| Table and results | `Enter` / `y` | Toggle full record / copy cell |
+| Table and results | `Ctrl+K` → Enable Vim navigation | [Optional Vim motions](docs/vim-navigation.md) for counts, column boundaries and text search |
+| Table and results | `Enter` / `y` | Toggle [record view](docs/records.md) / copy cell |
+| Open record | `← →` / `↑ ↓` / `/` | Compare rows at the same field / scroll lines / find a field |
 | Table and results | `J` | [Explore JSON](docs/json.md). Customize the `json` binding. Copy a path with `p` or a value with `y` |
 | Table and results | `g G` / `PgUp PgDn` | First or last row / scroll |
 | Browser | `:` | Open or focus the SQL editor |
@@ -216,6 +237,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | SQL | `F5` or `Ctrl+Enter` | Execute SQL against the target named above the editor |
 | SQL | `F6` | [Run the selection or current statement](docs/statements.md). Shift+arrows select text |
 | SQL | `F10` | [Preview SQL formatting](docs/format.md). Enter applies, Esc cancels and Ctrl+Z undoes |
+| SQL | `Ctrl+G` | [Edit the draft in `VISUAL` or `EDITOR`](docs/external-editor.md). Saving leaves execution to you |
 | SQL | `Ctrl+O` / `Ctrl+F` | Browse results / expand editor |
 | SQL | `F8` / `F9` | [Previous or next result](docs/result-history.md) in this tab. Press `V` while browsing to see its SQL |
 | SQL | `Ctrl+P / Ctrl+N` / `Ctrl+R` | Previous or next query / clear input |
@@ -329,36 +351,53 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 {"columns":["id","total"],"row_count":2,"rows":[["101","92.75"],["102","154.25"]],"truncated":true}
 ```
 
+- [`lazydb diff --from staging --to production`](docs/schema-diff.md) compares the two saved connections’ default schemas read-only. Check `partial`, both issue lists and `different_dialects` before interpreting differences. For files, use [offline diff](docs/diff.md).
 - [`context` and `join`](docs/catalog.md) inspect catalog metadata. Use `context` for a schema snapshot and `join` for shortest paths over declared foreign keys. Inspect `ambiguous` and `truncated` before choosing a path. Generated SQL is returned for review.
-- [`lazydb mcp --demo`](docs/mcp.md) starts a single-target MCP server over stdio. The tools are `ping`, `schemas`, `tables`, `describe`, `context`, `join` and `query`.
+- [`lazydb mcp --demo`](docs/mcp.md) starts a single-target MCP server over stdio. The default tools are `ping`, `schemas`, `tables`, `describe`, `context`, `join` and `query`.
 - [`lazydb completion bash|zsh|fish`](docs/completion.md) generates a completion script offline. Choose one shell.
 - `tables` lists visible tables and views. Pass schema and table as separate arguments for names containing dots. `describe` includes types, nullability, defaults, primary keys, indexes and outgoing foreign keys. Pair `columns` and `target_columns` by index within each foreign key.
 - Each result row is an array in column order, preserving duplicate labels. SQL NULL becomes JSON `null`. Other values are strings. Numeric formatting depends on the driver. Oracle NUMBER can omit trailing fractional zeros.
-- `row_count` counts returned rows. The default `query` limit is 200, adjustable with `--limit` from 1 to 10,000. When `truncated` is true, narrow the query or page with deterministic ordering. The default `--timeout 15s` covers connection and database work.
+- `row_count` counts returned rows. The default `query` limit is 200, adjustable with `--limit` from 1 to 10,000. The default `--timeout 15s` covers connection and database work.
+- For a single table, [`query --page --limit 20`](docs/query-paging.md) returns JSON and a `next_page_token` when truncated. End `ORDER BY` with the complete primary key and repeat the SQL with `--page-token` to continue.
 - Database commands default to JSON on redirected stdout and a table on a terminal. Use `--json` or `--format table` to pin the format. JSON contains no terminal styling. Use `NO_COLOR=1` for plain CLI text.
-- Exit codes are **0** for success, **1** for runtime errors and **2** for invalid usage. In JSON mode errors appear on stderr as one object, such as `{"error":{"message":"division by zero","sqlstate":"22012"}}`. PostgreSQL errors include position and hint when available.
+- Exit codes are **0** for success, **1** for runtime errors and **2** for invalid usage. In JSON mode stderr carries one error object with `message`, `code` and `action`. PostgreSQL errors include `sqlstate` and optional `position` and `hint`. See [CLI and MCP error codes](docs/errors.md) for retry guidance and a Python example.
 
 ### Reports for a client
 
-Use a saved read-only profile and a reviewed SQL file to generate both formats in one query.
+For a [saved report](docs/report-templates.md), inspect parameters offline with `lazydb report describe NAME`. Then [preview a masked sample](docs/report-preview.md) with `lazydb --conn acme report preview NAME --mask email --limit 5`. Preview runs a read-only query and creates no files.
+
+Use [`--pdf FILE`](docs/pdf.md) for a printable report with page numbers and repeated column headers.
+
+This example uses a saved read-only profile and a reviewed SQL file to generate CSV and HTML in one query.
 
 ```sh
 lazydb --conn acme report -f orders.sql --csv orders.csv --html orders.html \
   --title 'Monthly orders' --timeout 2m --json
 ```
 
+Combine saved reports with shared parameters in a [printable offline dashboard](docs/dashboards.md).
+
 The [report](docs/reports.md) streams all rows unless you pass a positive `--limit`. It creates new files and returns `row_count`, `truncated` and `files`. The HTML works offline and contains no automatic query or connection details. The CSV preserves raw fields. Import them as text in spreadsheets. Both files contain the data you selected. Review them before sharing.
+
+For repeated [saved reports](docs/report-templates.md), use `report run NAME --output-dir DIR --output-format csv` to [generate fresh filenames](docs/report-output-directory.md). Repeat `--output-format` for each additional file.
+
+Add `--report-theme client.json` to [reuse a logo, colors, headings and footer](docs/report-themes.md) across HTML files from `report`, `report run` and `render`.
+
+For columnar analysis, use [`--parquet FILE`](docs/parquet.md) alone or alongside the other report formats. It preserves exact decimal text, binary values and NULLs.
 
 ### Read and run SQL
 
 ```sh
 lazydb sql --file report.sql                         # inspect offline
+lazydb --conn staging explain --file report.sql --json
 lazydb --conn staging query --file report.sql
 lazydb --conn staging query --format csv < report.sql > report.csv
 lazydb --conn staging query --format table < report.sql
 ```
 
-Both `sql` and `query` accept a quoted argument, `--file PATH` or stdin. Use `--` before a SQL argument that begins with a dash. Wide CLI results expand into records. Tables display SQL NULL, literal text NULL and empty text as `NULL`, `'NULL'` and `''`. CSV includes a header. NULL and empty strings both export as empty fields. Truncation warnings go to stderr.
+`sql`, [`explain`](docs/explain.md) and `query` accept a quoted argument, `--file PATH` or stdin. Use `--` before a SQL argument that begins with a dash. On SQLite and PostgreSQL, `explain` shows the estimated operator tree without running `ANALYZE`.
+
+Wide CLI results expand into records. Tables display SQL NULL, literal text NULL and empty text as `NULL`, `'NULL'` and `''`. CSV includes a header. NULL and empty strings both export as empty fields. Truncation warnings go to stderr.
 
 ### Read-only query limits
 
@@ -367,7 +406,7 @@ Use a restricted database account for automation. The `query` command is intende
 - PostgreSQL uses a read-only transaction and the extended protocol.
 - SQLite opens files read-only, enables `query_only` and accepts `SELECT`, `WITH`, `VALUES` or `EXPLAIN`.
 - MySQL and MariaDB use a read-only transaction, restrict statement types and reject file exports and executable comments.
-- SQL Server runs a single `SELECT` as a derived table and rolls the transaction back. Leading CTEs, `INTO`, remote rowsets and sequence calls are unsupported. Use a login limited to the required reads.
+- SQL Server runs a single `SELECT` as a derived table and rolls the transaction back. Paging generates a catalog-checked `SELECT` with an outermost `ORDER BY` in the same rollback mode. Leading CTEs, `INTO`, remote rowsets and sequence calls are unsupported. Use a login limited to the required reads.
 - Oracle requires a `SELECT` in a read-only transaction. The CLI rejects `SYS`, leading `WITH`, locking reads, `INTO` and `NEXTVAL`.
 
 </details>

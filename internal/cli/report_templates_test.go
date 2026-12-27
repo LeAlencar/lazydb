@@ -223,9 +223,9 @@ func TestReportTemplateIntegration(t *testing.T) {
 			saveReportSQL(t, "sales", statement)
 			dest := filepath.Join(t.TempDir(), "sales.csv")
 			const value = "O'Brien,東京 = 'x'; --"
-			args := []string{"--conn", "client", "report", "run", "sales", "--param", "month=2026-12",
-				"--param", "day=2024-02-29", "--param", "note=" + value, "--param=n=-19", "--param", "ok=true", "--csv", dest, "--json"}
-			out, _ := run(t, "", 0, args...)
+			args := []string{"sales", "--param", "month=2026-12",
+				"--param", "day=2024-02-29", "--param", "note=" + value, "--param=n=-19", "--param", "ok=true", "--json"}
+			out, _ := run(t, "", 0, append([]string{"--conn", "client", "report", "run", "--csv", dest}, args...)...)
 			if !strings.Contains(out, `"row_count":1,"truncated":false`) || strings.Contains(out, "O'Brien") {
 				t.Fatal(out)
 			}
@@ -238,6 +238,17 @@ func TestReportTemplateIntegration(t *testing.T) {
 				!slices.Equal(rows[1][:4], []string{value, "-19", "2026-12", value}) ||
 				!slices.Contains([]string{"1", "true", "t"}, rows[1][4]) || rows[1][5] != "2024-02-29" {
 				t.Fatalf("unexpected bound result %v, err %v", rows, err)
+			}
+			out, _ = run(t, "", 0, append([]string{"--conn", "client", "report", "preview", "--limit", "1"}, args...)...)
+			var sample struct {
+				Columns   []string
+				Rows      [][]string
+				RowCount  int `json:"row_count"`
+				Truncated bool
+			}
+			if err := json.Unmarshal([]byte(out), &sample); err != nil || sample.RowCount != 1 || sample.Truncated ||
+				len(sample.Rows) != 1 || !slices.Equal(sample.Columns, rows[0]) || !slices.Equal(sample.Rows[0], rows[1]) {
+				t.Fatal("preview differs from report run", err)
 			}
 		})
 	}

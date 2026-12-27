@@ -171,6 +171,7 @@ type Config struct {
 	SkipCount          bool                  `json:"skip_count,omitempty"`
 	Snippets           map[string]string     `json:"snippets,omitempty"`
 	Keybindings        map[string]string     `json:"keybindings,omitempty"`
+	VimNavigation      bool                  `json:"vim_navigation,omitempty"`
 	AppearanceProfile  string                `json:"appearance_profile,omitempty"`
 	AppearanceProfiles map[string]Appearance `json:"appearance_profiles,omitempty"`
 	Appearance         Appearance            `json:"appearance,omitzero"`

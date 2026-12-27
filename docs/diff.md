@@ -50,7 +50,8 @@ lazydb diff old.jsonl new.jsonl --input jsonl --key id --interactive
 
 Add `--interactive` for keyboard navigation. Use the arrow keys or
 `h j k l` to move, Page Up and Page Down to page, Home and End to jump,
-and Enter to toggle the full row. Scroll a long row with ↑ and ↓.
+and Enter to toggle the full row. In [record view](records.md), use ← and →
+to compare rows, ↑ and ↓ to scroll lines and `/` to find a field.
 Press `q` or Esc to quit. This mode needs terminal output and a controlling
 terminal for keys when stdin carries data. It cannot be combined with JSON.
 

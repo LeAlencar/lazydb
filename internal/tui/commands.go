@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -28,11 +29,12 @@ func request(owner context.Context, timeout time.Duration, fn func(context.Conte
 }
 
 type schemasMsg struct {
-	entries []sidebar.SchemaEntry
-	err     error
+	entries  []sidebar.SchemaEntry
+	err      error
+	afterSQL bool
 }
 
-func loadSchemasCmd(owner context.Context, pool db.Backend) tea.Cmd {
+func loadSchemasCmd(owner context.Context, pool db.Backend, afterSQL bool) tea.Cmd {
 	return request(owner, 30*time.Second, func(ctx context.Context) tea.Msg {
 		names, err := pool.ListSchemas(ctx)
 		if err != nil {
@@ -50,7 +52,7 @@ func loadSchemasCmd(owner context.Context, pool db.Backend) tea.Cmd {
 		for _, s := range names {
 			entries = append(entries, sidebar.SchemaEntry{Name: s, Tables: bySchema[s]})
 		}
-		return schemasMsg{entries: entries}
+		return schemasMsg{entries: entries, afterSQL: afterSQL}
 	})
 }
 
@@ -59,22 +61,41 @@ type tableMsg struct {
 	result  *db.QueryResult
 	columns []db.ColumnInfo
 	view    tableview.Bookmark
+	changed bool
 	err     error
 }
 
-func loadTableCmds(owner context.Context, pool db.Backend, schema, table string, view tableview.Bookmark, demo bool) (tea.Cmd, tea.Cmd) {
+func loadTableCmds(owner context.Context, catalog *db.CatalogCache, schema, table string, view tableview.Bookmark, demo bool) (tea.Cmd, tea.Cmd) {
+	pool := catalog.Backend
 	delay, stop := context.WithCancel(owner)
 	columns := make(chan []db.ColumnInfo, 1)
 	page := request(owner, 30*time.Second, func(ctx context.Context) tea.Msg {
 		defer stop()
 		var msg tableMsg
 		msg.view = view
-		msg.columns, msg.err = pool.DescribeTable(ctx, schema, table)
+		var cached bool
+		msg.columns, cached, msg.err = catalog.TableColumns(ctx, schema, table)
 		if msg.err != nil {
 			return msg
 		}
 		columns <- msg.columns
 		msg.result, msg.err = view.Query.BrowsePage(ctx, pool, schema, table, msg.columns, tableview.PageSize, view.Page, view.Cursor)
+		// A SELECT * header change or a failed ORDER BY can reveal stale
+		// columns. Check before retrying: some engines omit hidden columns
+		// from SELECT *, and an unrelated read error must not repeat a page.
+		if cached && ctx.Err() == nil && (msg.err != nil || !slices.EqualFunc(msg.columns, msg.result.Columns, func(c db.ColumnInfo, name string) bool {
+			return c.Name == name
+		})) {
+			live, err := pool.DescribeTable(ctx, schema, table)
+			if err != nil && msg.err == nil {
+				msg.err = err
+				return msg
+			}
+			if err == nil && !slices.Equal(live, msg.columns) {
+				msg.changed = true
+				return msg
+			}
+		}
 		if demo && table == "orders" && msg.err == nil && len(view.Query.Filters) == 0 {
 			rows, err := pool.ReadQuery(ctx, "SELECT id, city FROM orders JOIN customers USING (customer_id)", tableview.PageSize)
 			if err == nil {
@@ -178,7 +199,7 @@ type previewRequest struct {
 // Debounce cursor movement, and tie the reply to this exact selection. Even a
 // driver that finishes after cancellation cannot replace a newer preview.
 func (m *Model) syncPreview() tea.Cmd {
-	if !m.relatedPreview {
+	if !m.relatedPreview || m.picker != nil && m.picker.relationships != nil {
 		return nil
 	}
 	var data *db.QueryResult
@@ -207,7 +228,7 @@ func (m *Model) syncPreview() tea.Cmd {
 	}
 	owner, cancel := context.WithCancel(m.selection)
 	p.cancel = cancel
-	pool := m.pool
+	catalog := m.metadata()
 	return request(owner, 4*time.Second, func(ctx context.Context) tea.Msg {
 		select {
 		case <-ctx.Done():
@@ -215,7 +236,7 @@ func (m *Model) syncPreview() tea.Cmd {
 		case <-time.After(120 * time.Millisecond):
 		}
 		// Retain the visible key mapping when the parent isn't accessible.
-		result, _ := db.RelatedRow(ctx, pool, key, values)
+		result, _ := catalog.RelatedRow(ctx, key, values)
 		return relatedMsg{result}
 	})
 }

@@ -51,16 +51,23 @@ func paint(s string, fg color.Color, bold, colors bool) string {
 	return lipgloss.NewStyle().Foreground(fg).Bold(bold && theme.Bold).Render(s)
 }
 
+// CellHighlight uses source coordinates, independent of selection and projection.
+type CellHighlight struct{ Row, Column int }
+
 // Grid measures cells once. A repaint only formats the visible rows.
 type Grid struct {
-	Data       *db.QueryResult
-	widths     []int
-	projection *Projection
-	heldWidths []int
-	heldRows   int
-	pinned     int
-	sorted     int
-	desc       bool
+	Data          *db.QueryResult
+	Sparkline     *Sparkline
+	Partial       bool
+	Highlight     func(row, col int) bool // optional emphasis in the interactive grid
+	EditHighlight *CellHighlight
+	widths        []int
+	projection    *Projection
+	heldWidths    []int
+	heldRows      int
+	pinned        int
+	sorted        int
+	desc          bool
 }
 
 // AppendBatch merges measurements made by the query worker. While browsing,
@@ -266,7 +273,7 @@ func (g Grid) viewport(width, height, row, col int) gridViewport {
 		g.widths, rows = g.heldWidths, g.heldRows
 	}
 	v := g.columnViewport(width, col)
-	n := max(0, height-gridHeadingRows)
+	n := g.PageRows(height)
 	v.start = max(0, min(row-n/2, rows-n))
 	v.end = min(v.start+n, len(g.Data.Rows))
 	return v
@@ -408,10 +415,15 @@ func (g Grid) window(width, height, row, col int, active bool) string {
 				switch {
 				case selected && c == col:
 					style = style.Foreground(t.Primary).Reverse(true).Bold(theme.Bold)
+				case g.Highlight != nil && g.Highlight(r, c):
+					style = style.Foreground(t.Success).Bold(theme.Bold)
 				case g.Data.IsNull(r, c):
 					style = style.Foreground(t.Muted).Italic(theme.Italic)
 				case number && !selected:
 					style = style.Foreground(t.Warning)
+				}
+				if mark := g.EditHighlight; mark != nil && mark.Row == r && mark.Column == c {
+					style = style.Foreground(t.Success).Underline(true)
 				}
 			}
 			cells[i] = style.Render(pad(value, w, number))
@@ -425,6 +437,9 @@ func (g Grid) window(width, height, row, col int, active bool) string {
 	lines := []string{line(-1)}
 	for r := v.start; r < v.end; r++ {
 		lines = append(lines, line(r))
+	}
+	if g.sparklineFits(height) {
+		lines = append(lines, g.sparklineLines(v, width, row)...)
 	}
 	return strings.Join(lines, "\n")
 }

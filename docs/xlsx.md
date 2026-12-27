@@ -5,6 +5,9 @@ Use `--xlsx FILE` with [render](render.md) for existing rows or
 existing directory. The examples use different names so you can run them
 together.
 
+For named tabs or explicit number, date and boolean columns, use
+[`lazydb workbook`](workbook.md) with reviewed local files.
+
 ## Try it offline
 
 ```sh
@@ -47,7 +50,7 @@ rows. The count excludes the header, which is present even for zero rows.
 Check `truncated` before sharing the result. A positive limit with more rows
 available or an upstream JSON result marked incomplete names the sheet
 `Results (truncated)`. Otherwise it is named `Results`. The optional `--title`
-applies only to HTML.
+applies to HTML and [PDF](pdf.md).
 
 ## Values and limits
 

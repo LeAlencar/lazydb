@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"slices"
 	"strings"
 	"time"
@@ -16,8 +17,10 @@ import (
 	"github.com/charmbracelet/x/term"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lealencar/lazydb/internal/catalog"
+	"github.com/lealencar/lazydb/internal/chart"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/mcpserver"
 	"github.com/lealencar/lazydb/internal/render"
@@ -34,9 +37,11 @@ type command struct {
 
 var commands = []command{
 	{"diff", "BEFORE AFTER --key COLUMN", "Compare offline results by key, use - for one input on stdin"},
+	{"diff", "--from NAME --to NAME", "Compare default schema metadata on two saved connections, read-only"},
 	{"drivers", "", "List database engines and URL examples"},
 	{"config path", "", "Locate config.json without opening it"},
 	{"config check", "", "Check JSON, appearance and SSH settings offline"},
+	{"doctor", "[--ping TARGET]", "Check configuration offline. To ping, choose --conn, --dsn, --sqlite or --demo"},
 	{"connections", "[list]", "List names without credentials"},
 	{"connections add", "NAME", "Save a --keyring, --env or --sqlite connection, optional --ssh for servers"},
 	{"connections migrate", "NAME --keyring --yes", "Move a saved server profile into the OS keyring"},
@@ -49,14 +54,21 @@ var commands = []command{
 	{"search", "[schema] TERM", "Find tables, views, columns and indexes"},
 	{"context", "[schema]", "List tables and keys or explore --table NAME --depth N"},
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
-	{"mcp", "", "Serve read-only database tools over MCP stdio"},
+	{"mcp", "[--policy FILE]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
+	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
 	{"report list", "", "List saved report names offline"},
 	{"report describe", "NAME", "Show required parameters offline"},
-	{"report run", "NAME", "Run a saved report with repeatable --param NAME=VALUE"},
+	{"report preview", "NAME", fmt.Sprintf("Show a read-only sample on an explicit target, no files (--limit 1–%d, default %d)", maxPreviewLimit, defaultPreviewLimit)},
+	{"report run", "NAME", "Run a saved report with repeatable --param NAME=VALUE. Choose new files or --output-dir DIR with --output-format"},
+	{"watch", "--interval DURATION --key COLUMN [-f PATH]", "Review and watch a read-only query from a file or stdin in a terminal"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
-	{"report", "[SQL]", "Stream all rows to any combination of --csv, --html and --xlsx. Use --limit to cap rows"},
+	{"explain", "[SQL]", "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)"},
+	{"report", "[SQL]", "Stream all rows to any combination of --csv, --pdf, --html, --xlsx and --parquet. Use --limit to cap rows"},
 	{"render", "", "Display or export JSON, JSON Lines or CSV from stdin or --file without a database"},
+	{"workbook", "-f PLAN --xlsx FILE", "Combine local results in TOML [[sheets]] order with optional column types and masks"},
+	{"stats", "", "Summarize columns from stdin or --file offline with --column and --metrics"},
+	{"stats query", "[SQL]", "Stream column statistics from one read-only statement, optionally capped by --limit"},
 	{"sql", "[SQL]", "Read SQL with highlighting and line numbers, without connecting"},
 }
 
@@ -72,67 +84,119 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
 		"query_read_only": true, "default_limit": defaultLimit,
-		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--html", "--xlsx"}, "result": []string{"row_count", "truncated", "files"}},
+		"doctor":       doctorGuide(),
+		"explain":      explainGuide(),
+		"report":       map[string]any{"read_only": true, "unlimited_by_default": true, "outputs": []string{"--csv", "--pdf", "--html", "--xlsx", "--parquet", "--chart"}, "result": []string{"row_count", "truncated", "files"}},
 		"render":       renderGuide(),
+		"chart":        chartGuide(),
+		"workbook":     workbookGuide(),
+		"stats":        statsGuide(),
 		"diff":         diffGuide(),
+		"watch":        watchGuide(),
 		"workflow":     []string{"ping", "schemas", "tables SCHEMA", "describe SCHEMA TABLE", "query --limit 20"},
 		"foreign_keys": "Pair columns with target_columns by index. Preserve object names and case from the catalog.",
 		"query_result": map[string]string{"columns": "ordered names", "rows": "arrays of text or null", "row_count": "returned rows", "truncated": "more rows exist"},
-		"exit_codes":   map[string]string{"0": "success", "1": "runtime error", "2": "usage error"},
-		"templates":    templateGuide(),
+		"query_paging": map[string]any{
+			"start": "--page", "continue": "--page-token", "result": "next_page_token when truncated",
+			"max_limit": db.MaxPageSize, "lifetime_seconds": int(db.PageLifetime.Seconds()),
+			"shape":   "SELECT columns FROM schema.table ORDER BY columns ending with the full non-null primary key. No other clauses.",
+			"example": "lazydb --demo query --page --limit 2 'SELECT id, status FROM orders ORDER BY status, id'",
+		},
+		"exit_codes":  map[string]string{"0": "success", "1": "runtime error", "2": "usage error"},
+		"error_codes": errcode.Codes(),
+		"templates":   templateGuide(),
+		"mcp": map[string]any{
+			"policy":              "mcp --policy FILE fixes a saved profile and explicit tool grants",
+			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report"},
+			"run_report":          "Use an approved name and params as NAME=VALUE strings. The operator sets masks, files and limits.",
+		},
+		"dashboard":    dashboardGuide(),
+		"report_theme": reportThemeGuide(),
+		"audit":        auditHelp,
 	}
 }
 
 type options struct {
+	chart                                chart.Spec
 	maskArgs                             []string
 	mask                                 export.Mask
 	input                                string
+	stats                                statsOptions
 	keyring                              bool
 	sshEndpoint, knownHosts              string
 	name, dsn, file, format, sqlite, env string
+	policyPath                           string
+	pdfPath                              string
 	csvPath, htmlPath, xlsxPath, title   string
+	reportThemePath                      string
+	reportTheme                          *export.ReportTheme
+	parquetPath                          string
 	demo, yes, production                bool
+	ping                                 bool
 	limit                                int
+	page                                 bool
+	pageToken                            string
 	table                                string
 	depth                                int
 	keys                                 []string
+	from, to                             string
 	interactive                          bool
-	timeout                              time.Duration
+	interval, timeout                    time.Duration
 	json, help, version                  bool
 	params                               []string
+	outputDir                            string
+	outputFormats                        []string
 }
 
 func (o *options) flags() *pflag.FlagSet {
 	f := pflag.NewFlagSet("lazydb", pflag.ContinueOnError)
 	f.SetOutput(io.Discard)
-	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact all matching report or render columns by name (comma-separated, repeatable, case-insensitive)")
+	f.StringVar(&o.chart.Kind, "chart", "", "Plot render or report rows in terminal or --html (line, bar or auto, 200 rows by default, 500 max)")
+	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
+	f.StringVar(&o.chart.Y, "y", "", "Exact numeric column for --chart line or bar")
+	f.StringVar(&o.chart.Unit, "unit", "", "Display unit for --chart values")
+	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in report, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name")
+	f.StringVar(&o.policyPath, "policy", "", "MCP only: TOML policy fixing the saved profile, tools, catalog and report names")
 	f.StringVar(&o.dsn, "dsn", "", "Database URL (or set LAZYDB_DSN)")
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
+	f.BoolVar(&o.ping, "ping", false, "Check connectivity with doctor and one explicit target")
 	f.StringVar(&o.env, "env", "", "Variable name for connections add")
 	f.StringVar(&o.sshEndpoint, "ssh", "", "SSH agent jump host USER@HOST[:PORT] for connections add")
 	f.StringVar(&o.knownHosts, "ssh-known-hosts", "", "Absolute known_hosts file for --ssh (default ~/.ssh/known_hosts)")
 	f.BoolVar(&o.keyring, "keyring", false, "Use the OS keyring for connections add or migrate")
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
 	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal or migration")
-	f.StringVarP(&o.file, "file", "f", "", "SQL or render input file, or - for stdin")
-	f.StringVar(&o.input, "input", "json", "Row format for render or both diff inputs (json, jsonl or csv)")
+	f.StringVarP(&o.file, "file", "f", "", "Workbook plan, SQL, render or stats input or dashboard layout file (stdin via - for SQL or render)")
+	f.StringVar(&o.input, "input", "json", "Row format for render, stats or both diff inputs (json, jsonl or csv)")
+	f.StringArrayVar(&o.stats.columns, "column", nil, "Exact stats column label (repeatable, defaults to all)")
+	f.StringArrayVar(&o.stats.metrics, "metrics", nil, "Comma-separated stats metrics (default all except distribution): "+strings.Join(statsMetrics, ", "))
 	f.StringVar(&o.csvPath, "csv", "", "New CSV file for report or render")
-	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report or render")
-	f.StringVar(&o.xlsxPath, "xlsx", "", "New XLSX workbook with literal text cells for report or render")
-	f.StringVar(&o.title, "title", "", "Title for --html")
+	f.StringVar(&o.pdfPath, "pdf", "", "New paginated PDF file for report or render")
+	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report, render or dashboard")
+	f.StringVar(&o.xlsxPath, "xlsx", "", "New XLSX file for report, render or workbook (literal text by default)")
+	f.StringVar(&o.parquetPath, "parquet", "", "New Parquet file with nullable text and binary columns for report or render")
+	f.StringVar(&o.title, "title", "", "Title for --pdf and --html")
+	f.StringVar(&o.reportThemePath, "report-theme", "", "Local JSON theme for --html with report or render (version 1, --title overrides its title)")
 	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
 	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows or catalog results (1–10000 unless otherwise specified)")
+	f.BoolVar(&o.page, "page", false, "Page a single-table SELECT in JSON with ORDER BY ending in the full primary key (--limit 1–200)")
+	f.StringVar(&o.pageToken, "page-token", "", "Continue query with next_page_token, identical SQL and connection within 15 minutes (implies --page)")
 	f.DurationVar(&o.timeout, "timeout", 15*time.Second, "CLI connection and query deadline")
 	f.StringVar(&o.table, "table", "", "Start context at this exact table name")
 	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
-	f.StringArrayVar(&o.keys, "key", nil, "Exact diff key column, repeat for a composite key")
-	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal")
+	f.StringArrayVar(&o.keys, "key", nil, "Exact diff or watch key column, repeat for a composite key")
+	f.DurationVar(&o.interval, "interval", 0, "Required watch delay after each refresh (1s to 1h)")
+	f.StringVar(&o.from, "from", "", "Source connection name for schema diff")
+	f.StringVar(&o.to, "to", "", "Destination connection name for schema diff")
+	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal. Enter opens a record, left/right change rows and / finds a field")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
-	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report run (repeat once per name)")
+	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report run or dashboard (repeat once per name)")
+	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for new report run files (requires --output-format, excludes explicit file paths)")
+	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run --output-dir ("+strings.Join(reportFormats, ", ")+"). Repeat once per format")
 	return f
 }
 
@@ -142,7 +206,7 @@ func usage(f *pflag.FlagSet) string {
 	for _, cmd := range commands {
 		fmt.Fprintf(&b, "  %-27s %s\n", cmd.Name+" "+cmd.Args, cmd.Description)
 	}
-	b.WriteString("\n" + f.FlagUsages() + "\n")
+	b.WriteString("\n" + f.FlagUsages() + "\n" + auditHelp + "\n")
 	b.WriteString("Use lazydb drivers for URLs. Piped database results default to JSON.\n\n  lazydb --demo\n  lazydb --demo describe orders --json\n  lazydb --demo query 'SELECT * FROM orders' --limit 3\n  lazydb connections add dev --env DATABASE_URL\n  lazydb --conn dev tables --json\n  lazydb sql -f report.sql\n")
 	return b.String()
 }
@@ -157,17 +221,44 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if reportDiscovery(f) {
 		cmd += " " + f.Arg(1)
 	}
+	if f.Changed("policy") && (cmd != "mcp" || o.policyPath == "" || o.policyPath == "-" ||
+		f.Changed("conn") || f.Changed("dsn") || f.Changed("sqlite") || f.Changed("demo")) {
+		return errors.New("use mcp --policy FILE without other database targets")
+	}
 	if o.json && o.format != "" && o.format != "json" {
 		return errors.New("--json conflicts with --format")
 	}
-	if f.Changed("input") && cmd != "render" && cmd != "diff" {
-		return errors.New("--input requires render or diff")
+	if f.Changed("page") || f.Changed("page-token") {
+		if cmd != "query" || o.format != "" && o.format != "json" || o.limit < 1 || o.limit > db.MaxPageSize {
+			return errors.New("use --page or --page-token with query, JSON output and --limit between 1 and 200")
+		}
+		if f.Changed("page-token") && (o.pageToken == "" || !o.page) {
+			return errors.New("provide a non-empty --page-token without --page=false")
+		}
+	}
+	if f.Changed("from") || f.Changed("to") {
+		return o.validateSchemaDiff(f)
+	}
+	if cmd == "dashboard" {
+		return o.validateDashboard(f)
+	}
+	if cmd == "workbook" {
+		return o.validateWorkbook(f)
+	}
+	if f.Changed("input") && cmd != "render" && cmd != "diff" && cmd != "stats" {
+		return errors.New("--input requires render, stats or diff")
+	}
+	if cmd != "stats" && (f.Changed("column") || f.Changed("metrics")) {
+		return errors.New("--column and --metrics require stats")
 	}
 	if f.Changed("input") && o.input != "json" && o.input != "jsonl" && o.input != "csv" {
 		return errors.New("expected --input json, jsonl or csv")
 	}
-	if f.Changed("key") && cmd != "diff" {
-		return errors.New("--key requires diff")
+	if f.Changed("interval") && cmd != "watch" {
+		return errors.New("--interval requires watch")
+	}
+	if f.Changed("key") && cmd != "diff" && cmd != "watch" {
+		return errors.New("--key requires diff or watch")
 	}
 	if f.Changed("interactive") && cmd != "diff" && cmd != "render" {
 		return errors.New("--interactive requires render or diff")
@@ -175,13 +266,27 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.interactive && (o.json || o.format == "json") {
 		return errors.New("--interactive conflicts with JSON output")
 	}
-	fileFlags := f.Changed("csv") || f.Changed("html") || f.Changed("xlsx") || f.Changed("title")
-	if fileFlags && cmd != "report" && cmd != "render" {
-		return errors.New("--csv, --html, --xlsx and --title require report or render")
+	if err := o.validateChart(f, cmd); err != nil {
+		return err
 	}
-	if cmd == "report" || fileFlags {
+	fileFlags := slices.ContainsFunc(reportFormats, f.Changed) || f.Changed("title")
+	if fileFlags && cmd != "report" && cmd != "render" {
+		return errors.New("use report or render for file outputs, workbook for --xlsx or dashboard for --html")
+	}
+	if f.Changed("output-dir") || f.Changed("output-format") {
+		if err := o.validateReportDirectory(f); err != nil {
+			return err
+		}
+	} else if cmd == "report" && f.Arg(1) == "preview" {
+		if fileFlags || o.chart.Kind != "" {
+			return errors.New("report preview cannot write files or use --title or --chart")
+		}
+		if f.Changed("limit") && o.limit > maxPreviewLimit {
+			return fmt.Errorf("report preview requires --limit between 1 and %d", maxPreviewLimit)
+		}
+	} else if cmd == "report" || fileFlags {
 		seen := make(map[string]bool)
-		for _, name := range []string{"csv", "html", "xlsx"} {
+		for _, name := range reportFormats {
 			if !f.Changed(name) {
 				continue
 			}
@@ -191,11 +296,11 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 			}
 			seen[path] = true
 		}
-		if !o.writesFiles() {
-			return errors.New("choose at least one of --csv FILE, --html FILE or --xlsx FILE")
+		if !o.writesFiles() && o.chart.Kind == "" {
+			return errors.New("choose at least one of --csv FILE, --pdf FILE, --html FILE, --xlsx FILE or --parquet FILE")
 		}
-		if f.Changed("title") && o.htmlPath == "" {
-			return errors.New("--title requires --html")
+		if f.Changed("title") && o.pdfPath == "" && o.htmlPath == "" {
+			return errors.New("--title requires --pdf or --html")
 		}
 	}
 	switch o.format {
@@ -210,7 +315,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.timeout <= 0 || o.limit < 1 {
 		return errors.New("--timeout and --limit must be positive")
 	}
-	if cmd != "report" && cmd != "render" && cmd != "diff" && f.Changed("limit") && (o.limit > 10000 || cmd != "query" && cmd != "context" && cmd != "search") {
+	if cmd != "report" && cmd != "render" && cmd != "diff" && cmd != "stats" && cmd != "watch" && f.Changed("limit") && (o.limit > 10000 || cmd != "query" && cmd != "context" && cmd != "search") {
 		return errors.New("use --limit between 1 and 10000 on supported commands")
 	}
 	targets := 0
@@ -233,6 +338,9 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if targets > 1 {
 		return errors.New("choose one target from --conn, --dsn, --sqlite or --demo")
 	}
+	if f.Changed("ping") && cmd != "doctor" {
+		return errors.New("--ping requires doctor")
+	}
 	if cmd == "connections" && targets > 0 && !(o.sqlite != "" && f.Arg(1) == "add") {
 		return errors.New("use connections add NAME with --env, --keyring or --sqlite")
 	}
@@ -254,16 +362,27 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if o.yes && !(cmd == "connections" && (f.Arg(1) == "remove" || f.Arg(1) == "migrate")) {
 		return errors.New("--yes requires connections remove or migrate")
 	}
-	if o.file != "" && cmd != "sql" && cmd != "query" && cmd != "report" && cmd != "render" {
-		return errors.New("--file requires sql, query, report or render")
+	if o.file != "" && cmd != "sql" && cmd != "query" && cmd != "explain" && cmd != "report" && cmd != "render" && cmd != "stats" && cmd != "watch" {
+		return errors.New("--file requires sql, query, explain, report, render, workbook, dashboard, stats or watch")
 	}
-	if f.Changed("param") && !(cmd == "report" && f.Arg(1) == "run") {
-		return errors.New("--param requires report run")
+	if f.Changed("param") && !executesTemplate(f) {
+		return errors.New("--param requires report preview or report run")
 	}
 	switch cmd {
 	case "":
 		if o.format != "" || !interactive {
 			return errors.New("specify a command, or use --help")
+		}
+	case "stats":
+		if f.Changed("file") && o.file == "" {
+			return errors.New("--file cannot be empty")
+		}
+		if f.Arg(1) == "query" {
+			if f.Changed("input") || f.NArg() > 3 || f.NArg() == 3 && (o.file != "" || strings.TrimSpace(f.Arg(2)) == "") {
+				return errors.New("use stats query with one SQL argument, --file or stdin and no --input")
+			}
+		} else if f.NArg() != 1 || targets != 0 || f.Changed("timeout") {
+			return errors.New("stats reads offline data, use stats query for SQL with a database target")
 		}
 	case "render":
 		if o.interactive && fileFlags {
@@ -276,6 +395,10 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if targets > 0 || f.NArg() != 2 || (f.Arg(1) != "path" && f.Arg(1) != "check") {
 			return errors.New("usage: lazydb config path|check")
 		}
+	case "doctor":
+		if f.NArg() != 1 || o.ping != (targets == 1) || !o.ping && f.Changed("timeout") {
+			return errors.New("use doctor offline or doctor --ping with exactly one of --conn, --dsn, --sqlite or --demo and optional --timeout")
+		}
 	case "connections":
 	case "drivers", "ping", "databases", "schemas":
 		if f.NArg() != 1 {
@@ -285,6 +408,8 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if f.NArg() != 2 || targets != 0 || o.json || o.format != "" {
 			return errors.New("usage: lazydb completion bash|zsh|fish")
 		}
+	case "watch":
+		return o.validateWatch(f)
 	case "diff":
 		if targets != 0 || f.Changed("timeout") || f.Changed("file") {
 			return errors.New("diff takes two input paths and no database target, --file or timeout")
@@ -325,10 +450,16 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if extra || cmd == "report list" && f.NArg() != 2 || cmd == "report describe" && f.NArg() != 3 {
 			return errors.New("use report list or report describe NAME with only --format or --json")
 		}
-	case "query", "sql", "report":
-		if cmd == "report" && f.Arg(1) == "run" {
+	case "query", "explain", "sql", "report":
+		if cmd == "explain" && f.Changed("file") && o.file == "" {
+			return errors.New("--file requires a path or - for stdin")
+		}
+		if executesTemplate(f) {
 			if f.NArg() != 3 || f.Changed("file") {
-				return errors.New("usage: lazydb report run NAME [--param NAME=VALUE]... without --file")
+				return fmt.Errorf("usage: lazydb report %s NAME [--param NAME=VALUE]... without --file", f.Arg(1))
+			}
+			if f.Arg(1) == "preview" && targets == 0 {
+				return errors.New("report preview requires --conn, --dsn, --sqlite or --demo")
 			}
 			break
 		}
@@ -345,7 +476,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 }
 
 // Run returns 0 on success, 2 for usage errors and 1 for other failures.
-func Run(ctx context.Context, version string, args []string, in io.Reader, out, stderr io.Writer) int {
+func Run(ctx context.Context, version string, args []string, in io.Reader, out, stderr io.Writer) (code int) {
 	var o options
 	f := o.flags()
 	var duplicate string
@@ -355,11 +486,47 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		return f.Set(flag.Name, value)
 	})
-	tty := isTerminal(out)
 	cmd := f.Arg(0)
-	machine := o.json || o.format == "json" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
+	// Bubble Tea owns SIGINT in the browser. Its handler steps aside while
+	// an external editor has the terminal, so Ctrl+C cancels only the edit.
+	if cmd != "" {
+		var stop context.CancelFunc
+		ctx, stop = signal.NotifyContext(ctx, os.Interrupt)
+		defer stop()
+	}
+	op := o.startAudit(stderr, f, err != nil)
+	session := ctx
+	defer func() {
+		// Only the caller can cancel the session. Cleanup also cancels
+		// the shorter database context, but preserves a fired deadline.
+		cause := session.Err()
+		if ctx.Err() == context.DeadlineExceeded {
+			cause = context.DeadlineExceeded
+		}
+		op.Finish(cause, code != 0)
+	}()
+	tty := isTerminal(out)
+	if f.Changed("page-token") && !f.Changed("page") {
+		o.page = true
+	}
+	machine := o.json || o.format == "json" || o.page && cmd == "query" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
+	if o.chart.Kind != "" && !o.writesFiles() && !o.json && o.format == "" {
+		machine = false
+	}
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
 	if err != nil {
+		if slices.ContainsFunc(args, func(a string) bool { return a == "--policy" || strings.HasPrefix(a, "--policy=") }) {
+			return fail(2, errors.New("invalid MCP flag or missing value, see lazydb --help"))
+		}
+		if cmd == "dashboard" || cmd == "" && slices.Contains(args, "dashboard") {
+			return fail(2, errors.New("invalid dashboard flag or missing value, see lazydb --help"))
+		}
+		if cmd == "doctor" || cmd == "" && slices.Contains(args, "doctor") {
+			return fail(2, errors.New("invalid doctor flag or missing value, see lazydb --help"))
+		}
+		if cmd == "watch" || cmd == "" && slices.Contains(args, "watch") {
+			return fail(2, errors.New("invalid watch flag or missing value, see lazydb --help"))
+		}
 		if cmd == "report" || cmd == "" && slices.Contains(args, "report") {
 			return fail(2, errors.New("invalid report flag or missing value, see lazydb --help"))
 		}
@@ -385,20 +552,40 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && cmd == "report" && (reportDiscovery(f) || f.Arg(1) == "run") {
+	if duplicate != "" && (f.Changed("from") || f.Changed("to") || f.Changed("policy") || cmd == "watch" || cmd == "doctor" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	if err := o.validate(f, tty && isTerminal(in)); err != nil {
 		return fail(2, err)
 	}
+	if cmd == "watch" && !tty {
+		return fail(2, errors.New("watch requires terminal output"))
+	}
 	if o.interactive && !tty {
 		return fail(2, errors.New("--interactive requires terminal output"))
 	}
-	if f.Changed("mask") {
-		if cmd != "report" && cmd != "render" {
-			return fail(2, errors.New("--mask requires report or render"))
+	if cmd == "stats" {
+		if err := o.stats.validate(); err != nil {
+			return fail(2, err)
+		}
+		if !f.Changed("limit") {
+			o.limit = 0
+		}
+	}
+	if f.Changed("mask") && cmd != "workbook" {
+		if cmd != "report" && cmd != "render" && cmd != "stats" {
+			return fail(2, errors.New("--mask requires report, render, workbook or stats"))
 		}
 		o.mask, err = export.ParseMask(o.maskArgs)
+		if err != nil {
+			return fail(2, err)
+		}
+	}
+	if f.Changed("report-theme") {
+		if (o.htmlPath == "" && !slices.Contains(o.outputFormats, "html")) || o.reportThemePath == "" || o.reportThemePath == "-" {
+			return fail(2, errors.New("use --report-theme FILE with --html on report or render"))
+		}
+		o.reportTheme, err = export.LoadReportTheme(o.reportThemePath)
 		if err != nil {
 			return fail(2, err)
 		}
@@ -409,12 +596,18 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			width = w
 		}
 	}
-	p := printer{out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
-	if cmd == "render" {
-		if !f.Changed("limit") && (machine || o.writesFiles() || o.interactive) {
+	p := printer{audit: op, out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
+	if cmd == "workbook" {
+		return p.workbook(ctx, o)
+	}
+	if cmd == "render" || cmd == "stats" && f.NArg() == 1 {
+		if o.chart.Kind == "" && !f.Changed("limit") && (machine || o.writesFiles() || o.interactive) {
 			o.limit = 0
 		}
-		return p.renderRows(ctx, o, in)
+		return p.offlineRows(ctx, cmd, o, in)
+	}
+	if cmd == "doctor" {
+		return p.doctor(ctx, o)
 	}
 	if cmd == "config" {
 		path, err := config.Path()
@@ -430,14 +623,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		cfg, err := config.LoadFromPath(path)
 		if err != nil {
-			return fail(1, err)
+			return fail(1, profileError(err))
 		}
 		if err = cfg.ValidatePreferences(); err != nil {
 			return fail(2, err)
 		}
 		for _, profile := range cfg.Connections {
 			if profile.SSH != nil && profile.Validate() != nil {
-				return fail(2, errors.New("invalid SSH database profile"))
+				return fail(2, errcode.InvalidProfile.New("invalid SSH database profile"))
 			}
 		}
 		if machine {
@@ -447,6 +640,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return 0
 	}
 	if cmd == "diff" {
+		if o.from != "" {
+			return p.diffSchemas(ctx, o)
+		}
 		if !f.Changed("limit") && (machine || o.interactive) {
 			o.limit = 0
 		}
@@ -467,15 +663,25 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	var sql string
 	var template *boundReport
-	if cmd == "query" || cmd == "sql" || cmd == "report" {
+	if cmd == "query" || cmd == "explain" || cmd == "sql" || cmd == "report" || cmd == "stats" {
 		if reportDiscovery(f) {
 			return p.discoverReports(f.Arg(1), f.Arg(2))
 		}
-		if cmd == "report" && !f.Changed("limit") {
+		if cmd == "report" && o.chart.Kind == "" && !f.Changed("limit") {
 			o.limit = 0
+			if f.Arg(1) == "preview" {
+				o.limit = defaultPreviewLimit
+			}
 		}
-		if cmd == "report" && f.Arg(1) == "run" {
+		if executesTemplate(f) {
 			template, err = bindReport(f.Arg(2), o.params)
+			if err == nil && o.outputDir != "" {
+				if err := o.setReportPaths(template.Name); err != nil {
+					return fail(1, err)
+				}
+			}
+		} else if cmd == "stats" {
+			sql, err = readSQL(f.Arg(2), o.file, in)
 		} else {
 			sql, err = readSQL(f.Arg(1), o.file, in)
 		}
@@ -492,20 +698,48 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 
+	var layout *dashboardLayout
+	if cmd == "dashboard" {
+		layout, err = loadDashboard(o.file, o.params)
+		if err != nil {
+			return fail(2, err)
+		}
+	}
+	var policy *mcpserver.Policy
 	failTarget := fail
-	if template != nil {
+	if cmd == "watch" {
+		sql, err = readWatchSQL(o.file, in)
+		if err != nil {
+			return fail(2, err)
+		}
 		failTarget = func(code int, _ error) int {
+			return fail(code, errors.New("cannot resolve watch database target"))
+		}
+	}
+	if o.policyPath != "" {
+		policy, err = mcpserver.LoadPolicy(o.policyPath)
+		if err != nil {
+			return fail(2, err)
+		}
+		o.name = policy.Profile()
+		op.Target(o.name, false)
+		failTarget = func(code int, _ error) int {
+			return fail(code, errors.New("cannot resolve MCP policy profile"))
+		}
+	}
+	if template != nil || layout != nil {
+		failTarget = func(code int, err error) int {
 			if ctx.Err() != nil {
 				return fail(1, ctx.Err())
 			}
-			return fail(code, errors.New("cannot resolve or open the report database target"))
+			return fail(code, errcode.Redact(err, "cannot resolve or open the report database target"))
 		}
 	}
 	cfg := &config.Config{ActiveConnIndex: -1}
 	if cmd == "" || cmd == "connections" || o.name != "" {
 		cfg, err = config.Load()
 		if err != nil {
-			return failTarget(1, err)
+			return failTarget(1, profileError(err))
 		}
 	}
 	if cmd == "connections" {
@@ -516,21 +750,28 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	case o.name != "":
 		index, err := cfg.Find(o.name)
 		if err != nil {
-			return failTarget(2, err)
+			return failTarget(2, profileError(err))
 		}
 		cfg.ActiveConnIndex = index
 		c := cfg.ActiveConnection()
+		if policy != nil && c.Validate() != nil {
+			return failTarget(2, errors.New("invalid MCP policy profile"))
+		}
 		ssh = c.SSH
-		if cmd == "" && (c.Keyring != "" || ssh != nil) {
-			// The TUI resolves the selected profile and retains its production flag.
+		if cmd == "" {
+			// Pass the selected profile to the TUI even when several names
+			// resolve to the same DSN. Preserve the missing-env diagnostic.
+			if c.Keyring == "" && ssh == nil && c.Env != "" && c.DSN() == "" {
+				return failTarget(2, fmt.Errorf("set %s to use this connection", c.Env))
+			}
 			break
 		}
 		o.dsn, err = c.ResolveDSN()
 		if err != nil {
-			return failTarget(1, err)
+			return failTarget(1, profileError(err))
 		}
 		if o.dsn == "" {
-			return failTarget(2, fmt.Errorf("set %s to use this connection", c.Env))
+			return failTarget(2, profileError(fmt.Errorf("set %s to use this connection", c.Env)))
 		}
 	case o.demo:
 		o.dsn = db.DemoDSN
@@ -556,7 +797,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 				return fail(1, errors.New("cannot save workspace session"))
 			}
 		}
-		if err != nil && ctx.Err() == nil {
+		if err != nil && ctx.Err() == nil && !errors.Is(err, tea.ErrInterrupted) {
 			return fail(1, err)
 		}
 		return 0
@@ -564,17 +805,28 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if o.dsn == "" {
 		return fail(2, errors.New("set LAZYDB_DSN or supply --conn, --dsn, --sqlite or --demo"))
 	}
+	if cmd == "explain" {
+		if err := checkExplainTarget(o.dsn); err != nil {
+			return fail(1, err)
+		}
+	}
+	if cmd == "watch" {
+		return p.watch(ctx, in, sql, o, ssh)
+	}
 	// For MCP the deadline bounds connection setup and each tool call separately.
-	session := ctx
 	ctx, cancel := context.WithTimeout(session, o.timeout)
 	defer cancel()
 	pool, err := db.OpenWithSSH(ctx, o.dsn, true, ssh)
 	if err != nil {
+		err = databaseError(ctx, err, errcode.ConnectionFailed)
+		if o.page {
+			return fail(1, errcode.Redact(err, "cannot open query database target"))
+		}
 		if cmd == "mcp" {
-			return fail(1, errors.New("cannot open MCP database target"))
+			return fail(1, errcode.Redact(err, "cannot open MCP database target"))
 		}
 		if o.name != "" && cfg.ActiveConnection().Keyring != "" && ssh == nil {
-			return fail(1, errors.New("cannot open saved database connection"))
+			return fail(1, errcode.Redact(err, "cannot open saved database connection"))
 		}
 		return failTarget(1, err)
 	}
@@ -589,28 +841,48 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		stop := context.AfterFunc(lifetime, pool.Close)
 		defer stop()
 	}
+	if layout != nil {
+		if err := p.dashboard(ctx, pool, layout, o.htmlPath); err != nil {
+			return fail(1, err)
+		}
+		return 0
+	}
+	if cmd == "stats" {
+		return p.stats(ctx, o, func(consume func(*db.QueryResult) error) (bool, error) {
+			return db.StreamRead(ctx, pool, sql, o.limit, consume)
+		})
+	}
 	if cmd == "report" {
 		var reportArgs []any
 		if template != nil {
+			if f.Arg(1) == "preview" {
+				return p.previewReport(ctx, pool, template, o)
+			}
 			sql, reportArgs = template.SQL(pool.Driver()), template.args
 		}
 		if err := p.reportFiles(ctx, pool, sql, o, reportArgs...); err != nil {
 			if template != nil {
 				err = templateRunError(ctx, err)
 			}
-			return fail(1, err)
+			return fail(1, databaseError(ctx, err, errcode.Failed))
 		}
 		return 0
 	}
 	if cmd == "mcp" {
 		cancel()
-		if err := mcpserver.Serve(session, pool, version, o.timeout, in, out); err != nil && session.Err() == nil {
+		if err := mcpserver.Serve(op.Context(session), pool, version, o.timeout, in, out, policy); err != nil && session.Err() == nil {
+			return fail(1, err)
+		}
+		return 0
+	}
+	if o.page {
+		if err := p.queryPage(ctx, pool, sql, o, ssh); err != nil {
 			return fail(1, err)
 		}
 		return 0
 	}
 	if err := p.database(ctx, pool, cmd, f.Args()[1:], sql, o); err != nil {
-		return fail(1, err)
+		return fail(1, databaseError(ctx, err, errcode.Failed))
 	}
 	return 0
 }
@@ -636,8 +908,16 @@ func readSQL(arg, path string, in io.Reader) (string, error) {
 }
 
 func report(stderr io.Writer, machine bool, code int, err error) int {
+	if !machine {
+		fmt.Fprintln(stderr, "lazydb:", render.Cell(err.Error()))
+		return code
+	}
+	fallback := errcode.Failed
+	if code == 2 {
+		fallback = errcode.InvalidInput
+	}
 	message := err.Error()
-	details := map[string]any{}
+	details := errcode.Classify(err, fallback).Fields()
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) {
 		message = pg.Message
@@ -649,19 +929,14 @@ func report(stderr io.Writer, machine bool, code int, err error) int {
 			details["hint"] = pg.Hint
 		}
 	}
-	if machine {
-		details["message"] = message
-		_ = json.NewEncoder(stderr).Encode(map[string]any{"error": details})
-	} else {
-		fmt.Fprintln(stderr, "lazydb:", render.Cell(err.Error()))
-	}
+	details["message"] = message
+	_ = json.NewEncoder(stderr).Encode(map[string]any{"error": details})
 	return code
 }
 
 func output(out, stderr io.Writer, v any) int {
 	if err := json.NewEncoder(out).Encode(v); err != nil {
-		fmt.Fprintln(stderr, err)
-		return 1
+		return report(stderr, true, 1, err)
 	}
 	return 0
 }
