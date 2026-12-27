@@ -10,6 +10,7 @@ import (
 
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/sshtunnel"
 )
 
 func run(t *testing.T, input string, wantCode int, args ...string) (string, string) {
@@ -307,15 +308,13 @@ func TestSSHProfileValidation(t *testing.T) {
 
 func TestSSHKeyringMigration(t *testing.T) {
 	isolatedKeyringCLI(t)
-	path, err := config.Path()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		t.Fatal(err)
-	}
-	const inline = `{"connections":[{"name":"old","host":"db.invalid","username":"user","database":"example","port":5432,"password":"do_not_emit","ssl_mode":"verify-full","ssh":{"user":"reader","host":"jump.invalid"}}]}`
-	if err := os.WriteFile(path, []byte(inline), 0600); err != nil {
+	before := &config.Config{}
+	before.AddConnection(config.Connection{
+		Name: "old", Host: "db.invalid", Port: 5432, Database: "example",
+		Username: "user", Password: t.Name(), SSLMode: "verify-full",
+		SSH: &sshtunnel.Config{User: "reader", Host: "jump.invalid"},
+	})
+	if err := config.Save(before); err != nil {
 		t.Fatal(err)
 	}
 	run(t, "", 0, "connections", "migrate", "old", "--keyring", "--yes")
@@ -324,7 +323,7 @@ func TestSSHKeyringMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := cfg.ActiveConnection()
-	if p == nil || p.Keyring == "" || p.SSH == nil || p.SSH.Address() != "jump.invalid:22" || strings.Contains(readProfileConfig(t), "do_not_emit") {
+	if p == nil || p.Keyring == "" || p.SSH == nil || p.SSH.Address() != "jump.invalid:22" || strings.Contains(readProfileConfig(t), t.Name()) {
 		t.Fatal("migration failed to preserve SSH or remove credentials")
 	}
 	run(t, "", 0, "connections", "remove", "old", "--yes")
