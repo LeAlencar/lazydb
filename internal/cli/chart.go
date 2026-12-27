@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -35,7 +36,7 @@ func (o options) validateChart(f *pflag.FlagSet, cmd string) error {
 	if o.limit > chart.MaxRows {
 		return fmt.Errorf("charts support --limit up to %d", chart.MaxRows)
 	}
-	if o.htmlPath == "" && (o.writesFiles() || o.json || o.format == "json") {
+	if o.htmlPath == "" && !slices.Contains(o.outputFormats, "html") && (o.writesFiles() || o.json || o.format == "json") {
 		return errors.New("chart file output or JSON receipts require --html")
 	}
 	return nil

@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/reporttemplate"
 	"github.com/spf13/pflag"
 )
@@ -41,8 +42,9 @@ func templateGuide() any {
 			"text": "UTF-8 without NUL", "int": "signed 64-bit integer", "bool": "true or false",
 			"date": "YYYY-MM-DD", "month": "YYYY-MM",
 		},
-		"parameters": "Supply each name exactly once. Arguments are bound as values in marker order.",
-		"outputs":    "Use the same destination flags and receipt as report.",
+		"parameters":     "Supply each name exactly once. Arguments are bound as values in marker order.",
+		"outputs":        "Use explicit report paths or --output-dir DIR with one --output-format per file. Both return the report receipt.",
+		"output_formats": reportFormats,
 	}
 }
 
@@ -87,8 +89,8 @@ func templateRunError(ctx context.Context, err error) error {
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case errors.Is(err, os.ErrExist):
-		return errors.New("report destination already exists")
+		return errcode.ExportConflict.New("report destination already exists")
 	default:
-		return errors.New("report failed, check the read-only SQL and output paths")
+		return errcode.Redact(err, "report failed, check the read-only SQL and output paths")
 	}
 }
