@@ -232,6 +232,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Table | `F` / `V` | Remove one filter / preview SQL and parameters. Press `y` to copy SQL |
 | Table | `=` / `Esc` | Match the selected cell / clear filters and sorting |
 | Table and results | `F7` | [Find, hide, reorder or resize columns](docs/columns.md). Use Shift+Left or Shift+Right to adjust width |
+| Table and results | `Ctrl+K` → Column profile | Type `stats` to [check counts, distribution and exact numeric summaries](docs/stats.md#profile-a-grid-column) for the loaded rows |
 | Table and results | `Ctrl+K` → Show sparkline | [Plot a numeric column](docs/sparklines.md) against a visible, ordered number or date |
 | Table and results | `h j k l` or arrows | Select a cell, including columns outside the viewport |
 | Table and results | `Ctrl+K` → Enable Vim navigation | [Optional Vim motions](docs/vim-navigation.md) for counts, column boundaries and text search |
