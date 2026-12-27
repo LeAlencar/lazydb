@@ -21,8 +21,10 @@ type Bookmark struct {
 	Cursor            db.PageCursor
 	Page, Row, Column int
 	Pin, City         string
-	projection        *render.Projection
+	Projection        *render.Projection
 	record            *recordIdentity
+	// Fresh opens may use saved defaults. A session owns even an empty pin.
+	LoadLayout, SessionPin bool
 }
 
 func (m Model) Bookmark() Bookmark {
@@ -34,7 +36,7 @@ func (m Model) Bookmark() Bookmark {
 	row, col := m.grids[TabData].GridCursor()
 	return Bookmark{
 		Query: m.query, Cursor: m.cursor, Page: m.currentPage, Row: row, Column: col,
-		Pin: m.pinned, City: m.filter, projection: m.grids[TabData].Projection(),
+		Pin: m.pinned, City: m.filter, Projection: m.grids[TabData].Projection(),
 	}
 }
 
@@ -67,7 +69,7 @@ func (m *Model) Restore(view Bookmark, cities map[string]string) bool {
 	if view.City != "" && cities != nil {
 		m.FilterOrders(cities, view.City)
 	}
-	m.grids[TabData].SetProjection(view.projection)
+	m.grids[TabData].SetProjection(view.Projection)
 	if view.record != nil && !m.locateRecord(&view) {
 		return false
 	}

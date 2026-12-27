@@ -5,6 +5,9 @@ and CPU. Cross-compilation checks packaging only. Leave runs under Rosetta,
 Windows emulation or WSL out of the native results. All checks use the
 local, in-memory demo.
 
+For Linux, see the [isolated foot and Alacritty smoke test](linux-terminal.md)
+for emulator screenshots, injected input and a disposable Wayland clipboard.
+
 ## Reproduce a run
 
 From the repository root, put the candidate archive and its matching

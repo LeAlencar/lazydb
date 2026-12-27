@@ -56,6 +56,57 @@ Files are limited to 1 MiB. Names are case-sensitive. Empty lists grant nothing.
   a tool. Grant [approved report tools](mcp-reports.md) individually in any
   mode. Only `reports-only` forbids every general tool by construction.
 
+## Set an expiry and execution limits
+
+These settings are optional in every mode. Set `expires_at` at the top level,
+before any TOML table headers. Choose a future instant for your own session.
+
+```toml
+profile = "analytics"
+mode = "database-role"
+tools = ["query"]
+expires_at = "2030-04-30T18:00:00-03:00"
+
+[limits]
+timeout_ms = 4000
+max_rows = 10
+max_bytes = 65536
+```
+
+The quoted RFC 3339 timestamp needs seconds and a zone (`Z` or a numeric
+offset). At or after that instant, startup fails before profile lookup.
+An open server cancels in-flight calls, advertises an empty tool list on
+subsequent discovery and denies further calls, including cached tools and
+page tokens. The stdio session can stay open to return errors. Restart with
+a new grant to extend access.
+
+Each limit is a positive integer. Omit a key to keep the existing behavior.
+Limits can only reduce what the operator, tool and database already allow.
+
+| Key | Scope |
+| --- | --- |
+| `timeout_ms` | Milliseconds for database connection setup and separately for each tool call, up to 9,223,372,036,854. The shorter of this limit and `--timeout` (default 15 seconds) applies. Cancellation or expiry can stop the operation sooner. |
+| `max_rows` | Set from 1 to 1,000,000. Count rows for `query` and `run_report`, schema names for `schemas`, and tables or views for `tables` and `context`. Catalog filtering happens first. Other metadata, including individual descriptions and join paths, is subject to the time and byte limits. |
+| `max_bytes` | Up to 268,435,456 bytes per successful tool call. Count the UTF-8 JSON of `structuredContent` once, including escaping and any page token. Exclude the duplicate text, protocol envelope, discovery and errors. Structured JSON still has a 1 MiB ceiling. For `run_report`, add the encoded bytes of all files to the receipt size. |
+
+The four tools with a `limit` argument advertise the smaller of 200 and
+`max_rows` as their maximum. The default is the smaller of 20 and that maximum.
+Larger requests fail before database work. Check `truncated` and follow
+the [paging rules](mcp.md#limits-and-permissions). Each page or concurrent
+call gets a fresh budget. Paging never extends the grant or a token's
+15-minute lifetime. These limits do not cap total calls, database scan
+cost or memory used to decode a single row.
+
+For [approved reports](mcp-reports.md), `[output]` still requires its own
+row and combined file byte limits. Both sets apply. The smaller row limit
+can produce a successful truncated report. Exceeding either byte limit
+rejects the whole operation, including files that have finished writing.
+
+On failure, check [`_meta.error.code`](errors.md#mcp-clients). Expiry
+returns `permission_denied`, elapsed time returns `timeout`, and an excessive
+`limit` or oversized result returns `invalid_input`. A denied call returns
+no structured data or receipt. Startup errors go to stderr.
+
 ## Enforce data access in the database
 
 Use a dedicated role for each access level. Grant schema usage and SELECT on

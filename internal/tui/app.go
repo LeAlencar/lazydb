@@ -517,9 +517,10 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			m.layout()
 			return nil
 		}
+		m.statusbar.SetStatus("")
+		m.restoreTableLayout(msg.view)
 		m.focusObject("column")
 		m.layout()
-		m.statusbar.SetStatus("")
 		if edit != nil {
 			if m.reducedMotion {
 				m.statusbar.SetStatus("cell saved")
@@ -559,6 +560,9 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		if m.pool == nil {
 			m.statusbar.SetStatus("not connected")
 			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Not connected. Press Esc, then c to connect.")})
+			return cmd
+		}
+		if cmd, handled := m.promptTemplate(msg.Query); handled {
 			return cmd
 		}
 		if m.production {
@@ -739,6 +743,9 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 			}
 			if m.activePanel == panelMain && m.tableview.DataActive() {
 				switch k {
+				case "P":
+					m.togglePin()
+					return nil
 				case "e":
 					return m.startEdit()
 				case "J":

@@ -33,9 +33,10 @@ func bindReport(name string, params []string) (*boundReport, error) {
 
 func templateGuide() any {
 	return map[string]any{
-		"source":    "reports/NAME.sql beside config.json (see config path)",
-		"max_bytes": reporttemplate.MaxBytes,
-		"offline":   []string{"report list", "report describe NAME"},
+		"source":                "reports/NAME.sql beside config.json (see config path)",
+		"max_bytes":             reporttemplate.MaxBytes,
+		"offline":               []string{"report list", "report describe NAME"},
+		"required_report_masks": "Saved profiles can require column labels per report for preview, run, dashboard and approved MCP exports. Other masks add to these.",
 		"preview": map[string]any{
 			"usage":           "--conn PROFILE report preview NAME [--param NAME=VALUE] [--mask COLUMN] [--limit N]",
 			"read_only":       true,
@@ -104,6 +105,6 @@ func templateRunError(ctx context.Context, err error) error {
 	case errors.Is(err, os.ErrExist):
 		return errcode.ExportConflict.New("report destination already exists")
 	default:
-		return errcode.Redact(err, "report failed, check the read-only SQL and output paths")
+		return errcode.Redact(err, "report failed, check the read-only SQL, column masks and output paths")
 	}
 }
