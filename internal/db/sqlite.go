@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/lealencar/lazydb/internal/errcode"
 	"modernc.org/sqlite"
 	sqlite3 "modernc.org/sqlite/lib"
 )
@@ -25,11 +26,11 @@ type sqliteBackend struct {
 func openSQLite(ctx context.Context, dsn string, readOnly bool) (Backend, error) {
 	scheme, encoded, ok := strings.Cut(dsn, ":")
 	if !ok || !strings.EqualFold(scheme, "sqlite") || strings.ContainsAny(encoded, "?#") {
-		return nil, errors.New("expected sqlite:PATH with URL-escaped file name and no options")
+		return nil, errcode.InvalidProfile.New("expected sqlite:PATH with URL-escaped file name and no options")
 	}
 	path, err := url.PathUnescape(strings.TrimPrefix(encoded, "//"))
 	if err != nil || path == "" || strings.ContainsRune(path, 0) {
-		return nil, errors.New("invalid SQLite file path")
+		return nil, errcode.InvalidProfile.New("invalid SQLite file path")
 	}
 	// Accept both /C:/path and C:/path on Windows.
 	if strings.HasPrefix(path, "/") && filepath.VolumeName(path[1:]) != "" {
@@ -54,10 +55,10 @@ func openSQLiteFile(ctx context.Context, path string, readOnly bool) (*sqliteBac
 		if errors.As(err, &pathErr) {
 			err = pathErr.Err
 		}
-		return nil, fmt.Errorf("cannot open SQLite file: %w", err)
+		return nil, errcode.Classify(err, errcode.InvalidProfile).Wrap(fmt.Errorf("cannot open SQLite file: %w", err))
 	}
 	if !info.Mode().IsRegular() {
-		return nil, errors.New("expected a regular SQLite database file")
+		return nil, errcode.InvalidProfile.New("expected a regular SQLite database file")
 	}
 	options := url.Values{"mode": {"rw"}, "_pragma": {"foreign_keys(1)"}}
 	if readOnly {
@@ -235,7 +236,7 @@ func (s *sqliteBackend) ReadQuery(ctx context.Context, statement string, limit i
 
 func (s *sqliteBackend) readQuery(ctx context.Context, statement string, out readOptions) (*QueryResult, error) {
 	if err := checkSQLiteStatement(statement, true); err != nil {
-		return nil, err
+		return nil, errcode.InvalidInput.Wrap(err)
 	}
 	if !s.readOnly {
 		reader, err := openSQLiteFile(ctx, s.path, true)

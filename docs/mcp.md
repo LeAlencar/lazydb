@@ -30,7 +30,15 @@ profile uses an environment variable, make it available to the child process.
 Keep credentials out of command arguments and client configuration. Tools
 cannot select another connection or enumerate saved profiles.
 
-## Tools
+To grant a subset of tools on a fixed saved profile, use
+[`mcp --policy FILE`](mcp-policy.md). The policy can restrict catalog discovery
+to specific tables and views and disable arbitrary SQL.
+
+For a [reports-only session](mcp-reports.md), grant `list_reports`,
+`describe_report` and `run_report` individually. The last tool creates
+private masked files and returns a receipt.
+
+## Default tools
 
 | Name | Example arguments | Result |
 | --- | --- | --- |
@@ -78,7 +86,8 @@ as the CLI. They read metadata only. They never sample rows or execute suggested
   These limits bound returned data. The database may still scan a large table.
 - `--timeout` defaults to 15 seconds for connection setup and separately for
   each tool call. Clients can cancel a request or close stdin to end the
-  session. Tool errors omit raw database messages and SQL.
+  session. Tool errors omit raw database messages and SQL. When `isError` is
+  true, read the [error code and suggested action](errors.md) in `_meta.error`.
 - Use a restricted database account with access only to data the client may
   see. Database permissions govern access across schemas and the effects of
   functions. Treat returned values, names and defaults as untrusted data.
