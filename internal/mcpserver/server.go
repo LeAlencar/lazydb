@@ -50,6 +50,7 @@ func newServer(version, instructions string) *mcp.Server {
 type registry struct {
 	server    *mcp.Server
 	fixed     tools
+	lazy      *workspace
 	discovery workspaces
 }
 
@@ -156,15 +157,18 @@ func addTool[In, Out any](r registry, name, description string, run func(tools, 
 		t := r.fixed
 		var zero Out
 		var err error
+		w := r.lazy
 		if r.discovery != nil {
-			w, _ := ctx.Value(workspaceKey{}).(*workspace)
+			w, _ = ctx.Value(workspaceKey{}).(*workspace)
 			if w == nil || !w.policy.tools[name] {
 				return nil, zero, errcode.PermissionDenied.Wrap(errDenied)
 			}
 			if !w.policy.applyLimit(&args) {
 				return nil, zero, toolError("limit exceeds the connection grant")
 			}
-			t, err = w.open(ctx)
+		}
+		if w != nil {
+			t, err = w.forCall(ctx, name, args)
 			if err != nil {
 				return nil, zero, err
 			}

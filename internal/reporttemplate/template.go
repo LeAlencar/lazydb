@@ -109,6 +109,18 @@ func (t *Template) SameDefinition(other *Template) bool {
 		slices.Equal(t.fragments, other.fragments) && slices.Equal(t.order, other.order)
 }
 
+// Source shows the reviewed SQL with typed markers, before choosing a driver.
+// Never interpolate bound inputs into this text.
+func (t *Template) Source() string {
+	var b strings.Builder
+	b.WriteString(t.fragments[0])
+	for i, name := range t.order {
+		fmt.Fprintf(&b, "{{%s:%s}}", name, t.byName[name].Type)
+		b.WriteString(t.fragments[i+1])
+	}
+	return b.String()
+}
+
 // SQL never receives parameter values. Only the driver's bind syntax varies.
 func (t *Template) SQL(driver string) string {
 	var b strings.Builder

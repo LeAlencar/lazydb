@@ -66,7 +66,8 @@ var commands = []command{
 	{"grants create", "--conn NAME --task ID --ttl DURATION (--tool NAME ... | --report NAME --output-dir DIR --output-format FORMAT --mask LABEL)", "Grant read-only tools or one masked report on a non-production profile"},
 	{"grants list", "", "List local MCP task grants and their status"},
 	{"grants revoke", "ID", "Cancel an MCP task grant including live calls"},
-	{"mcp", "[--policy FILE | --discovery FILE | --grant ID]", "Serve read-only MCP tools and optionally export approved reports"},
+	{"approvals", "DIR", "Review individual MCP queries and report runs in a private terminal inbox"},
+	{"mcp", "[--policy FILE | --discovery FILE | --grant ID] [--require-approval DIR]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"receipts list", "[TERM]", "Search private report history by profile, target or template. Filter by --output-format"},
 	{"receipts paths", "ID", "Reveal the recorded local paths for one report receipt without opening any file"},
@@ -135,6 +136,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"error_codes": errcode.Codes(),
 		"templates":   templateGuide(),
 		"mcp": map[string]any{
+			"approvals":           "Operator only. Start lazydb approvals DIR in a separate terminal and add --require-approval DIR to mcp to gate query and run_report. Each call needs a fresh decision.",
 			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and either --tool selections or one --report export until expiry or revocation.",
 			"policy":              "mcp --policy FILE requires an exact saved profile name and explicit tool grants. Client aliases are not expanded.",
 			"discovery":           "mcp --discovery FILE enables offline list_connections. Pass an exact public name as connection on every other call and use only its listed tools.",
@@ -165,6 +167,7 @@ type options struct {
 	sshEndpoint, knownHosts              string
 	name, dsn, file, format, sqlite, env string
 	policyPath, discoveryPath            string
+	approvalDir                          string
 	pdfPath                              string
 	csvPath, htmlPath, xlsxPath, title   string
 	reportThemePath                      string
@@ -197,6 +200,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.SetOutput(io.Discard)
 	o.receipts.flags(f)
 	o.grant.flags(f)
+	f.StringVar(&o.approvalDir, "require-approval", "", "MCP only: require one terminal decision per query or run_report via lazydb approvals DIR")
 	f.StringVar(&o.chart.Kind, "chart", "", "Plot render or report rows in terminal or --html (line, bar or auto, 200 rows by default, 500 max)")
 	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
 	f.StringVar(&o.chart.Y, "y", "", "Exact numeric column for --chart line or bar")
@@ -277,6 +281,15 @@ func isTerminal(f any) bool {
 
 func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	cmd := f.Arg(0)
+	if cmd == "approvals" {
+		if !interactive || f.NFlag() != 0 || f.NArg() != 2 || f.Arg(1) == "" {
+			return errors.New("use lazydb approvals DIR with terminal input and output")
+		}
+		return nil
+	}
+	if f.Changed("require-approval") && (cmd != "mcp" || o.approvalDir == "" || !o.demo && o.name == "" && o.policyPath == "" && o.discoveryPath == "" && o.grant.id == "") {
+		return errors.New("use mcp --require-approval DIR with --demo, --conn, --policy, --discovery or --grant")
+	}
 	if f.Changed("paged") && cmd != "render" || o.paged && (!o.interactive || o.file == "" || o.file == "-") {
 		return errors.New("use --paged with render --interactive --file PATH and a local regular file")
 	}
@@ -683,7 +696,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(2, errors.New("invalid clients flag or missing value, see lazydb --help"))
 		}
 		if slices.ContainsFunc(args, func(a string) bool {
-			return a == "--policy" || strings.HasPrefix(a, "--policy=") || a == "--discovery" || strings.HasPrefix(a, "--discovery=")
+			return a == "--require-approval" || strings.HasPrefix(a, "--require-approval=") || a == "--policy" || strings.HasPrefix(a, "--policy=") || a == "--discovery" || strings.HasPrefix(a, "--discovery=")
 		}) {
 			return fail(2, errors.New("invalid MCP flag or missing value, see lazydb --help"))
 		}
@@ -737,6 +750,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if f.Changed("secret-ref") && !o.help && cmd != "help" && (cmd == "" || duplicate != "") {
 		return fail(2, errors.New("use --secret-ref once with connections add NAME"))
+	}
+	if f.Changed("require-approval") && !o.help && cmd != "help" && (cmd != "mcp" || duplicate != "") {
+		return fail(2, errors.New("use --require-approval DIR once with mcp and no duplicate flags"))
 	}
 	if o.help || cmd == "help" || (cmd == "" && !o.dryRun && !f.Changed("client") && (machine || (!tty && o.format == ""))) {
 		if o.json || o.format == "json" {
@@ -806,6 +822,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	p := printer{audit: op, out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
+	if cmd == "approvals" {
+		return p.approvals(ctx, in, f.Arg(1))
+	}
+	if o.approvalDir != "" {
+		return p.reviewedMCP(op.Context(session), in, version, o)
+	}
 	if importing {
 		return p.importProfiles(ctx, o, in, importOP)
 	}
