@@ -176,7 +176,6 @@ func (m Model) helpLines() []string {
 		tableKeys = slices.DeleteFunc(tableKeys, clickHouseUnsupportedKey)
 	}
 	navigation := m.labels(append(globalKeys, hint("ctrl+k", "saved reports · edit theme"), hint("stats", "column profile in palette"), hint("F12", "reconnect this tab"), hint("*", "favorites in palette"), hint("ctrl+s", "star/unstar table or view")))
-	navigation = append(navigation, hint("overview", "histograms in palette"))
 	if m.vimEnabled {
 		navigation[0] = hint("?", "help outside grids")
 		for i, binding := range tableKeys {
@@ -196,6 +195,10 @@ func (m Model) helpLines() []string {
 	left += "\n\n" + group("Open record", []key.Binding{
 		hint("←/→ or h/l", "previous/next row"), hint("↑/↓ or j/k", "scroll lines"),
 		hint("/", "find field"), hint("n/N", "next/previous match"), hint("enter", "return to grid"),
+	})
+	left += "\n\n" + group("Sample overview", []key.Binding{
+		hint("overview", "histograms in palette"), hint("p", "open from export masks"),
+		hint("enter", "column details"), hint("esc/q", "back/close"),
 	})
 	left += "\n\n" + group("Export SQL results", []key.Binding{
 		hint("ctrl+k", "choose export"), hint("F2", "snapshot / rerun SQL"),
