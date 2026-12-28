@@ -9,6 +9,8 @@ import (
 )
 
 type contextArgs struct {
+	Snapshot bool   `json:"snapshot,omitempty" jsonschema:"Set true to save a new session snapshot, replacing the previous handle on this connection. Excludes budget."`
+	Since    string `json:"since,omitempty" jsonschema:"Return only changes from this snapshot_id on the same connection with identical schema, table, depth and limit. Excludes budget."`
 	Schema   string `json:"schema,omitempty" jsonschema:"Exact schema name, or omit for the default schema."`
 	Table    string `json:"table,omitempty" jsonschema:"Exact root table or view name, or omit for the entire schema."`
 	Depth    *int   `json:"depth,omitempty" jsonschema:"Number of foreign key hops within the schema. Requires table. Defaults to 1. Use 0 for the root alone."`
@@ -26,17 +28,28 @@ func contextSchema() *jsonschema.Schema {
 	if err != nil {
 		panic(err)
 	}
+	revision, err := jsonschema.For[sessionSnapshot](nil)
+	if err != nil {
+		panic(err)
+	}
+	delta, err := jsonschema.For[sessionDelta](nil)
+	if err != nil {
+		panic(err)
+	}
 	glossary, err := jsonschema.For[catalog.GlossaryResult](nil)
 	if err != nil {
 		panic(err)
 	}
-	return &jsonschema.Schema{Type: "object", OneOf: []*jsonschema.Schema{full, compact, glossary}}
+	return &jsonschema.Schema{Type: "object", OneOf: []*jsonschema.Schema{full, compact, glossary, revision, delta}}
 }
 
 func (t tools) snapshot(ctx context.Context, args contextArgs) (any, error) {
 	depth := 1
 	if args.Depth != nil {
 		depth = *args.Depth
+	}
+	if args.Snapshot || args.Since != "" {
+		return t.incremental(ctx, args, depth)
 	}
 	if args.Budget > 0 {
 		ceiling, tooLarge := t.policy.resultLimit(0)

@@ -50,6 +50,10 @@ func auditResult(ctx context.Context, result any) {
 		op.Result(len(r.Columns), false)
 	case catalog.Focused:
 		op.Result(len(r.Tables), r.Truncated)
+	case sessionSnapshot:
+		op.Result(len(r.Tables), r.Truncated)
+	case sessionDelta:
+		op.Result(r.Count(), r.Truncated)
 	case catalog.GlossaryResult:
 		op.Result(len(r.Matches), r.Truncated)
 	case catalog.Snapshot:

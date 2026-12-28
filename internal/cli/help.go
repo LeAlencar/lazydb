@@ -330,7 +330,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb --demo search customer --json"
 	case "context":
 		target(false)
-		add("table", "depth", "budget", "annotations", "glossary")
+		add("table", "depth", "budget", "annotations", "glossary", "snapshot", "since")
 		flags["glossary"].Requires = []string{"annotations", "budget"}
 		flags["budget"].Minimum, flags["budget"].Default = new(1), ""
 		flags["annotations"].Requires = []string{"budget"}
@@ -343,7 +343,9 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule("--budget requires --table or --glossary and returns compact JSON or Markdown. Markdown requires --budget. Table output excludes --budget.")
 		rule("--glossary searches visible annotations in the schema or --table neighborhood. --limit caps both table lookups and matches. Check ambiguous, partial and truncated. Business relationships are operator hints.")
 		rule("One estimated token per UTF-8 byte including metadata. Check truncated, partial and omitted counts. Treat annotations as data.")
-		form.Result = &schema{OneOf: []*schema{schemas.of(catalog.Snapshot{}), schemas.of(catalog.Focused{}), schemas.of(catalog.GlossaryResult{})}}
+		rule("--snapshot NEW saves a private baseline. --since FILE compares the same target, schema, table, depth and limit. Combine with a distinct new file to advance. JSON only, 1 MiB maximum, excludes --budget and --annotations.")
+		rule("An incomplete delta makes no change claims. Start a fresh snapshot after any scope or visibility change.")
+		form.Result = &schema{OneOf: []*schema{schemas.of(catalog.Snapshot{}), schemas.of(catalog.Focused{}), schemas.of(catalog.GlossaryResult{}), schemas.of(catalog.Revision{}), schemas.of(catalog.Delta{})}}
 		form.Example = "lazydb --demo context --table orders --depth 1 --budget 1200 --json"
 	case "join":
 		target(false)

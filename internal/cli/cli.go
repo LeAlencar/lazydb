@@ -63,7 +63,7 @@ var commands = []command{
 	{"tables", "[schema]", "List tables and views, optionally limited to one schema"},
 	{"describe", "[schema] table", "Inspect columns, indexes and foreign keys"},
 	{"search", "[schema] TERM", "Find tables, views, columns and indexes"},
-	{"context", "[schema]", "Explore schema keys, focus --table NAME with --depth N or search --glossary TERM with --budget N"},
+	{"context", "[schema]", "Explore schema keys, focus --table NAME with --depth N or search --glossary TERM with --budget N, or refresh with --snapshot NEW and --since FILE"},
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
 	{"grants create", "--conn NAME --task ID --ttl DURATION (--tool NAME ... | (--report NAME | --tool propose_export --allow-sql) --output-dir DIR --output-format FORMAT --mask LABEL)", "Grant read-only tools, a masked report or reviewed SQL exports on a non-production profile"},
 	{"grants list", "", "List local MCP task grants and their status"},
@@ -202,6 +202,7 @@ type options struct {
 	budget                               int
 	glossary                             string
 	annotationsPath                      string
+	snapshotPath, sincePath              string
 	annotations                          catalog.Annotations
 	depth                                int
 	keys                                 []string
@@ -273,6 +274,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.IntVar(&o.budget, "budget", 0, "Estimated token limit for context --table or --glossary (one token per UTF-8 byte, JSON or Markdown)")
 	f.StringVar(&o.glossary, "glossary", "", fmt.Sprintf("Search visible business terms with context --annotations FILE --budget N (up to %d characters)", catalog.MaxGlossaryTerm))
 	f.StringVar(&o.annotationsPath, "annotations", "", "Local JSON descriptions, sensitivity labels and business glossary for context --budget (1 MiB maximum)")
+	f.StringVar(&o.snapshotPath, "snapshot", "", "Save a new private context baseline (JSON output, up to 1 MiB of metadata)")
+	f.StringVar(&o.sincePath, "since", "", "Return context changes since a matching local snapshot (JSON output)")
 	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
 	f.StringArrayVar(&o.keys, "key", nil, "Exact diff, report compare or watch key column, repeat for a composite key")
 	f.DurationVar(&o.interval, "interval", 0, "Required watch delay after each refresh (1s to 1h)")
@@ -655,6 +658,10 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		return output(out, stderr, briefGuide(version))
 	}
+	contextSnapshot := f.Changed("snapshot") || f.Changed("since")
+	if contextSnapshot && !o.help && !o.version && cmd != "help" && (err != nil || o.invalidContextSnapshot(f, duplicate)) {
+		return report(stderr, o.json || o.format == "json" || !isTerminal(out), 2, errContextUsage)
+	}
 	if err != nil && (cmd == "schedule" || cmd == "" && slices.Contains(args, "schedule")) {
 		return report(stderr, o.json || o.format == "json" || !isTerminal(out), 2, errScheduleUsage)
 	}
@@ -717,7 +724,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if f.Changed("page-token") && !f.Changed("page") {
 		o.page = true
 	}
-	machine := o.json || o.format == "json" || o.page && cmd == "query" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
+	machine := o.json || o.format == "json" || o.page && cmd == "query" || contextSnapshot && cmd == "context" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
 	if !o.dryRun && o.chart.Kind != "" && !o.writesFiles() && !o.json && o.format == "" {
 		machine = false
 	}
@@ -1101,6 +1108,11 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	var policy *mcpserver.Policy
 	failTarget := fail
+	if contextSnapshot {
+		failTarget = func(code int, err error) int {
+			return fail(code, errcode.Redact(err, "cannot resolve or open the context database target"))
+		}
+	}
 	if cmd == "watch" {
 		sql, err = readSnapshotSQL("watch", o.file, in)
 		if err != nil {
@@ -1322,6 +1334,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		defer closeActivity()
 		if err := mcpserver.Serve(parent, pool, version, o.timeout, in, out, policy); err != nil && session.Err() == nil {
 			return fail(1, err)
+		}
+		return 0
+	}
+	if contextSnapshot {
+		if err := p.incrementalContext(ctx, pool, f.Arg(1), o, ssh); err != nil {
+			return fail(1, databaseError(ctx, err, errcode.Failed))
 		}
 		return 0
 	}

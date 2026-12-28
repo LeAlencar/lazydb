@@ -1532,6 +1532,13 @@ func TestAgentEntrypoints(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &view); err != nil || len(view.Tables) != 1 || view.Total != 3 || !view.Truncated || strings.Contains(out, "Marina") {
 		t.Fatal(out, err)
 	}
+	if strings.Contains(out, `"version"`) || strings.Contains(out, `"state"`) {
+		t.Fatal("ordinary context opted into snapshots", out)
+	}
+	_, invalid := run(t, "", 2, "--demo", "context", "--since", "-", "--json")
+	if !strings.Contains(invalid, "invalid_input") || !strings.Contains(invalid, "--since") {
+		t.Fatal(invalid)
+	}
 	out, _ = run(t, "", 0, "--demo", "context", "--table", "orders", "--budget", "800", "--format", "markdown")
 	if len(out) > 800 || !strings.Contains(out, "→") || !strings.Contains(out, "customers") || strings.Contains(out, "Marina") {
 		t.Fatal(out)
