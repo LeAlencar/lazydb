@@ -45,7 +45,7 @@ func completion(shell string) (string, error) {
 		if f.NoOptDefVal == "" {
 			values = append(values, opts...)
 			switch f.Name {
-			case "file", "policy", "discovery", "sqlite", "pdf", "html", "csv", "xlsx", "parquet", "report-theme", "annotations", "retry-failed":
+			case "file", "policy", "discovery", "sqlite", "pdf", "html", "csv", "xlsx", "parquet", "report-theme", "annotations", "retry-failed", "contract":
 				fishFlags.WriteString(" -r -F")
 			case "op-driver":
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(opDrivers, " "))
@@ -134,7 +134,7 @@ const completionBody = `    local word cmd='' pending='' first=''
         fi
         case "$word" in
             --) return 0 ;;
-            --ssh-known-hosts|--policy|--discovery|--report-theme|--annotations|--retry-failed) pending=--file ;;
+            --ssh-known-hosts|--policy|--discovery|--report-theme|--annotations|--retry-failed|--contract) pending=--file ;;
             %s) pending=$word ;;
             -*) ;;
             *) if [[ -z $cmd ]]; then cmd=$word; first=$word; elif [[ $cmd != context ]]; then cmd=done; fi ;;

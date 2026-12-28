@@ -1569,6 +1569,22 @@ func TestDashboardDiscardsFailedSections(t *testing.T) {
 	}
 }
 
+func TestContractCLI(t *testing.T) {
+	isolatedCLI(t)
+	path := saveContract(t, idContract)
+	const input = `[{"id":1},{"id":"private-cell"}]`
+	_, msg := run(t, input, 1, "render", "--contract", path, "--json")
+	checkContractFailure(t, "render", msg, "type", 1, 2)
+	_, msg = run(t, input, 1, "render", "--contract", path, "--format", "table")
+	if !strings.Contains(msg, "row 2, column 1") || strings.Contains(msg, "private") {
+		t.Fatal(msg)
+	}
+	out, _ := run(t, input, 0, "render", "--contract", path, "--limit", "1", "--json")
+	if !strings.Contains(out, `"rows":[["1"]]`) || !strings.Contains(out, `"truncated":true`) {
+		t.Fatal(out)
+	}
+}
+
 func TestRenderOffline(t *testing.T) {
 	isolatedCLI(t)
 	t.Setenv("LAZYDB_DSN", "invalid://must-not-connect")

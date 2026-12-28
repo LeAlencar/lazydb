@@ -20,6 +20,7 @@ import (
 	"github.com/lealencar/lazydb/internal/chart"
 	"github.com/lealencar/lazydb/internal/clients"
 	"github.com/lealencar/lazydb/internal/config"
+	"github.com/lealencar/lazydb/internal/contract"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/export"
@@ -119,6 +120,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"clients":      clientGuide(),
 		"explain":      explainGuide(),
 		"report":       reportGuide(),
+		"contract":     contractGuide(),
 		"batch":        batchGuide(),
 		"file_receipt": receiptGuide(),
 		"render":       renderGuide(),
@@ -179,6 +181,8 @@ type options struct {
 	csvPath, htmlPath, xlsxPath, title   string
 	reportThemePath                      string
 	reportTheme                          *export.ReportTheme
+	contractPath                         string
+	contract                             *contract.Contract
 	parquetPath                          string
 	demo, yes, production                bool
 	ping                                 bool
@@ -244,6 +248,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.parquetPath, "parquet", "", "New Parquet file with nullable text and binary columns for report or render")
 	f.StringVar(&o.title, "title", "", "Title for --pdf and --html")
 	f.StringVar(&o.reportThemePath, "report-theme", "", "Local JSON theme for --html with report or render (version 1, --title overrides its title)")
+	f.StringVar(&o.contractPath, "contract", "", "Validate masked rows with a local version 1 JSON contract on report, report run or render")
 	f.StringVar(&o.format, "format", "", "table, json, csv (query) or markdown (context with --budget)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
 	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows or catalog results (1–10000 unless otherwise specified)")
@@ -693,6 +698,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if problem := o.suggestions.validate(f, args, duplicate, err != nil); problem != nil {
 			return fail(2, problem)
 		}
+		if problem := o.validateContract(f, args, duplicate, err != nil); problem != nil {
+			return fail(2, problem)
+		}
 	}
 	if !o.help && !o.version && cmd != "help" && (f.Changed("review-id") && !importOP || duplicate != "" && (importOP || listOP)) {
 		return fail(2, errOPUsage)
@@ -840,6 +848,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if o.suggestions.accept {
 		o.mask = o.mask.WithSuggestions()
+	}
+	if f.Changed("contract") {
+		o.contract, err = contract.Load(o.contractPath)
+		if err != nil {
+			return fail(2, err)
+		}
 	}
 	if o.annotationsPath != "" {
 		o.annotations, err = loadAnnotations(o.annotationsPath)
@@ -1069,7 +1083,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(code, errcode.Redact(err, "cannot resolve MCP policy profile"))
 		}
 	}
-	if template != nil || layout != nil || o.suggestions.review || o.suggestions.accept {
+	if template != nil || layout != nil || o.suggestions.review || o.suggestions.accept || o.contract != nil {
 		failTarget = func(code int, err error) int {
 			if ctx.Err() != nil {
 				return fail(1, ctx.Err())
@@ -1247,7 +1261,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return p.previewReport(ctx, pool, template, o)
 		}
 		if err := p.reportFiles(ctx, pool, sql, o, reportArgs...); err != nil {
-			if template != nil || o.suggestions.accept {
+			if template != nil || o.suggestions.accept || o.contract != nil {
 				err = templateRunError(ctx, err)
 			}
 			return fail(1, databaseError(ctx, err, errcode.Failed))
@@ -1296,6 +1310,11 @@ func readSQL(arg, path string, in io.Reader) (string, error) {
 }
 
 func report(stderr io.Writer, machine bool, code int, err error) int {
+	violation, failedContract := errors.AsType[*contract.Violation](err)
+	if failedContract {
+		// A joined cleanup failure might include a private output path.
+		err = errcode.InvalidInput.Wrap(violation)
+	}
 	if !machine {
 		fmt.Fprintln(stderr, "lazydb:", render.Cell(err.Error()))
 		return code
@@ -1306,6 +1325,9 @@ func report(stderr io.Writer, machine bool, code int, err error) int {
 	}
 	message := err.Error()
 	details := errcode.Classify(err, fallback).Fields()
+	if failedContract {
+		details["contract"] = violation
+	}
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) {
 		message = pg.Message

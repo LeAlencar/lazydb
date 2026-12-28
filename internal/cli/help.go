@@ -100,6 +100,10 @@ func scopedHelp(f *pflag.FlagSet, version, duplicate string, out, stderr io.Writ
 	}
 	doc.Path = strings.Join(path, " ")
 	doc.ErrorSchema = schemas.errors(doc.Path == "doctor")
+	switch doc.Path {
+	case "report", "report run", "render":
+		doc.ErrorSchema.Properties["error"].Properties["contract"] = schemas.contractViolation()
+	}
 	if schemas.err != nil {
 		return report(stderr, true, 1, errors.New("cannot build command schema"))
 	}
@@ -393,6 +397,8 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb --demo report preview sales --param month=2026-01 --json"
 	case "report", "report run", "render":
 		add(reportFormats...)
+		add("contract")
+		rule(contractRule)
 		add("mask", "chart", "x", "y", "unit", "title", "report-theme")
 		flags["chart"].Enum = []string{"line", "bar", "auto"}
 		for _, name := range []string{"x", "y", "unit"} {

@@ -19,6 +19,8 @@ Porto │      1
 ```
 
 Use [column masking](masking.md) to redact selected fields in terminal, JSON and file output.
+Add a [result contract](result-contracts.md) with `--contract FILE` to check
+the masked rows before displaying or exporting them.
 
 ## Browse the rows in a terminal
 

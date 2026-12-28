@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lealencar/lazydb/internal/chart"
+	"github.com/lealencar/lazydb/internal/contract"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/errcode"
 )
@@ -21,6 +22,7 @@ type Options struct {
 	MaxBytes         int64          // combined encoded output budget, zero for unlimited
 	Pending          *PendingReport // optional rollback handle until the caller accepts the receipt
 	Chart            *chart.Spec
+	Contract         *contract.Contract
 	Mask             Mask
 	PDF              string
 	CSV, HTML, Title string
@@ -208,6 +210,9 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 				return err
 			}
 		}
+		if err := opts.Contract.CheckBatch(ctx, batch, summary.RowCount); err != nil {
+			return err
+		}
 		if xlsx != nil {
 			if first {
 				book, err = newWorkbook(xlsx, batch.Columns)
@@ -271,6 +276,9 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 		return ctx.Err()
 	})
 	if err != nil {
+		return Summary{}, err
+	}
+	if err := opts.Contract.Finish(summary.RowCount); err != nil {
 		return Summary{}, err
 	}
 	summary.finishMetadata(meta)

@@ -58,15 +58,16 @@ func reportThemeGuide() any {
 
 func (o options) reportOptions() export.Options {
 	opts := export.Options{
-		Mask:    o.mask,
-		CSV:     o.csvPath,
-		PDF:     o.pdfPath,
-		HTML:    o.htmlPath,
-		XLSX:    o.xlsxPath,
-		Parquet: o.parquetPath,
-		Title:   o.title,
-		Theme:   o.reportTheme,
-		Limit:   o.limit,
+		Contract: o.contract,
+		Mask:     o.mask,
+		CSV:      o.csvPath,
+		PDF:      o.pdfPath,
+		HTML:     o.htmlPath,
+		XLSX:     o.xlsxPath,
+		Parquet:  o.parquetPath,
+		Title:    o.title,
+		Theme:    o.reportTheme,
+		Limit:    o.limit,
 	}
 	if o.chart.Kind != "" {
 		opts.Chart = &o.chart
@@ -80,6 +81,9 @@ func (p printer) reportFiles(ctx context.Context, pool db.Backend, sql string, o
 	if !o.writesFiles() {
 		data, err := export.ReadBounded(ctx, pool, sql, o.limit, o.mask, args...)
 		if err != nil {
+			return err
+		}
+		if err := o.contract.Check(ctx, data); err != nil {
 			return err
 		}
 		p.audit.Result(len(data.Rows), data.Truncated)
