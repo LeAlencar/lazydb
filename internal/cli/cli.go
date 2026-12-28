@@ -53,6 +53,8 @@ var commands = []command{
 	{"connections migrate", "NAME --keyring --yes", "Move a saved server profile into the OS keyring"},
 	{"connections remove", "NAME --yes", "Remove a saved profile and its keyring entry"},
 	{"connections import", "--file FILE (--dry-run | --apply)", "Plan or save new profiles from a version 1 JSON manifest offline. Use - for stdin"},
+	{"connections op-list", "VAULT_ID (databases | fields ITEM_ID...)", "List 1Password database items or field choices for selected items"},
+	{"connections import-op", "--file FILE (--dry-run | --apply --review-id ID)", "Review or save selected 1Password profiles from one vault offline"},
 	{"ping", "", "Verify the target and show its default schema"},
 	{"databases", "", "List databases accessible to the current role"},
 	{"schemas", "", "List user schemas"},
@@ -152,6 +154,7 @@ type options struct {
 	stats                                statsOptions
 	secretRef                            string
 	opFields                             secretref.OPFields
+	reviewID                             string
 	watchProfile                         *config.Connection
 	keyring                              bool
 	client                               string
@@ -203,6 +206,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
 	f.BoolVar(&o.ping, "ping", false, "Check connectivity with doctor and one explicit target")
 	o.opFlags(f)
+	f.StringVar(&o.reviewID, "review-id", "", "ID from the offline connections import-op dry run, required with --apply")
 	f.StringVar(&o.secretRef, "secret-ref", "", "Public reference to a server URL for connections add ("+strings.Join(secretref.Formats(), ", ")+")")
 	f.StringVar(&o.client, "client", "", "Assign the new profile to an existing client by exact name (connections add)")
 	f.StringVar(&o.env, "env", "", "Variable name for connections add")
@@ -239,8 +243,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal. Enter opens a record, left/right change rows and / finds a field")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
-	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, report or report run offline without connecting or writing files. Use report preview for a live sample")
-	f.BoolVar(&o.apply, "apply", false, "Save the validated connections import batch or install a verified standalone update")
+	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, report or report run offline without connecting or writing files. Use report preview for a live sample")
+	f.BoolVar(&o.apply, "apply", false, "Save a validated profile import or install a verified standalone update")
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report run or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
 	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for new report run files (requires --preset or --output-format, excludes explicit file paths)")
@@ -279,11 +283,14 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if reportDiscovery(f) {
 		cmd += " " + f.Arg(1)
 	}
-	if cmd == "connections" && f.Arg(1) == "import" {
+	if cmd == "connections" && (f.Arg(1) == "import" || f.Arg(1) == "import-op") {
 		return o.validateProfileImport(f)
 	}
+	if cmd == "connections" && f.Arg(1) == "op-list" {
+		return o.validateOPList(f)
+	}
 	if f.Changed("dry-run") && (cmd != "report" || f.Arg(1) == "preview") {
-		return errors.New("--dry-run requires connections import, report or report run")
+		return errors.New("--dry-run requires connections import, connections import-op, report or report run")
 	}
 	if f.Changed("discovery") && (cmd != "mcp" || o.discoveryPath == "" || o.discoveryPath == "-" ||
 		f.Changed("policy") || f.Changed("conn") || f.Changed("dsn") || f.Changed("sqlite") || f.Changed("demo")) {
@@ -591,10 +598,15 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if cmd == "help" && !o.help && !o.version && f.NArg() > 1 && (o.json || o.format == "json") {
 		return scopedHelp(f, version, duplicate, out, stderr)
 	}
-	importing := cmd == "connections" && f.Arg(1) == "import"
+	importOP := cmd == "connections" && f.Arg(1) == "import-op"
+	listOP := cmd == "connections" && f.Arg(1) == "op-list"
+	importing := importOP || cmd == "connections" && f.Arg(1) == "import"
 	if err != nil || (cmd == "report" || importing) && !o.dryRun {
 		// Fail before audit setup even if parsing stopped before --dry-run.
 		requested, format := dryRunFlags(f, args)
+		if importOP && requested || err != nil && slices.Contains(args, "connections") && (slices.Contains(args, "import-op") || slices.Contains(args, "op-list")) {
+			return report(stderr, format == "json" || format == "" && !isTerminal(out), 2, errOPUsage)
+		}
 		if importing && requested || err != nil && slices.Contains(args, "connections") && slices.Contains(args, "import") {
 			machine := format == "json" || format == "" && !isTerminal(out)
 			return report(stderr, machine, 2, errProfileImportUsage)
@@ -631,10 +643,13 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		machine = false
 	}
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
+	if !o.help && !o.version && cmd != "help" && (f.Changed("review-id") && !importOP || duplicate != "" && (importOP || listOP)) {
+		return fail(2, errOPUsage)
+	}
 	// A misplaced --apply must not fall through to implicit help and exit 0.
 	if f.Changed("apply") && !o.help && !o.version && cmd != "help" && cmd != "update" {
 		if !importing {
-			return fail(2, errors.New("--apply requires connections import or update"))
+			return fail(2, errors.New("--apply requires connections import, connections import-op or update"))
 		}
 		if duplicate != "" {
 			return fail(2, errProfileImportUsage)
@@ -774,7 +789,10 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	p := printer{audit: op, out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
 	if importing {
-		return p.importProfiles(ctx, o, in)
+		return p.importProfiles(ctx, o, in, importOP)
+	}
+	if listOP {
+		return p.listOP(ctx, f.Args()[2:])
 	}
 	if cmd == "workbook" {
 		return p.workbook(ctx, o)

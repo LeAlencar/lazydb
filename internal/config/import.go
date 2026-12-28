@@ -212,16 +212,45 @@ func (cfg *Config) PlanImport(raw []byte) (*Config, []ImportProfile, error) {
 		return nil, nil, errors.New("expected version 1 and a nonempty profiles array")
 	}
 
+	batch, err := cfg.newImportBatch()
+	if err != nil {
+		return nil, nil, err
+	}
+	public := make([]ImportProfile, len(manifest.Profiles))
+	for i, rawEntry := range manifest.Profiles {
+		var entry importEntry
+		if !decodeImportFields(rawEntry, &entry) {
+			return nil, nil, fmt.Errorf("profiles[%d]: use name and one of env, secret_ref, op_fields or sqlite, optional string client and boolean production", i)
+		}
+		c, item, err := entry.connection()
+		if err != nil {
+			return nil, nil, fmt.Errorf("profiles[%d]: %w", i, err)
+		}
+		if err := batch.add(c, item.Client); err != nil {
+			return nil, nil, fmt.Errorf("profiles[%d]: %w", i, err)
+		}
+		public[i] = item
+	}
+	return batch.next, public, nil
+}
+
+type importBatch struct {
+	next    *Config
+	names   map[string]bool
+	clients map[string]int
+}
+
+func (cfg *Config) newImportBatch() (*importBatch, error) {
 	if cfg.ValidatePreferences() != nil {
-		return nil, nil, errors.New("fix client ownership or invalid preferences in config.json, see lazydb config check")
+		return nil, errors.New("fix client ownership or invalid preferences in config.json, see lazydb config check")
 	}
 	if cfg.ActiveConnIndex < -1 || cfg.ActiveConnIndex >= max(1, len(cfg.Connections)) {
-		return nil, nil, errors.New("fix active_conn_index in config.json")
+		return nil, errors.New("fix active_conn_index in config.json")
 	}
 	names := make(map[string]bool)
 	for i, c := range cfg.Connections {
 		if names[c.Name] || c.Engine().ID == "" || c.Validate() != nil {
-			return nil, nil, fmt.Errorf("fix invalid or duplicate saved connections[%d] before import", i)
+			return nil, fmt.Errorf("fix invalid or duplicate saved connections[%d] before import", i)
 		}
 		names[c.Name] = true
 	}
@@ -237,35 +266,27 @@ func (cfg *Config) PlanImport(raw []byte) (*Config, []ImportProfile, error) {
 		next.Clients[i].Profiles = slices.Clone(client.Profiles)
 		for _, name := range client.Profiles {
 			if !names[name] {
-				return nil, nil, fmt.Errorf("fix missing profile references in clients[%d] before import", i)
+				return nil, fmt.Errorf("fix missing profile references in clients[%d] before import", i)
 			}
 		}
 	}
 
-	public := make([]ImportProfile, len(manifest.Profiles))
-	for i, rawEntry := range manifest.Profiles {
-		var entry importEntry
-		if !decodeImportFields(rawEntry, &entry) {
-			return nil, nil, fmt.Errorf("profiles[%d]: use name and one of env, secret_ref, op_fields or sqlite, optional string client and boolean production", i)
-		}
-		c, item, err := entry.connection()
-		if err != nil {
-			return nil, nil, fmt.Errorf("profiles[%d]: %w", i, err)
-		}
-		if names[c.Name] {
-			return nil, nil, fmt.Errorf("profiles[%d]: choose a new name unique across saved and imported profiles", i)
-		}
-		names[c.Name] = true
-		if item.Client != "" {
-			j, ok := clients[item.Client]
-			if !ok {
-				return nil, nil, fmt.Errorf("profiles[%d]: unknown client, see lazydb clients", i)
-			}
-			client := &next.Clients[j]
-			client.Profiles = append(client.Profiles, c.Name)
-		}
-		next.Connections = append(next.Connections, c)
-		public[i] = item
+	return &importBatch{next: &next, names: names, clients: clients}, nil
+}
+
+func (b *importBatch) add(c Connection, client string) error {
+	if b.names[c.Name] {
+		return errors.New("choose a new name unique across saved and imported profiles")
 	}
-	return &next, public, nil
+	if client != "" {
+		j, ok := b.clients[client]
+		if !ok {
+			return errors.New("unknown client, see lazydb clients")
+		}
+		owner := &b.next.Clients[j]
+		owner.Profiles = append(owner.Profiles, c.Name)
+	}
+	b.names[c.Name] = true
+	b.next.Connections = append(b.next.Connections, c)
+	return nil
 }

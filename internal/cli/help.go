@@ -225,6 +225,22 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			key = "presets"
 		}
 		form.Result = object(properties{key: schemas.of([]string{})})
+	case "connections op-list":
+		rule(fmt.Sprintf("Supply one vault ID and either databases for the Database category or fields with 1–%d distinct item IDs. Only this discovery step calls op.", maxOPItems))
+		rule("At most 4096 choices in total. Labels can repeat. Use the exact IDs to select items and override field names.")
+		form.Result = schemas.of(opListResult{})
+		form.Example = "lazydb connections op-list v2 databases --json"
+	case "connections import-op":
+		add("file", "dry-run", "apply", "review-id")
+		flags["file"].Required = true
+		form.ExactlyOne = []string{"dry-run", "apply"}
+		flags["apply"].Requires = []string{"review-id"}
+		flags["review-id"].Requires = []string{"apply"}
+		rule(fmt.Sprintf("Use version 1 JSON with vault (one ID) and profiles (1–%d entries, %d bytes maximum). Use --file - for stdin.", config.MaxImportProfiles, config.MaxImportBytes))
+		rule("Each profile needs name, item ID and either url_field or fields. Optional settings are production and client. Use fields.driver with optional field overrides as for connections add, without a nested item.")
+		rule("Review conflicts, names, clients, production and drivers offline. from_url means the driver is unknown until connection. Apply the unchanged selection with the review_id from a conflict-free --dry-run.")
+		form.Result = schemas.of(opImportResult{})
+		form.Example = "lazydb connections import-op --file selection.json --dry-run --json"
 	case "connections import":
 		add("file", "dry-run", "apply")
 		flags["file"].Required = true
