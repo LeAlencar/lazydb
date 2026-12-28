@@ -54,6 +54,7 @@ type dialog struct {
 	copyText      string
 	edit          *queryeditor.FormatEdit
 	profile       *columnProfile
+	look          *quickLook
 	data          *db.QueryResult
 	row, col      int
 	schema, table string
@@ -250,6 +251,9 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 		} else {
 			key = "down"
 		}
+	}
+	if d.look != nil {
+		return m.quickLookInput(key, msg)
 	}
 	if d.profile != nil && d.profile.overview != nil {
 		m.overviewKey(key)

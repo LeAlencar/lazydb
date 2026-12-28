@@ -593,6 +593,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		return m.finishEditor(msg)
 	case dialogResult:
 		return m.finishDialog(msg)
+	case quickLookReport:
+		m.finishQuickLookReport(msg)
 	case reportResult:
 		return m.finishReport(msg)
 	case historyResult:
@@ -693,6 +695,9 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 				return nil
 			}
 		}
+	}
+	if isKey && (k == "space" || k == "f2") && m.openQuickLook(k) {
+		return nil
 	}
 	if isKey && k == "f7" {
 		m.openColumns()
@@ -849,6 +854,11 @@ func (m Model) View() tea.View {
 		v.Content = m.helpView()
 	case m.picker != nil && m.picker.global != nil && m.dialog == nil:
 		v.Content = m.globalSearchView()
+	case m.looking():
+		if m.mouseEnabled {
+			v.MouseMode = tea.MouseModeCellMotion
+		}
+		v.Content = m.quickLookView()
 	case m.dialog != nil && m.dialog.mode == reportDialog:
 		v.Content = m.reportView()
 	case m.dialog != nil && m.dialog.profile != nil && m.dialog.profile.overview != nil:

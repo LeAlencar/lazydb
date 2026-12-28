@@ -38,6 +38,11 @@ func TestCatalogCacheKeysAndBudget(t *testing.T) {
 		cols[0].Name = "modified"
 	}
 	lookup("A.B", "C", false)
+	cols, ok := c.CachedColumns("A.B", "C")
+	if !ok || len(cols) != 1 || cols[0].Name != "1" {
+		t.Fatal("cached descriptor missing", cols)
+	}
+	cols[0].Name = "modified"
 	names, ok := c.CachedColumnNames("A.B", "C")
 	if !ok || !slices.Equal(names, []string{"1"}) {
 		t.Fatal("cached names missing", names)
@@ -130,6 +135,9 @@ func TestCatalogCacheConcurrentLookups(t *testing.T) {
 				first, second := request(owner, c), request(waiter, c)
 				if _, ok := c.CachedColumnNames("s", "t"); ok {
 					t.Fatal("pending descriptor published before completion")
+				}
+				if _, ok := c.CachedColumns("s", "t"); ok {
+					t.Fatal("peek returned an incomplete descriptor")
 				}
 				if b.calls.Load() != 1 || len(second) != 0 {
 					t.Fatal("duplicate lookup bypassed the in-flight request")

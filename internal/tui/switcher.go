@@ -73,6 +73,10 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, true
 		}
 		switch key {
+		case "f2":
+			if entries := m.matches(); m.picker.row < len(entries) && entries[m.picker.row].action == "report" {
+				return m.lookAtReport(entries[m.picker.row].value), true
+			}
 		case "ctrl+e":
 			if m.picker.clientBrowser {
 				m.manageClients()
@@ -636,6 +640,9 @@ func (m Model) switcherView(background string) string {
 	}
 	if m.picker.row < len(entries) && entries[m.picker.row].bookmark != nil {
 		placeholder, hint = "Name, folder or description", "enter review   esc close"
+	}
+	if m.picker.row < len(entries) && entries[m.picker.row].action == "report" {
+		hint, compact = "F2 Quick Look   enter review   esc close", "F2 Quick Look  enter  esc"
 	}
 	if m.picker.catalog {
 		placeholder = "Table, view, column or index name"
