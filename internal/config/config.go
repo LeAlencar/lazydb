@@ -33,7 +33,7 @@ var Engines = []Engine{
 }
 
 var envKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-var connectionStringName = regexp.MustCompile(`(?i)://|^sqlite:|(?:^|\s)(?:host|user|password|dbname|port|sslmode)\s*=`)
+var connectionStringName = regexp.MustCompile(`(?i)://|^(?:sqlite|duckdb):|(?:^|\s)(?:host|user|password|dbname|port|sslmode)\s*=`)
 
 // Connection preserves legacy PostgreSQL profiles when Driver is empty.
 type Connection struct {

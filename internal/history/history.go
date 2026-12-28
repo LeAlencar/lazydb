@@ -34,9 +34,8 @@ func New(configPath, dsn string) Store {
 	if configPath == "" || strings.TrimSpace(dsn) == "" {
 		return Store{}
 	}
-	// A relative SQLite file name can refer to different databases in two
-	// sessions. Resolve it as the SQLite backend does before deriving the key.
-	if scheme, name, ok := strings.Cut(dsn, ":"); ok && strings.EqualFold(scheme, "sqlite") {
+	// Relative paths can identify different databases across sessions.
+	if scheme, name, ok := strings.Cut(dsn, ":"); ok && (strings.EqualFold(scheme, "sqlite") || strings.EqualFold(scheme, "duckdb")) {
 		path, err := url.PathUnescape(strings.TrimPrefix(name, "//"))
 		if err != nil || path == "" {
 			return Store{}
@@ -48,7 +47,7 @@ func New(configPath, dsn string) Store {
 		if err != nil {
 			return Store{}
 		}
-		dsn = "sqlite:" + filepath.ToSlash(path)
+		dsn = strings.ToLower(scheme) + ":" + filepath.ToSlash(path)
 	}
 	return Store{
 		path:   filepath.Join(filepath.Dir(configPath), "history.db"),

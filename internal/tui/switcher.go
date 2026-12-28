@@ -405,7 +405,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		}
 	}
 	if m.tableview.DataActive() {
-		if g, _ := m.tableview.Record(); m.dsn != db.DemoDSN && g.Data != nil && len(g.Data.Rows) > 0 {
+		if g, _ := m.tableview.Record(); !m.readOnly() && g.Data != nil && len(g.Data.Rows) > 0 {
 			entries = append(entries, paletteEntry{title: "Edit selected cell", detail: "e", action: "edit"})
 		}
 		entries = append(entries,

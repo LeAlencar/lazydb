@@ -94,7 +94,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		flags[flag.Name] = map[string]string{"type": flag.Value.Type(), "default": flag.DefValue, "description": flag.Usage}
 	})
 	return map[string]any{
-		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
+		"version": version, "commands": commands, "flags": flags, "drivers": driverInfo(),
 		"query_read_only": true, "default_limit": defaultLimit,
 		"setup":        setupGuide(),
 		"doctor":       doctorGuide(),

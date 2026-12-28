@@ -233,12 +233,16 @@ func readHiddenURL(file *os.File, prompt io.Writer) (data []byte, err error) {
 }
 
 func (p printer) drivers() int {
-	p.audit.Result(len(config.Engines), false)
+	drivers := driverInfo()
+	p.audit.Result(len(drivers), false)
 	if p.machine {
-		return output(p.out, p.err, map[string]any{"drivers": config.Engines})
+		return output(p.out, p.err, map[string]any{"drivers": drivers})
 	}
 	r := &db.QueryResult{Columns: []string{"Engine", "Driver", "Example"}}
-	for _, e := range config.Engines {
+	for _, e := range drivers {
+		if !e.Available {
+			e.Example = "Unavailable (requires cgo and -tags duckdb)"
+		}
 		r.Rows = append(r.Rows, []string{e.Name, e.ID, e.Example})
 	}
 	if err := p.table(r); err != nil {
