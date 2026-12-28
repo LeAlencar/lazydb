@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -603,6 +604,34 @@ func TestErrorCodes(t *testing.T) {
 	out, _ := run(t, "", 0, "--help", "--json")
 	if !strings.Contains(out, `"error_codes":["busy","cancelled","connection_failed","export_conflict","invalid_input","invalid_profile","operation_failed","permission_denied","timeout"]`) {
 		t.Error("missing error vocabulary")
+	}
+}
+
+type brokenReceipt struct{ bytes.Buffer }
+
+func (w *brokenReceipt) Write(b []byte) (int, error) {
+	n, _ := w.Buffer.Write(b[:min(8, len(b))])
+	return n, io.ErrClosedPipe
+}
+
+func TestReportBrokenStdout(t *testing.T) {
+	isolatedCLI(t)
+	path := filepath.Join(t.TempDir(), "rows.csv")
+	args := []string{"--demo", "report", "--csv", path, "--json"}
+	var stdout brokenReceipt
+	var stderr bytes.Buffer
+	if code := Run(t.Context(), "test", args, strings.NewReader("SELECT 1 AS id"), &stdout, &stderr); code != 1 ||
+		stdout.Len() == 0 || json.Valid(stdout.Bytes()) {
+		t.Fatal("expected failure after a partial stdout write")
+	}
+	checkErrorCode(t, stderr.String(), "operation_failed", "stop")
+
+	// Receipt delivery happens after the completed file is closed. A retry
+	// must still treat that path as occupied.
+	_, msg := run(t, "SELECT 2 AS id", 1, args...)
+	checkErrorCode(t, msg, "export_conflict", "choose_new_file")
+	if data, err := os.ReadFile(path); err != nil || string(data) != "\"id\"\n\"1\"\n" {
+		t.Fatal("lost the completed file after a receipt error or retry")
 	}
 }
 
@@ -1223,6 +1252,14 @@ func TestAgentEntrypoints(t *testing.T) {
 	}
 	if err := json.Unmarshal([]byte(out), &view); err != nil || len(view.Tables) != 1 || view.Total != 3 || !view.Truncated || strings.Contains(out, "Marina") {
 		t.Fatal(out, err)
+	}
+	out, _ = run(t, "", 0, "--demo", "context", "--table", "orders", "--budget", "800", "--format", "markdown")
+	if len(out) > 800 || !strings.Contains(out, "→") || !strings.Contains(out, "customers") || strings.Contains(out, "Marina") {
+		t.Fatal(out)
+	}
+	_, stderr := run(t, "", 1, "--demo", "context", "--table", "orders", "--budget", "1", "--format", "markdown")
+	if !strings.Contains(stderr, "increase the budget") {
+		t.Fatal(stderr)
 	}
 	out, _ = run(t, "", 0, "join", "orders", "customers", "--demo", "--json")
 	var joins struct{ Paths []struct{ SQL string } }

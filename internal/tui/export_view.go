@@ -40,6 +40,9 @@ func (e *exportDraft) rowRange(n, width int) string {
 }
 
 func (e *exportDraft) scope() string {
+	if e.rerunning() {
+		return "Rerun SQL · read-only"
+	}
 	if e.full {
 		return "Full table · read-only"
 	}
@@ -49,7 +52,10 @@ func (e *exportDraft) scope() string {
 		}
 		return fmt.Sprintf("Snapshot · page %d", e.page)
 	}
-	return "Loaded snapshot only"
+	if e.rerun == nil || e.step == exportReview {
+		return "Loaded snapshot only"
+	}
+	return "Snapshot · loaded rows"
 }
 
 func (e *exportDraft) fieldScope() string {
@@ -64,6 +70,13 @@ func (e *exportDraft) fieldScope() string {
 		return fmt.Sprintf("Visible · %d hidden", hidden)
 	}
 	return "Visible · display order"
+}
+
+func (d *dialog) exportColumns() []string {
+	if r := d.export.rerun; r != nil {
+		return r.columns
+	}
+	return d.data.Columns
 }
 
 func (e *exportDraft) criteriaLabel() string {
@@ -96,6 +109,13 @@ func (m Model) exportList(fields []export.Field) (lines []string, n, last int) {
 	add := func(line string) {
 		lines = append(lines, strings.Split(ansi.Hardwrap(line, max(1, width), true), "\n")...)
 	}
+	if e.rerunning() {
+		add("Target  " + e.rerun.target.label)
+		add("Rerun original SQL · data may change")
+		for _, line := range strings.Split(e.rerun.sql, "\n") {
+			add(render.Cell(line))
+		}
+	}
 	add("To " + strconv.Quote(d.input.Value()))
 	for _, field := range fields {
 		label := fmt.Sprintf("#%d ", field.Index+1)
@@ -105,13 +125,15 @@ func (m Model) exportList(fields []export.Field) (lines []string, n, last int) {
 		if e.hidden[field.Index] {
 			label += "[hidden] "
 		}
-		add(label + strconv.Quote(d.data.Columns[field.Index]))
+		add(label + strconv.Quote(d.exportColumns()[field.Index]))
 	}
-	add(e.source + " · " + m.statusbar.Connection())
+	if !e.rerunning() {
+		add(e.source + " · " + m.statusbar.Connection())
+	}
 	if criteria := e.criteriaLabel(); criteria != "" {
 		add(criteria)
 	}
-	if e.read == nil {
+	if !e.canRead() {
 		add(e.unavailable)
 	}
 	n = max(1, min(len(lines), height-8))
@@ -158,7 +180,12 @@ func (m Model) exportView(background string) string {
 	switch e.step {
 	case exportPath:
 		scope, hint := e.scope(), e.unavailable
-		if e.read != nil {
+		if e.rerun != nil {
+			hint = "F2 rerun original SQL"
+			if e.full {
+				hint = "F2 return to snapshot"
+			}
+		} else if e.read != nil {
 			hint = "F2 full read-only export"
 			if e.full {
 				hint = "New query · F2 snapshot"
@@ -191,7 +218,7 @@ func (m Model) exportView(background string) string {
 			if f.Mask {
 				tick = "[x]"
 			}
-			label := fmt.Sprintf("%s #%d %s", tick, f.Index+1, render.Cell(d.data.Columns[f.Index]))
+			label := fmt.Sprintf("%s #%d %s", tick, f.Index+1, render.Cell(d.exportColumns()[f.Index]))
 			if i == d.offset {
 				label = components.Title("> " + label)
 			} else {
@@ -217,7 +244,9 @@ func (m Model) exportView(background string) string {
 		body = append(body, rangeLine, e.scope(), components.Across(width, scope, maskCount))
 		body = append(body, lines[start:start+n]...)
 		key := "ctrl+y save snapshot"
-		if e.full {
+		if e.rerunning() {
+			key = "ctrl+y rerun SQL + save"
+		} else if e.full {
 			key = "ctrl+y read all + save"
 		}
 		position := fmt.Sprintf("%s %d/%d", theme.Symbol("↑↓", "up/down"), start+1, last+1)

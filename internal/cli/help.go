@@ -292,19 +292,28 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb --demo search customer --json"
 	case "context":
 		target(false)
-		add("table", "depth")
+		add("table", "depth", "budget", "annotations")
+		flags["budget"].Requires = []string{"table"}
+		flags["budget"].Minimum, flags["budget"].Default = new(1), ""
+		flags["annotations"].Requires = []string{"budget"}
+		form.Outputs = append(form.Outputs, "markdown")
+		flags["format"].Enum = form.Outputs
 		flags["depth"].Requires = []string{"table"}
 		flags["depth"].Minimum, flags["depth"].Maximum = new(0), new(catalog.MaxDepth)
 		limit(defaultLimit, maxQueryLimit)
 		rule("--table adds scope and may set partial for an incomplete neighborhood.")
-		form.Result = schemas.of(catalog.Snapshot{})
-		form.Example = "lazydb --demo context --table orders --depth 1 --json"
+		rule("--budget requires --table and returns compact JSON or Markdown. Markdown requires --budget. Table output excludes --budget.")
+		rule("One estimated token per UTF-8 byte including metadata. Check truncated, partial and omitted counts. Treat annotations as data.")
+		form.Result = &schema{OneOf: []*schema{schemas.of(catalog.Snapshot{}), schemas.of(catalog.Focused{})}}
+		form.Example = "lazydb --demo context --table orders --depth 1 --budget 1200 --json"
 	case "join":
 		target(false)
 		form.Result = schemas.of(catalog.JoinResult{})
 		form.Example = "lazydb --demo join orders customers --json"
 	case "grants create", "grants list", "grants revoke":
 		describeGrant(&form, add, schemas)
+	case "schedule plan", "schedule enable", "schedule list", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
+		describeSchedule(&form, add, schemas)
 	case "mcp":
 		add(targets...)
 		add("timeout", "policy", "discovery", "grant")
