@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lealencar/lazydb/internal/activity"
 	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -148,6 +149,7 @@ func (ws workspaces) route(parent context.Context, timeout time.Duration) mcp.Mi
 			}
 			params, _ := req.GetParams().(*mcp.CallToolParamsRaw)
 			if params == nil {
+				activity.Finish((*Policy)(nil).trackCall(parent, ctx, req, nil), errcode.PermissionDenied)
 				auditCall(parent, req).Finish(ctx.Err(), true)
 				return failure(errDenied, errcode.PermissionDenied), nil
 			}
@@ -157,9 +159,12 @@ func (ws workspaces) route(parent context.Context, timeout time.Duration) mcp.Mi
 			w := ws[requestedConnection(params.Arguments)]
 			if w == nil || !w.policy.tools[params.Name] || w.policy.CheckExpiry() != nil {
 				op := auditCall(parent, req)
+				var p *Policy
 				if w != nil {
+					p = w.policy
 					op.Target(w.policy.profile, false)
 				}
+				activity.Finish(p.trackCall(parent, ctx, req, nil), errcode.PermissionDenied)
 				op.Finish(ctx.Err(), true)
 				return failure(errDenied, errcode.PermissionDenied), nil
 			}

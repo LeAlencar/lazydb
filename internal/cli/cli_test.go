@@ -2522,3 +2522,23 @@ func TestMCPDiscoveryCLI(t *testing.T) {
 		}
 	}
 }
+
+func TestActivityWarningStaysOffProtocol(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("LAZYDB_ACTIVITY", "1")
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(filepath.Dir(path)), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Dir(path), []byte("private_value"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var out, stderr bytes.Buffer
+	code := Run(t.Context(), "test", []string{"mcp", "--demo"}, strings.NewReader(""), &out, &stderr)
+	if code != 0 || out.Len() != 0 || !json.Valid(stderr.Bytes()) || strings.TrimSpace(stderr.String()) != `{"warning":"lazydb could not open the private activity store"}` {
+		t.Fatalf("unexpected activity warning or protocol output: %d %q %q", code, out.String(), stderr.String())
+	}
+}

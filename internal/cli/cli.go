@@ -64,6 +64,7 @@ var commands = []command{
 	{"grants create", "--conn NAME --task ID --ttl DURATION --tool NAME ...", "Allow selected read-only MCP tools on one non-production profile"},
 	{"grants list", "", "List local MCP task grants and their status"},
 	{"grants revoke", "ID", "Cancel an MCP task grant including live calls"},
+	{"activity", "", "Monitor local MCP requests with LAZYDB_ACTIVITY=1 and manage grants in a terminal"},
 	{"mcp", "[--policy FILE | --discovery FILE | --grant ID]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
@@ -121,6 +122,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"error_codes": errcode.Codes(),
 		"templates":   templateGuide(),
 		"mcp": map[string]any{
+			"activity":            activityHelp,
 			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and its read-only tool scope until expiry or revocation.",
 			"policy":              "mcp --policy FILE requires an exact saved profile name and explicit tool grants. Client aliases are not expanded.",
 			"discovery":           "mcp --discovery FILE enables offline list_connections. Pass an exact public name as connection on every other call and use only its listed tools.",
@@ -253,6 +255,12 @@ func isTerminal(f any) bool {
 
 func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	cmd := f.Arg(0)
+	if cmd == "activity" {
+		if f.NArg() != 1 || f.NFlag() != 0 || !interactive {
+			return errActivityUsage
+		}
+		return nil
+	}
 	if cmd == "grants" || grantFlags(f) {
 		return o.validateGrant(f)
 	}
@@ -621,6 +629,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	if err != nil {
+		if cmd == "activity" || cmd == "" && slices.Contains(args, "activity") {
+			return fail(2, errActivityUsage)
+		}
 		if cmd == "update" || cmd == "" && slices.Contains(args, "update") {
 			return fail(2, errUpdateUsage)
 		}
@@ -759,6 +770,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if cmd == "doctor" {
 		return p.doctor(ctx, o)
 	}
+	if cmd == "activity" {
+		return p.browseTerminal(ctx, in, "activity", newActivityView(p.colors))
+	}
 	if cmd == "grants" {
 		return p.grants(f, o)
 	}
@@ -884,7 +898,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if err != nil {
 			return fail(2, err)
 		}
-		if err := discovery.Serve(op.Context(session), version, o.timeout, in, out); err != nil && session.Err() == nil {
+		parent, closeActivity := o.startActivity(op.Context(session), stderr)
+		defer closeActivity()
+		if err := discovery.Serve(parent, version, o.timeout, in, out); err != nil && session.Err() == nil {
 			return fail(1, err)
 		}
 		return 0
@@ -1101,7 +1117,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "mcp" {
 		cancel()
-		if err := mcpserver.Serve(op.Context(session), pool, version, o.timeout, in, out, policy); err != nil && session.Err() == nil {
+		parent, closeActivity := o.startActivity(op.Context(session), stderr)
+		defer closeActivity()
+		if err := mcpserver.Serve(parent, pool, version, o.timeout, in, out, policy); err != nil && session.Err() == nil {
 			return fail(1, err)
 		}
 		return 0

@@ -154,7 +154,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule(fmt.Sprintf("Each input allows %d bytes, %d rows, %d columns and %d cells.", rowdata.MaxBytes, rowdata.MaxRows, rowdata.MaxColumns, rowdata.MaxCells))
 	}
 	switch cmd.Name {
-	case "watch", "mcp", "completion":
+	case "watch", "mcp", "completion", "activity":
 		// These commands have no CLI JSON success mode.
 	default:
 		add("format", "json")
@@ -301,7 +301,13 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb --demo join orders customers --json"
 	case "grants create", "grants list", "grants revoke":
 		describeGrant(&form, add, schemas)
+	case "activity":
+		rule("Requires terminal input and output. Takes no arguments or flags.")
+		rule(activityHelp)
+		form.Outputs = []string{"terminal"}
+		form.Example = "lazydb activity"
 	case "mcp":
+		rule(activityHelp)
 		add(targets...)
 		add("timeout", "policy", "discovery", "grant")
 		form.AtMostOne = append(targets, "policy", "discovery", "grant")
