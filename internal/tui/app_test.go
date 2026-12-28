@@ -247,7 +247,7 @@ func TestFilterAndHelpOwnInput(t *testing.T) {
 	}
 	typeText(&m, "?c")
 	screen := ansi.Strip(m.View().Content)
-	for _, want := range []string{"Keyboard shortcuts", "ctrl+enter", "filter", "columns", "copy", "saved reports"} {
+	for _, want := range []string{"Keyboard shortcuts", "ctrl+enter", "filter", "columns", "copy", "saved reports", "edit theme"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("help missing %s", want)
 		}
@@ -1245,5 +1245,27 @@ func TestColumnProfileTableFocusAndResize(t *testing.T) {
 	if m.dialog != nil || m.activePanel != panelMain || m.queryeditor.SQL() != draft ||
 		!reflect.DeepEqual(m.tableview.Bookmark(), before) || before.Column != 1 || before.Row != 1 || before.Pin != label {
 		t.Fatal("profile changed focus, SQL draft, selection or pin")
+	}
+}
+
+func TestThemeEditorFocusAndWidths(t *testing.T) {
+	const name = "東京北部事務所 👩‍💻"
+	m := themeFixture(t, &config.Config{AppearanceProfile: name, AppearanceProfiles: map[string]config.Appearance{name: {Theme: "terminal"}}})
+	m.focus(panelMain)
+	editTheme(t, m)
+	for _, size := range [][2]int{{32, 12}, {33, 13}, {49, 18}, {67, 24}, {68, 12}, {80, 18}, {80, 20}, {144, 44}} {
+		step(m, tea.KeyPressMsg{Code: tea.KeyHome})
+		for _, setting := range themeSettings {
+			view := checkFrame(t, m, size[0], size[1])
+			if !utf8.ValidString(view) || !strings.Contains(view, "東京") || !strings.Contains(view, "› "+setting) ||
+				!strings.Contains(view, "ctrl+s save") || !strings.Contains(view, "esc cancel") || m.activePanel != panelMain {
+				t.Fatalf("%dx%d lost target, focus or controls for %s\n%s", size[0], size[1], setting, view)
+			}
+			step(m, tea.KeyPressMsg{Code: tea.KeyDown})
+		}
+	}
+	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.activePanel != panelMain || m.themeEditor != nil {
+		t.Fatal("did not return to the grid")
 	}
 }
