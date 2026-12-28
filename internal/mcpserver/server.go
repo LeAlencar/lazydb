@@ -225,7 +225,7 @@ func (p *Policy) toolCalls(parent context.Context, timeout time.Duration) mcp.Mi
 			if p != nil {
 				op.Target(p.profile, false)
 			}
-			ctx = op.Context(ctx)
+			ctx = p.trackCall(parent, op.Context(ctx), req, cancel)
 			var pending export.PendingReport
 			if p != nil && p.tools["run_report"] {
 				ctx = context.WithValue(ctx, reportKey{}, &pending)
@@ -236,6 +236,7 @@ func (p *Policy) toolCalls(parent context.Context, timeout time.Duration) mcp.Mi
 				if failed && pending.Discard() != nil {
 					response, err = failure("could not clean up report files", errcode.Failed), nil
 				}
+				finishCall(ctx, response, failed)
 				op.Finish(ctx.Err(), failed)
 			}()
 

@@ -158,7 +158,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule(fmt.Sprintf("In-memory inputs allow %d bytes, %d rows, %d columns and %d cells.", rowdata.MaxBytes, rowdata.MaxRows, rowdata.MaxColumns, rowdata.MaxCells))
 	}
 	switch cmd.Name {
-	case "watch", "mcp", "completion", "approvals":
+	case "watch", "mcp", "completion", "approvals", "activity":
 		// These commands have no CLI JSON success mode.
 	default:
 		add("format", "json")
@@ -338,6 +338,11 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb --demo join orders customers --json"
 	case "grants create", "grants list", "grants revoke":
 		describeGrant(&form, add, schemas)
+	case "activity":
+		rule("Requires terminal input and output. Takes no arguments or flags.")
+		rule(activityHelp)
+		form.Outputs = []string{"terminal"}
+		form.Example = "lazydb activity"
 	case "approvals":
 		form.Outputs = []string{"interactive"}
 		form.Example = "lazydb approvals /private/reviews"
@@ -347,6 +352,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 	case "schedule plan", "schedule enable", "schedule list", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
 		describeSchedule(&form, add, schemas)
 	case "mcp":
+		rule(activityHelp)
 		add(targets...)
 		add("timeout", "policy", "discovery", "grant", "require-approval")
 		form.AtMostOne = append(targets, "policy", "discovery", "grant")

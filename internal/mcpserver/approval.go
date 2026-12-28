@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lealencar/lazydb/internal/activity"
 	"github.com/lealencar/lazydb/internal/approval"
 	"github.com/lealencar/lazydb/internal/audit"
 	"github.com/lealencar/lazydb/internal/config"
@@ -191,7 +192,10 @@ func (w *workspace) forCall(ctx context.Context, name string, args any) (tools, 
 		now, err := w.operation(name, args)
 		return err == nil && reflect.DeepEqual(op, now) && w.policy.interrupted(ctx) == nil
 	}
-	if !w.review.Approve(ctx, op) || !unchanged() {
+	activity.PendingReview(ctx, true)
+	approved := w.review.Approve(ctx, op)
+	activity.PendingReview(ctx, false)
+	if !approved || !unchanged() {
 		return tools{}, denied
 	}
 	t, err := w.open(ctx)

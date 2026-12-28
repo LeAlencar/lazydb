@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lealencar/lazydb/internal/activity"
 	"github.com/lealencar/lazydb/internal/approval"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/export"
@@ -410,4 +411,44 @@ func TestApprovalReportGrant(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestActivityShowsReviewWithoutSQL(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv(activity.Environment, "1")
+	dir, inbox := approvalInbox(t)
+	session, _ := approvalSession(t, dir, "--demo")
+	done := beginReview(t.Context(), session, "query", map[string]any{"sql": "SELECT 'private_probe'"})
+	req := approvalEvent(t, inbox, false)
+	waitFor := func(pending bool) {
+		t.Helper()
+		deadline := time.After(4 * time.Second)
+		tick := time.NewTicker(25 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-deadline:
+				t.Fatalf("activity did not reflect pending=%v", pending)
+			case <-tick.C:
+				snapshot, err := activity.Read()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(fmt.Sprint(snapshot), "private_probe") {
+					t.Fatal("query text leaked into activity")
+				}
+				if pending && len(snapshot.Review) == 1 && snapshot.Review[0].Tool == "query" {
+					return
+				}
+				if !pending && len(snapshot.Review) == 0 && len(snapshot.Recent) == 1 && snapshot.Recent[0].Status == "denied" {
+					return
+				}
+			}
+		}
+	}
+	waitFor(true)
+	req.Decide(false)
+	approvalEvent(t, inbox, true)
+	finishReview(t, done, false)
+	waitFor(false)
 }

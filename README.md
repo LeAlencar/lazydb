@@ -147,6 +147,8 @@ For a short task, [create a revocable grant](docs/mcp-grants.md) on one non-prod
 
 For several approved profiles, [`mcp --discovery FILE`](docs/mcp-discovery.md) exposes public names and their granted tools through `list_connections`. Pass the exact `connection` name on every other call.
 
+Set `LAZYDB_ACTIVITY=1` on each MCP server and run [`lazydb activity`](docs/activity.md) in another terminal to monitor requests, cancel a call or revoke a task grant.
+
 Set `LAZYDB_AUDIT_DIR` to a private absolute directory to [log CLI and MCP operations](docs/audit.md), including counts, truncation and outcomes. Auditing is off by default and excludes SQL, connection details and rows.
 
 ## Reference

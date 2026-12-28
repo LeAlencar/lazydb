@@ -164,11 +164,11 @@ func grantProfile(profile string) (config.Connection, bool) {
 // setup, share one monitor. A missing or changed record permanently cancels
 // this binding, even if a file later reappears under the same ID.
 type grantBinding struct {
-	id, profile, report string
-	output              *grantOutput
-	record              []byte
-	ctx                 context.Context
-	cancel              context.CancelFunc
+	id, profile, task, report string
+	output                    *grantOutput
+	record                    []byte
+	ctx                       context.Context
+	cancel                    context.CancelFunc
 
 	mu         sync.Mutex
 	configInfo os.FileInfo
@@ -190,7 +190,7 @@ func LoadGrant(session context.Context, id string) (*Policy, error) {
 	if err := p.CheckExpiry(); err != nil {
 		return nil, err
 	}
-	b := &grantBinding{id: id, profile: g.Profile, report: g.Report, output: g.Output, record: g.data}
+	b := &grantBinding{id: id, profile: g.Profile, task: g.Task, report: g.Report, output: g.Output, record: g.data}
 	c, ok := b.checkedProfile()
 	if !ok {
 		return nil, errGrantProfile

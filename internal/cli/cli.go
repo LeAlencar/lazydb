@@ -67,6 +67,7 @@ var commands = []command{
 	{"grants create", "--conn NAME --task ID --ttl DURATION (--tool NAME ... | --report NAME --output-dir DIR --output-format FORMAT --mask LABEL)", "Grant read-only tools or one masked report on a non-production profile"},
 	{"grants list", "", "List local MCP task grants and their status"},
 	{"grants revoke", "ID", "Cancel an MCP task grant including live calls"},
+	{"activity", "", "Monitor local MCP requests with LAZYDB_ACTIVITY=1 and manage grants in a terminal"},
 	{"approvals", "DIR", "Review individual MCP queries and report runs in a private terminal inbox"},
 	{"mcp", "[--policy FILE | --discovery FILE | --grant ID] [--require-approval DIR]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
@@ -137,6 +138,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"error_codes": errcode.Codes(),
 		"templates":   templateGuide(),
 		"mcp": map[string]any{
+			"activity":            activityHelp,
 			"approvals":           "Operator only. Start lazydb approvals DIR in a separate terminal and add --require-approval DIR to mcp to gate query and run_report. Each call needs a fresh decision.",
 			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and either --tool selections or one --report export until expiry or revocation.",
 			"policy":              "mcp --policy FILE requires an exact saved profile name and explicit tool grants. Client aliases are not expanded.",
@@ -282,6 +284,12 @@ func isTerminal(f any) bool {
 
 func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	cmd := f.Arg(0)
+	if cmd == "activity" {
+		if f.NArg() != 1 || f.NFlag() != 0 || !interactive {
+			return errActivityUsage
+		}
+		return nil
+	}
 	if cmd == "approvals" {
 		if !interactive || f.NFlag() != 0 || f.NArg() != 2 || f.Arg(1) == "" {
 			return errors.New("use lazydb approvals DIR with terminal input and output")
@@ -682,6 +690,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	if err != nil {
+		if cmd == "activity" || cmd == "" && slices.Contains(args, "activity") {
+			return fail(2, errActivityUsage)
+		}
 		if cmd == "receipts" || cmd == "" && slices.Contains(args, "receipts") {
 			return fail(2, errReceiptsUsage)
 		}
@@ -833,7 +844,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return p.approvals(ctx, in, f.Arg(1))
 	}
 	if o.approvalDir != "" {
-		return p.reviewedMCP(op.Context(session), in, version, o)
+		parent, closeActivity := o.startActivity(op.Context(session), stderr)
+		defer closeActivity()
+		return p.reviewedMCP(parent, in, version, o)
 	}
 	if importing {
 		return p.importProfiles(ctx, o, in, importOP)
@@ -852,6 +865,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "doctor" {
 		return p.doctor(ctx, o)
+	}
+	if cmd == "activity" {
+		return p.browseTerminal(ctx, in, "activity", newActivityView(p.colors))
 	}
 	if cmd == "grants" {
 		return p.grants(f, o)
@@ -988,7 +1004,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if err != nil {
 			return fail(2, err)
 		}
-		if err := discovery.Serve(op.Context(session), version, o.timeout, in, out); err != nil && session.Err() == nil {
+		parent, closeActivity := o.startActivity(op.Context(session), stderr)
+		defer closeActivity()
+		if err := discovery.Serve(parent, version, o.timeout, in, out); err != nil && session.Err() == nil {
 			return fail(1, err)
 		}
 		return 0
@@ -1206,7 +1224,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "mcp" {
 		cancel()
-		if err := mcpserver.Serve(op.Context(session), pool, version, o.timeout, in, out, policy); err != nil && session.Err() == nil {
+		parent, closeActivity := o.startActivity(op.Context(session), stderr)
+		defer closeActivity()
+		if err := mcpserver.Serve(parent, pool, version, o.timeout, in, out, policy); err != nil && session.Err() == nil {
 			return fail(1, err)
 		}
 		return 0
