@@ -37,6 +37,31 @@ func TestSmallReports(t *testing.T) {
 	}
 }
 
+func TestReportRowsFromDifferentQueries(t *testing.T) {
+	// Two valid reports with identical IDs, counts and masks must still
+	// fail the cross-format check if the tokens came from separate queries.
+	const rows = 513
+	first, second := t.TempDir(), t.TempDir()
+	for _, dir := range []string{first, second} {
+		if _, err := produce(t.Context(), dir, rows, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	csv, err := os.Open(filepath.Join(first, "rows.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer csv.Close()
+	html, err := os.Open(filepath.Join(second, "rows.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer html.Close()
+	if err := compareRows(t.Context(), csv, html, rows); err == nil {
+		t.Fatal("accepted files from separate queries")
+	}
+}
+
 func TestReportDamage(t *testing.T) {
 	const rows = 513
 	for _, tc := range []struct{ file, marker, replacement string }{
