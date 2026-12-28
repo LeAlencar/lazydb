@@ -3,9 +3,11 @@
 package catalog
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/lealencar/lazydb/internal/db"
 )
@@ -52,6 +54,10 @@ type Scope struct {
 // Inspect lists tables in catalog order, or in breadth-first order around
 // table. Only returned tables incur detailed metadata lookups.
 func Inspect(ctx context.Context, pool db.Backend, schema, table string, depth, limit int) (Snapshot, error) {
+	return inspect(ctx, pool, schema, table, depth, limit, false)
+}
+
+func inspect(ctx context.Context, pool db.Backend, schema, table string, depth, limit int, ranked bool) (Snapshot, error) {
 	if limit < 1 || limit > 10000 || depth < 0 || depth > MaxDepth {
 		return Snapshot{}, errors.New("invalid catalog limit or relationship depth")
 	}
@@ -68,7 +74,7 @@ func Inspect(ctx context.Context, pool db.Backend, schema, table string, depth, 
 	}
 	if table != "" {
 		s.Scope = &Scope{table, depth}
-		if err := s.neighborhood(ctx, pool, tables, limit); err != nil {
+		if err := s.neighborhood(ctx, pool, tables, limit, ranked); err != nil {
 			return Snapshot{}, err
 		}
 	} else {
@@ -109,7 +115,7 @@ func (s *Snapshot) describe(ctx context.Context, pool db.Backend, t db.TableInfo
 	return nil
 }
 
-func (s *Snapshot) neighborhood(ctx context.Context, pool db.Backend, tables []db.TableInfo, limit int) error {
+func (s *Snapshot) neighborhood(ctx context.Context, pool db.Backend, tables []db.TableInfo, limit int, ranked bool) error {
 	// Accept only the exact root spelling. SQLite may report a different
 	// spelling for a REFERENCES target, so resolve those against visible names.
 	key := func(schema, table string) Name {
@@ -151,6 +157,7 @@ func (s *Snapshot) neighborhood(ctx context.Context, pool db.Backend, tables []d
 		if err != nil {
 			return err
 		}
+		first := len(queue)
 		for _, links := range [][]db.ForeignKey{s.Tables[i].Keys, incoming} {
 			for _, fk := range links {
 				n := key(fk.Schema, fk.Table)
@@ -165,6 +172,13 @@ func (s *Snapshot) neighborhood(ctx context.Context, pool db.Backend, tables []d
 				seen[n] = true
 				queue = append(queue, visit{t, cur.depth + 1})
 			}
+		}
+		if ranked {
+			// Break ties after visibility checks and before applying the
+			// table cap. Preserve driver order for unbudgeted snapshots.
+			slices.SortFunc(queue[first:], func(a, b visit) int {
+				return cmp.Compare(a.table.Name, b.table.Name)
+			})
 		}
 	}
 	s.Total = len(queue)

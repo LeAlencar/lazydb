@@ -27,6 +27,8 @@ type Policy struct {
 	catalog   map[catalog.Name]bool
 	output    *reportOutput
 	masks     map[string]export.Mask
+
+	annotations catalog.Annotations
 }
 
 func (p *Policy) Profile() string { return p.profile }
@@ -40,6 +42,8 @@ type policyFile struct {
 	Reports   []string        `toml:"reports"`
 	Catalog   []catalog.Name  `toml:"catalog"`
 	Output    *reportOutput   `toml:"output"`
+
+	Annotations []catalog.Annotation `toml:"annotations"`
 }
 
 var errPolicy = errors.New("cannot read or validate MCP policy")
@@ -134,6 +138,13 @@ func (file policyFile) compile() (*Policy, error) {
 			return nil, errPolicy
 		}
 		p.tools[name] = true
+	}
+	if file.Annotations != nil {
+		annotations, err := catalog.IndexAnnotations(file.Annotations)
+		if err != nil || !p.tools["context"] {
+			return nil, errPolicy
+		}
+		p.annotations = annotations
 	}
 	for _, name := range file.Reports {
 		if !reporttemplate.ValidName(name) || p.reports[name] {
