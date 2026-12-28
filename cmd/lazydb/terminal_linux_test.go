@@ -19,6 +19,7 @@ import (
 type demoTerminal struct {
 	t      *testing.T
 	ctx    context.Context
+	cancel context.CancelFunc
 	cmd    *exec.Cmd
 	master *os.File
 	screen *cvt.Emulator
@@ -28,11 +29,16 @@ type demoTerminal struct {
 // signal handling and terminal setup. Never inherit a profile or target.
 func startTerminal(t *testing.T, args ...string) *demoTerminal {
 	t.Helper()
+	return startTerminalWithTimeout(t, 20*time.Second, args...)
+}
+
+func startTerminalWithTimeout(t *testing.T, timeout time.Duration, args ...string) *demoTerminal {
+	t.Helper()
 	if os.Getenv("LAZYDB_TEST_PTY") == "1" {
 		os.Args = append([]string{"lazydb"}, args...)
 		main()
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^"+regexp.QuoteMeta(t.Name())+"$")
 	dir := t.TempDir()
@@ -69,7 +75,7 @@ func startTerminal(t *testing.T, args ...string) *demoTerminal {
 		screen.Close()
 		<-done
 	})
-	return &demoTerminal{t: t, ctx: ctx, cmd: cmd, master: master, screen: screen}
+	return &demoTerminal{t: t, ctx: ctx, cancel: cancel, cmd: cmd, master: master, screen: screen}
 }
 
 func (p *demoTerminal) resize(cols, rows int) {
