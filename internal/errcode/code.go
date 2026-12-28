@@ -21,6 +21,8 @@ const (
 	Cancelled        Code = "cancelled"
 	PermissionDenied Code = "permission_denied"
 	ExportConflict   Code = "export_conflict"
+	ExportIncomplete Code = "export_incomplete"
+	ExportUnverified Code = "export_unverified"
 	ConnectionFailed Code = "connection_failed"
 	Busy             Code = "busy"
 	Failed           Code = "operation_failed"
@@ -33,6 +35,8 @@ var actions = map[Code]string{
 	Cancelled:        "stop",
 	PermissionDenied: "check_permissions",
 	ExportConflict:   "choose_new_file",
+	ExportIncomplete: "review_completeness",
+	ExportUnverified: "review_completeness",
 	ConnectionFailed: "reconnect",
 	Busy:             "retry",
 	Failed:           "stop",

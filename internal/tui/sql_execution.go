@@ -24,26 +24,31 @@ func (m *Model) submitSQL(b *sqlBuffer, sql string) tea.Cmd {
 		b.queryeditor, _ = b.queryeditor.Update(queryeditor.QueryErrMsg{Err: queryeditor.ErrNotConnected})
 		return nil
 	}
-	// A confirmation belongs in the initiating editor. Do not take focus or
-	// put a production prompt over another buffer's draft.
-	if b != m.sqlBuffer && (m.production || queryeditor.HasTemplateMarker(sql, m.pool.Driver())) {
+	if !m.production && !queryeditor.HasTemplateMarker(sql, m.pool.Driver()) {
+		return m.executeSQL(b, sql)
+	}
+	// A confirmation belongs in the initiating editor, even when its
+	// contents are visible beside the active draft.
+	if b != m.sqlBuffer {
 		b.review = sql
 		m.statusbar.SetStatus("Review SQL · " + b.label())
 		return nil
 	}
+	return m.reviewSQL(sql)
+}
+
+// Selecting a buffer can resume a review, never start execution.
+func (m *Model) reviewSQL(sql string) tea.Cmd {
 	if cmd, handled := m.promptTemplate(sql); handled {
 		return cmd
 	}
-	if m.production {
-		if m.dialog != nil {
-			b.queryeditor.CancelRun()
-			m.statusbar.SetStatus("busy · query cancelled")
-			return nil
-		}
-		m.confirmSQL(sql)
+	if m.dialog != nil {
+		m.queryeditor.CancelRun()
+		m.statusbar.SetStatus("busy · query cancelled")
 		return nil
 	}
-	return m.executeSQL(b, sql)
+	m.confirmSQL(sql)
+	return nil
 }
 
 func (w *workspace) hasRunningSQL() bool {

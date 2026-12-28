@@ -90,6 +90,9 @@ func (p printer) offlineRows(ctx context.Context, cmd string, o options, in io.R
 	if err != nil {
 		return fail(1, err)
 	}
+	if err := o.contract.Check(ctx, data); err != nil {
+		return fail(1, err)
+	}
 	p.audit.Result(len(data.Rows), data.Truncated)
 	if o.chart.Kind != "" {
 		if err := p.printChart(data, o.chart); err != nil {

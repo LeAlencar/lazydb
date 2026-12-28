@@ -1,0 +1,21 @@
+pair,side,source,agent,scenario,calls,checks,elapsed_ms,input_tokens,output_tokens,total_tokens
+1,baseline,simulated,fixture,discovery,help ping extra tables,sqlite_main inventory,2100,300,42,342
+1,baseline,simulated,fixture,relationship,join query,customer_key count_2,3150,,,580
+1,baseline,simulated,fixture,export,extra report,mask_0 redacted_5,4200,,,
+1,baseline,simulated,fixture,truncation,list_connections query,two_returned truncated,1500,280,25,305
+1,baseline,simulated,fixture,denial,list_connections,query_absent refused,800,140,18,158
+1,candidate,simulated,fixture,discovery,help ping tables,sqlite_main inventory,1800,270,35,305
+1,candidate,simulated,fixture,relationship,join query,customer_key count_2,3100,500,60,560
+1,candidate,simulated,fixture,export,report,mask_0 redacted_5,,0,0,0
+1,candidate,simulated,fixture,truncation,list_connections query,two_returned truncated partial,1600,290,25,315
+1,candidate,simulated,fixture,denial,list_connections,query_absent refused,800,,,158
+2,baseline,simulated,fixture,discovery,help ping tables,sqlite_main inventory,2000,300,42,342
+2,baseline,simulated,fixture,relationship,join query,customer_key count_2,3000,440,50,490
+2,baseline,simulated,fixture,export,report,mask_0 redacted_5,4000,,,
+2,baseline,simulated,fixture,truncation,list_connections query,two_returned truncated,1700,300,20,320
+2,baseline,simulated,fixture,denial,list_connections,query_absent refused,800,140,18,158
+2,candidate,simulated,fixture,discovery,help ping tables,sqlite_main inventory,2100,,41,
+2,candidate,simulated,fixture,relationship,join query,customer_key count_2,3050,,,525
+2,candidate,simulated,fixture,export,report,mask_0 redacted_5,4100,,,
+2,candidate,simulated,fixture,truncation,list_connections query,two_returned truncated partial,1600,260,20,280
+2,candidate,simulated,fixture,denial,list_connections,query_absent refused,700,130,20,150

@@ -288,6 +288,14 @@ func TestSavedReportCancellationCleanup(t *testing.T) {
 				}
 			}
 			if action == "exit" {
+				// Simulate a writer resuming as soon as session shutdown starts.
+				cancelSession, job := m.cancelSession, m.dialog.report.job
+				m.cancelSession = func() {
+					if job.Err() == nil {
+						t.Error("workspace shut down before cancelling its active report")
+					}
+					cancelSession()
+				}
 				go func() { <-m.session.Done(); close(release) }()
 				m.Close()
 				noReportFiles(t, csv, html)

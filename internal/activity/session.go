@@ -100,7 +100,7 @@ func Begin(parent, ctx context.Context, cancel context.CancelFunc, tool string, 
 		return ctx
 	}
 	switch tool {
-	case "list_connections", "ping", "schemas", "tables", "describe", "context", "join", "query", "list_reports", "describe_report", "run_report":
+	case "list_connections", "ping", "schemas", "tables", "describe", "context", "join", "query", "list_reports", "describe_report", "run_report", "propose_export":
 	default:
 		tool = "unknown"
 	}

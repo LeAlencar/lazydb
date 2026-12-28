@@ -58,11 +58,15 @@ func (m *Model) RunStatement(driver string) tea.Cmd {
 
 // Logical textarea columns count runes, not terminal cells or encoded bytes.
 func (m Model) caretByte(sql string) int {
+	return positionByte(sql, m.textarea.Line(), m.textarea.Column())
+}
+
+func positionByte(sql string, line, column int) int {
 	i := 0
-	for range m.textarea.Line() {
+	for range line {
 		i += strings.IndexByte(sql[i:], '\n') + 1
 	}
-	for range m.textarea.Column() {
+	for range column {
 		_, size := utf8.DecodeRuneInString(sql[i:])
 		i += size
 	}

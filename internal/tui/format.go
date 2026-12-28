@@ -5,7 +5,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/render"
 )
 
@@ -21,12 +20,16 @@ func (m *Model) previewFormat() tea.Cmd {
 		m.notify("Format SQL", err.Error())
 		return cmd
 	}
-	lines := strings.Split(edit.SQL(), "\n")
-	for i := range lines {
-		lines[i] = render.Cell(lines[i])
+	before, after := edit.Review()
+	lines := []string{"Before"}
+	for line := range strings.SplitSeq(before, "\n") {
+		lines = append(lines, render.Cell(line))
 	}
-	engine := config.Connection{Driver: driver}.Engine().Name
-	m.dialog = &dialog{mode: formatDialog, title: "Format SQL · " + engine, lines: lines, edit: edit}
+	lines = append(lines, "", "After")
+	for line := range strings.SplitSeq(after, "\n") {
+		lines = append(lines, render.Cell(line))
+	}
+	m.dialog = &dialog{mode: formatDialog, title: "Format SQL · " + m.engineName(), lines: lines, edit: edit}
 	return cmd
 }
 

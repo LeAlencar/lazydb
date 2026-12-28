@@ -86,6 +86,9 @@ func (p printer) planReport(o options, f *pflag.FlagSet, template *boundReport) 
 			}
 		}
 		plan.Deferred = append(plan.Deferred, "destination_availability", "write_permissions")
+		if o.requireComplete {
+			plan.Deferred = append(plan.Deferred, "completeness")
+		}
 	} else {
 		plan.Destination = "stdout"
 		plan.Formats = []string{"chart"}
@@ -100,6 +103,10 @@ func (p printer) planReport(o options, f *pflag.FlagSet, template *boundReport) 
 	}
 	if o.reportTheme != nil {
 		plan.Verified = append(plan.Verified, "report_theme")
+	}
+	if o.contract != nil {
+		plan.Verified = append(plan.Verified, "contract_syntax")
+		plan.Deferred = append(plan.Deferred, "result_contract")
 	}
 
 	var err error

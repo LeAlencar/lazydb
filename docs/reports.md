@@ -29,6 +29,9 @@ An empty result still includes the column names. Human-readable output
 uses a count and status such as `1 row · truncated by --limit`. Scripts
 can check `metadata.completeness` and `metadata.masked_columns` before
 using the files. An exact fit at the limit counts as complete.
+Add [`--require-complete`](receipts.md#require-a-complete-export) to
+discard every format and exit with status 1 if the export cap omits a row.
+
 For longer runs in an interactive terminal, omit `--json` to see progress
 on stderr.
 
@@ -41,6 +44,10 @@ lazydb --conn staging report -f inventory.sql --html inventory.html --title 'Inv
 ```
 
 To hide whole columns in every output, [mask their labels](masking.md) with `--mask cpf,email`.
+
+Use [`--contract FILE`](result-contracts.md) on `report` or `report run` to
+check ordered labels, masked values, nullability and row counts before
+delivery. A violation discards this run's files.
 
 ## File handling
 

@@ -42,6 +42,34 @@ func typeText(m *Model, s string) {
 	}
 }
 
+func TestGlobalSearchFocusAndLayout(t *testing.T) {
+	m, drive := plainApp(t, &config.Config{Snippets: map[string]string{"Café 東京": "SELECT 'hidden'"}}, db.DemoDSN)
+	key := bookmarkKeys(m, drive)
+	key(":")
+	m.queryeditor.SetQuery("SELECT 'unsaved'")
+	draft := m.queryeditor.SQL()
+	key(controlKey('k'), "global", tea.KeyEnter, tea.PasteMsg{Content: "QUERY:cafe\u0301 東京👩‍💻"}, tea.KeyBackspace)
+	checkCues(t, m, panelQuery, "Global search", "> [query] Café 東京", "Snippets", "enter insert", "esc close")
+	frame := checkFrame(t, m, 144, 44)
+	for _, private := range []string{"hidden", "unsaved", "São Paulo", "Marina"} {
+		if strings.Contains(frame, private) {
+			t.Fatal("search exposed SQL or data", frame)
+		}
+	}
+	key(tea.KeyTab)
+	checkCues(t, m, panelQuery, "No matches", "buffer:")
+	key(tea.KeyEnter, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	checkCues(t, m, panelQuery, "> [query] Café 東京")
+	key(tea.KeyEscape)
+	if m.picker != nil || m.activePanel != panelQuery || m.queryeditor.SQL() != draft || m.running != 0 {
+		t.Fatal("cancel changed the editor or left a search running")
+	}
+	key(tea.KeyF1)
+	if !strings.Contains(ansi.Strip(strings.Join(m.helpLines(), "\n")), "global search") {
+		t.Fatal("global search missing from help")
+	}
+}
+
 func TestClientManagerEmptyAndCancel(t *testing.T) {
 	m, _ := plainApp(t, &config.Config{ActiveConnIndex: -1}, db.DemoDSN)
 	typeText(m, ":")
@@ -234,6 +262,46 @@ func TestFormatSQLPaletteAndRefusal(t *testing.T) {
 	if m.activePanel != panelQuery || m.queryeditor.SQL() != "SELECT 'unfinished'" || m.queryeditor.CanUndoFormat() {
 		t.Fatal("format refusal lost focus, changed text or kept a stale undo")
 	}
+}
+
+func TestFormatReviewStatementOnly(t *testing.T) {
+	m, _ := plainApp(t, &config.Config{}, db.DemoDSN)
+	typeText(m, ":")
+	const prefix = "SELECT  'outside;';\n"
+	const selected = "select  '東京',x from t;"
+	const formatted = "select '東京', x\nfrom t;"
+	m.queryeditor.SetQuery(prefix + selected)
+	for range selected {
+		step(m, tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModShift})
+	}
+	press := func(key rune) {
+		t.Helper()
+		if step(m, tea.KeyPressMsg{Code: key}) != nil {
+			t.Fatal("unexpected command in format review")
+		}
+	}
+	press(tea.KeyF10)
+	checkCues(t, m, panelQuery, "Before", "enter apply", "esc cancel")
+	if m.dialog == nil || strings.Join(m.dialog.lines, "\n") != "Before\n"+selected+"\n\nAfter\n"+formatted {
+		t.Fatal("review did not isolate the selected statement")
+	}
+	press(tea.KeyEnd)
+	if view := checkFrame(t, m, 32, 12); !strings.Contains(view, "After") || !strings.Contains(view, "from t;") {
+		t.Fatal(view)
+	}
+	press(tea.KeyEscape)
+	checkCues(t, m, panelQuery, "F6 selection")
+	press(tea.KeyF10)
+	press(tea.KeyEnter)
+	if m.queryeditor.SQL() != prefix+formatted || m.queryeditor.Running() || m.cancelQuery != nil {
+		t.Fatal("review changed another statement or started a query")
+	}
+	checkCues(t, m, panelQuery, "F6 selection")
+	step(m, controlKey('z'))
+	if m.queryeditor.SQL() != prefix+selected || m.queryeditor.CanUndoFormat() {
+		t.Fatal("undo changed draft or left a stale edit")
+	}
+	checkCues(t, m, panelQuery, "F6 selection")
 }
 
 func TestFilterAndHelpOwnInput(t *testing.T) {
@@ -1204,6 +1272,33 @@ func TestClientIdentityAtNarrowWidths(t *testing.T) {
 	}
 }
 
+func TestSampleOverviewTable(t *testing.T) {
+	m, _ := plainApp(t, &config.Config{}, db.DemoDSN)
+	typeText(m, "ljP")
+	m.production = true
+	before := m.tableview.Bookmark()
+	overviewCommand(t, m, "overview")
+	checkCues(t, m, panelMain, "PROD", "> #2", "Table page 1", "7 rows loaded", "number", "esc close")
+	overviewPress(t, m, 'j')
+	checkCues(t, m, panelMain, "> #3", "number", "Distinct", "NULL", "Empty")
+	overviewPress(t, m, tea.KeyEnter)
+	checkCues(t, m, panelMain, "Column profile #3", "7 rows loaded", "esc back")
+	view := checkFrame(t, m, 80, 36)
+	for _, want := range []string{"Histogram", "[18.5, 35.46875)", "[137.28125, 154.25]", "Distribution", "1 #"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("missing %s\n%s", want, view)
+		}
+	}
+	overviewPress(t, m, tea.KeyEscape)
+	if frame := checkFrame(t, m, 32, 12); !strings.Contains(frame, "> #3") {
+		t.Fatal(frame)
+	}
+	overviewPress(t, m, tea.KeyEscape)
+	if m.dialog != nil || m.activePanel != panelMain || !reflect.DeepEqual(before, m.tableview.Bookmark()) || before.Column != 1 || before.Row != 1 {
+		t.Fatal("lost table focus, pin or original cell")
+	}
+}
+
 func TestColumnProfileTableFocusAndResize(t *testing.T) {
 	cfg := &config.Config{Appearance: config.Appearance{Icons: new(false), Bold: new(false)}}
 	m, _ := configuredApp(t, cfg, db.DemoDSN)
@@ -1380,5 +1475,122 @@ func TestSQLDiagnosticPresentation(t *testing.T) {
 	typeText(&m, "x")
 	if m.queryeditor.SQL() != "SELECT '東京',\n  xbad" {
 		t.Fatal("cursor did not move to the failing character")
+	}
+}
+
+func TestHomeReturnsToEditorAndHandlesNarrowFrames(t *testing.T) {
+	m, _ := plainApp(t, &config.Config{Home: true}, db.DemoDSN)
+	if m.home != nil || m.queryeditor.Results() == nil {
+		t.Fatal("an explicit demo must retain the normal launch")
+	}
+	typeText(m, ":")
+	m.queryeditor.SetQuery("SELECT 'private draft'")
+	original, results := m.sqlBuffer, m.queryeditor.Results()
+	step(m, controlKey('k'))
+	typeText(m, "home")
+	step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	checkCues(t, m, panelQuery, "Home", "[Profiles]", "> Explore the demo", "esc back")
+	if view := m.View().Content; view != ansi.Strip(view) || strings.Contains(view, "private draft") {
+		t.Fatal("Home exposed a draft or emitted style with NO_COLOR")
+	}
+	step(m, tea.KeyPressMsg{Code: tea.KeyF5})
+	step(m, tea.PasteMsg{Content: "ignored"})
+	step(m, tea.MouseClickMsg{X: 4, Y: 4, Button: tea.MouseLeft})
+	step(m, controlKey('c'))
+	if m.quitPrompt == nil {
+		t.Fatal("Home skipped the draft warning")
+	}
+	esc := tea.KeyPressMsg{Code: tea.KeyEscape}
+	step(m, esc)
+	typeText(m, "/qcs")
+	checkCues(t, m, panelQuery, "No matches", "qcs_", "esc cancel")
+	step(m, esc)
+	step(m, esc)
+	typeText(m, "!")
+	if m.home != nil || m.activePanel != panelQuery || m.sqlBuffer != original || m.queryeditor.SQL() != "SELECT 'private draft'!" ||
+		m.queryeditor.Results() != results || m.cancelQuery != nil || m.queryeditor.Running() {
+		t.Fatal("Home changed the draft, results or keyboard focus")
+	}
+}
+
+func TestSQLSplitFocusAndWidths(t *testing.T) {
+	m, drive := plainApp(t, &config.Config{}, db.DemoDSN)
+	key := bookmarkKeys(m, drive)
+	prefix := controlKey('b')
+	back := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+	left := m.sqlBuffer
+	left.queryeditor.SetQuery(strings.Repeat("-- lines\n", 40) + "SELECT '左端'")
+	checkFrame(t, m, 144, 40)
+	key(prefix, "v", tea.PasteMsg{Content: "SELECT '東京 👩‍💻 Cafe\u0301'"}, tea.KeyLeft)
+	right := m.sqlBuffer
+	if left == right || m.activePanel != panelQuery || len(m.buffers) != 2 || m.split.other != left {
+		t.Fatal("split did not focus a new buffer on the right")
+	}
+	frame := func(w, h int, want ...string) {
+		t.Helper()
+		view := checkFrame(t, m, w, h)
+		for _, line := range strings.Split(view, "\n") {
+			if !utf8.ValidString(line) || ansi.StringWidth(line) != w {
+				t.Fatalf("invalid row at %dx%d: %q", w, h, line)
+			}
+		}
+		for _, s := range want {
+			if !strings.Contains(view, s) {
+				t.Fatalf("missing %q at %dx%d\n%s", s, w, h, view)
+			}
+		}
+		if m.animating || m.hasRunningSQL() || left.queryeditor.Running() || right.queryeditor.Running() {
+			t.Fatal("layout change started animation or SQL")
+		}
+	}
+	frame(144, 40, "SQL L *Draft 1", "> SQL R *Draft 2", "左端", "東京 👩‍💻 Cafe\u0301")
+	key(back, tea.KeyLeft, "!", tea.KeyTab, "?")
+	if m.sqlBuffer != right || !strings.HasSuffix(left.queryeditor.SQL(), "左端!'") || right.queryeditor.SQL() != "SELECT '東京 👩‍💻 Cafe\u0301?'" {
+		t.Fatal("Tab moved a cursor or edited the wrong buffer")
+	}
+	key(tea.KeyTab)
+	if m.activePanel != panelSidebar {
+		t.Fatal("Tab did not leave the right pane")
+	}
+	key(tea.KeyTab, tea.KeyTab)
+	if m.activePanel != panelQuery || m.sqlBuffer != left {
+		t.Fatal("forward traversal did not enter the left pane")
+	}
+	key(back, back, back)
+	if m.activePanel != panelQuery || m.sqlBuffer != right {
+		t.Fatal("reverse traversal did not enter the right pane")
+	}
+
+	origin := m.sqlDivider()
+	key(prefix, ">", prefix, ">")
+	changed := m.sqlDivider()
+	if changed != origin+8 || m.activeGridWidth() != m.width-m.leftWidth()-changed-2 {
+		t.Fatal("keyboard resize missed the active result grid")
+	}
+	key(prefix, "v")
+	frame(144, 40, "> SQL R", "^B v restore")
+	if strings.Contains(ansi.Strip(m.View().Content), "SQL L") || m.sqlDivider() != 0 {
+		t.Fatal("collapsed split still shows a second pane")
+	}
+	key(prefix, tea.KeyTab, prefix, "v")
+	frame(144, 40, "> SQL L", "SQL R", "左端!")
+	if m.sqlDivider() != changed || m.sqlBuffer != left {
+		t.Fatal("restore changed side or ratio")
+	}
+	frame(32, 12, "> SQL L", "needs 65 cols")
+	key(prefix, tea.KeyTab)
+	frame(64, 20, "> SQL R", "東京")
+	frame(65, 20, "SQL L", "> SQL R", "左端!")
+	frame(80, 24, "ctrl+f show split")
+	key(controlKey('f'))
+	frame(80, 24, "SQL L", "> SQL R")
+	key(controlKey('f'))
+	frame(144, 40, "SQL L", "> SQL R")
+	if m.sqlDivider() != changed {
+		t.Fatal("narrow fallback overwrote the preferred ratio")
+	}
+	key(prefix, "r")
+	if m.sqlDivider() != origin {
+		t.Fatal("reset did not center the SQL divider")
 	}
 }

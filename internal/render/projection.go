@@ -128,7 +128,8 @@ func (g Grid) ColumnPosition(col int) int {
 	return col
 }
 
-func (g Grid) sourceColumn(pos int) int {
+// SourceColumn maps a visible position in F7 order to its original index.
+func (g Grid) SourceColumn(pos int) int {
 	if g.projection != nil {
 		return g.projection.visible[pos]
 	}
