@@ -84,6 +84,52 @@ func TestBatchReportCLI(t *testing.T) {
 	}
 }
 
+func TestReportCompareCLI(t *testing.T) {
+	reportMaskProfiles(t)
+	saveReportSQL(t, "orders", `WITH sales(month, sku, variant, amount, qty) AS (VALUES
+		('2026-01','private-a',1,'0.10',0), ('2026-01','private-a',2,'0.20',0), ('2026-01','private-b',1,'1.70',0),
+		('2026-02','private-a',1,'0.30',4), ('2026-02','private-a',2,'0.20',0), ('2026-02','private-c',1,'1.00',2))
+		SELECT sku, variant, amount, qty, CASE WHEN {{m:month}}='2026-01' THEN 'private-email' END AS email,
+			{{customer:text}} AS tag, month AS private_unselected
+		FROM sales WHERE month={{m:month}} AND {{customer:text}}='private=customer' ORDER BY sku, variant`)
+	args := []string{"--conn", "acme/prod", "report", "compare", "orders", "--period=m", "--before=2026-01", "--after=2026-02",
+		"--param=customer=private=customer", "--key=sku", "--key=variant", "--value=amount", "--value=qty", "--mask= Tag "}
+	out, _ := run(t, "ignored", 0, args...)
+	var got reportCompareResult
+	if err := json.Unmarshal([]byte(out), &got); err != nil || got.Report != "orders" || got.Connection != "reader" || got.Driver != "sqlite" ||
+		got.Limit != defaultLimit || got.MaxBytes != export.DisplayMaxBytes || got.Period != "m" || !slices.Equal(got.Key, []string{"sku", "variant"}) ||
+		!slices.Equal(got.MaskedColumns, []int{4, 5}) || !slices.Equal(got.ProfileMaskedColumns, []int{4}) ||
+		got.BeforeRowCount != 3 || got.AfterRowCount != 3 || got.Truncated || got.AddedCount != 1 || got.RemovedCount != 1 ||
+		got.ChangedCount != 1 || got.UnchangedCount != 1 || len(got.Totals) != 2 {
+		t.Fatal(err, out)
+	}
+	amount, qty := got.Totals[0], got.Totals[1]
+	if amount.Column != "amount" || *amount.Before != "2" || *amount.After != "1.5" || *amount.Difference != "-0.5" ||
+		*amount.AbsoluteDifference != "0.5" || *amount.PercentageChange != "-25" || amount.UndefinedReason != "" ||
+		qty.Column != "qty" || *qty.Before != "0" || *qty.After != "6" || *qty.Difference != "6" ||
+		qty.PercentageChange != nil || qty.UndefinedReason != "zero_baseline" {
+		t.Fatal(out)
+	}
+	doc := readCommandHelp(t, "report compare")
+	checkHelpSchema(t, doc.Forms[0].Result, out, true)
+	human, _ := run(t, "", 0, append(args, "--format=table")...)
+	for _, want := range []string{"Independent reads", "1 added · 1 removed · 1 changed · 1 unchanged", "[4 5] · required by profile [4]", "-0.5", "-25", "zero baseline"} {
+		if !strings.Contains(human, want) {
+			t.Fatal(human)
+		}
+	}
+	_, msg := run(t, "", 2, append(args, "--mask=SKU", "--json")...)
+	checkHelpSchema(t, doc.ErrorSchema, msg, true)
+	if !strings.Contains(msg, "--key column 1 is masked") {
+		t.Fatal(msg)
+	}
+	for _, forbidden := range []string{"private", "2026-0", "SELECT", "MASK_TEST_URL", "email", `"rows"`} {
+		if strings.Contains(out+human+msg, forbidden) {
+			t.Fatalf("unexpected %q in comparison output", forbidden)
+		}
+	}
+}
+
 func TestScopedHelpCLI(t *testing.T) {
 	isolatedCLI(t)
 	path, err := config.Path()

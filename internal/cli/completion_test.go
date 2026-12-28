@@ -110,6 +110,8 @@ _lazydb
 				{"lazydb context --table orders --budget 1200 --format mar", "markdown"},
 				{"lazydb --conn acme/prod rep", "report"},
 				{"lazydb --conn acme/prod report pre", "preview"},
+				{"lazydb --conn acme/prod report comp", "compare"},
+				{"lazydb report compare sales --per", "--period"},
 				{"lazydb --conn acme/", ""},
 				{"lazydb cli", "clients"},
 				{"lazydb --timeout 2s jo", "join"},

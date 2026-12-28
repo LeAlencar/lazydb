@@ -46,7 +46,7 @@ func checkHelpSchema(t *testing.T, s *schema, data string, valid bool) {
 
 func TestCommandHelpSelection(t *testing.T) {
 	for path, want := range map[string][]string{
-		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "run"},
+		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "compare", "run"},
 		"connections": {"list", "add", "migrate", "remove", "import", "op-list", "import-op"}, "stats": {"query"}, "diff": {"query"},
 	} {
 		doc := readCommandHelp(t, path)
@@ -183,6 +183,9 @@ func prepareHelpExample(t *testing.T, path string) {
 		saveReportSQL(t, "sales", "SELECT {{month:month}} AS period")
 	case "report describe", "report preview", "report run", "report list":
 		saveReportSQL(t, "sales", "SELECT id, {{month:month}} AS period FROM orders")
+	case "report compare":
+		schemaFile(t, "shop", "CREATE TABLE sales(month TEXT, customer INT, sku TEXT, amount TEXT); INSERT INTO sales VALUES('2026-01',7,'A','0'), ('2026-02',7,'A','3.5')")
+		saveReportSQL(t, "sales", "SELECT sku, amount FROM sales WHERE month = {{month:month}} AND customer = {{customer:int}} ORDER BY sku")
 	case "render":
 		write("sales.csv", "id,total\n1,10\n")
 	case "workbook", "stats":

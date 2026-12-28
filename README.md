@@ -446,6 +446,8 @@ Review a [daily saved report schedule](docs/report-schedules.md) offline with `l
 
 For a [saved report](docs/report-templates.md), inspect parameters offline with `lazydb report describe NAME`. Then [preview a masked sample](docs/report-preview.md) with `lazydb --conn acme report preview NAME --mask email --limit 5`. Preview runs a read-only query and creates no files.
 
+To [compare two periods](docs/report-compare.md) without printing rows, use `lazydb --conn shop report compare sales --period month --before 2026-01 --after 2026-02 --param customer=7 --key sku --value amount`. Check `truncated` before interpreting the counts and totals.
+
 Set [required report masks](docs/masking.md#require-masks-on-a-saved-profile) on a client profile to hide selected columns in named previews, exports, dashboards and approved MCP runs even when you omit `--mask`. Direct SQL, including `report -f`, stays outside these rules.
 
 To reuse the same masks in preview and export, [save a report preset](docs/report-presets.md). Use `report preview --preset NAME` and `report run --preset NAME --output-dir DIR` with an explicit target each time. Extra `--mask` flags add columns.

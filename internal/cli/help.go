@@ -391,6 +391,18 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule("Use a template name or --preset NAME. Supply each required parameter once. Profile and preset masks always apply. A preview never writes files.")
 		form.Result = rowsSchema(false)
 		form.Example = "lazydb --demo report preview sales --param month=2026-01 --json"
+	case "report compare":
+		add("conn", "period", "before", "after", "param", "key", "value", "mask", "timeout")
+		for _, name := range []string{"conn", "period", "before", "after", "key", "value"} {
+			flags[name].Required = true
+		}
+		limit(defaultLimit, export.DisplayMaxRows)
+		flags["limit"].Description = "Maximum rows read per period"
+		rule("Choose one saved report and one month or date parameter with distinct --before and --after values. Supply each remaining --param once.")
+		rule("Repeat --key for a unique composite key and --value for numeric columns. Use distinct exact labels. Profile masks and --mask exclude columns from both selections.")
+		rule(reportCompareTiming + " Both reads share the timeout. Truncated, empty or NULL-containing inputs have no total for the affected field. Zero baselines have no percentage change.")
+		form.Result = schemas.of(reportCompareResult{})
+		form.Example = "lazydb --conn shop report compare sales --period month --before 2026-01 --after 2026-02 --param customer=7 --key sku --value amount --json"
 	case "report", "report run", "render":
 		add(reportFormats...)
 		add("mask", "chart", "x", "y", "unit", "title", "report-theme")
