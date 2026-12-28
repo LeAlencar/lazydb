@@ -69,13 +69,20 @@ func (b *bookmarkDialog) hint(w int) string {
 // A one-off URL must never acquire a saved profile's SQL, even if the URLs
 // match. The built-in demo has its own namespace outside the profile hashes.
 func (m *Model) bookmarkStore() (bookmark.Store, bool) {
+	store, problem := m.bookmarkSource()
+	if problem != "" {
+		m.notify("Query bookmarks", problem)
+	}
+	return store, problem == ""
+}
+
+func (m Model) bookmarkSource() (bookmark.Store, string) {
 	path, err := config.Path()
 	if err != nil || m.pool == nil {
-		m.notify("Query bookmarks", "Connect first and check the config directory.")
-		return bookmark.Store{}, false
+		return bookmark.Store{}, "Connect first and check the config directory."
 	}
 	if m.dsn == db.DemoDSN && m.profileName == "" {
-		return bookmark.New(path, "demo"), true
+		return bookmark.New(path, "demo"), ""
 	}
 	identity := clientProfileKey(m.clientName, m.profileName)
 	target := m.targetKey()
@@ -84,10 +91,9 @@ func (m *Model) bookmarkStore() (bookmark.Store, bool) {
 		target = fmt.Sprintf("demo:%x", sha256.Sum256([]byte(identity)))
 	}
 	if i, err := m.cfg.Find(m.profileName); err != nil || m.cfg.Connections[i].Validate() != nil || target == "" {
-		m.notify("Query bookmarks", "Open a saved profile or the demo to use bookmarks.")
-		return bookmark.Store{}, false
+		return bookmark.Store{}, "Open a saved profile or the demo to use bookmarks."
 	}
-	return bookmark.New(path, target), true
+	return bookmark.New(path, target), ""
 }
 
 func (m Model) bookmarkProfile() string {

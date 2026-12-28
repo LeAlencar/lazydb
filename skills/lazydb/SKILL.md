@@ -10,9 +10,12 @@ and reload the client. CLI use requires a trusted `lazydb` binary on PATH.
 
 ## Discover capabilities
 
-- Parse `lazydb --help --json` for CLI work. Check `commands[].name`,
-  `flags` (keys omit `--`) and the relevant section, e.g. `query_result`
-  or `render`. Some flags apply only to certain commands.
+- For CLI work, pick a `commands[].name` from `lazydb help --brief --json`.
+  Inspect that path with `lazydb help COMMAND [SUBCOMMAND] --json`, passing
+  each word separately. Check the form's `flags` (keys omit `--`). For
+  `diff`, match the form's `id` to the index.
+  Use `lazydb --help --json` for older builds and full details such as
+  engine restrictions and `query_paging`.
 - For MCP, check session grants and input schemas with `tools/list`.
   CLI help's `mcp.opt_in_report_tools` lists possible tools only.
 - If advertised, call `list_connections` with `{}` offline. Match the user's

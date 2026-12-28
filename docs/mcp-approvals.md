@@ -5,6 +5,10 @@ An operator can require a decision for each `query` and `run_report` on a
 the server arguments. Approval adds no tools, credentials, database
 privileges or report destinations.
 
+The [`propose_export` task grant](mcp-sql-export.md) always requires this
+inbox. Review the exact SQL, output labels, required masks and file
+destination for every proposal.
+
 ## Try the demo
 
 On Linux or macOS, start the inbox as the user who will run the MCP server.
@@ -16,6 +20,11 @@ reviews="$(mktemp -d)"
 printf '%s\n' "$reviews"
 lazydb approvals "$reviews"
 ```
+
+To follow reviews and export outcomes in one terminal, use
+[`lazydb activity --approvals "$reviews"`](activity.md#review-in-the-panel)
+as the listener. Only one inbox can own a directory at a time. The keys
+below describe the standalone inbox.
 
 Use the printed absolute directory in the **operator-controlled** launch
 configuration. For example, replace `/private/reviews` in this argument

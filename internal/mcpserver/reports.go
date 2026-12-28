@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/lealencar/lazydb/internal/activity"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/reporttemplate"
 )
@@ -21,40 +22,54 @@ type reportService struct {
 	running   sync.Mutex
 }
 
-// Only opted-in sessions open templates. Pin their contents so subsequent
-// edits cannot change a reviewed query or its parameter contract mid-session.
+func (p *Policy) writesFiles() bool {
+	return p != nil && (p.tools["run_report"] || p.tools[SQLExportTool])
+}
+
 func (p *Policy) loadReports() (*reportService, error) {
-	if p == nil || !(p.tools["list_reports"] || p.tools["describe_report"] || p.tools["run_report"]) {
+	if p == nil || !(p.tools["list_reports"] || p.tools["describe_report"] || p.writesFiles()) {
 		return nil, nil
 	}
 	s := &reportService{templates: make(map[string]*reporttemplate.Template)}
-	names, err := reporttemplate.List()
-	if err != nil {
-		return nil, errPolicy
-	}
-	for name := range p.reports {
-		// Require exact spelling even on case-insensitive filesystems.
-		if _, found := slices.BinarySearch(names, name); !found {
-			return nil, errPolicy
+	if len(p.reports) != 0 {
+		if err := s.loadTemplates(p); err != nil {
+			return nil, err
 		}
-		t, err := reporttemplate.Load(name)
-		// Only bind markers vary by driver. Check the first keyword offline.
-		if err != nil || !queryStart.MatchString(t.SQL("")) {
-			return nil, errPolicy
-		}
-		s.templates[name] = t
 	}
-	if p.tools["run_report"] {
-		s.root, err = p.output.open()
+	if p.writesFiles() {
+		root, err := p.output.open()
 		if err != nil {
 			return nil, err
 		}
+		s.root = root
 		if b := p.grant; b != nil && b.output != nil && !b.output.matches(s.root, s.templates[b.report]) {
 			s.close()
 			return nil, errGrant
 		}
 	}
 	return s, nil
+}
+
+// Pin approved templates so subsequent edits cannot change a reviewed query
+// or its parameter contract mid-session. SQL export grants never read them.
+func (s *reportService) loadTemplates(p *Policy) error {
+	names, err := reporttemplate.List()
+	if err != nil {
+		return errPolicy
+	}
+	for name := range p.reports {
+		// Require exact spelling even on case-insensitive filesystems.
+		if _, found := slices.BinarySearch(names, name); !found {
+			return errPolicy
+		}
+		t, err := reporttemplate.Load(name)
+		// Only bind markers vary by driver. Check the first keyword offline.
+		if err != nil || !queryStart.MatchString(t.SQL("")) {
+			return errPolicy
+		}
+		s.templates[name] = t
+	}
+	return nil
 }
 
 func (s *reportService) close() {
@@ -98,14 +113,21 @@ type reportKey struct{}
 
 func (t tools) runReport(ctx context.Context, in runReportArgs) (export.Summary, error) {
 	template := t.reports.templates[in.Name]
-	s := t.reports
 	mask, approved := t.policy.masks[in.Name]
-	pending, _ := ctx.Value(reportKey{}).(*export.PendingReport)
-	if template == nil || !approved || s.root == nil || pending == nil {
+	if template == nil || !approved {
 		return export.Summary{}, errReport
 	}
 	args, err := template.Args(in.Params)
 	if err != nil {
+		return export.Summary{}, errReport
+	}
+	return t.writeReport(ctx, template.SQL(t.pool.Driver()), args, mask)
+}
+
+func (t tools) writeReport(ctx context.Context, sql string, args []any, mask export.Mask) (export.Summary, error) {
+	s := t.reports
+	pending, _ := ctx.Value(reportKey{}).(*export.PendingReport)
+	if s.root == nil || pending == nil {
 		return export.Summary{}, errReport
 	}
 	if !s.running.TryLock() {
@@ -126,12 +148,17 @@ func (t tools) runReport(ctx context.Context, in runReportArgs) (export.Summary,
 			opts.XLSX = id + ".xlsx"
 		}
 	}
-	result, err := export.Report(ctx, t.pool, template.SQL(t.pool.Driver()), opts)
+	result, err := export.Report(ctx, t.pool, sql, opts)
 	if errors.Is(err, export.ErrByteLimit) {
 		return export.Summary{}, errOutputLimit
 	}
 	if err != nil {
 		return export.Summary{}, toolError("report failed, check permissions, output limits and required masks").causedBy(err)
+	}
+	if result.Metadata != nil {
+		activity.StageReceipt(ctx, activity.Receipt{
+			Rows: result.RowCount, Files: len(result.Files), Masked: len(result.Metadata.MaskedColumns), Truncated: result.Truncated,
+		})
 	}
 	return result, nil
 }

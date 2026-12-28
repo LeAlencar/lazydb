@@ -20,6 +20,54 @@ amount │    5 │    1 │     1 │       1 │       2 │ -3.25 │ 12.5 �
 {"row_count":5,"truncated":false,"columns":[{"name":"amount","metrics":{"mean":"4.625","null_count":1,"sum":"9.25"}}]}
 ```
 
+## Compare columns in a grid
+
+1. Run `lazydb --demo`. In **Data**, press **Ctrl+K**, type `overview`
+   and choose **Sample overview**. For SQL results, press **Ctrl+O** to
+   browse first. The overview starts on your current column.
+2. In the demo's `orders` table, move down to **#3 total**. The seven
+   loaded orders have seven distinct totals and no NULLs or empty strings.
+   Press **Enter** to see the range from 18.5 to 154.25, the histogram
+   and the [single-column statistics](#profile-a-grid-column).
+3. Press **Esc** to return to the overview. Move down to **#4 status**
+   and press **Enter** to see the three spellings and their counts.
+   Press **q** to go straight back to your original cell.
+
+Use **↑/↓** or **j/k** to select, **Page Up/Down** for a page of columns
+and **Home/End** for the first or last column. The same keys scroll the
+details. **Esc** closes the overview. The grid, pin and SQL draft stay
+where you left them.
+
+The sample covers the **current table page** or the **first 1,000 loaded
+SQL rows**. The heading keeps the row count, **partial** and **truncated**
+flags in view. The overview follows [F7 order](columns.md), skips hidden
+fields and computes at most ten columns at once. Each `#` identifies the
+original source position, including for duplicate names. Opening, paging
+and drilling into the sample never run SQL.
+
+- **Type** describes observed values. Numbers and other text together
+  give `mixed`, as do binary and nonbinary values together. SQL NULLs and
+  empty text have separate counts. A column with only NULLs shows `NULL`,
+  one with only empty strings and optional NULLs shows `empty`, and a
+  zero-row sample shows `-`.
+- **Distinct** counts exact spellings, including empty strings. Above
+  1 MiB of text in a sampled column the overview shows `n/a` for this
+  count. Other metrics still cover the same rows. For an exact count on
+  larger text, use **Column profile** directly.
+- **Histogram** groups numeric values into eight equal intervals from
+  minimum to maximum. A constant has one bar. Each bar's height is
+  relative to that column's busiest interval. With icons off, `-` means
+  zero and `@` marks the highest level. **Enter** shows exact counts and
+  boundaries. `[a, b)` includes a and excludes b. The final interval also
+  includes the maximum. Text, binary, NULL and empty cells contribute
+  no bars.
+
+To check an [export draft](exports.md#choose-the-fields-and-destination),
+press **p** in its **F4** mask picker. Masked fields show `[masked]` with
+no counts or drill-down. Even with **F2** or **F3** enabled the sample
+uses only loaded rows and visible fields. **q** returns to the same mask
+picker. These masks belong to that export only.
+
 ## Profile a grid column
 
 In `lazydb --demo`, move right three times in **Data** to select `status`.

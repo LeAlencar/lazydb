@@ -126,6 +126,7 @@ func TestInitializeAndListTools(t *testing.T) {
 	if !slices.Equal(names, []string{"context", "describe", "join", "ping", "query", "schemas", "tables"}) {
 		t.Fatalf("tools: %v", names)
 	}
+	deniedTool(t, s, "propose_export")
 }
 
 func TestToolCalls(t *testing.T) {

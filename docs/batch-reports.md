@@ -118,8 +118,16 @@ The default concurrency is 1. Set `--concurrency` from 1 through 8 and a
 positive `--timeout` up to 1h (default 15s) per target, including setup.
 Queue time is excluded. An OS keyring prompt can outlast a deadline and
 a late result is discarded. Each target streams all rows unless capped by
-`--limit`. A truncated export succeeds with `metadata.completeness` set
+`--limit`. By default a truncated export succeeds with `metadata.completeness` set
 to `incomplete`. Inspect the receipt before sharing files.
+
+Add [`--require-complete`](receipts.md#require-a-complete-export) to discard
+all formats for a truncated target. The batch exits with status 1 and marks
+that target `failed` at stage `export` with `error_code` of `export_incomplete`
+and no receipt. Successful targets keep their files. The plan, result and
+manifest include `"require_complete":true` when enabled. Repeat the same
+setting and row cap with `--retry-failed`. To change the cap, start a new
+batch selecting just the affected profiles.
 
 Use a trusted existing `--output-dir`. Each run creates a fresh
 `batch-…` directory, a private `manifest.json` and a numbered subdirectory
@@ -136,7 +144,8 @@ even on status 1. Inspect `succeeded`, `failed` and each target's `status`,
 `stage` and `error_code`. A failing target discards its unfinished files.
 **Ctrl+C** cancels active and queued work and preserves completed files.
 The manifest is finalized after workers stop. A forced process kill or
-storage failure can prevent finalization. Invalid selections and options
+storage failure can prevent finalization. See [batch recovery](export-recovery.md#multi-client-batch)
+before using files from an interrupted run. Invalid selections and options
 return status 2.
 
 Repeat the original command with `--retry-failed FILE` using the latest

@@ -33,7 +33,7 @@ func (o *options) preparePreset(f *pflag.FlagSet) (*reporttemplate.Preset, error
 		return nil, nil
 	}
 	batch := f.Arg(0) == "batch" && f.Arg(1) == "report"
-	if f.NArg() != 2 || !batch && !executesTemplate(f) && !(f.Arg(0) == "report" && f.Arg(1) == "describe") {
+	if f.NArg() != 2 || isReportCompare(f) || !batch && !executesTemplate(f) && !(f.Arg(0) == "report" && f.Arg(1) == "describe") {
 		return nil, errors.New("use --preset NAME in place of the report name with report describe, preview, run or batch report")
 	}
 	if f.Changed("output-format") || f.Changed("chart") {

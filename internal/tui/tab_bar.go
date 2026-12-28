@@ -22,7 +22,11 @@ func (m Model) engineName() string {
 }
 
 func (m Model) readOnly() bool {
-	return m.dsn == db.DemoDSN || m.isCockroachDB() || m.clickHouse() || m.pool != nil && m.pool.Driver() == "duckdb"
+	return m.dsn == db.DemoDSN || m.pool != nil && readOnlyDriver(m.pool.Driver())
+}
+
+func readOnlyDriver(driver string) bool {
+	return driver == "cockroachdb" || driver == "clickhouse" || driver == "duckdb"
 }
 
 func (m Model) workspaceBar() (string, []tabHit) {
