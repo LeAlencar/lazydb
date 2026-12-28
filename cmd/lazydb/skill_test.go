@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,7 +51,71 @@ func TestAgentSkill(t *testing.T) {
 		}
 	}
 
-	// Discover everything needed for the demo before creating a profile.
+	d.checkHelp(t)
+	var config struct{ Path string }
+	if err := json.Unmarshal(d.run(t, nil, "config", "path"), &config); err != nil {
+		t.Fatal(err)
+	}
+	if rel, err := filepath.Rel(d.home, config.Path); err != nil || !filepath.IsLocal(rel) {
+		t.Fatal("config would escape the temporary home")
+	}
+	d.run(t, nil, "connections", "add", "reader", "--env", "LAZYDB_SKILL_DEMO")
+	checkSkillJSON(t, d.run(t, nil, "connections"), `{"connections":["reader"]}`)
+
+	t.Run("bounded read and offline mask", d.read)
+	t.Run("complete delivery", d.delivery)
+	t.Run("lost export response", d.reconcileDelivery)
+	t.Run("approved connections", d.discovery)
+	t.Run("approved report", func(t *testing.T) {
+		d.reports(t, filepath.Join(filepath.Dir(config.Path), "reports"))
+	})
+}
+
+func (d skillDemo) checkHelp(t *testing.T) {
+	t.Helper()
+	brief := d.run(t, nil, "help", "--brief")
+	var index struct {
+		Commands   []skillField
+		ScopedHelp string `json:"scoped_help"`
+	}
+	if json.Unmarshal(brief, &index) != nil || index.ScopedHelp != "lazydb help COMMAND [SUBCOMMAND] --json" {
+		t.Fatal("invalid compact command index")
+	}
+	requireSkillNames(t, "command", index.Commands, "config path", "connections add", "connections", "ping", "describe", "mcp")
+	for _, op := range []struct {
+		path  string
+		flags []string
+	}{
+		{"query", []string{"demo", "limit"}},
+		{"render", []string{"mask", "csv", "require-complete"}},
+		{"report", []string{"demo", "mask", "csv", "manifest", "require-complete", "keep-receipts"}},
+		{"report verify", []string{"require-mask"}},
+		{"report bundle", []string{"receipt", "include", "zip"}},
+		{"receipts list", []string{"json"}},
+	} {
+		requireSkillNames(t, "command", index.Commands, op.path)
+		data := d.run(t, nil, append([]string{"help"}, strings.Fields(op.path)...)...)
+		t.Logf("help %s stdout bytes=%d", op.path, len(data))
+		var doc struct {
+			Path  string
+			Forms []struct{ Flags map[string]json.RawMessage }
+		}
+		if json.Unmarshal(data, &doc) != nil || doc.Path != op.path || len(doc.Forms) != 1 {
+			t.Fatalf("invalid scoped help for %s", op.path)
+		}
+		for _, flag := range op.flags {
+			if doc.Forms[0].Flags[flag] == nil {
+				t.Fatalf("missing %s flag --%s", op.path, flag)
+			}
+		}
+	}
+
+	// Compare the fallback's stdout size independently of any model usage.
+	full := d.run(t, nil, "--help")
+	t.Logf("help stdout bytes brief=%d full=%d", len(brief), len(full))
+	if len(brief) >= len(full) {
+		t.Fatal("expected a smaller command index than the full guide")
+	}
 	var guide struct {
 		Commands      []skillField
 		Flags         map[string]json.RawMessage
@@ -60,12 +125,13 @@ func TestAgentSkill(t *testing.T) {
 			Tools []string `json:"opt_in_report_tools"`
 		}
 	}
-	if err := json.Unmarshal(d.run(t, nil, "--help"), &guide); err != nil {
+	if err := json.Unmarshal(full, &guide); err != nil {
 		t.Fatal(err)
 	}
 	requireSkillNames(t, "command", guide.Commands, "config path", "connections add", "connections",
-		"ping", "describe", "query", "render", "mcp")
-	for _, name := range []string{"json", "env", "conn", "limit", "mask", "policy", "discovery"} {
+		"ping", "describe", "query", "render", "mcp", "report", "report verify", "report bundle", "receipts list")
+	for _, name := range []string{"json", "env", "conn", "limit", "mask", "policy", "discovery",
+		"csv", "require-complete", "manifest", "require-mask", "receipt", "include", "zip", "keep-receipts"} {
 		if guide.Flags[name] == nil {
 			t.Fatalf("missing flag --%s", name)
 		}
@@ -78,22 +144,6 @@ func TestAgentSkill(t *testing.T) {
 			t.Fatalf("missing MCP capability %s", tool)
 		}
 	}
-
-	var config struct{ Path string }
-	if err := json.Unmarshal(d.run(t, nil, "config", "path"), &config); err != nil {
-		t.Fatal(err)
-	}
-	if rel, err := filepath.Rel(d.home, config.Path); err != nil || !filepath.IsLocal(rel) {
-		t.Fatal("config would escape the temporary home")
-	}
-	d.run(t, nil, "connections", "add", "reader", "--env", "LAZYDB_SKILL_DEMO")
-	checkSkillJSON(t, d.run(t, nil, "connections"), `{"connections":["reader"]}`)
-
-	t.Run("bounded read and offline mask", d.read)
-	t.Run("approved connections", d.discovery)
-	t.Run("approved report", func(t *testing.T) {
-		d.reports(t, filepath.Join(filepath.Dir(config.Path), "reports"))
-	})
 }
 
 type skillDemo struct {
