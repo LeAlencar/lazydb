@@ -35,6 +35,11 @@ func reportGuide() any {
 		"outputs": []string{"--csv", "--pdf", "--html", "--xlsx", "--parquet", "--chart"},
 		"result":  receiptFields,
 		"history": receiptHistoryGuide(),
+		"manifest": map[string]any{
+			"version": 1, "create": "--manifest FILE beside all report or report run files",
+			"verify":  "report verify MANIFEST [NAME ...] [--require-mask INDEX]...",
+			"offline": true, "result": verifyRule,
+		},
 		"dry_run": map[string]any{
 			"commands": []string{"report --dry-run", "report run NAME --dry-run"},
 			"offline":  true,
@@ -58,15 +63,16 @@ func reportThemeGuide() any {
 
 func (o options) reportOptions() export.Options {
 	opts := export.Options{
-		Mask:    o.mask,
-		CSV:     o.csvPath,
-		PDF:     o.pdfPath,
-		HTML:    o.htmlPath,
-		XLSX:    o.xlsxPath,
-		Parquet: o.parquetPath,
-		Title:   o.title,
-		Theme:   o.reportTheme,
-		Limit:   o.limit,
+		Manifest: o.manifestPath,
+		Mask:     o.mask,
+		CSV:      o.csvPath,
+		PDF:      o.pdfPath,
+		HTML:     o.htmlPath,
+		XLSX:     o.xlsxPath,
+		Parquet:  o.parquetPath,
+		Title:    o.title,
+		Theme:    o.reportTheme,
+		Limit:    o.limit,
 	}
 	if o.chart.Kind != "" {
 		opts.Chart = &o.chart
@@ -125,6 +131,10 @@ func (p printer) receipt(result export.Summary, truncated string) error {
 		if _, err := fmt.Fprintln(p.out, render.Cell(file)); err != nil {
 			return err
 		}
+	}
+	if result.Manifest != "" {
+		_, err := fmt.Fprintln(p.out, "Manifest", render.Cell(result.Manifest))
+		return err
 	}
 	return nil
 }

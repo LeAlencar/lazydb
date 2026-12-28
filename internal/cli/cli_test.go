@@ -84,6 +84,28 @@ func TestBatchReportCLI(t *testing.T) {
 	}
 }
 
+// A completed integrity check has a result even when the delivery fails.
+func TestReportVerifyCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(t.TempDir())
+	run(t, "SELECT id, customer_id FROM orders", 0, "--demo", "report", "--csv", "orders.csv", "--mask", "customer_id",
+		"--manifest", "delivery.json", "--limit", "2", "--json")
+	doc := readCommandHelp(t, "report verify")
+	var out, stderr bytes.Buffer
+	code := Run(t.Context(), "test", []string{"report", "verify", "delivery.json", "--require-mask", "1", "--json"}, nil, &out, &stderr)
+	if code != 1 || strings.Contains(out.String()+stderr.String(), "customer_id") {
+		t.Fatalf("unexpected result %d: %s %s", code, out.String(), stderr.String())
+	}
+	checkHelpSchema(t, doc.Forms[0].Result, out.String(), true)
+	checkHelpSchema(t, doc.Forms[0].Result, strings.Replace(out.String(), `"status":"match"`, `"status":"unknown"`, 1), false)
+	checkHelpSchema(t, doc.ErrorSchema, stderr.String(), true)
+	var v export.Verification
+	if err := json.Unmarshal(out.Bytes(), &v); err != nil || v.OK || !v.Observed.OK || v.Declared.Completeness != "incomplete" ||
+		v.Declared.RowCount != 2 || !slices.Equal(v.Declared.MaskedColumns, []int{1}) || len(v.MissingMasks) != 0 {
+		t.Fatal(out.String(), err)
+	}
+}
+
 func TestScopedHelpCLI(t *testing.T) {
 	isolatedCLI(t)
 	path, err := config.Path()

@@ -46,7 +46,7 @@ func checkHelpSchema(t *testing.T, s *schema, data string, valid bool) {
 
 func TestCommandHelpSelection(t *testing.T) {
 	for path, want := range map[string][]string{
-		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "run"},
+		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "run", "verify"},
 		"connections": {"list", "add", "migrate", "remove", "import", "op-list", "import-op"}, "stats": {"query"}, "diff": {"query"},
 	} {
 		doc := readCommandHelp(t, path)
@@ -138,6 +138,8 @@ func prepareHelpExample(t *testing.T, path string) {
 		}
 	}
 	switch path {
+	case "report verify":
+		run(t, "SELECT id, customer_id FROM orders", 0, "--demo", "report", "--csv", "orders.csv", "--manifest", "delivery.json", "--mask", "customer_id")
 	case "receipts paths":
 		run(t, "SELECT 1", 0, "--demo", "report", "--csv", "sample.csv", "--keep-receipts", "1")
 	case "schedule plan", "schedule enable", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
