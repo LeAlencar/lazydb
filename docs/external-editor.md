@@ -1,6 +1,6 @@
 # Edit a SQL draft in an external editor
 
-Press **Ctrl+G** while typing SQL, or open **Ctrl+K** and choose **Edit SQL in external editor**. lazydb hands the terminal to your editor with the whole draft from the current tab, including any text outside the selection.
+Press **Ctrl+G** while typing SQL, or open **Ctrl+K** and choose **Edit SQL in external editor**. lazydb hands the terminal to your editor with the whole draft from the active [SQL buffer](sql-buffers.md), including any text outside the selection.
 
 ## Try it with Neovim
 
@@ -13,7 +13,9 @@ VISUAL='nvim -n -i NONE' lazydb --demo
 3. Press **Esc**, type `:wq` and press **Enter**. The new draft appears in the SQL pane. The old results stay in place.
 4. Review the draft and press **F5** when you want to run it. The usual production confirmation still applies.
 
-Quit without saving to keep the draft unchanged. In Neovim, use `:cq` to cancel even after writing the file. lazydb ignores edits on a nonzero exit, if the active tab changed or if the original draft changed. A successful save of an empty file clears the draft.
+Your editor saves a temporary copy. Press **Ctrl+S** back in lazydb to save the buffer to disk.
+
+Quit without saving to keep the draft unchanged. In Neovim, use `:cq` to cancel even after writing the file. lazydb ignores edits on a nonzero exit, if the active tab or buffer changed or if the original draft changed. A successful save of an empty file clears the draft.
 
 ## Editor settings and privacy
 

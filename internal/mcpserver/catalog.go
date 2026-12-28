@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/lealencar/lazydb/internal/catalog"
 )
 
@@ -12,12 +13,43 @@ type contextArgs struct {
 	Table  string `json:"table,omitempty" jsonschema:"Exact root table or view name, or omit for the entire schema."`
 	Depth  *int   `json:"depth,omitempty" jsonschema:"Number of foreign key hops within the schema. Requires table. Defaults to 1. Use 0 for the root alone."`
 	Limit  int    `json:"limit,omitempty" jsonschema:"Maximum tables and views to return."`
+	Budget int    `json:"budget,omitempty" jsonschema:"Estimated token budget for compact JSON. Requires table. Counts one token per UTF-8 byte and respects the connection byte limit."`
 }
 
-func (t tools) snapshot(ctx context.Context, args contextArgs) (catalog.Snapshot, error) {
+func contextSchema() *jsonschema.Schema {
+	full, err := jsonschema.For[catalog.Snapshot](nil)
+	if err != nil {
+		panic(err)
+	}
+	compact, err := jsonschema.For[catalog.Focused](nil)
+	if err != nil {
+		panic(err)
+	}
+	return &jsonschema.Schema{Type: "object", OneOf: []*jsonschema.Schema{full, compact}}
+}
+
+func (t tools) snapshot(ctx context.Context, args contextArgs) (any, error) {
 	depth := 1
 	if args.Depth != nil {
 		depth = *args.Depth
+	}
+	if args.Budget > 0 {
+		ceiling, tooLarge := t.policy.resultLimit(0)
+		opts := catalog.FocusOptions{Budget: min(int(ceiling), args.Budget)}
+		if t.policy != nil {
+			opts.Annotations = t.policy.annotations
+		}
+		result, err := catalog.Focus(ctx, t.pool, args.Schema, args.Table, depth, args.Limit, opts)
+		if errors.Is(err, catalog.ErrBudget) {
+			if int(ceiling) <= args.Budget {
+				return nil, tooLarge
+			}
+			return nil, toolError("context budget too small for focus table and primary key, increase budget")
+		}
+		if err != nil {
+			return nil, errCatalog.causedBy(err)
+		}
+		return result, nil
 	}
 	result, err := catalog.Inspect(ctx, t.pool, args.Schema, args.Table, depth, args.Limit)
 	if err != nil {

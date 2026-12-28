@@ -143,8 +143,11 @@ func TestExportSQLLayoutAndReview(t *testing.T) {
 	m.queryeditor.SetQuery(draft) // return focus to the editor
 	press := func(code rune) { dispatch(step(m, tea.KeyPressMsg{Code: code})) }
 	m.startExport("results", "json")
+	checkExportFrames(t, m, "SQL results", "F2 rerun original SQL", "1 row", "complete", "1 hidden")
 	press(tea.KeyF2)
-	checkExportFrames(t, m, "SQL results", "SQL is never replayed", "1 row", "complete", "1 hidden")
+	checkExportFrames(t, m, "Rerun SQL", "read-only", "F2 return to snapshot")
+	press(tea.KeyF2)
+	checkExportFrames(t, m, "Snapshot", "1 row", "complete", "1 hidden")
 	press(tea.KeyF4)
 	press(tea.KeySpace)
 	press(tea.KeyEnd)

@@ -1,4 +1,4 @@
-// Package opmeta lists public 1Password choices for the connection form.
+// Package opmeta lists public 1Password choices for the connection form and CLI.
 // It never invokes op read or resolves a connection.
 package opmeta
 
@@ -16,7 +16,7 @@ import (
 
 const (
 	maxBytes   = 2 << 20
-	maxChoices = 4096
+	MaxChoices = 4096
 )
 
 // Choice is the only part of a provider response passed to the UI.
@@ -33,11 +33,21 @@ var (
 	ErrAccess    = errors.New("check 1Password sign-in and access")
 )
 
-// List returns vaults, the items of a selected vault, or the fields of a
-// selected item. Only IDs from earlier choices can become CLI arguments.
+// ValidID accepts one ID, never a flag or a path.
+func ValidID(id string) bool { return idPattern.MatchString(id) }
+
+// Databases limits discovery at the provider to one category in one vault.
+func Databases(ctx context.Context, vault string) ([]Choice, error) {
+	if !ValidID(vault) {
+		return nil, ErrInvalid
+	}
+	return lookup(ctx, vault, "", "item", "list", "--vault", vault, "--categories", "Database")
+}
+
+// List returns vaults, the items of a selected vault, or the fields of a selected item.
 func List(ctx context.Context, vault, item string) ([]Choice, error) {
 	args := []string{"vault", "list"}
-	if vault != "" && !idPattern.MatchString(vault) || item != "" && (vault == "" || !idPattern.MatchString(item)) {
+	if vault != "" && !ValidID(vault) || item != "" && (vault == "" || !ValidID(item)) {
 		return nil, ErrInvalid
 	}
 	switch {
@@ -46,7 +56,10 @@ func List(ctx context.Context, vault, item string) ([]Choice, error) {
 	case vault != "":
 		args = []string{"item", "list", "--vault", vault}
 	}
+	return lookup(ctx, vault, item, args...)
+}
 
+func lookup(ctx context.Context, vault, item string, args ...string) ([]Choice, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
@@ -107,7 +120,7 @@ func (es *entries) UnmarshalJSON(data []byte) error {
 		return ErrInvalid
 	}
 	for dec.More() {
-		if len(*es) == maxChoices {
+		if len(*es) == MaxChoices {
 			return ErrTooLarge
 		}
 		var e entry
@@ -144,7 +157,7 @@ func choices(data []byte, vault, item string) ([]Choice, error) {
 	}
 	ids := make(map[string]bool, len(list))
 	for _, e := range list {
-		if !idPattern.MatchString(e.ID) || e.Vault.ID != "" && e.Vault.ID != vault {
+		if !ValidID(e.ID) || e.Vault.ID != "" && e.Vault.ID != vault {
 			return nil, ErrInvalid
 		}
 		id := strings.ToLower(e.ID)

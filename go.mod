@@ -20,7 +20,7 @@ require (
 	github.com/jackc/pgx/v5 v5.8.0
 	github.com/kballard/go-shellquote v0.0.0-20180428030007-95032a82bc51
 	github.com/ledongthuc/pdf v0.0.0-20261209143936-5d80f2d4399e
-	github.com/microsoft/go-mssqldb v1.9.5
+	github.com/microsoft/go-mssqldb v1.12.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/parquet-go/parquet-go v0.34.1
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06

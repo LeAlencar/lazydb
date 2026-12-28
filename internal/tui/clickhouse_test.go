@@ -26,8 +26,17 @@ func TestClickHouseReadOnlyBrowser(t *testing.T) {
 	}
 	entries, _ := m.paletteSource()
 	help := ansi.Strip(strings.Join(m.helpLines(), "\n"))
-	if slices.ContainsFunc(entries, clickHouseUnsupportedAction) || strings.Contains(help, "edit cell") || strings.Contains(help, "F4") {
+	if slices.ContainsFunc(entries, clickHouseUnsupportedAction) || strings.Contains(help, "edit cell") {
 		t.Fatal("advertised unsupported actions")
+	}
+	// F4 masks fields in export dialogs, but cannot run a query plan here.
+	for _, binding := range m.sqlKeys() {
+		if binding.Help().Key == "F4" || binding.Help().Desc == "plan" {
+			t.Fatal("advertised query plans in the ClickHouse SQL editor")
+		}
+	}
+	if !strings.Contains(help, "mask fields") {
+		t.Fatal("export help lost the mask shortcut")
 	}
 	if m.startEdit() != nil || m.dialog == nil || m.dialog.mode != messageDialog || m.activePanel != panelMain {
 		t.Fatal("editor opened or stole focus")

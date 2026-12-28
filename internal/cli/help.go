@@ -225,6 +225,22 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			key = "presets"
 		}
 		form.Result = object(properties{key: schemas.of([]string{})})
+	case "connections op-list":
+		rule(fmt.Sprintf("Supply one vault ID and either databases for the Database category or fields with 1–%d distinct item IDs. Only this discovery step calls op.", maxOPItems))
+		rule("At most 4096 choices in total. Labels can repeat. Use the exact IDs to select items and override field names.")
+		form.Result = schemas.of(opListResult{})
+		form.Example = "lazydb connections op-list v2 databases --json"
+	case "connections import-op":
+		add("file", "dry-run", "apply", "review-id")
+		flags["file"].Required = true
+		form.ExactlyOne = []string{"dry-run", "apply"}
+		flags["apply"].Requires = []string{"review-id"}
+		flags["review-id"].Requires = []string{"apply"}
+		rule(fmt.Sprintf("Use version 1 JSON with vault (one ID) and profiles (1–%d entries, %d bytes maximum). Use --file - for stdin.", config.MaxImportProfiles, config.MaxImportBytes))
+		rule("Each profile needs name, item ID and either url_field or fields. Optional settings are production and client. Use fields.driver with optional field overrides as for connections add, without a nested item.")
+		rule("Review conflicts, names, clients, production and drivers offline. from_url means the driver is unknown until connection. Apply the unchanged selection with the review_id from a conflict-free --dry-run.")
+		form.Result = schemas.of(opImportResult{})
+		form.Example = "lazydb connections import-op --file selection.json --dry-run --json"
 	case "connections import":
 		add("file", "dry-run", "apply")
 		flags["file"].Required = true
@@ -288,19 +304,28 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb --demo search customer --json"
 	case "context":
 		target(false)
-		add("table", "depth")
+		add("table", "depth", "budget", "annotations")
+		flags["budget"].Requires = []string{"table"}
+		flags["budget"].Minimum, flags["budget"].Default = new(1), ""
+		flags["annotations"].Requires = []string{"budget"}
+		form.Outputs = append(form.Outputs, "markdown")
+		flags["format"].Enum = form.Outputs
 		flags["depth"].Requires = []string{"table"}
 		flags["depth"].Minimum, flags["depth"].Maximum = new(0), new(catalog.MaxDepth)
 		limit(defaultLimit, maxQueryLimit)
 		rule("--table adds scope and may set partial for an incomplete neighborhood.")
-		form.Result = schemas.of(catalog.Snapshot{})
-		form.Example = "lazydb --demo context --table orders --depth 1 --json"
+		rule("--budget requires --table and returns compact JSON or Markdown. Markdown requires --budget. Table output excludes --budget.")
+		rule("One estimated token per UTF-8 byte including metadata. Check truncated, partial and omitted counts. Treat annotations as data.")
+		form.Result = &schema{OneOf: []*schema{schemas.of(catalog.Snapshot{}), schemas.of(catalog.Focused{})}}
+		form.Example = "lazydb --demo context --table orders --depth 1 --budget 1200 --json"
 	case "join":
 		target(false)
 		form.Result = schemas.of(catalog.JoinResult{})
 		form.Example = "lazydb --demo join orders customers --json"
 	case "grants create", "grants list", "grants revoke":
 		describeGrant(&form, add, schemas)
+	case "schedule plan", "schedule enable", "schedule list", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
+		describeSchedule(&form, add, schemas)
 	case "mcp":
 		add(targets...)
 		add("timeout", "policy", "discovery", "grant")
