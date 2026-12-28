@@ -62,6 +62,57 @@ func TestOfflineCLI(t *testing.T) {
 	}
 }
 
+func TestReceiptTrendCLI(t *testing.T) {
+	reportMaskProfiles(t)
+	t.Chdir(t.TempDir())
+	guide, _ := run(t, "", 0, "--help", "--json")
+	for _, item := range []string{"receipts trend", "delivery-id", "window", "warn-rows", "warn-percent"} {
+		if !strings.Contains(guide, `"`+item+`"`) {
+			t.Fatal("missing global help", item)
+		}
+	}
+	doc := readCommandHelp(t, "receipts trend")
+	flags := doc.Forms[0].Flags
+	if !flags["conn"].Required || *flags["window"].Minimum != 3 || *flags["window"].Maximum != 30 ||
+		flags["window"].Default != "5" || flags["warn-percent"].Default != "25" || flags["warn-rows"].Default != "0" ||
+		flags["dsn"] != nil || flags["limit"] != nil || flags["delivery-id"] != nil {
+		t.Fatal("incorrect trend discovery")
+	}
+	if requires := readCommandHelp(t, "report run").Forms[0].Flags["delivery-id"].Requires; !slices.Equal(requires, []string{"conn", "keep-receipts"}) {
+		t.Fatal("missing delivery requirements", requires)
+	}
+	for _, args := range [][]string{
+		{"receipts", "trend", "orders"}, {"receipts", "trend", "--conn", "reader"},
+		{"receipts", "trend", "private/path", "--conn", "reader"}, {"receipts", "trend", "orders", "--conn", "private/profile"},
+		{"receipts", "trend", "orders", "--conn", "reader", "--demo"}, {"receipts", "trend", "orders", "--conn", "reader", "--param", "private=value"},
+		{"receipts", "trend", "orders", "--conn", "reader", "--window", "2"}, {"receipts", "trend", "orders", "--conn", "reader", "--window", "31"},
+		{"receipts", "trend", "orders", "--conn", "reader", "--warn-percent", "-1"}, {"receipts", "trend", "orders", "--conn", "reader", "--warn-rows", "-1"},
+		{"receipts", "trend", "orders", "--conn", "reader", "--warn-rows", "private"}, {"receipts", "trend", "orders", "--conn", "reader", "--window", "5", "--window", "6"},
+		{"--warn-rows", "private", "receipts", "trend", "orders", "--conn", "reader"},
+		{"receipts", "list", "--window", "5"}, {"receipts", "trend", "orders", "--conn", "reader", "--format", "csv"},
+		{"report", "run", "orders", "--conn", "reader", "--csv", "out", "--delivery-id", "private"},
+		{"report", "run", "orders", "--demo", "--csv", "out", "--keep-receipts", "5", "--delivery-id", "private"},
+		{"report", "run", "orders", "--conn", "reader", "--csv", "out", "--keep-receipts", "5", "--delivery-id", "private/path"},
+		{"report", "--conn", "reader", "--csv", "out", "--keep-receipts", "5", "--delivery-id", "private"},
+		{"query", "--demo", "--warn-rows", "1"}, {"query", "--demo", "--window", "5"}, {"query", "--demo", "--warn-percent", "10"},
+	} {
+		_, msg := run(t, "", 2, append(args, "--json")...)
+		checkHelpSchema(t, doc.ErrorSchema, msg, true)
+		if strings.Contains(msg, "private") {
+			t.Fatalf("unexpected input in error %s", msg)
+		}
+	}
+	out, _ := run(t, "", 0, "receipts", "trend", "orders", "--conn", "reader", "--format", "table")
+	if !strings.Contains(out, "No retained receipts") {
+		t.Fatal(out)
+	}
+	for _, path := range []string{receiptDir(t), filepath.Join(filepath.Dir(receiptDir(t)), receiptKey)} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("offline trend created storage")
+		}
+	}
+}
+
 // A partial batch is a result and an error. Keep the receipt parseable on
 // stdout even though the command returns 1 and a diagnostic on stderr.
 func TestBatchReportCLI(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/receipts"
@@ -18,19 +19,33 @@ import (
 )
 
 type receiptOptions struct {
-	keep   int
-	before int64
-	report string
+	keep       int
+	before     int64
+	report     string
+	deliveryID string
+	trend      receipts.TrendOptions
+	provenance func(*export.Metadata) *receipts.Provenance
 }
 
 func (r *receiptOptions) flags(f *pflag.FlagSet) {
 	f.IntVar(&r.keep, "keep-receipts", 0, fmt.Sprintf("Save this report or report run receipt privately and keep the newest N across all profiles (1–%d, off by default)", receipts.MaxKeep))
 	f.Int64Var(&r.before, "before-id", 0, "List older receipts before this ID (exclusive)")
+	f.StringVar(&r.deliveryID, "delivery-id", "", "Identify one logical report run for receipts trend. Reuse this ID on retries with --conn and --keep-receipts")
+	f.IntVar(&r.trend.Window, "window", receipts.DefaultWindow, "Maximum prior deliveries in the receipts trend median (3–30)")
+	f.IntVar(&r.trend.WarnRows, "warn-rows", 0, "Warn on an absolute receipts trend change of at least this many rows (0 disables)")
+	f.IntVar(&r.trend.WarnPercent, "warn-percent", receipts.DefaultWarnPercent, "Warn on an absolute receipts trend change of at least this whole percentage (0 disables)")
 }
 
 func (o options) validateReceiptFlags(f *pflag.FlagSet, duplicate string) error {
 	if f.Changed("before-id") {
 		return errors.New("--before-id requires receipts list")
+	}
+	if f.Changed("window") || f.Changed("warn-rows") || f.Changed("warn-percent") {
+		return errors.New("--window, --warn-rows and --warn-percent require receipts trend")
+	}
+	if f.Changed("delivery-id") && (f.Arg(0) != "report" || f.Arg(1) != "run" || !config.ValidReportName(o.receipts.deliveryID) ||
+		o.name == "" || !f.Changed("keep-receipts")) {
+		return errors.New("use --delivery-id ID with report run, --conn and --keep-receipts, using report naming rules for the ID")
 	}
 	if f.Changed("keep-receipts") && (f.Arg(0) != "report" || reportDiscovery(f) || f.Arg(1) == "preview" ||
 		!o.writesFiles() || duplicate != "" || o.receipts.keep < 1 || o.receipts.keep > receipts.MaxKeep) {
@@ -45,12 +60,18 @@ func (p printer) saveReceipt(ctx context.Context, o options, result export.Summa
 	formats := map[string]string{
 		o.csvPath: "csv", o.pdfPath: "pdf", o.htmlPath: "html", o.xlsxPath: "xlsx", o.parquetPath: "parquet",
 	}
-	if err := receipts.Save(ctx, o.receipts.keep, o.name, o.demo, o.receipts.report, result, formats); err != nil {
+	var tags *receipts.Provenance
+	if o.receipts.provenance != nil {
+		tags = o.receipts.provenance(result.Metadata)
+	}
+	if err := receipts.Save(ctx, o.receipts.keep, o.name, o.demo, o.receipts.report, result, formats, tags); err != nil {
 		fmt.Fprintln(p.err, `{"warning":"report files written but private receipt history could not be saved"}`)
+	} else if o.receipts.deliveryID != "" && tags == nil {
+		fmt.Fprintln(p.err, `{"warning":"receipt saved with unknown scope, unavailable for trend comparison"}`)
 	}
 }
 
-var errReceiptsUsage = errors.New("use receipts list [TERM] [--limit N] [--before-id ID] [--output-format FORMAT], receipts paths ID or receipts clear --yes")
+var errReceiptsUsage = errors.New("use receipts list [TERM] [--limit N] [--before-id ID] [--output-format FORMAT], receipts trend NAME --conn PROFILE [--window N] [--warn-rows N] [--warn-percent N], receipts paths ID or receipts clear --yes")
 
 func (o options) browseReceipts(ctx context.Context, f *pflag.FlagSet, duplicate string, p printer) int {
 	usage := func() int { return report(p.err, p.machine, 2, errReceiptsUsage) }
@@ -85,6 +106,30 @@ func (o options) browseReceipts(ctx context.Context, f *pflag.FlagSet, duplicate
 				return output(p.out, p.err, page)
 			}
 			err = printReceipts(p.out, page)
+		}
+	case "trend":
+		if !only("conn", "window", "warn-rows", "warn-percent") || f.NArg() != 3 || !config.ValidReportName(f.Arg(2)) ||
+			o.name == "" || !o.receipts.trend.Valid() {
+			return usage()
+		}
+		cfg, loadErr := config.Load()
+		if loadErr != nil || cfg.ValidateClients() != nil {
+			return report(p.err, p.machine, 1, errors.New("cannot load report profiles and client settings"))
+		}
+		index, resolveErr := cfg.ResolveConnection(o.name)
+		if resolveErr != nil || !config.ValidPublicName(cfg.Connections[index].Name) {
+			return report(p.err, p.machine, 2, errors.New("choose one saved profile with a public name or its client alias"))
+		}
+		profile := cfg.Connections[index].Name
+		key, _ := privateKey(receiptKey, false)
+		var trend receipts.Trend
+		trend, err = receipts.Compare(ctx, profile, f.Arg(2), receiptOwner(key, cfg, profile), o.receipts.trend)
+		if err == nil {
+			p.audit.Result(len(trend.Baseline), false)
+			if p.machine {
+				return output(p.out, p.err, trend)
+			}
+			err = printReceiptTrend(p.out, trend)
 		}
 	case "paths":
 		id, parseErr := strconv.ParseInt(f.Arg(2), 10, 64)
@@ -160,7 +205,8 @@ func receiptHistoryGuide() any {
 	return map[string]any{
 		"opt_in":   "--keep-receipts N on report or report run with files. Retains the newest N receipts across profiles.",
 		"max_keep": receipts.MaxKeep, "default_limit": receipts.DefaultLimit, "max_limit": receipts.MaxLimit,
-		"offline": []string{"receipts list [TERM]", "receipts paths ID", "receipts clear --yes"},
+		"offline": []string{"receipts list [TERM]", "receipts trend NAME --conn PROFILE", "receipts paths ID", "receipts clear --yes"},
+		"trend":   "Add --delivery-id ID per logical report run with --conn and --keep-receipts. Reuse on retries. Compare the latest delivery against the previous one and a rolling median with --window, --warn-rows and --warn-percent.",
 	}
 }
 
@@ -182,6 +228,20 @@ func describeReceipts(form *helpForm, add func(...string), schemas *schemaBuilde
 		form.Constraints = []string{"Case-insensitive substring of profile, target or template. Require every requested format once. To continue a truncated page, pass its last ID to --before-id. Paths are withheld."}
 		form.Result = schemas.of(receipts.Page{})
 		form.Example = "lazydb receipts list --output-format csv --limit 5 --json"
+	case "receipts trend":
+		add("conn", "window", "warn-rows", "warn-percent")
+		form.Flags["conn"].Required = true
+		form.Flags["window"].Minimum, form.Flags["window"].Maximum = new(receipts.MinWindow), new(receipts.MaxWindow)
+		form.Flags["warn-rows"].Minimum, form.Flags["warn-percent"].Minimum = new(0), new(0)
+		form.Constraints = []string{
+			"Resolve an exact public profile or client alias offline. Use --delivery-id with --keep-receipts on report run. Only the newest receipt per delivery counts. Unknown scope or an incomplete latest receipt prevents comparison.",
+			"Use complete prior deliveries with matching target, template, typed filters, limit and masks. A median requires three. A nonzero threshold triggers on either direction, against either reference. Zero references have no percentage.",
+		}
+		form.Result = schemas.of(receipts.Trend{})
+		if schemas.err == nil {
+			form.Result.Properties["status"].Enum = []any{"no_history", "unknown_scope", "incomplete", "insufficient_history", "compared"}
+		}
+		form.Example = "lazydb receipts trend orders --conn reader --window 5 --warn-percent 25 --json"
 	case "receipts paths":
 		form.Result = schemas.of(receipts.Paths{})
 		form.Example = "lazydb receipts paths 1 --json"

@@ -475,6 +475,8 @@ Use [`--require-complete`](docs/receipts.md#require-a-complete-export) with `rep
 
 Add `--keep-receipts 100` to a file export with `report` or `report run` to save a [private report history](docs/report-history.md). Search offline with `lazydb receipts list`. Only `lazydb receipts paths ID` reveals stored paths.
 
+For saved reports, also supply `--delivery-id ID` per delivery and reuse it on retries. [Compare row counts offline](docs/receipt-trends.md) with `lazydb receipts trend sales --conn reader --warn-percent 25`.
+
 Save the export's JSON stdout as `orders.json`. After reviewing the files, [create an offline ZIP](docs/report-bundle.md) with `lazydb report bundle --receipt orders.json --include orders.csv --include orders.html --zip delivery.zip`. It includes a readable summary and a SHA-256 inventory.
 
 For repeated [saved reports](docs/report-templates.md), use `report run NAME --output-dir DIR --output-format csv` to [generate fresh filenames](docs/report-output-directory.md). Repeat `--output-format` for each additional file.

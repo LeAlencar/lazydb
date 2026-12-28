@@ -110,10 +110,42 @@ func (ref reference) file() File {
 
 func decode(data []byte) (record, error) {
 	var r record
+	r.RowCount = -1 // A missing count is not a measured zero.
 	if len(data) > maxRecordBytes || json.Unmarshal(data, &r) != nil || !r.valid() {
 		return record{}, errStore
 	}
 	return r, nil
+}
+
+// Scan one bounded snapshot in commit order, newest first. A visitor can
+// stop early by returning false. Never inspect recorded paths here.
+func scan(ctx context.Context, before int64, visit func(int64, record) bool) error {
+	db, err := open(ctx, false)
+	if err != nil || db == nil {
+		return err
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(ctx, `SELECT id, substr(data, 1, ?) FROM receipts
+		WHERE ? = 0 OR id < ? ORDER BY id DESC LIMIT ?`, maxRecordBytes+1, before, before, MaxKeep)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var data []byte
+		if err := rows.Scan(&id, &data); err != nil {
+			return err
+		}
+		r, err := decode(data)
+		if err != nil {
+			return err
+		}
+		if !visit(id, r) {
+			break
+		}
+	}
+	return errors.Join(rows.Close(), rows.Err(), ctx.Err())
 }
 
 // List checks only files on the requested page. Release the SQLite reader
@@ -123,43 +155,21 @@ func List(ctx context.Context, f Filter) (Page, error) {
 	if f.Limit < 1 || f.Limit > MaxLimit || f.Before < 0 {
 		return Page{}, errStore
 	}
-	db, err := open(ctx, false)
-	if err != nil || db == nil {
-		return page, err
-	}
-	defer db.Close()
-	rows, err := db.QueryContext(ctx, `SELECT id, substr(data, 1, ?) FROM receipts
-		WHERE ? = 0 OR id < ? ORDER BY id DESC LIMIT ?`, maxRecordBytes+1, f.Before, f.Before, MaxKeep)
-	if err != nil {
-		return Page{}, err
-	}
-	defer rows.Close()
 	f.Term = strings.ToLower(f.Term)
 	var refs [][]reference
-	for rows.Next() {
-		var id int64
-		var data []byte
-		if err := rows.Scan(&id, &data); err != nil {
-			return Page{}, err
-		}
-		r, err := decode(data)
-		if err != nil {
-			return Page{}, err
-		}
+	err := scan(ctx, f.Before, func(id int64, r record) bool {
 		if !r.matches(f) {
-			continue
+			return true
 		}
 		if len(page.Receipts) == f.Limit {
 			page.Truncated = true
-			break
+			return false
 		}
 		page.Receipts = append(page.Receipts, Entry{ID: id, Details: r.Details})
 		refs = append(refs, r.Files)
-	}
-	if err := rows.Close(); err != nil {
-		return Page{}, err
-	}
-	if err := rows.Err(); err != nil {
+		return true
+	})
+	if err != nil {
 		return Page{}, err
 	}
 	for i, files := range refs {
