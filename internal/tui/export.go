@@ -158,6 +158,10 @@ func (m *Model) exportInput(msg tea.Msg, key string) tea.Cmd {
 		}
 	case "a":
 		e.acceptSuggestions(fields)
+	case "p":
+		if e.step == exportMasks {
+			m.openExportOverview()
+		}
 	case "space":
 		if e.step == exportMasks {
 			i := fields[d.offset].Index

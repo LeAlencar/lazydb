@@ -210,6 +210,24 @@ func (c *CatalogCache) DescribeTable(ctx context.Context, schema, table string) 
 	return rows, err
 }
 
+// CachedColumnNames never starts or waits for a lookup. Search should not
+// evict a recently browsed descriptor just by scanning the catalog.
+func (c *CatalogCache) CachedColumnNames(schema, table string) ([]string, bool) {
+	c.mu.Lock()
+	entry := c.entries[catalogKey{"columns", schema, table}]
+	if entry == nil || entry.done != nil {
+		c.mu.Unlock()
+		return nil, false
+	}
+	cols := entry.rows.([]ColumnInfo)
+	c.mu.Unlock()
+	names := make([]string, len(cols))
+	for i, col := range cols {
+		names[i] = col.Name
+	}
+	return names, true
+}
+
 // TableColumns also reports whether a live page used a cached descriptor.
 func (c *CatalogCache) TableColumns(ctx context.Context, schema, table string) ([]ColumnInfo, bool, error) {
 	return lookupCatalog(ctx, c, catalogKey{"columns", schema, table}, func() ([]ColumnInfo, error) {

@@ -90,6 +90,7 @@ type workspace struct {
 	demoCities                     map[string]string
 	*sqlBuffer
 	buffers                                    []*sqlBuffer
+	split                                      sqlSplit
 	bufferNumber                               int
 	sqlTarget                                  string
 	jump                                       objectFocus
@@ -289,7 +290,7 @@ func (m *Model) layout() {
 	m.sidebar.SetSize(left, sideHeight)
 	m.tableview.SetSize(right, top)
 	if q > 0 {
-		m.queryeditor.SetSize(right, q)
+		m.layoutSQL(right, q)
 	}
 }
 
@@ -531,6 +532,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.tableview.SetRelated(msg.result)
 	case pickerResult:
 		m.finishPicker(msg)
+	case globalNamesMsg, globalMatches, globalBookmarkMsg:
+		return m.finishGlobalSearch(msg)
 	case slowTableMsg:
 		if msg.owner.Err() == nil {
 			m.tableview.ShowSkeleton(msg.columns)
@@ -728,16 +731,7 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	if isKey && !m.sidebar.Filtering() {
 		switch k {
 		case "tab", "shift+tab":
-			count := panel(2)
-			if m.showQuery {
-				count++
-			}
-			direction := panel(1)
-			if k == "shift+tab" {
-				direction = -1
-			}
-			m.focus((m.activePanel + count + direction) % count)
-			return m.transition()
+			return m.cyclePanel(k == "shift+tab")
 		case "esc":
 			if m.activePanel == panelQuery && !m.queryeditor.Browsing() {
 				return m.toggleQuery()
@@ -853,8 +847,15 @@ func (m Model) View() tea.View {
 		v.Content = m.connmanager.View()
 	case m.showHelp:
 		v.Content = m.helpView()
+	case m.picker != nil && m.picker.global != nil && m.dialog == nil:
+		v.Content = m.globalSearchView()
 	case m.dialog != nil && m.dialog.mode == reportDialog:
 		v.Content = m.reportView()
+	case m.dialog != nil && m.dialog.profile != nil && m.dialog.profile.overview != nil:
+		if m.mouseEnabled {
+			v.MouseMode = tea.MouseModeCellMotion
+		}
+		v.Content = m.overviewView()
 	case m.comparison != nil:
 		bar, _ := m.workspaceBar()
 		v.Content = bar + "\n" + m.comparison.view(m.width, m.height-1)
@@ -882,15 +883,7 @@ func (m Model) View() tea.View {
 			if body != "" {
 				body += "\n"
 			}
-			hint := ""
-			if m.demoResults && m.demoCities != nil && top > 0 {
-				if m.queryeditor.Browsing() && m.activePanel == panelQuery {
-					hint = "f filter orders"
-				} else if m.mouseEnabled {
-					hint = "click city to filter"
-				}
-			}
-			body += m.queryeditor.ViewBuffer(m.label(), hint)
+			body += m.sqlView(top, q)
 		}
 		if m.width >= 68 && m.leftWidth() > 0 && !(m.zoomed && m.activePanel == panelSidebar) {
 			side := m.sidebar.View()

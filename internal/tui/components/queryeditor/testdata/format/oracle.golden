@@ -1,0 +1,9 @@
+SELECT /*+ INDEX(t,  i) */ q'[don't;  ,]',:where FROM "T" t WHERE EXISTS (SELECT 1 FROM dual WHERE id=:1);
+---
+SELECT /*+ INDEX(t,  i) */ q'[don't;  ,]', :where
+FROM "T" t
+WHERE EXISTS (
+  SELECT 1
+  FROM dual
+  WHERE id=:1
+);

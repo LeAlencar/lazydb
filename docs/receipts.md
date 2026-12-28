@@ -1,9 +1,10 @@
 # Check an export receipt
 
 Use `--json` when [report](reports.md), [report run](report-templates.md) or
-[render](render.md) writes files. The [MCP run_report tool](mcp-reports.md)
-returns the same fields in structured content. Check for a successful exit or
-tool result before using the receipt. A failed export has no success receipt.
+[render](render.md) writes files. The MCP tools [`run_report`](mcp-reports.md)
+and [`propose_export`](mcp-sql-export.md) return the same fields in structured
+content. Check for a successful exit or tool result before using the receipt.
+A failed export has no success receipt.
 Inspect `file_receipt` in `lazydb --help --json` for the metadata fields.
 
 ```sh
@@ -73,7 +74,7 @@ Only a successful receipt can tell you that the row limit caused truncation.
   `connection_failed`. An unclassified failure can report `operation_failed`.
   Streaming file reports withhold driver messages and hints because they
   can quote values from masked columns.
-- **MCP.** Require a successful `run_report` result with `structuredContent`.
+- **MCP.** Require a successful export result with `structuredContent`.
   A tool failure has `isError: true` and `_meta.error`, with no receipt.
   A cancelled client or closed transport may receive no response. The
   [policy](mcp-policy.md#set-an-expiry-and-execution-limits) is checked at

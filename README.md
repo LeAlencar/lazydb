@@ -143,7 +143,7 @@ For a real database, use a restricted database role. Save an environment profile
 
 Use [`mcp --policy FILE`](docs/mcp-policy.md) to fix a saved profile and grant only selected tools and catalog objects to one assistant. A [reports-only policy](docs/mcp-reports.md) can export masked files from approved templates and return just a receipt.
 
-For a short task, [create a revocable grant](docs/mcp-grants.md) on one non-production profile and start `lazydb mcp --grant ID`. Choose read-only tools or [one masked report](docs/mcp-report-grants.md) for up to one hour.
+For a short task, [create a revocable grant](docs/mcp-grants.md) on one non-production profile and start `lazydb mcp --grant ID`. Choose read-only tools or [one masked report](docs/mcp-report-grants.md) for up to one hour. For [ad hoc SQL exports](docs/mcp-sql-export.md), grant only `propose_export` with `--allow-sql` and add `--require-approval DIR` at launch. The operator reviews every statement and the agent receives only a receipt.
 
 For several approved profiles, [`mcp --discovery FILE`](docs/mcp-discovery.md) exposes public names and their granted tools through `list_connections`. Pass the exact `connection` name on every other call.
 
@@ -251,9 +251,12 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | `c` or click `+` in the top bar | New tab for the current target |
 | `a` / `o` / `e` | New SQL buffer, open a file or switch [SQL buffers](docs/sql-buffers.md) on this connection |
 | `[` / `]` | Previous or next SQL buffer |
+| `v` / `Tab` | [Split two SQL buffers](docs/sql-buffers.md#view-two-buffers), collapse or restore the split / switch SQL panes |
+| `<` / `>` / `q` | Move the SQL divider left or right / close the active pane and keep its buffer |
 | `f` / `Shift+S` / `d` | Save, save as or close the active SQL buffer |
 | `s` | Browse [client workspaces](docs/clients.md), press `Ctrl+E` to manage them or choose a tab, profile, query or report |
 | `w` or `g` | Jump by database, host, schema or table |
+| `/` | [Global search](docs/search.md#global-search) across clients, profiles, the active catalog, saved queries, SQL buffers and reports |
 | `m` | Search [query bookmarks](docs/bookmarks.md) for this profile. Use **Ctrl+K** → **Save query bookmark** to save the SQL draft |
 | `n` / `p` / `1–9` | Next, previous or numbered tab |
 | `h j k l` or arrows | Focus Explorer, SQL or table |
@@ -287,6 +290,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Table | `=` / `Esc` | Match the selected cell / clear filters and sorting |
 | Table and results | `F7` | [Find, hide, reorder or resize columns](docs/columns.md). Use Shift+Left or Shift+Right to adjust width |
 | Table and results | `Ctrl+K` → Column profile | Type `stats` to [check counts, distribution and exact numeric summaries](docs/stats.md#profile-a-grid-column) for the loaded rows |
+| Table and results | `Ctrl+K` → Sample overview | Type `overview` to [compare visible columns and numeric histograms](docs/stats.md#compare-columns-in-a-grid) for the loaded rows |
 | Table and results | `Ctrl+K` → Show sparkline | [Plot a numeric column](docs/sparklines.md) against a visible, ordered number or date |
 | Table and results | `h j k l` or arrows | Select a cell, including columns outside the viewport |
 | Table and results | `Ctrl+K` → Enable Vim navigation | [Optional Vim motions](docs/vim-navigation.md) for counts, column boundaries and text search |

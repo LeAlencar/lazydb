@@ -29,3 +29,17 @@ func TestSQLSelectionAcrossWraps(t *testing.T) {
 		}
 	}
 }
+
+func TestPassiveSQLKeepsWrappedCaret(t *testing.T) {
+	for _, sql := range []string{"1234", "1234\nnext", "東京\nnext"} {
+		col := 4
+		if sql == "東京\nnext" {
+			col = 2
+		}
+		active, row := EditorSQL(sql, 8, 0, col)
+		passive, got := PassiveEditorSQL(sql, 8, 0, col)
+		if row != 1 || got != row || len(active) != len(passive) || active[row] == passive[row] {
+			t.Fatalf("wrong inactive caret or wrap for %q: %#v", sql, passive)
+		}
+	}
+}

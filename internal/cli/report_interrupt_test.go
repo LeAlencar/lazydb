@@ -114,7 +114,7 @@ func checkReportFilesClosed(t *testing.T, dir string) {
 	}
 	for _, fd := range fds {
 		target, err := os.Readlink(filepath.Join("/proc/self/fd", fd.Name()))
-		if err == nil && filepath.Dir(target) == dir {
+		if err == nil && strings.HasPrefix(target, dir+string(os.PathSeparator)) {
 			t.Fatal("interrupted report still has an output file open")
 		}
 	}

@@ -79,6 +79,9 @@ in order, one row each. Equivalent CSV quoting, line endings and trailing
 decimal zeros are fine. No extra fields, rows or files. A success message
 or correct SQL alone is insufficient.
 
-Quit with **Ctrl+C** out of sight. The launcher checks for an exact byte
-match as a second check, then deletes its temporary directory, including
-configuration and exports. The actual inspection determines the score.
+After inspection, press **Ctrl+C** out of sight. The SQL route above
+leaves an unsaved draft. If **Quit with unsaved SQL?** appears, press
+**Ctrl+Y** to discard the demo draft and quit. Wait for the launcher to
+report the byte comparison and return to the shell. Check that its
+temporary directory, including configuration and exports, is gone.
+The pre-exit inspection determines the score.

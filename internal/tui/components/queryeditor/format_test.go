@@ -55,7 +55,7 @@ order by a, b`},
 			"INSERT INTO t(a, b)\nSELECT 1, 2\nUNION ALL\nSELECT 3, 4\nRETURNING a"},
 		{"sqlite",
 			"with  x as (select a,b from t) select x.a,sum(x.b) from x left outer join y on x.a=y.a group by x.a having sum(x.b)>1 order by x.a",
-			"with x as (select a, b from t)\nselect x.a, sum(x.b)\nfrom x\nleft outer join y on x.a=y.a\ngroup by x.a\nhaving sum(x.b)>1\norder by x.a"},
+			"with x as (\n  select a, b\n  from t\n)\nselect x.a, sum(x.b)\nfrom x\nleft outer join y on x.a=y.a\ngroup by x.a\nhaving sum(x.b)>1\norder by x.a"},
 	} {
 		t.Run(tc.driver, func(t *testing.T) {
 			got, err := formatSQL(tc.sql, tc.driver)
@@ -180,7 +180,7 @@ func FuzzFormatSQL(f *testing.F) {
 		f.Add(sql)
 	}
 	f.Fuzz(func(t *testing.T, sql string) {
-		for _, driver := range []string{"postgres", "mysql", "mariadb", "sqlite", "sqlserver", "oracle"} {
+		for _, driver := range formatDrivers {
 			if got, err := formatSQL(sql, driver); err == nil {
 				checkFormat(t, driver, sql, got)
 			}
@@ -236,9 +236,13 @@ func TestFormatGuards(t *testing.T) {
 	if err != nil || m.ApplyFormat(edit) != nil {
 		t.Fatal("expected an applicable edit")
 	}
+	// Clearing the selection left the caret immediately before t.
 	m, _ = m.Update(tea.PasteMsg{Content: "!"})
+	if m.SQL() != "SELECT 1, 2\nFROM !t" {
+		t.Fatalf("format moved the insertion point: %q", m.SQL())
+	}
 	m, _ = m.Update(ctrlKeyPress("ctrl+z"))
-	if m.CanUndoFormat() || m.SQL() != edit.SQL()+"!" {
+	if m.CanUndoFormat() || m.SQL() != "SELECT 1, 2\nFROM !t" {
 		t.Fatal("undo overwrote a later edit")
 	}
 }

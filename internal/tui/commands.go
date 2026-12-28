@@ -202,7 +202,7 @@ type previewRequest struct {
 // Debounce cursor movement, and tie the reply to this exact selection. Even a
 // driver that finishes after cancellation cannot replace a newer preview.
 func (m *Model) syncPreview() tea.Cmd {
-	if !m.relatedPreview || m.home != nil || m.themeEditor != nil || m.clients != nil || m.comparison != nil || m.picker != nil && m.picker.relationships != nil || m.dialog != nil && m.dialog.profile != nil {
+	if !m.relatedPreview || m.home != nil || m.themeEditor != nil || m.clients != nil || m.comparison != nil || m.picker != nil && (m.picker.relationships != nil || m.picker.global != nil) || m.dialog != nil && m.dialog.profile != nil {
 		return nil
 	}
 	var data *db.QueryResult
