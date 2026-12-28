@@ -35,7 +35,7 @@ func TestInterruptedReportCLI(t *testing.T) {
 	for _, tc := range []struct {
 		mode         string
 		row, flushed int
-	}{{"cancel", 257, 256}, {"driver", 257, 256}, {"before flush", 2, 0}} {
+	}{{"cancel", 257, 256}, {"cancel at cap", 257, 256}, {"driver", 257, 256}, {"before flush", 2, 0}} {
 		t.Run(tc.mode, func(t *testing.T) {
 			isolatedCLI(t)
 			dir := t.TempDir()
@@ -59,7 +59,7 @@ func TestInterruptedReportCLI(t *testing.T) {
 						t.Error("unexpected number of flushed rows or unmasked data before interruption")
 					}
 				}
-				if tc.mode == "cancel" {
+				if strings.HasPrefix(tc.mode, "cancel") {
 					cancel()
 					return nil
 				}
@@ -68,10 +68,14 @@ func TestInterruptedReportCLI(t *testing.T) {
 			defer reportFaults.Delete(t.Name())
 
 			var stdout, stderr bytes.Buffer
-			if code := Run(ctx, "test", args, strings.NewReader(sql), &stdout, &stderr); code != 1 || stdout.Len() != 0 || calls != 1 {
+			first := args
+			if tc.mode == "cancel at cap" {
+				first = append(first, "--limit", "256", "--require-complete")
+			}
+			if code := Run(ctx, "test", first, strings.NewReader(sql), &stdout, &stderr); code != 1 || stdout.Len() != 0 || calls != 1 {
 				t.Fatal("expected a failed report without a receipt")
 			}
-			if tc.mode == "cancel" {
+			if strings.HasPrefix(tc.mode, "cancel") {
 				checkErrorCode(t, stderr.String(), "cancelled", "stop")
 			} else {
 				checkErrorCode(t, stderr.String(), "operation_failed", "stop")

@@ -467,6 +467,8 @@ Combine saved reports with shared parameters in a [printable offline dashboard](
 
 The [report](docs/reports.md) streams all rows by default. Check the [JSON receipt](docs/receipts.md) for `row_count`, `truncated`, `files` and `metadata` describing completeness, limits and masked columns. The HTML works offline and contains no automatic query or connection details. The CSV preserves raw fields. Import them as text in spreadsheets. Both files contain the data you selected. Review them before sharing.
 
+Use [`--require-complete`](docs/receipts.md#require-a-complete-export) with `report`, `report run`, `batch report` or `render` to discard file exports when rows are missing or completeness is unknown.
+
 Add `--keep-receipts 100` to a file export with `report` or `report run` to save a [private report history](docs/report-history.md). Search offline with `lazydb receipts list`. Only `lazydb receipts paths ID` reveals stored paths.
 
 For repeated [saved reports](docs/report-templates.md), use `report run NAME --output-dir DIR --output-format csv` to [generate fresh filenames](docs/report-output-directory.md). Repeat `--output-format` for each additional file.

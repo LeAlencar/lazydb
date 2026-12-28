@@ -181,6 +181,7 @@ type options struct {
 	reportThemePath                      string
 	reportTheme                          *export.ReportTheme
 	parquetPath                          string
+	requireComplete                      bool
 	demo, yes, production                bool
 	ping                                 bool
 	limit                                int
@@ -244,6 +245,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report, render or dashboard")
 	f.StringVar(&o.xlsxPath, "xlsx", "", "New XLSX file for report, render or workbook (literal text by default)")
 	f.StringVar(&o.parquetPath, "parquet", "", "New Parquet file with nullable text and binary columns for report or render")
+	f.BoolVar(&o.requireComplete, "require-complete", false, "Reject incomplete or unknown results for file exports with report, report run, batch report or render")
 	f.StringVar(&o.title, "title", "", "Title for --pdf and --html")
 	f.StringVar(&o.reportThemePath, "report-theme", "", "Local JSON theme for --html with report or render (version 1, --title overrides its title)")
 	f.StringVar(&o.format, "format", "", "table, json, csv (query) or markdown (context with --budget)")
@@ -693,6 +695,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
 	if !o.help && !o.version && cmd != "help" {
+		if problem := o.validateRequireComplete(f, args, duplicate); problem != nil {
+			return fail(2, problem)
+		}
 		if problem := o.suggestions.validate(f, args, duplicate, err != nil); problem != nil {
 			return fail(2, problem)
 		}

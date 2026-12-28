@@ -49,7 +49,7 @@ func (o options) validateBatch(f *pflag.FlagSet) error {
 	f.Visit(func(flag *pflag.Flag) {
 		switch flag.Name {
 		case "clients", "target", "concurrency", "allow-production", "retry-failed", "output-dir", "output-format",
-			"mask", "param", "preset", "limit", "timeout", "dry-run", "format", "json":
+			"mask", "param", "preset", "limit", "require-complete", "timeout", "dry-run", "format", "json":
 		default:
 			extra = true
 		}
@@ -83,7 +83,7 @@ func batchGuide() any {
 
 func describeBatch(form *helpForm, add func(...string), schemas *schemaBuilder) {
 	add("clients", "target", "concurrency", "allow-production", "retry-failed", "output-dir", "output-format",
-		"param", "preset", "mask", "timeout", "dry-run")
+		"param", "preset", "mask", "timeout", "dry-run", "require-complete")
 	form.Flags["output-dir"].Required = true
 	form.Flags["output-format"].Enum = reportFormats
 	form.Flags["concurrency"].Minimum, form.Flags["concurrency"].Maximum = new(1), new(maxBatchConcurrency)
@@ -94,6 +94,7 @@ func describeBatch(form *helpForm, add func(...string), schemas *schemaBuilder) 
 		fmt.Sprintf("Select up to %d distinct profiles. --clients requires a single non-production profile per client. Production requires --target and --allow-production.", maxBatchTargets),
 		"Supply a template name and distinct --output-format values or --preset NAME. Repeat --param once per required value. --mask adds to preset and profile masks.",
 		"--dry-run checks local settings only. Live failures return exit 1 and keep successful receipts on stdout.",
+		"--require-complete rejects truncated targets with export_incomplete. Repeat the flag and row limit on retries.",
 		"Add --retry-failed MANIFEST to the original command to retry failed and cancelled targets only. No parameter values are saved.",
 	}
 	form.Result = schemas.of(batchResult{})
@@ -108,18 +109,19 @@ func describeBatch(form *helpForm, add func(...string), schemas *schemaBuilder) 
 // Only the public fields below cross the JSON boundary. In particular, keep
 // credentials and selectors on the jobs, separate from their receipts.
 type batchResult struct {
-	DryRun         bool        `json:"dry_run"`
-	Report         string      `json:"report"`
-	Preset         string      `json:"preset,omitempty"`
-	Formats        []string    `json:"formats"`
-	Limit          int         `json:"limit"`
-	ParameterCount int         `json:"parameter_count"`
-	Concurrency    int         `json:"concurrency"`
-	Timeout        string      `json:"timeout"`
-	Manifest       string      `json:"manifest,omitempty"`
-	Succeeded      int         `json:"succeeded"`
-	Failed         int         `json:"failed"`
-	Targets        []batchItem `json:"targets"`
+	DryRun          bool        `json:"dry_run"`
+	Report          string      `json:"report"`
+	Preset          string      `json:"preset,omitempty"`
+	Formats         []string    `json:"formats"`
+	Limit           int         `json:"limit"`
+	RequireComplete bool        `json:"require_complete,omitempty"`
+	ParameterCount  int         `json:"parameter_count"`
+	Concurrency     int         `json:"concurrency"`
+	Timeout         string      `json:"timeout"`
+	Manifest        string      `json:"manifest,omitempty"`
+	Succeeded       int         `json:"succeeded"`
+	Failed          int         `json:"failed"`
+	Targets         []batchItem `json:"targets"`
 }
 
 type batchItem struct {
@@ -163,7 +165,8 @@ func (o options) planBatch(cfg *config.Config, t *boundReport) (*batchResult, []
 	names = append(names, b.targets...)
 	result := &batchResult{
 		DryRun: o.dryRun, Report: t.Name, Preset: o.presetName, Formats: o.outputFormats, Limit: o.limit,
-		ParameterCount: len(t.Parameters), Concurrency: b.concurrency, Timeout: o.timeout.String(),
+		RequireComplete: o.requireComplete,
+		ParameterCount:  len(t.Parameters), Concurrency: b.concurrency, Timeout: o.timeout.String(),
 	}
 	jobs := make([]batchJob, len(names))
 	seen := make(map[int]bool)

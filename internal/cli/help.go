@@ -395,7 +395,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb --demo report preview sales --param month=2026-01 --json"
 	case "report", "report run", "render":
 		add(reportFormats...)
-		add("mask", "chart", "x", "y", "unit", "title", "report-theme")
+		add("mask", "chart", "x", "y", "unit", "title", "report-theme", "require-complete")
 		flags["chart"].Enum = []string{"line", "bar", "auto"}
 		for _, name := range []string{"x", "y", "unit"} {
 			flags[name].Requires = []string{"chart"}
@@ -404,10 +404,12 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Files = reportFormats
 		form.Outputs = append(form.Outputs, "terminal_chart")
 		rule("Use distinct new paths. --title requires PDF or HTML. --report-theme requires HTML.")
+		rule("Use --require-complete with file destinations to reject exports unless metadata.completeness is complete.")
 		rule(fmt.Sprintf("Charts default to %d rows, maximum %d. Line and bar require distinct --x and --y. Auto excludes both. Charts with files or JSON require HTML.", defaultLimit, chart.MaxRows))
 		form.Result = schemas.of(export.Summary{})
 		if cmd.Name == "render" {
 			offline()
+			rule("--require-complete needs positional JSON with truncated=false. Truncation fails with export_incomplete and unknown completeness with export_unverified.")
 			add("file", "interactive", "paged", "column")
 			flags["paged"].Requires = []string{"file", "interactive"}
 			flags["column"].Requires = []string{"paged"}
@@ -423,6 +425,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		target(false)
 		add("dry-run", "keep-receipts")
 		describeRetention(&form)
+		rule("SQL limits define the result. If --limit or the chart cap omits a row, --require-complete fails with export_incomplete.")
 		rule("--dry-run validates report inputs offline and returns a plan. A live export requires a target and JSON export receipts require a file destination. Without a chart or --limit, export all rows.")
 		form.Result = &schema{OneOf: []*schema{form.Result, schemas.of(reportPlan{})}}
 		form.AtLeastOne = append([]string{"chart", "suggest-masks"}, reportFormats...)
