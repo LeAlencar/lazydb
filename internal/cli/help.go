@@ -370,6 +370,8 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		describeReceipts(&form, add, schemas)
 	case "schedule plan", "schedule enable", "schedule list", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
 		describeSchedule(&form, add, schemas)
+	case "agent init":
+		describeAgentInit(&form, add, schemas)
 	case "mcp":
 		rule(activityHelp)
 		add(targets...)

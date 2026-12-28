@@ -55,6 +55,8 @@ func completion(shell string) (string, error) {
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(opDrivers, " "))
 			case "chart":
 				fishFlags.WriteString(" -x -a 'line bar auto'")
+			case "client":
+				fishFlags.WriteString(" -n '__lazydb_commands agent' -x -a 'codex claude'\ncomplete -c lazydb -l client -n 'not __lazydb_commands agent' -x")
 			case "input":
 				fishFlags.WriteString(" -x -a 'json jsonl csv'\ncomplete -c lazydb -l input -n '__fish_seen_subcommand_from render' -x -a 'parquet'")
 			case "metrics":
@@ -149,6 +151,8 @@ const completionBody = `    local word cmd='' pending='' first=''
         if [[ $cmd == render || -z $cmd ]]; then candidates+=(parquet); fi
     elif [[ $pending == --chart ]]; then
         candidates=(line bar auto)
+    elif [[ $pending == --client && $first == agent ]]; then
+        candidates=(codex claude)
     elif [[ $pending == --reviewed-status ]]; then
         candidates=(incomplete unknown)
     elif [[ $pending == --op-driver ]]; then
