@@ -57,9 +57,11 @@ and `"truncated":false`. The grid still holds the first 1,000 rows.
    **all** fields in source order. All includes hidden fields. Scrolling,
    pinning and terminal width do not change the F7 order.
 2. Press **F4** for masks. Use **↑/↓**, **PgUp/PgDn** or **Home/End** to
-   select a field and **Space** to toggle its mask. **Enter** returns to
-   the path. Numbers identify original columns, so two fields called `name`
-   can be masked independently. Check each occurrence you want to redact.
+   select a field and **Space** to toggle its mask. Press **a** to select
+   [all suggested masks](mask-suggestions.md) in the current field list.
+   **Enter** returns to the path. Numbers identify original columns, so
+   two fields called `name` can be masked independently. Check each
+   occurrence you want to redact.
    Masked values become `[REDACTED]` in the file. SQL NULL stays NULL.
 3. Enter a new path such as `orders.json` and press **Enter** to review.
    Check the scope, destination, field order and any `[hidden]` or `[MASK]`

@@ -17,6 +17,9 @@ func (r *reportFlow) hint() string {
 	case reviewingPreview:
 		return "^Y preview  tab edit  esc"
 	case reviewingExport:
+		if len(r.plan.review.Suggestions) > 0 {
+			return "^Y save  a suggested  tab"
+		}
 		return "^Y export  tab edit  esc"
 	default:
 		return "esc / ctrl+x cancel"

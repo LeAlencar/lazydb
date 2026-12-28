@@ -95,6 +95,7 @@ type reportPlan struct {
 	sql     string
 	options export.Options
 	masks   string
+	review  export.MaskReview
 }
 
 type reportResult struct {
@@ -267,9 +268,17 @@ func (m *Model) finishReport(result reportResult) tea.Cmd {
 		r.initFields()
 		return d.editReport("")
 	case result.sample.Data != nil:
+		review, err := r.plan.options.Mask.Review(result.sample.Data.Columns)
+		if err != nil {
+			return d.editReport("Check the mask labels")
+		}
+		r.plan.review = review
 		r.stage, r.sample = reportSample, result.sample
 	case len(result.summary.Files) > 0:
 		lines := []string{r.name, r.target.label, "Masks  " + r.plan.masks, db.RowCountLabel(result.summary.RowCount) + " · all matching rows"}
+		if meta := result.summary.Metadata; meta != nil && len(meta.MaskedColumns) > 0 {
+			lines = append(lines, maskedPositions(meta.MaskedColumns))
+		}
 		for _, path := range result.summary.Files {
 			lines = append(lines, render.Cell(path))
 		}

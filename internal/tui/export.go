@@ -37,6 +37,7 @@ type exportDraft struct {
 	full, all      bool
 	visible        []int
 	hidden, masked []bool
+	reasons        []string
 	writing        sync.Mutex
 }
 
@@ -67,7 +68,9 @@ func (m *Model) startExport(source, format string) tea.Cmd {
 	}
 	e.partial = data.Truncated || e.page > 1
 	e.hidden, e.masked = make([]bool, len(order)), make([]bool, len(order))
+	e.reasons = make([]string, len(order))
 	for _, c := range order {
+		e.reasons[c.Index] = export.MaskReason(data.Columns[c.Index])
 		e.hidden[c.Index] = c.Hidden
 		if !c.Hidden {
 			e.visible = append(e.visible, c.Index)
@@ -150,7 +153,11 @@ func (m *Model) exportInput(msg tea.Msg, key string) tea.Cmd {
 	case "enter", "f4":
 		if e.step == exportMasks {
 			e.step, d.offset = exportPath, 0
+		} else if key == "f4" {
+			e.step, d.offset = exportMasks, 0
 		}
+	case "a":
+		e.acceptSuggestions(fields)
 	case "space":
 		if e.step == exportMasks {
 			i := fields[d.offset].Index
@@ -225,12 +232,12 @@ func (m *Model) finishExport(r dialogResult) {
 	d := r.owner
 	if errors.Is(r.err, context.Canceled) {
 		m.running &^= exportWork
-		m.notify("Export cancelled", r.err.Error())
+		m.notify("Export cancelled", context.Canceled.Error())
 		return
 	}
 	m.finishWork(exportWork, r.err != nil)
 	if r.err != nil {
-		m.notify(d.title+" · failed", r.err.Error())
+		m.notify(d.title+" · failed", exportFailure(r.err))
 		return
 	}
 	count := db.RowCountLabel(r.rows)
@@ -240,4 +247,5 @@ func (m *Model) finishExport(r dialogResult) {
 		count += " (partial)"
 	}
 	m.notify("Export complete", fmt.Sprintf("%s saved to %s", count, d.input.Value()))
+	m.dialog.exportMaskReceipt(d.export.fields())
 }

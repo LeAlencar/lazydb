@@ -250,6 +250,7 @@ func TestReportTemplateIntegration(t *testing.T) {
 				len(sample.Rows) != 1 || !slices.Equal(sample.Columns, rows[0]) || !slices.Equal(sample.Rows[0], rows[1]) {
 				t.Fatal("preview differs from report run", err)
 			}
+			checkBoundMaskSuggestions(t, statement, args)
 		})
 	}
 }

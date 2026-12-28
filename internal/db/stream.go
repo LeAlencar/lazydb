@@ -18,6 +18,20 @@ type queryReader interface {
 	readQuery(context.Context, string, readOptions) (*QueryResult, error)
 }
 
+// ReadColumns uses the buffered zero-row limit, including for bound SQL.
+// The read-only query runs, but no row is decoded into the result.
+func ReadColumns(ctx context.Context, b Backend, sql string, args ...any) ([]string, error) {
+	reader, ok := b.(queryReader)
+	if !ok {
+		return nil, errors.New("read-only queries unavailable for this driver")
+	}
+	r, err := reader.readQuery(ctx, sql, readOptions{args: args})
+	if err != nil {
+		return nil, err
+	}
+	return r.Columns, ctx.Err()
+}
+
 // ReadBatches uses the interactive result limit and progress callbacks with
 // the same driver protections and separate arguments as StreamRead. Never
 // fall back to interactive execution on a writable browser connection.

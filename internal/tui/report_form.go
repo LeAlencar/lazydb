@@ -104,6 +104,7 @@ func (d *dialog) prepareReport() tea.Cmd {
 		r.field = i + 2
 		return d.editReport("Choose distinct paths")
 	}
+	r.sample = grid.Model{}
 	r.plan = &reportPlan{
 		sql:     r.template.SQL(r.target.pool.Driver()),
 		options: export.Options{Args: args, Mask: mask, CSV: csv, HTML: html, Title: r.name},
@@ -124,6 +125,7 @@ func (d *dialog) reviewReport(stage reportStage) {
 	} else {
 		d.title = "Export all rows?"
 		d.lines = append(d.lines, "Sample  "+r.sample.Data.Summary(), "Run again for ALL matching rows. Data may change.")
+		d.reviewReportSuggestions()
 	}
 	if opts.CSV != "" {
 		d.lines = append(d.lines, "New CSV   "+strconv.Quote(opts.CSV))
@@ -187,6 +189,9 @@ func (m *Model) reportInput(msg tea.Msg, key string) (tea.Cmd, bool) {
 			return r.sample.Key(key, m.width-4, m.height-9), true
 		}
 		return nil, true
+	}
+	if key == "a" && r.stage == reviewingExport && len(r.plan.review.Suggestions) > 0 {
+		return d.acceptReportSuggestions(), true
 	}
 	if key == "ctrl+y" {
 		switch r.stage {

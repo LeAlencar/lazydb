@@ -21,7 +21,7 @@ const (
 // results. The receipt records matches in column order, never selectors.
 func (m *Metadata) resolveMask(mask Mask, columns []string) ([]bool, error) {
 	m.MaskedColumns = []int{}
-	if len(mask.names) == 0 {
+	if mask.empty() {
 		return nil, nil
 	}
 	hide, err := mask.Match(columns)
