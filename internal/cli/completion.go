@@ -52,7 +52,7 @@ func completion(shell string) (string, error) {
 			case "chart":
 				fishFlags.WriteString(" -x -a 'line bar auto'")
 			case "input":
-				fishFlags.WriteString(" -x -a 'json jsonl csv'")
+				fishFlags.WriteString(" -x -a 'json jsonl csv'\ncomplete -c lazydb -l input -n '__fish_seen_subcommand_from render' -x -a 'parquet'")
 			case "metrics":
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(statsMetrics, " "))
 			case "tool":
@@ -141,6 +141,7 @@ const completionBody = `    local word cmd='' pending=''
     done
     if [[ $pending == --input ]]; then
         candidates=(json jsonl csv)
+        if [[ $cmd == render || -z $cmd ]]; then candidates+=(parquet); fi
     elif [[ $pending == --chart ]]; then
         candidates=(line bar auto)
     elif [[ $pending == --op-driver ]]; then

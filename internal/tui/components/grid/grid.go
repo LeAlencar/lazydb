@@ -15,8 +15,9 @@ type CopyErrMsg struct{ Err error }
 
 type Model struct {
 	render.Grid
-	row, col int
-	record   recordState
+	RowOffset int // absolute position of the first row in a paged file
+	row, col  int
+	record    recordState
 }
 
 func New(data *db.QueryResult) Model {

@@ -28,6 +28,7 @@ type reader struct {
 	ctx       context.Context
 	result    Input
 	cells     int
+	rowOffset int
 	positions map[string]int
 }
 
@@ -153,7 +154,7 @@ func (r *reader) csv(raw []byte) error {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("invalid CSV at data row %d", len(r.result.Rows)+1)
+			return fmt.Errorf("invalid CSV at data row %d", r.rowOffset+len(r.result.Rows)+1)
 		}
 		if err := r.addRow(row, nil); err != nil {
 			return err
@@ -223,19 +224,36 @@ func decoder(raw []byte) *json.Decoder {
 
 // The order of envelope fields is immaterial. Read each row separately so
 // limits apply even when a producer sends rows before the column definitions.
+type envelope struct {
+	seen  map[string]bool
+	count int
+}
+
 func (r *reader) envelope(d *json.Decoder) error {
-	seen := map[string]bool{}
-	count := -1
+	e := envelope{seen: make(map[string]bool), count: -1}
+	if err := e.fields(r, d); err != nil {
+		return err
+	}
+	for d.More() {
+		if err := r.positional(d); err != nil {
+			return err
+		}
+	}
+	return e.finish(r, d, len(r.result.Rows))
+}
+
+// Stop at the rows array so the paged reader can resume at a record offset.
+func (e *envelope) fields(r *reader, d *json.Decoder) error {
 	for d.More() {
 		key, err := d.Token()
 		name, ok := key.(string)
 		if err != nil || !ok {
 			return invalidJSON
 		}
-		if seen[name] {
+		if e.seen[name] {
 			return errors.New("duplicate result field")
 		}
-		seen[name] = true
+		e.seen[name] = true
 		switch name {
 		case "columns":
 			if !expect(d, '[') {
@@ -258,33 +276,7 @@ func (r *reader) envelope(d *json.Decoder) error {
 			if !expect(d, '[') {
 				return invalidJSON
 			}
-			for d.More() {
-				if !expect(d, '[') {
-					return invalidJSON
-				}
-				var values []string
-				var nulls []bool
-				for d.More() {
-					if len(values) >= MaxColumns {
-						return fmt.Errorf("input exceeds %d columns", MaxColumns)
-					}
-					s, null, err := r.cell(d, len(values))
-					if err != nil {
-						return err
-					}
-					values = append(values, s)
-					nulls = append(nulls, null)
-				}
-				if !expect(d, ']') {
-					return invalidJSON
-				}
-				if err := r.addRow(values, nulls); err != nil {
-					return err
-				}
-			}
-			if !expect(d, ']') {
-				return invalidJSON
-			}
+			return nil
 		case "truncated":
 			v, err := d.Token()
 			b, ok := v.(bool)
@@ -299,21 +291,57 @@ func (r *reader) envelope(d *json.Decoder) error {
 			if err != nil || !ok {
 				return invalidJSON
 			}
-			count, err = strconv.Atoi(n.String())
-			if err != nil || count < 0 {
+			e.count, err = strconv.Atoi(n.String())
+			if err != nil || e.count < 0 {
 				return invalidJSON
 			}
 		default:
 			return errors.New("unrecognized result field")
 		}
 	}
-	if !expect(d, '}') || !seen["columns"] || !seen["rows"] {
+	if !e.seen["rows"] {
 		return invalidJSON
 	}
-	if count >= 0 && count != len(r.result.Rows) {
+	return nil
+}
+
+func (e *envelope) finish(r *reader, d *json.Decoder, rows int) error {
+	if !expect(d, ']') {
+		return invalidJSON
+	}
+	if err := e.fields(r, d); err != nil {
+		return err
+	}
+	if !expect(d, '}') || !e.seen["columns"] {
+		return invalidJSON
+	}
+	if e.count >= 0 && e.count != rows {
 		return errors.New("row_count does not match rows")
 	}
 	return nil
+}
+
+func (r *reader) positional(d *json.Decoder) error {
+	if !expect(d, '[') {
+		return invalidJSON
+	}
+	var values []string
+	var nulls []bool
+	for d.More() {
+		if len(values) >= MaxColumns {
+			return fmt.Errorf("input exceeds %d columns", MaxColumns)
+		}
+		s, null, err := r.cell(d, len(values))
+		if err != nil {
+			return err
+		}
+		values = append(values, s)
+		nulls = append(nulls, null)
+	}
+	if !expect(d, ']') {
+		return invalidJSON
+	}
+	return r.addRow(values, nulls)
 }
 
 // Keep the first object's key order and align later rows by name. Never
@@ -322,7 +350,7 @@ func (r *reader) object(d *json.Decoder) error {
 	if !expect(d, '{') {
 		return errors.New("expected a flat JSON object")
 	}
-	first := len(r.result.Rows) == 0
+	first := r.positions == nil
 	if first {
 		r.positions = make(map[string]int)
 	}
@@ -337,7 +365,7 @@ func (r *reader) object(d *json.Decoder) error {
 			return invalidJSON
 		}
 		if seen[name] {
-			return fmt.Errorf("duplicate field in row %d", len(r.result.Rows)+1)
+			return fmt.Errorf("duplicate field in row %d", r.rowOffset+len(r.result.Rows)+1)
 		}
 		seen[name] = true
 		if first {
@@ -350,7 +378,7 @@ func (r *reader) object(d *json.Decoder) error {
 		}
 		i, ok := pos[name]
 		if !ok {
-			return fmt.Errorf("unexpected field in row %d", len(r.result.Rows)+1)
+			return fmt.Errorf("unexpected field in row %d", r.rowOffset+len(r.result.Rows)+1)
 		}
 		row[i], nulls[i], err = r.cell(d, i)
 		if err != nil {
@@ -361,7 +389,7 @@ func (r *reader) object(d *json.Decoder) error {
 		return invalidJSON
 	}
 	if len(seen) != len(pos) {
-		return fmt.Errorf("missing field in row %d", len(r.result.Rows)+1)
+		return fmt.Errorf("missing field in row %d", r.rowOffset+len(r.result.Rows)+1)
 	}
 	return r.addRow(row, nulls)
 }
@@ -386,6 +414,6 @@ func (r *reader) cell(d *json.Decoder, col int) (string, bool, error) {
 		r.result.Numeric[col] = false
 		return strconv.FormatBool(v), false, nil
 	default:
-		return "", false, fmt.Errorf("expected a scalar or null in row %d, column %d", len(r.result.Rows)+1, col+1)
+		return "", false, fmt.Errorf("expected a scalar or null in row %d, column %d", r.rowOffset+len(r.result.Rows)+1, col+1)
 	}
 }

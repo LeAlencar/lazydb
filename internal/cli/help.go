@@ -151,7 +151,11 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 	offline := func() {
 		add("input")
 		flags["input"].Enum = []string{"json", "jsonl", "csv"}
-		rule(fmt.Sprintf("Each input allows %d bytes, %d rows, %d columns and %d cells.", rowdata.MaxBytes, rowdata.MaxRows, rowdata.MaxColumns, rowdata.MaxCells))
+		if cmd.Name == "render" {
+			flags["input"].Enum = append(flags["input"].Enum, "parquet")
+			rule("Parquet and --column require --paged. Use --paged with --interactive and a local regular file. Records are validated on demand, up to 1 MiB each.")
+		}
+		rule(fmt.Sprintf("In-memory inputs allow %d bytes, %d rows, %d columns and %d cells.", rowdata.MaxBytes, rowdata.MaxRows, rowdata.MaxColumns, rowdata.MaxCells))
 	}
 	switch cmd.Name {
 	case "watch", "mcp", "completion":
@@ -351,7 +355,9 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Result = schemas.of(export.Summary{})
 		if cmd.Name == "render" {
 			offline()
-			add("file", "interactive")
+			add("file", "interactive", "paged", "column")
+			flags["paged"].Requires = []string{"file", "interactive"}
+			flags["column"].Requires = []string{"paged"}
 			form.Outputs = append(form.Outputs, "interactive")
 			rule(fmt.Sprintf("Read stdin or --file. Table output defaults to %d rows. JSON, files and interactive output default to all rows. Interactive mode excludes charts and files.", defaultLimit))
 			rows := rowsSchema(false)

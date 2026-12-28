@@ -130,6 +130,8 @@ _lazydb
 				{"lazydb report run orders --output-dir exp", "exports"},
 				{"lazydb report run orders --output-format x", "xlsx"},
 				{"lazydb render --chart ", "line"},
+				{"lazydb render --paged --input pa", "parquet"},
+				{"lazydb stats --input ", "jsonl"},
 				{"lazydb stats ", "query"},
 				{"lazydb stats --metrics ", "distribution"},
 				{"lazydb --dsn ", ""},
@@ -144,6 +146,9 @@ _lazydb
 				out, err := cmd.CombinedOutput()
 				matches := strings.Fields(string(out))
 				found := slices.Contains(matches, tc.want) || slices.Contains(matches, tc.want+"/")
+				if tc.line == "lazydb stats --input " && slices.Contains(matches, "parquet") {
+					t.Fatal("Parquet requires paged render")
+				}
 				if tc.want == "" {
 					found = len(matches) == 0
 				}
