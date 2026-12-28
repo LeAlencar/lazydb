@@ -59,7 +59,7 @@ func completion(shell string) (string, error) {
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(mcpserver.GrantTools(), " "))
 			case "format":
 				fishFlags.WriteString(" -x -a 'table json csv'\ncomplete -c lazydb -l format -n 'contains -- context (commandline -opc)' -x -a markdown")
-			case "output-dir", "require-approval":
+			case "output-dir", "require-approval", "approvals":
 				fishFlags.WriteString(" -x -a '(__fish_complete_directories)'")
 			case "output-format":
 				fmt.Fprintf(&fishFlags, " -n '__lazydb_commands grants' -x -a '%s'\n", strings.Join(mcpserver.ReportFormats(), " "))
@@ -157,7 +157,7 @@ const completionBody = `    local word cmd='' pending='' first=''
         if [[ $cmd == context || -z $cmd ]]; then candidates+=(markdown); fi
     elif [[ $pending == --output-format ]]; then
         if [[ $first == grants ]]; then candidates=(%s); else candidates=(%s); fi
-    elif [[ $pending == --output-dir || $pending == --require-approval || ( -z $pending && $cmd == approvals && $cur != -* ) ]]; then
+    elif [[ $pending == --output-dir || $pending == --require-approval || $pending == --approvals || ( -z $pending && $cmd == approvals && $cur != -* ) ]]; then
         %s
         return 0
     elif [[ $pending == --file || $pending == -f || $pending == --sqlite || $pending == --pdf || $pending == --html || $pending == --csv || $pending == --xlsx || $pending == --parquet ]]; then

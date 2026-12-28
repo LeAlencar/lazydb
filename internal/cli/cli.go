@@ -67,7 +67,7 @@ var commands = []command{
 	{"grants create", "--conn NAME --task ID --ttl DURATION (--tool NAME ... | --report NAME --output-dir DIR --output-format FORMAT --mask LABEL)", "Grant read-only tools or one masked report on a non-production profile"},
 	{"grants list", "", "List local MCP task grants and their status"},
 	{"grants revoke", "ID", "Cancel an MCP task grant including live calls"},
-	{"activity", "", "Monitor local MCP requests with LAZYDB_ACTIVITY=1 and manage grants in a terminal"},
+	{"activity", "[--approvals DIR]", "Monitor local MCP tasks with LAZYDB_ACTIVITY=1 and optionally host a private review inbox"},
 	{"approvals", "DIR", "Review individual MCP queries and report runs in a private terminal inbox"},
 	{"mcp", "[--policy FILE | --discovery FILE | --grant ID] [--require-approval DIR]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
@@ -174,7 +174,7 @@ type options struct {
 	sshEndpoint, knownHosts              string
 	name, dsn, file, format, sqlite, env string
 	policyPath, discoveryPath            string
-	approvalDir                          string
+	approvalDir, inboxDir                string
 	pdfPath                              string
 	csvPath, htmlPath, xlsxPath, title   string
 	reportThemePath                      string
@@ -209,7 +209,8 @@ func (o *options) flags() *pflag.FlagSet {
 	o.grant.flags(f)
 	o.batch.flags(f)
 	o.suggestions.flags(f)
-	f.StringVar(&o.approvalDir, "require-approval", "", "MCP only: require one terminal decision per query or run_report via lazydb approvals DIR")
+	f.StringVar(&o.approvalDir, "require-approval", "", "MCP only: require one terminal decision per query or run_report via the operator inbox")
+	f.StringVar(&o.inboxDir, "approvals", "", "Activity only: host the approval inbox in an existing private absolute directory on Linux or macOS")
 	f.StringVar(&o.chart.Kind, "chart", "", "Plot render or report rows in terminal or --html (line, bar or auto, 200 rows by default, 500 max)")
 	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
 	f.StringVar(&o.chart.Y, "y", "", "Exact numeric column for --chart line or bar")
@@ -291,7 +292,7 @@ func isTerminal(f any) bool {
 func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	cmd := f.Arg(0)
 	if cmd == "activity" {
-		if f.NArg() != 1 || f.NFlag() != 0 || !interactive {
+		if f.NArg() != 1 || !interactive || f.NFlag() != 0 && (f.NFlag() != 1 || o.inboxDir == "") {
 			return errActivityUsage
 		}
 		return nil
@@ -689,6 +690,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		machine = false
 	}
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
+	if f.Changed("approvals") && !o.help && !o.version && (cmd != "activity" || duplicate != "") {
+		return fail(2, errActivityUsage)
+	}
 	if !o.help && !o.version && cmd != "help" {
 		if problem := o.suggestions.validate(f, args, duplicate, err != nil); problem != nil {
 			return fail(2, problem)
@@ -896,7 +900,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return p.doctor(ctx, o)
 	}
 	if cmd == "activity" {
-		return p.browseTerminal(ctx, in, "activity", newActivityView(p.colors))
+		return p.activity(ctx, in, o.inboxDir)
 	}
 	if cmd == "grants" {
 		return p.grants(f, o)

@@ -193,7 +193,9 @@ func (w *workspace) forCall(ctx context.Context, name string, args any) (tools, 
 		return err == nil && reflect.DeepEqual(op, now) && w.policy.interrupted(ctx) == nil
 	}
 	activity.PendingReview(ctx, true)
-	approved := w.review.Approve(ctx, op)
+	review := op
+	review.ActivityID = activity.CallID(ctx)
+	approved := w.review.Approve(ctx, review)
 	activity.PendingReview(ctx, false)
 	if !approved || !unchanged() {
 		return tools{}, denied

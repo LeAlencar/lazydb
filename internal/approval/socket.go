@@ -35,6 +35,7 @@ type Operation struct {
 	Page                                          bool
 	PageToken                                     string
 	ExpiresAt                                     *time.Time
+	ActivityID                                    string `json:",omitempty"`
 }
 
 type envelope struct {
