@@ -180,7 +180,7 @@ func (m Model) Init() tea.Cmd {
 	if m.hasTarget() {
 		return tea.Batch(tea.RequestBackgroundColor, bind(m.workspace, m.connectCmd()))
 	}
-	return tea.Batch(tea.RequestBackgroundColor, m.connmanager.Init())
+	return tea.Batch(tea.RequestBackgroundColor, m.connmanager.Init(), m.loadHomeOverview())
 }
 
 func (m *Model) startBrowser() {
@@ -601,6 +601,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.finishFavorites(msg)
 	case homeResult:
 		m.finishHome(msg)
+	case homeOverviewResult:
+		m.finishHomeOverview(msg)
 	case favoriteChange:
 		return m.finishFavoriteChange(msg)
 	case checkedFavorite:

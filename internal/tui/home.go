@@ -27,6 +27,9 @@ type homeScreen struct {
 	filtering           bool
 	cancel              context.CancelFunc
 	description         *dialog
+	overview            *homeOverview
+	parent              *homeScreen
+	shortcut            string
 }
 
 type homeItem struct {
@@ -34,7 +37,9 @@ type homeItem struct {
 	action, value         string
 	production            bool
 	tab                   int
+	buffer                int
 	object                db.TableInfo
+	notice                *dialog
 }
 
 func (m *Model) showHome() {
@@ -52,6 +57,7 @@ func (m *Model) showHome() {
 }
 
 func (h *homeScreen) profiles(cfg *config.Config) {
+	h.overview = &homeOverview{stars: make(map[string]bool)}
 	profiles := make(map[string]config.Connection)
 	duplicate, assigned := map[string]bool{}, map[string]bool{}
 	for _, c := range cfg.Connections {
@@ -86,8 +92,11 @@ func (h *homeScreen) profiles(cfg *config.Config) {
 		h.items = append(h.items, item)
 	}
 	for _, client := range cfg.Clients {
+		if client.Favorite {
+			h.overview.stars[client.Name] = true
+		}
 		if len(client.Profiles) == 0 {
-			h.items = append(h.items, homeItem{title: client.Name, detail: "no profiles"})
+			h.items = append(h.items, homeItem{client: client.Name, detail: "no profiles"})
 		}
 		for _, name := range client.Profiles {
 			add(client.Name, name)
@@ -251,6 +260,9 @@ func (m *Model) finishHome(r homeResult) {
 }
 
 func (m *Model) closeHome() {
+	if o := m.home.overview; o != nil && o.cancel != nil {
+		o.cancel()
+	}
 	if m.home.cancel != nil {
 		m.home.cancel()
 	}
@@ -271,6 +283,17 @@ func (m Model) homeTarget(e homeItem) bool {
 func (m *Model) chooseHome(e homeItem) tea.Cmd {
 	h := m.home
 	switch e.action {
+	case "review":
+		for _, b := range m.buffers {
+			if b.number == e.buffer && b.review != "" && m.pool != nil && m.dialog == nil {
+				m.leaveHome()
+				return m.selectBuffer(b)
+			}
+		}
+		h.note = "Review unavailable"
+	case "notice":
+		h.description = e.notice
+		h.description.offset = 0
 	case "connect":
 		m.closeHome()
 		if !m.connmanager.Active() {

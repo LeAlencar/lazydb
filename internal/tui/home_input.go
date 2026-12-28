@@ -88,7 +88,7 @@ func (m *Model) homeInput(msg tea.Msg) tea.Cmd {
 			}
 			h.search(h.filter[:last])
 			return nil
-		case "up", "down", "pgup", "pgdown", "home", "end", "tab", "shift+tab", "left", "right", "enter":
+		case "up", "down", "pgup", "pgdown", "home", "end", "tab", "shift+tab", "left", "right", "enter", "ctrl+s":
 			// Navigation keys also work while filtering.
 		default:
 			if text != "" {
@@ -100,7 +100,17 @@ func (m *Model) homeInput(msg tea.Msg) tea.Cmd {
 	layout := m.homeLayout()
 	switch key {
 	case "esc":
+		if h.parent != nil {
+			m.home = h.parent
+			return nil
+		}
 		m.closeHome()
+		return nil
+	case "f", "p", "r":
+		m.homeShortcut(key)
+		return nil
+	case "ctrl+s":
+		m.starHomeClient()
 		return nil
 	case "q":
 		return m.requestQuit()
@@ -143,6 +153,14 @@ func (m *Model) homeClick(x, y int) tea.Cmd {
 	h, l := m.home, m.homeLayout()
 	x -= l.left
 	if x < 0 || x >= l.width {
+		return nil
+	}
+	if y >= l.tabs+1 && y <= l.tabs+l.summary {
+		index := y - l.tabs - 1
+		if l.summary == 1 {
+			index = min(2, x/(l.width/3))
+		}
+		m.homeShortcut(string("fpr"[index]))
 		return nil
 	}
 	switch y {
