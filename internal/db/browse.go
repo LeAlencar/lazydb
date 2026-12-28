@@ -35,6 +35,9 @@ func browserFor(b Backend) (browser, error) {
 	case *postgresBackend:
 		d.pg = b
 		d.quote = func(s string) string { return pgx.Identifier{s}.Sanitize() }
+	case *cockroachBackend:
+		d.pg = b.postgresBackend
+		d.quote = func(s string) string { return pgx.Identifier{s}.Sanitize() }
 	case *mysqlBackend:
 		d.pool, d.quote = b.pool, mysqlQuote
 	case *sqliteBackend:
@@ -53,7 +56,7 @@ func browserFor(b Backend) (browser, error) {
 // BindMarker returns a driver placeholder for a one-based argument position.
 func BindMarker(driver string, n int) string {
 	switch driver {
-	case "postgres":
+	case "postgres", "cockroachdb":
 		return "$" + strconv.Itoa(n)
 	case "sqlserver":
 		return "@p" + strconv.Itoa(n)

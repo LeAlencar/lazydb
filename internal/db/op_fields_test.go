@@ -72,8 +72,12 @@ func TestOPFieldsDriverConfig(t *testing.T) {
 					t.Fatal("invalid options, URL or host")
 				}
 				switch engine.ID {
-				case "postgres":
-					cfg, err := pgxpool.ParseConfig(dsn)
+				case "postgres", "cockroachdb":
+					parse := pgxpool.ParseConfig
+					if engine.ID == "cockroachdb" {
+						parse = cockroachConfig
+					}
+					cfg, err := parse(dsn)
 					if err != nil {
 						t.Fatal("pgx rejected URL")
 					}

@@ -54,7 +54,7 @@ func TestExplainRefusals(t *testing.T) {
 			t.Errorf("%v: %s", flags, msg)
 		}
 	}
-	for _, driver := range []string{"mysql", "mariadb", "sqlserver", "oracle"} {
+	for _, driver := range []string{"mysql", "mariadb", "sqlserver", "oracle", "cockroachdb"} {
 		t.Setenv("LAZYDB_DSN", driver+"://user:never_print@host:badport/db")
 		_, msg := run(t, "SELECT 1", 1, "explain", "--json")
 		if !json.Valid([]byte(msg)) || !strings.Contains(msg, "unavailable for "+driver) || strings.Contains(msg, "never_print") {

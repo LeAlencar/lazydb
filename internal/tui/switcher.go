@@ -338,8 +338,10 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Edit SQL in external editor", detail: "ctrl+g", action: "external-editor"},
 		paletteEntry{title: "Search SQL history", detail: "F3", action: "history"},
 		paletteEntry{title: "Search query bookmarks", detail: "ctrl+b m", action: "bookmarks", keyword: "bookmarks"},
-		paletteEntry{title: "Save query bookmark", action: "save-bookmark"},
-		paletteEntry{title: "Explain query plan", detail: "F4", action: "plan"})
+		paletteEntry{title: "Save query bookmark", action: "save-bookmark"})
+	if !m.isCockroachDB() {
+		entries = append(entries, paletteEntry{title: "Explain query plan", detail: "F4", action: "plan"})
+	}
 	if !m.queryeditor.Browsing() && m.pool != nil && strings.TrimSpace(m.queryeditor.SQL()) != "" {
 		entries = append(entries, paletteEntry{title: "Run selection or current statement", detail: "F6", action: "statement"})
 		if m.queryeditor.CanFormat() {

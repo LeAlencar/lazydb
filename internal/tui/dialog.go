@@ -132,6 +132,10 @@ func (m *Model) executeSQL(sql string) tea.Cmd {
 }
 
 func (m *Model) startEdit() tea.Cmd {
+	if m.isCockroachDB() {
+		m.notify("Read-only connection", "CockroachDB connections only support reading data.")
+		return nil
+	}
 	g, _ := m.tableview.Record()
 	if m.pool == nil || m.dsn == db.DemoDSN || !m.tableview.DataActive() || g.Data == nil || len(g.Data.Rows) == 0 {
 		m.notify("Edit cell", "Select a row on a writable table first.")

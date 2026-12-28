@@ -65,6 +65,8 @@ func open(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunn
 		return openMySQL(ctx, dsn, readOnly, tunnel)
 	case "sqlserver":
 		return openSQLServer(ctx, dsn, readOnly, tunnel)
+	case "cockroachdb":
+		return openCockroach(ctx, dsn, tunnel)
 	case "postgres", "postgresql":
 	default:
 		if (found && !strings.Contains(scheme, "=")) || !strings.Contains(dsn, "=") {
@@ -75,6 +77,14 @@ func open(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunn
 	if err != nil {
 		return nil, errcode.InvalidProfile.New("invalid PostgreSQL connection string")
 	}
+	pool, err := openPGPool(ctx, cfg, tunnel)
+	if err != nil {
+		return nil, err
+	}
+	return &postgresBackend{pool, readOnly, tunnel}, nil
+}
+
+func openPGPool(ctx context.Context, cfg *pgxpool.Config, tunnel *sshtunnel.Tunnel) (*pgxpool.Pool, error) {
 	if tunnel != nil {
 		c := cfg.ConnConfig
 		network, target := pgconn.NetworkAddress(c.Host, c.Port)
@@ -99,7 +109,7 @@ func open(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunn
 		pool.Close()
 		return nil, err
 	}
-	return &postgresBackend{pool, readOnly, tunnel}, nil
+	return pool, nil
 }
 
 type postgresBackend struct {

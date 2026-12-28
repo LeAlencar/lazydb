@@ -120,6 +120,7 @@ _lazydb
 				{"lazydb connections add demo --client ", ""},
 				{"lazydb connections add demo --client acme --en", "--env"},
 				{"lazydb connections add demo --op-driver ora", "oracle"},
+				{"lazydb connections add demo --op-driver cock", "cockroachdb"},
 				{"lazydb connections add demo --ssh-known-hosts kno", "known_hosts"},
 				{"lazydb render --report-theme the", "theme.json"},
 				{"lazydb completion ", "fish"},

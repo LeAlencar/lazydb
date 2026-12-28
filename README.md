@@ -2,7 +2,7 @@
 
 Explore databases in the terminal with a keyboard or mouse. Keep a table open while you write SQL, follow foreign keys in either direction, or switch databases while a query runs. The same binary gives scripts and AI agents a JSON CLI and a [read-only MCP server](docs/mcp.md).
 
-**PostgreSQL · SQLite · MySQL · MariaDB · SQL Server · Oracle**
+**PostgreSQL · CockroachDB · SQLite · MySQL · MariaDB · SQL Server · Oracle**
 
 [Download](https://github.com/LeAlencar/lazydb/releases/latest) · [Try it](#try-it) · [CLI](#run-the-same-query-from-the-shell) · [MCP](#use-an-ai-assistant) · [Reference](#reference) · [Contributing](#contributing)
 
@@ -214,6 +214,7 @@ lazydb connections import --file profiles.json --apply --json
 | Engine | URL for `LAZYDB_DSN` or `--dsn` | Default schema and connection notes |
 | --- | --- | --- |
 | PostgreSQL | `postgres://user@host:5432/db?sslmode=verify-full` | `public`. Also accepts `postgresql://` and libpq key/value strings |
+| [CockroachDB](docs/cockroachdb.md) | `cockroachdb://user@host:26257/db?sslmode=verify-full` | `public`. Read-only, including the SQL editor |
 | SQLite | `sqlite:///absolute/path/data.db` | `main`. Use `--sqlite FILE` for an existing local file |
 | MySQL | `mysql://user:password@host:3306/db` | The named database. TLS verified by default |
 | MariaDB | `mariadb://user:password@host:3306/db` | The named database. TLS verified by default |
@@ -469,6 +470,7 @@ Wide CLI results expand into records. Tables display SQL NULL, literal text NULL
 Use a restricted database account for automation. The `query` command is intended for one read-only statement. Driver checks and transaction modes cannot replace server permissions or prevent all side effects of functions.
 
 - PostgreSQL uses a read-only transaction and the extended protocol.
+- [CockroachDB](docs/cockroachdb.md) uses the same transport and accepts one `SELECT`, `WITH` or `VALUES` in a read-only transaction.
 - SQLite opens files read-only, enables `query_only` and accepts `SELECT`, `WITH`, `VALUES` or `EXPLAIN`.
 - MySQL and MariaDB use a read-only transaction, restrict statement types and reject file exports and executable comments.
 - SQL Server runs a single `SELECT` as a derived table and rolls the transaction back. Paging generates a catalog-checked `SELECT` with an outermost `ORDER BY` in the same rollback mode. Leading CTEs, `INTO`, remote rowsets and sequence calls are unsupported. Use a login limited to the required reads.

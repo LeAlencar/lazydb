@@ -1247,3 +1247,39 @@ func TestColumnProfileTableFocusAndResize(t *testing.T) {
 		t.Fatal("profile changed focus, SQL draft, selection or pin")
 	}
 }
+
+type cockroachTestPool struct{ db.Backend }
+
+func (cockroachTestPool) Driver() string { return "cockroachdb" }
+
+func TestCockroachBrowserActions(t *testing.T) {
+	m, _ := demoApp(t)
+	m.pool = cockroachTestPool{m.pool}
+	for _, width := range []int{48, 80, 120} {
+		step(m, tea.WindowSizeMsg{Width: width, Height: 24})
+		help := ansi.Strip(strings.Join(m.helpLines(), "\n"))
+		if strings.Contains(help, "edit cell") || strings.Contains(help, "F4") {
+			t.Fatal("unsupported CockroachDB action in help")
+		}
+		entries, _ := m.paletteSource()
+		for _, e := range entries {
+			if e.action == "plan" {
+				t.Fatal("unsupported CockroachDB plan in palette")
+			}
+		}
+		before := m.activePanel
+		m.startEdit()
+		if m.dialog == nil || m.dialog.mode != messageDialog || m.dialog.title != "Read-only connection" {
+			t.Fatal("CockroachDB edit opened a writable dialog")
+		}
+		for _, line := range strings.Split(m.View().Content, "\n") {
+			if ansi.StringWidth(line) > width {
+				t.Fatalf("read-only dialog exceeds %d columns", width)
+			}
+		}
+		step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+		if m.activePanel != before || m.dialog != nil {
+			t.Fatal("lost table focus")
+		}
+	}
+}

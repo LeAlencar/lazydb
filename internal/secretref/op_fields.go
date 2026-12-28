@@ -66,7 +66,7 @@ func (m *OPFields) UnmarshalJSON(raw []byte) error {
 
 func (m OPFields) Validate() error {
 	switch m.Driver {
-	case "postgres", "mysql", "mariadb", "sqlserver":
+	case "postgres", "mysql", "mariadb", "sqlserver", "cockroachdb":
 		if m.DatabaseField == "" || m.ServiceField != "" {
 			return errMapping
 		}
@@ -171,7 +171,7 @@ func (m OPFields) serverURL(host, port, database, username, password string) (st
 		return "", errField
 	}
 	switch m.Driver {
-	case "postgres":
+	case "postgres", "cockroachdb":
 		// pgx strips all leading slashes and may fall back to PGDATABASE.
 		if strings.HasPrefix(database, "/") {
 			return "", errField

@@ -29,7 +29,7 @@ func (m Model) workspaceBar() (string, []tabHit) {
 		right := m.statusbar.View()
 		if m.pool != nil {
 			engine := config.Connection{Driver: m.pool.Driver()}.Engine().Name
-			if m.dsn == db.DemoDSN {
+			if m.dsn == db.DemoDSN || m.isCockroachDB() {
 				engine += "   READ ONLY"
 			}
 			if right == "" {

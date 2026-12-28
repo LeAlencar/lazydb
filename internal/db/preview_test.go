@@ -14,6 +14,7 @@ func TestTablePreviewDialects(t *testing.T) {
 		left, right, marker string
 	}{
 		{&postgresBackend{}, `"`, `"`, "$%d"},
+		{&cockroachBackend{}, `"`, `"`, "$%d"},
 		{&sqliteBackend{}, `"`, `"`, "?"},
 		{&mysqlBackend{driver: "mysql"}, "`", "`", "?"},
 		{&mysqlBackend{driver: "mariadb"}, "`", "`", "?"},

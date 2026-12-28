@@ -30,6 +30,7 @@ var Engines = []Engine{
 	{"mariadb", "MariaDB", 3306, "mariadb://user@host/db", "SELECT, WITH, SHOW, DESCRIBE, EXPLAIN, VALUES or TABLE in a read-only transaction"},
 	{"sqlserver", "SQL Server", 1433, "sqlserver://user@host/db", "SELECT only, no leading WITH. Use a restricted login"},
 	{"oracle", "Oracle", 1521, "oracle://user:password@host/service", "SELECT only, no WITH, FOR UPDATE, NEXTVAL or SYS"},
+	{"cockroachdb", "CockroachDB", 26257, "cockroachdb://user@host:26257/db?sslmode=verify-full", "SELECT, WITH or VALUES in a read-only transaction, including the editor"},
 }
 
 var envKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -95,7 +96,7 @@ func (c Connection) DSN() string {
 		Path:   "/" + c.Database,
 	}
 	switch u.Scheme {
-	case "postgres":
+	case "postgres", "cockroachdb":
 		if c.SSLMode != "" {
 			u.RawQuery = url.Values{"sslmode": {c.SSLMode}}.Encode()
 		}
