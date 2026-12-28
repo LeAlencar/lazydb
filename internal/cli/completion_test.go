@@ -82,7 +82,13 @@ printf '%s\n' "${COMPREPLY[@]}"
 `, "bash"}
 			case "zsh":
 				// Mimic autoload and capture the candidates sent to the line editor.
-				args = []string{"-f", "-c", `compadd() { shift; print -rl -- "$@"; }
+				args = []string{"-f", "-c", `compadd() {
+    shift
+    local item
+    for item in "$@"; do
+        if [[ $item == "$PREFIX"* ]]; then print -r -- "$item"; fi
+    done
+}
 _files() { print -rl -- "$PREFIX"*(N); }
 _lazydb() {
 ` + script + `
@@ -107,6 +113,12 @@ _lazydb
 				{"lazydb config ", "check"},
 				{"lazydb grants r", "revoke"},
 				{"lazydb grants create --tool des", "describe"},
+				{"lazydb grants create --rep", "--report"},
+				{"lazydb grants create --report ", ""},
+				{"lazydb grants create --report orders --output-format h", "html"},
+				{"lazydb grants create --report orders --output-format p", ""},
+				{"lazydb grants create --report orders --output-dir exp", "exports"},
+				{"lazydb --conn grants report run sales --output-format p", "pdf"},
 				{"lazydb mcp --gr", "--grant"},
 				{"lazydb mcp --grant ", ""},
 				{"lazydb clients a", "add"},
