@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/lealencar/lazydb/internal/config"
-	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -145,28 +144,26 @@ func TestTaskGrantLiveSessions(t *testing.T) {
 	}
 }
 
-// This backend finishes between polls. Admission alone cannot protect the
-// result, even when a driver does not notice cancellation.
-type revokeOnRead struct {
-	db.Backend
-	id string
-}
-
-func (b revokeOnRead) ReadQuery(context.Context, string, int) (*db.QueryResult, error) {
-	if _, err := RevokeGrant(b.id); err != nil {
-		return nil, err
-	}
-	return &db.QueryResult{Columns: []string{"x"}, Rows: [][]string{{"private_value"}}}, nil
-}
-
 func TestTaskGrantChecksBeforeReturningData(t *testing.T) {
 	isolatedDiscovery(t)
 	synctest.Test(t, func(t *testing.T) {
 		g := grantFixture(t)
-		s, _ := connectPolicy(t, revokeOnRead{id: g.ID}, time.Minute, grantPolicy(t, g))
-		checkToolError(t, s, "query", args{"sql": "SELECT 1"}, "permission_denied", "check_permissions")
-		if !time.Now().Equal(g.CreatedAt) {
-			t.Fatal("unexpected reliance on polling")
+		s, _ := connectPolicy(t, demo(t), time.Minute, grantPolicy(t, g))
+		// Task grants exclude run_report. Revoke query access during the
+		// one-row lookahead, after SQLite returned the private row but
+		// before the next monitor poll can cancel the call.
+		calls := 0
+		reportSteps.Store(t.Name(), func() error {
+			calls++
+			_, err := RevokeGrant(g.ID)
+			return err
+		})
+		defer reportSteps.Delete(t.Name())
+		in := args{"sql": "SELECT 'private_value' AS x UNION ALL SELECT lazydb_test_step('" + t.Name() + "')"}
+		checkToolError(t, s, "query", in, "permission_denied", "check_permissions")
+		checkToolError(t, s, "query", in, "permission_denied", "check_permissions")
+		if calls != 1 || !time.Now().Equal(g.CreatedAt) {
+			t.Fatal("revocation relied on polling or allowed another read")
 		}
 	})
 }
