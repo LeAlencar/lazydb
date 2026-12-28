@@ -3,16 +3,45 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/render"
+	"github.com/spf13/pflag"
 )
 
 func (o options) writesFiles() bool {
 	return o.outputDir != "" || o.csvPath != "" || o.pdfPath != "" || o.htmlPath != "" || o.xlsxPath != "" || o.parquetPath != ""
+}
+
+func (o options) validateRequireComplete(f *pflag.FlagSet, args []string, duplicate string) error {
+	// A missing flag value (e.g. --csv --require-complete) must never
+	// silently disable the guard. Honor positional arguments after --.
+	if at := f.ArgsLenAtDash(); at >= 0 {
+		args = args[:len(args)-(f.NArg()-at)]
+	}
+	seen := false
+	for _, arg := range args {
+		if name, _, _ := strings.Cut(arg, "="); name == "--require-complete" {
+			if seen || !f.Changed("require-complete") {
+				return errors.New("invalid or misplaced --require-complete flag")
+			}
+			seen = true
+		}
+	}
+	if !seen {
+		return nil
+	}
+	supported := f.Arg(0) == "render" || f.Arg(0) == "report" && !reportDiscovery(f) && f.Arg(1) != "preview" ||
+		f.Arg(0) == "batch" && f.Arg(1) == "report"
+	if !supported || !o.writesFiles() || duplicate != "" {
+		return errors.New("use --require-complete once with report, report run, batch report or render and file destinations")
+	}
+	return nil
 }
 
 var receiptFields = []string{"row_count", "truncated", "files", "metadata"}
@@ -58,15 +87,16 @@ func reportThemeGuide() any {
 
 func (o options) reportOptions() export.Options {
 	opts := export.Options{
-		Mask:    o.mask,
-		CSV:     o.csvPath,
-		PDF:     o.pdfPath,
-		HTML:    o.htmlPath,
-		XLSX:    o.xlsxPath,
-		Parquet: o.parquetPath,
-		Title:   o.title,
-		Theme:   o.reportTheme,
-		Limit:   o.limit,
+		Mask:            o.mask,
+		CSV:             o.csvPath,
+		PDF:             o.pdfPath,
+		HTML:            o.htmlPath,
+		XLSX:            o.xlsxPath,
+		Parquet:         o.parquetPath,
+		Title:           o.title,
+		Theme:           o.reportTheme,
+		Limit:           o.limit,
+		RequireComplete: o.requireComplete,
 	}
 	if o.chart.Kind != "" {
 		opts.Chart = &o.chart

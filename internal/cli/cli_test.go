@@ -681,7 +681,7 @@ func TestErrorCodes(t *testing.T) {
 		t.Fatalf("changed human diagnostic %q", msg)
 	}
 	out, _ := run(t, "", 0, "--help", "--json")
-	if !strings.Contains(out, `"error_codes":["busy","cancelled","connection_failed","export_conflict","invalid_input","invalid_profile","operation_failed","permission_denied","timeout"]`) {
+	if !strings.Contains(out, `"error_codes":["busy","cancelled","connection_failed","export_conflict","export_incomplete","export_unverified","invalid_input","invalid_profile","operation_failed","permission_denied","timeout"]`) {
 		t.Error("missing error vocabulary")
 	}
 }
@@ -865,10 +865,14 @@ func TestFileReceiptMetadata(t *testing.T) {
 	}{
 		{"exact query", "SELECT 1 AS n", []string{"--demo", "report", "--limit", "1"}, 1,
 			export.Metadata{Scope: "query_result", Completeness: "complete", Limit: 1, MaskedColumns: []int{}}},
+		{"one past cap", "SELECT id FROM orders LIMIT 2", []string{"--demo", "report", "--limit", "1"}, 1,
+			export.Metadata{Scope: "query_result", Completeness: "incomplete", Limit: 1, OutputTruncated: true, MaskedColumns: []int{}}},
 		{"empty masked query", "SELECT 1 AS secret, NULL AS SECRET WHERE 0", []string{"--demo", "report", "--mask", "secret,SECRET"}, 0,
 			export.Metadata{Scope: "query_result", Completeness: "complete", MaskedColumns: []int{0, 1}}},
 		{"exact supplied rows", `{"columns":["n"],"rows":[[1]],"truncated":false}`, []string{"render", "--limit", "1"}, 1,
 			export.Metadata{Scope: "supplied_rows", Completeness: "complete", Limit: 1, InputTruncated: new(false), MaskedColumns: []int{}}},
+		{"empty supplied rows", `{"columns":["n"],"rows":[],"truncated":false}`, []string{"render"}, 0,
+			export.Metadata{Scope: "supplied_rows", Completeness: "complete", InputTruncated: new(false), MaskedColumns: []int{}}},
 		{"upstream only", `{"truncated":true,"columns":["n"],"rows":[[1]]}`, []string{"render", "--limit", "1"}, 1,
 			export.Metadata{Scope: "supplied_rows", Completeness: "incomplete", Limit: 1, InputTruncated: new(true), MaskedColumns: []int{}}},
 		{"both cuts", `{"columns":["n"],"rows":[[1],[2]],"truncated":true}`, []string{"render", "--limit", "1"}, 1,
@@ -881,12 +885,15 @@ func TestFileReceiptMetadata(t *testing.T) {
 			export.Metadata{Scope: "supplied_rows", Completeness: "unknown", MaskedColumns: []int{}}},
 		{"array", `[{"n":1}]`, []string{"render", "--limit", "1"}, 1,
 			export.Metadata{Scope: "supplied_rows", Completeness: "unknown", Limit: 1, MaskedColumns: []int{}}},
+		{"JSONL", `{"n":1}`, []string{"render", "--input", "jsonl"}, 1,
+			export.Metadata{Scope: "supplied_rows", Completeness: "unknown", MaskedColumns: []int{}}},
 		{"bounded JSONL", "{\"n\":1}\n{\"n\":2}\n", []string{"render", "--input", "jsonl", "--limit", "1"}, 1,
 			export.Metadata{Scope: "supplied_rows", Completeness: "incomplete", Limit: 1, OutputTruncated: true, MaskedColumns: []int{}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "output.csv")
-			out, _ := run(t, tc.input, 0, append(tc.args, "--csv", path, "--json")...)
+			args := append(tc.args, "--csv", path, "--json")
+			out, _ := run(t, tc.input, 0, args...)
 			var got export.Summary
 			if err := json.Unmarshal([]byte(out), &got); err != nil || got.RowCount != tc.count ||
 				got.Truncated != (tc.want.Completeness == "incomplete") || !slices.Equal(got.Files, []string{path}) ||
@@ -896,6 +903,28 @@ func TestFileReceiptMetadata(t *testing.T) {
 			data, err := os.ReadFile(path)
 			if err != nil || bytes.Count(data, []byte("\n")) != tc.count+1 || bytes.Contains(data, []byte(`"2"`)) {
 				t.Fatalf("unexpected CSV %q: %v", data, err)
+			}
+
+			// Strict mode must use exactly the same verdict as the receipt.
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			args = append(args, "--require-complete")
+			if tc.want.Completeness == "complete" {
+				strict, _ := run(t, tc.input, 0, args...)
+				if file, err := os.ReadFile(path); err != nil || strict != out || !bytes.Equal(data, file) {
+					t.Fatal("strict mode changed a complete export", strict, err)
+				}
+				return
+			}
+			_, msg := run(t, tc.input, 1, args...)
+			code := "export_incomplete"
+			if tc.want.Completeness == "unknown" {
+				code = "export_unverified"
+			}
+			checkErrorCode(t, msg, code, "review_completeness")
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatal("rejected file remains", err)
 			}
 		})
 	}

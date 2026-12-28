@@ -24,6 +24,8 @@ PostgreSQL also supplies `sqlstate` and, when available, `position`.
 | `cancelled` | `stop` | Respect the interruption. |
 | `permission_denied` | `check_permissions` | Check authentication, database privileges or file permissions. |
 | `export_conflict` | `choose_new_file` | Pick an unused destination. The existing file is preserved. |
+| `export_incomplete` | `review_completeness` | [`--require-complete`](receipts.md#require-a-complete-export) detected upstream truncation or a row omitted by the export cap. Check both limits. |
+| `export_unverified` | `review_completeness` | `render --require-complete` needs a trusted producer's explicit `truncated` flag in positional JSON. |
 | `busy` | `retry` | A recognized lock, deadlock or serialization conflict interrupted the operation. |
 | `operation_failed` | `stop` | Inspect the failure privately. The cause is uncertain. |
 
