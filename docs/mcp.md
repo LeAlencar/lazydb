@@ -90,6 +90,8 @@ as the CLI. They read metadata only. They never sample rows or execute suggested
   across the visible schema or include `table` to narrow the search.
   For [incremental context](context-incremental.md), set `"snapshot":true`
   and pass the returned `snapshot_id` as `since` on the next call.
+  Handles expire on disconnect unless an operator enables
+  [cross-session snapshots](context-incremental.md#reuse-a-baseline-after-an-mcp-restart).
 - `join` accepts `from` and `to` as table names or `schema.table`. Provide
   `schema` separately to treat both names literally, including dots.
   Inspect `ambiguous` before choosing a path. Each step pairs `columns` with

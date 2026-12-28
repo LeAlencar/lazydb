@@ -26,6 +26,7 @@ type Policy struct {
 	tools     map[string]bool
 	reports   map[string]bool
 	catalog   map[catalog.Name]bool
+	cache     *contextCache
 	output    *reportOutput
 	masks     map[string]export.Mask
 
@@ -45,7 +46,8 @@ type policyFile struct {
 	Catalog   []catalog.Name  `toml:"catalog"`
 	Output    *reportOutput   `toml:"output"`
 
-	Annotations []catalog.Annotation `toml:"annotations"`
+	ContextTTLSeconds *int                 `toml:"context_ttl_seconds"`
+	Annotations       []catalog.Annotation `toml:"annotations"`
 }
 
 var errPolicy = errors.New("cannot read or validate MCP policy")
@@ -56,7 +58,7 @@ func LoadPolicy(path string) (*Policy, error) {
 	if err := decodePolicy(path, &file); err != nil {
 		return nil, err
 	}
-	p, err := file.compile()
+	p, err := file.compileAt(path, "")
 	if err != nil {
 		return nil, err
 	}

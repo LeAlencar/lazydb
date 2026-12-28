@@ -1513,6 +1513,9 @@ func TestMCPExpiredPolicy(t *testing.T) {
 
 func TestMCPPolicyProfile(t *testing.T) {
 	isolatedCLI(t)
+	if out, _ := run(t, "", 0, "help", "mcp", "--json"); !strings.Contains(out, "context_ttl_seconds") {
+		t.Fatal("missing opt-in context snapshot guidance")
+	}
 	path := filepath.Join(t.TempDir(), "private_value.toml")
 	const policy = "profile='private_value'\nmode='catalog'\ntools=['ping']"
 	if err := os.WriteFile(path, []byte(policy), 0600); err != nil {
