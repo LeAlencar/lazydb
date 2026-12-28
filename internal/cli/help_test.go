@@ -135,6 +135,8 @@ func prepareHelpExample(t *testing.T, path string) {
 		}
 	}
 	switch path {
+	case "receipts paths":
+		run(t, "SELECT 1", 0, "--demo", "report", "--csv", "sample.csv", "--keep-receipts", "1")
 	case "update":
 		fakeUpdate(t)
 	case "grants create", "grants revoke":

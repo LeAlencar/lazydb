@@ -139,18 +139,19 @@ func LoadForImport() (*Config, error) {
 
 var importName = regexp.MustCompile(`^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_. -]{0,127}$`)
 
-func validImportName(s string) bool {
+// ValidPublicName limits public identifiers in imports and report receipts.
+func ValidPublicName(s string) bool {
 	return importName.MatchString(s) && strings.TrimSpace(s) == s && !keyringRef.MatchString(s)
 }
 
 func (entry importEntry) connection() (Connection, ImportProfile, error) {
 	c := Connection{Name: entry.Name, Production: entry.Production}
 	public := ImportProfile{Name: entry.Name, Production: entry.Production}
-	if !validImportName(entry.Name) {
+	if !ValidPublicName(entry.Name) {
 		return c, public, errors.New("use a public name of up to 128 letters, digits, spaces, dots, hyphens or underscores")
 	}
 	if entry.Client != nil {
-		if !validImportName(*entry.Client) {
+		if !ValidPublicName(*entry.Client) {
 			return c, public, errors.New("expected a public client name")
 		}
 		public.Client = *entry.Client

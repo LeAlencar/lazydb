@@ -66,6 +66,9 @@ var commands = []command{
 	{"grants revoke", "ID", "Cancel an MCP task grant including live calls"},
 	{"mcp", "[--policy FILE | --discovery FILE | --grant ID]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
+	{"receipts list", "[TERM]", "Search private report history by profile, target or template. Filter by --output-format"},
+	{"receipts paths", "ID", "Reveal the recorded local paths for one report receipt without opening any file"},
+	{"receipts clear", "--yes", "Clear all saved receipts and keep the report files"},
 	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
 	{"report list", "", "List saved report names offline"},
 	{"report presets", "", "List saved report preset names offline"},
@@ -134,6 +137,7 @@ func guide(f *pflag.FlagSet, version string) any {
 }
 
 type options struct {
+	receipts                             receiptOptions
 	grant                                grantOptions
 	chart                                chart.Spec
 	maskArgs                             []string
@@ -176,6 +180,7 @@ type options struct {
 func (o *options) flags() *pflag.FlagSet {
 	f := pflag.NewFlagSet("lazydb", pflag.ContinueOnError)
 	f.SetOutput(io.Discard)
+	o.receipts.flags(f)
 	o.grant.flags(f)
 	f.StringVar(&o.chart.Kind, "chart", "", "Plot render or report rows in terminal or --html (line, bar or auto, 200 rows by default, 500 max)")
 	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
@@ -198,7 +203,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.knownHosts, "ssh-known-hosts", "", "Absolute known_hosts file for --ssh (default ~/.ssh/known_hosts)")
 	f.BoolVar(&o.keyring, "keyring", false, "Use the OS keyring for connections add or migrate")
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
-	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal or migration")
+	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal, migration or receipts clear")
 	f.StringVarP(&o.file, "file", "f", "", "Workbook plan, SQL, render or stats input, dashboard layout or connections import manifest (stdin via - for SQL, render or import)")
 	f.StringVar(&o.input, "input", "json", "Row format for render, stats or both diff inputs (json, jsonl or csv)")
 	f.StringArrayVar(&o.stats.columns, "column", nil, "Exact stats column label (repeatable, defaults to all)")
@@ -230,7 +235,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report run or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
 	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for new report run files (requires --preset or --output-format, excludes explicit file paths)")
-	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run --output-dir ("+strings.Join(reportFormats, ", ")+"). Repeat once per format")
+	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run --output-dir or receipts list ("+strings.Join(reportFormats, ", ")+"). Repeat once per format")
 	return f
 }
 
@@ -621,6 +626,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	if err != nil {
+		if cmd == "receipts" || cmd == "" && slices.Contains(args, "receipts") {
+			return fail(2, errReceiptsUsage)
+		}
 		if cmd == "update" || cmd == "" && slices.Contains(args, "update") {
 			return fail(2, errUpdateUsage)
 		}
@@ -675,6 +683,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return 0
 	}
 	if !o.help && cmd != "help" {
+		if cmd == "receipts" {
+			return o.browseReceipts(ctx, f, duplicate, printer{out: out, err: stderr, machine: machine, audit: op})
+		}
+		if err := o.validateReceiptFlags(f, duplicate); err != nil {
+			return fail(2, err)
+		}
 		if (cmd == "grants" || grantFlags(f)) && (cmd == "" || duplicate != "") {
 			return fail(2, errors.New("specify a grant command and supply each flag once except --tool"))
 		}
@@ -1090,6 +1104,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 				return p.previewReport(ctx, pool, template, o)
 			}
 			sql, reportArgs = template.SQL(pool.Driver()), template.args
+			o.receipts.report = template.Name
 		}
 		if err := p.reportFiles(ctx, pool, sql, o, reportArgs...); err != nil {
 			if template != nil {

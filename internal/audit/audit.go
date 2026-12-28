@@ -47,6 +47,7 @@ func StartCLI(stderr io.Writer, action string) *Operation {
 		return nil
 	}
 	switch action {
+	case "receipts list", "receipts paths", "receipts clear":
 	case "grants create", "grants list", "grants revoke":
 	case "config path", "config check", "clients", "clients add", "connections", "connections add", "connections import", "connections migrate", "connections remove",
 		"diff", "drivers", "completion", "databases", "search", "mcp", "report", "report list", "report presets", "report describe", "report run", "render", "sql",
