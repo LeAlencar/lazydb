@@ -67,6 +67,15 @@ func TestReportExecutionLimits(t *testing.T) {
 }
 
 func TestLateReportDenial(t *testing.T) {
+	testLateReportDenial(t, "run_report")
+}
+
+func TestLateSQLExportDenial(t *testing.T) {
+	testLateReportDenial(t, SQLExportTool)
+}
+
+func testLateReportDenial(t *testing.T, tool string) {
+	t.Helper()
 	for _, mode := range []string{"expiry", "cancellation"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
@@ -76,7 +85,7 @@ func TestLateReportDenial(t *testing.T) {
 			}
 			defer root.Close()
 			synctest.Test(t, func(t *testing.T) {
-				p := &Policy{tools: map[string]bool{"run_report": true}, expiresAt: new(time.Now().Add(time.Second))}
+				p := &Policy{tools: map[string]bool{tool: true}, expiresAt: new(time.Now().Add(time.Second))}
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				handler := p.toolCalls(t.Context(), time.Minute)(func(ctx context.Context, _ string, _ mcp.Request) (mcp.Result, error) {
@@ -94,7 +103,7 @@ func TestLateReportDenial(t *testing.T) {
 					}
 					return &mcp.CallToolResult{StructuredContent: json.RawMessage(`{"files":["a.csv","b.html"]}`)}, nil
 				})
-				result, err := handler(ctx, "tools/call", &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "run_report"}})
+				result, err := handler(ctx, "tools/call", &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: tool}})
 				if err != nil || !result.(*mcp.CallToolResult).IsError || result.(*mcp.CallToolResult).StructuredContent != nil {
 					t.Fatal("released late receipt")
 				}

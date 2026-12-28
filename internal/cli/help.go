@@ -361,6 +361,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.AtMostOne = append(targets, "policy", "discovery", "grant")
 		rule("Use a single target, LAZYDB_DSN, one policy file or --grant ID. --policy requires an exact saved profile name and never expands aliases.")
 		rule("--grant requires an active local task grant. Only --timeout and --require-approval may accompany it. No fallback to LAZYDB_DSN.")
+		rule("A propose_export grant requires --require-approval DIR. The caller supplies only sql and receives only a receipt.")
 		rule("--discovery enables offline list_connections. Pass an exact public name as connection on every other call. Neither policy falls back to LAZYDB_DSN.")
 		rule("--require-approval DIR works with --demo, --conn, --grant, --policy or --discovery. Run lazydb approvals DIR in a separate operator terminal on Linux or macOS.")
 		form.Outputs = []string{"mcp_stdio"}

@@ -47,6 +47,10 @@ For a [reports-only session](mcp-reports.md), grant `list_reports`,
 `describe_report` and `run_report` individually. The last tool creates
 private masked files and returns a receipt.
 
+For a new statement, a dedicated [SQL export grant](mcp-sql-export.md)
+offers only `propose_export`. Each export needs a fresh operator decision
+and returns only a receipt.
+
 To review individual queries and report runs, open [the operator
 inbox](mcp-approvals.md) with `lazydb approvals DIR` and add
 `--require-approval DIR` to the server arguments.

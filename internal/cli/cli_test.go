@@ -1248,7 +1248,7 @@ func TestInvalidRequiredReportMasks(t *testing.T) {
 func TestMCPReportGuideAndStartup(t *testing.T) {
 	isolatedCLI(t)
 	guide, _ := run(t, "", 0, "--help", "--json")
-	for _, name := range []string{"list_reports", "describe_report", "run_report"} {
+	for _, name := range []string{"list_reports", "describe_report", "run_report", "propose_export"} {
 		if !strings.Contains(guide, name) {
 			t.Fatalf("missing MCP guide for %s", name)
 		}
@@ -1266,6 +1266,50 @@ func TestMCPReportGuideAndStartup(t *testing.T) {
 	saveReportSQL(t, "private_value", "SELECT 1 AS id")
 	if out, _ := run(t, "", 0, "mcp", "--policy", path); out != "" {
 		t.Fatal("unexpected protocol output")
+	}
+}
+
+func TestSQLExportGrantFlags(t *testing.T) {
+	isolatedCLI(t)
+	run(t, "", 0, "connections", "add", "reader", "--env", "SQL_EXPORT_DEMO")
+	run(t, "", 0, "connections", "add", "prod", "--env", "SQL_EXPORT_DEMO", "--production")
+	dir := grantOutputDir(t)
+	base := []string{"grants", "create", "--conn", "reader", "--task", "review", "--ttl", "10m"}
+	output := []string{"--output-dir", dir, "--output-format", "csv", "--mask", "private_label"}
+	proposal := []string{"--tool", "propose_export", "--allow-sql"}
+	reject := func(code int, args []string) {
+		t.Helper()
+		_, msg := run(t, "", code, args...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private_") {
+			t.Fatal("unsafe export grant error")
+		}
+	}
+	for _, scope := range [][]string{
+		{"--tool", "propose_export"}, {"--allow-sql"}, {"--tool", "propose_export", "--allow-sql=false"},
+		{"--tool", "query"}, {"--tool", "query", "--allow-sql"}, {"--report", "orders", "--allow-sql"},
+		{"--tool", "propose_export", "--allow-sql=private_value"},
+	} {
+		reject(2, slices.Concat(base, scope, output))
+	}
+	for i := 0; i < len(output); i += 2 {
+		reject(2, slices.Concat(base, proposal, output[:i], output[i+2:]))
+	}
+	for _, extra := range [][]string{
+		{"--allow-sql"}, {"--report", "orders"}, {"--tool", "query"}, {"--tool", "propose_export"},
+		{"--output-format", "csv"}, {"--output-format", "pdf"}, {"--mask", ""}, {"--limit", "0"},
+		{"--max-bytes", "268435457"}, {"--timeout", "0s"}, {"--dsn", "private_value"},
+	} {
+		reject(2, slices.Concat(base, proposal, output, extra))
+	}
+	base[3] = "prod"
+	reject(1, slices.Concat(base, proposal, output))
+	if out, _ := run(t, "", 0, "grants", "list"); out != "{\"grants\":[]}\n" {
+		t.Fatal("invalid export scope persisted")
+	}
+	form := readCommandHelp(t, "grants create").Forms[0]
+	if !slices.Contains(form.Flags["tool"].Enum, "propose_export") || form.Flags["allow-sql"] == nil ||
+		!slices.Equal(form.Flags["allow-sql"].Requires, []string{"tool", "output-dir", "output-format", "mask"}) {
+		t.Fatal("missing export requirements")
 	}
 }
 

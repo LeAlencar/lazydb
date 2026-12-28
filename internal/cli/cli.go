@@ -64,11 +64,11 @@ var commands = []command{
 	{"search", "[schema] TERM", "Find tables, views, columns and indexes"},
 	{"context", "[schema]", "Explore schema keys or focus --table NAME with --depth N and optional --budget N"},
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
-	{"grants create", "--conn NAME --task ID --ttl DURATION (--tool NAME ... | --report NAME --output-dir DIR --output-format FORMAT --mask LABEL)", "Grant read-only tools or one masked report on a non-production profile"},
+	{"grants create", "--conn NAME --task ID --ttl DURATION (--tool NAME ... | (--report NAME | --tool propose_export --allow-sql) --output-dir DIR --output-format FORMAT --mask LABEL)", "Grant read-only tools, a masked report or reviewed SQL exports on a non-production profile"},
 	{"grants list", "", "List local MCP task grants and their status"},
 	{"grants revoke", "ID", "Cancel an MCP task grant including live calls"},
 	{"activity", "", "Monitor local MCP requests with LAZYDB_ACTIVITY=1 and manage grants in a terminal"},
-	{"approvals", "DIR", "Review individual MCP queries and report runs in a private terminal inbox"},
+	{"approvals", "DIR", "Review individual MCP queries and exports in a private terminal inbox"},
 	{"mcp", "[--policy FILE | --discovery FILE | --grant ID] [--require-approval DIR]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"receipts list", "[TERM]", "Search private report history by profile, target or template. Filter by --output-format"},
@@ -141,11 +141,12 @@ func guide(f *pflag.FlagSet, version string) any {
 		"templates":   templateGuide(),
 		"mcp": map[string]any{
 			"activity":            activityHelp,
-			"approvals":           "Operator only. Start lazydb approvals DIR in a separate terminal and add --require-approval DIR to mcp to gate query and run_report. Each call needs a fresh decision.",
-			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and either --tool selections or one --report export until expiry or revocation.",
+			"approvals":           "Operator only. Start lazydb approvals DIR in a separate terminal and add --require-approval DIR to mcp to gate query and run_report. Required for propose_export. Each call needs a fresh decision.",
+			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and the chosen tools or export scope until expiry or revocation.",
 			"policy":              "mcp --policy FILE requires an exact saved profile name and explicit tool grants. Client aliases are not expanded.",
 			"discovery":           "mcp --discovery FILE enables offline list_connections. Pass an exact public name as connection on every other call and use only its listed tools.",
-			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report"},
+			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report", mcpserver.SQLExportTool},
+			"propose_export":      "Grant only --tool propose_export --allow-sql with --output-dir, --output-format and --mask. Submit only sql. Each approved export returns a receipt.",
 			"run_report":          "Use an approved name and params as NAME=VALUE strings. The operator sets masks, files and limits.",
 		},
 		"dashboard":    dashboardGuide(),
@@ -209,12 +210,12 @@ func (o *options) flags() *pflag.FlagSet {
 	o.grant.flags(f)
 	o.batch.flags(f)
 	o.suggestions.flags(f)
-	f.StringVar(&o.approvalDir, "require-approval", "", "MCP only: require one terminal decision per query or run_report via lazydb approvals DIR")
+	f.StringVar(&o.approvalDir, "require-approval", "", "MCP only: require one terminal decision per query, run_report or propose_export via lazydb approvals DIR")
 	f.StringVar(&o.chart.Kind, "chart", "", "Plot render or report rows in terminal or --html (line, bar or auto, 200 rows by default, 500 max)")
 	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
 	f.StringVar(&o.chart.Y, "y", "", "Exact numeric column for --chart line or bar")
 	f.StringVar(&o.chart.Unit, "unit", "", "Display unit for --chart values")
-	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in diff query, report, batch report, grants create --report, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
+	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in diff query, report, batch report, grants create, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name or explicit CLIENT/ALIAS from lazydb clients --json")
 	f.StringArrayVar(&o.clientProfiles, "profile", []string{}, "Exact ungrouped connection name for clients add (repeatable)")
 	f.StringVar(&o.discoveryPath, "discovery", "", "MCP only: TOML allowlist of public connection names and separate grants for each saved profile")
@@ -266,8 +267,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.apply, "apply", false, "Save a validated profile import or install a verified standalone update")
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report run, batch report or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
-	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for report run or batch report with --preset or --output-format. For grants create --report use a private absolute directory")
-	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run or batch report --output-dir or receipts list ("+strings.Join(reportFormats, ", ")+") or grants create --report ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
+	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for report run or batch report with --preset or --output-format. For grants create use a private absolute directory")
+	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run or batch report --output-dir or receipts list ("+strings.Join(reportFormats, ", ")+") or grants create ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
 	return f
 }
 
@@ -716,7 +717,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if cmd == "update" || cmd == "" && slices.Contains(args, "update") {
 			return fail(2, errUpdateUsage)
 		}
-		if slices.Contains(args, "grants") || slices.ContainsFunc(args, func(a string) bool { return a == "--grant" || strings.HasPrefix(a, "--grant=") }) {
+		if slices.Contains(args, "grants") || slices.ContainsFunc(args, func(a string) bool {
+			return a == "--grant" || strings.HasPrefix(a, "--grant=") || strings.HasPrefix(a, "--allow-sql=")
+		}) {
 			return fail(2, errors.New("invalid task grant flag or missing value, see lazydb --help"))
 		}
 		if slices.ContainsFunc(args, func(a string) bool {

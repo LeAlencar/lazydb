@@ -116,6 +116,8 @@ _lazydb
 				{"lazydb config ", "check"},
 				{"lazydb grants r", "revoke"},
 				{"lazydb grants create --tool des", "describe"},
+				{"lazydb grants create --tool prop", "propose_export"},
+				{"lazydb grants create --tool propose_export --allow", "--allow-sql"},
 				{"lazydb grants create --rep", "--report"},
 				{"lazydb grants create --report ", ""},
 				{"lazydb grants create --report orders --output-format h", "html"},

@@ -159,8 +159,12 @@ func listing(r *Request, width int, colors bool) []string {
 	}
 	add("Scope", r.Scope)
 	add("Limits", fmt.Sprintf("%d rows, %d JSON bytes", r.Rows, r.ResultBytes))
-	if r.Report != "" {
-		add("Report", r.Report)
+	if r.Tool == "propose_export" || r.Report != "" {
+		if r.Tool == "propose_export" {
+			add("Output", "Masked files, MCP receipt only")
+		} else {
+			add("Report", r.Report)
+		}
 		for _, p := range r.Params {
 			add("Bind", p)
 		}

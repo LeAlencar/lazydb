@@ -62,7 +62,7 @@ func StartCLI(stderr io.Writer, action string) *Operation {
 // Never copy an unrecognized client-supplied name, even on validation failure.
 func toolAction(name string) string {
 	switch name {
-	case "list_connections", "ping", "schemas", "tables", "describe", "context", "join", "query", "list_reports", "describe_report", "run_report":
+	case "list_connections", "ping", "schemas", "tables", "describe", "context", "join", "query", "list_reports", "describe_report", "run_report", "propose_export":
 		return name
 	}
 	return "unknown"
