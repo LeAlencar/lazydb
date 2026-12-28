@@ -851,6 +851,11 @@ func (m Model) View() tea.View {
 		v.Content = m.globalSearchView()
 	case m.dialog != nil && m.dialog.mode == reportDialog:
 		v.Content = m.reportView()
+	case m.dialog != nil && m.dialog.plan != nil:
+		if m.mouseEnabled {
+			v.MouseMode = tea.MouseModeCellMotion
+		}
+		v.Content = m.planView()
 	case m.dialog != nil && m.dialog.profile != nil && m.dialog.profile.overview != nil:
 		if m.mouseEnabled {
 			v.MouseMode = tea.MouseModeCellMotion
