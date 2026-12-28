@@ -92,6 +92,7 @@ var commands = []command{
 	{"report compare", reportCompareArgs, "Compare two periods of one saved report by key, returning counts and numeric totals without rows"},
 	{"report run", "NAME | --preset NAME", "Run a saved report with --param NAME=VALUE. Choose new files or --output-dir DIR with preset formats or --output-format"},
 	incrementalCommand,
+	deliverCommand,
 	bundleCommand,
 	{"report verify", "MANIFEST [NAME ...]", "Check files offline against a trusted local manifest. Optionally --require-mask INDEX"},
 	{"watch", "--interval DURATION --key COLUMN [-f PATH]", "Review and watch a read-only query from a file or stdin in a terminal"},
@@ -193,6 +194,7 @@ type options struct {
 	reportThemePath                      string
 	manifestPath                         string
 	requiredMasks                        []string
+	deliveryMasks                        []int
 	reportTheme                          *export.ReportTheme
 	contractPath                         string
 	contract                             *contract.Contract
@@ -266,12 +268,12 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report, render or dashboard")
 	f.StringVar(&o.xlsxPath, "xlsx", "", "New XLSX file for report, render or workbook (literal text by default)")
 	f.StringVar(&o.parquetPath, "parquet", "", "New Parquet file with nullable text and binary columns for report or render")
-	f.BoolVar(&o.requireComplete, "require-complete", false, "Reject incomplete or unknown results for file exports with report, report run, batch report or render")
+	f.BoolVar(&o.requireComplete, "require-complete", false, "Reject incomplete or unknown results with report, report run, batch report or render. Always enabled for report deliver")
 	f.StringVar(&o.title, "title", "", "Title for --pdf and --html")
 	f.StringVar(&o.reportThemePath, "report-theme", "", "Local version 1 JSON theme for HTML from report, batch report or render. Overrides preset and client themes")
-	f.StringVar(&o.contractPath, "contract", "", "Validate masked rows with a local version 1 JSON contract on report, report run or render")
+	f.StringVar(&o.contractPath, "contract", "", "Validate masked rows with a local version 1 JSON contract on report, report run, report deliver or render")
 	f.StringVar(&o.manifestPath, "manifest", "", "New delivery manifest beside all report or report run files for offline verification")
-	f.StringArrayVar(&o.requiredMasks, "require-mask", nil, "Require a declared zero-based masked column index in report verify (repeatable)")
+	f.StringArrayVar(&o.requiredMasks, "require-mask", nil, "Require a declared zero-based masked column index in report verify or report deliver (repeatable)")
 	f.StringVar(&o.format, "format", "", "table, json, csv (query) or markdown (context with --budget)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
 	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows or catalog results (1–10000 unless otherwise specified)")
@@ -285,7 +287,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.snapshotPath, "snapshot", "", "Save a new private context baseline (JSON output, up to 1 MiB of metadata)")
 	f.StringVar(&o.sincePath, "since", "", "Return context changes since a matching local snapshot (JSON output)")
 	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
-	f.StringArrayVar(&o.keys, "key", nil, "Exact diff, report compare or watch key column, repeat for a composite key")
+	f.StringArrayVar(&o.keys, "key", nil, "Exact diff, report compare, report deliver or watch key column, repeat for a composite key")
 	f.DurationVar(&o.interval, "interval", 0, "Required watch delay after each refresh (1s to 1h)")
 	f.StringVar(&o.from, "from", "", "Exact source connection name for schema or query diff")
 	f.StringVar(&o.to, "to", "", "Exact destination connection name for schema or query diff")
@@ -295,12 +297,12 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.brief, "brief", false, "Index commands with lazydb help --brief --json")
 	f.Lookup("brief").Hidden = true // Keep this help-only switch out of both global guides.
 	f.BoolVar(&o.version, "version", false, "Show build version")
-	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, batch report, report incremental, report or report run offline without connecting or writing files. Use report preview for a live sample")
+	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, batch report, report incremental, report deliver, report or report run offline without connecting or writing files. Use report preview for a live sample")
 	f.BoolVar(&o.apply, "apply", false, "Save a validated profile import or install a verified standalone update")
-	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report compare, report run, report incremental, batch report or dashboard (repeat once per name)")
+	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report compare, report run, report deliver, report incremental, batch report or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
 	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for report run or batch report with --preset or --output-format. For grants create use a private absolute directory")
-	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run or batch report --output-dir or receipts list ("+strings.Join(reportFormats, ", ")+") or grants create ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
+	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report deliver, report run or batch report --output-dir or receipts list ("+strings.Join(reportFormats, ", ")+") or grants create ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
 	return f
 }
 
@@ -321,8 +323,11 @@ func isTerminal(f any) bool {
 	return ok && term.IsTerminal(file.Fd())
 }
 
-func (o options) validate(f *pflag.FlagSet, interactive bool) error {
+func (o *options) validate(f *pflag.FlagSet, interactive bool) error {
 	cmd := f.Arg(0)
+	if isReportDeliver(f) {
+		return o.validateDelivery(f)
+	}
 	if isReportCompare(f) {
 		return o.validateReportCompare(f)
 	}
@@ -369,7 +374,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		return o.validateOPList(f)
 	}
 	if f.Changed("dry-run") && (cmd != "report" || f.Arg(1) == "preview") {
-		return errors.New("--dry-run requires connections import, connections import-op, report, report run, report incremental or batch report")
+		return errors.New("--dry-run requires connections import, connections import-op, report, report run, report deliver, report incremental or batch report")
 	}
 	if f.Changed("discovery") && (cmd != "mcp" || o.discoveryPath == "" || o.discoveryPath == "-" ||
 		f.Changed("policy") || f.Changed("conn") || f.Changed("dsn") || f.Changed("sqlite") || f.Changed("demo")) {
@@ -415,7 +420,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		return errors.New("--interval requires watch")
 	}
 	if f.Changed("key") && cmd != "diff" && cmd != "watch" {
-		return errors.New("--key requires diff, report compare or watch")
+		return errors.New("--key requires diff, report compare, report deliver or watch")
 	}
 	if f.Changed("interactive") && cmd != "diff" && cmd != "render" {
 		return errors.New("--interactive requires render or diff")
@@ -527,7 +532,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		return errors.New("--file requires sql, query, explain, report, render, workbook, dashboard, stats or watch")
 	}
 	if f.Changed("param") && !executesTemplate(f) {
-		return errors.New("--param requires report preview, report compare, report run, report incremental, dashboard or batch report")
+		return errors.New("--param requires report preview, report compare, report run, report deliver, report incremental, dashboard or batch report")
 	}
 	switch cmd {
 	case "":
@@ -824,8 +829,8 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return fail(2, errIncrementalUsage)
 	}
 	// Reject misplaced selectors before a missing command falls back to help.
-	if !isReportCompare(f) && !o.help && !o.version && cmd != "help" && reportCompareFlags(f) {
-		return fail(2, errors.New("--period, --before, --after and --value require report compare"))
+	if !isReportCompare(f) && !isReportDeliver(f) && !o.help && !o.version && cmd != "help" && reportCompareFlags(f) {
+		return fail(2, errors.New("use --period and --value with report compare or report deliver, --before and --after only with report compare"))
 	}
 	if cmd != "batch" && cmd != "help" && !o.help && !o.version && batchFlags(f) {
 		return fail(2, errBatchUsage)
@@ -850,7 +855,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if cmd == "report" && f.Arg(1) == "bundle" {
 			return o.reportBundle(ctx, f, duplicate, printer{out: out, err: stderr, machine: machine, audit: op})
 		}
-		if slices.ContainsFunc(bundleFlags, f.Changed) {
+		if !isReportDeliver(f) && slices.ContainsFunc(bundleFlags, f.Changed) {
 			return fail(2, errBundleUsage)
 		}
 		if cmd == "receipts" {
@@ -1078,7 +1083,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			}
 			return p.discoverReports(f.Arg(1), f.Arg(2))
 		}
-		if cmd == "report" && !isReportCompare(f) && o.chart.Kind == "" && !f.Changed("limit") {
+		if cmd == "report" && o.compare.period == "" && o.chart.Kind == "" && !f.Changed("limit") {
 			o.limit = 0
 			if f.Arg(1) == "preview" {
 				o.limit = defaultPreviewLimit
@@ -1348,6 +1353,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if cmd == "report" {
 		if isReportCompare(f) {
 			return p.compareReport(ctx, pool, template, o, cfg.ActiveConnection())
+		}
+		if isReportDeliver(f) {
+			return p.deliverReport(ctx, pool, template, o)
 		}
 		var reportArgs []any
 		if template != nil {

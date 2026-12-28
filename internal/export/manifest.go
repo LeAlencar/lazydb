@@ -137,8 +137,9 @@ func sameDirectory(root *os.Root) bool {
 }
 
 type manifestWriter struct {
-	file    *privateFile
-	digests []*fileDigest
+	file     *privateFile
+	digests  []*fileDigest
+	declared Manifest
 }
 
 type fileDigest struct {
@@ -149,6 +150,14 @@ type fileDigest struct {
 func newManifestWriter(opts Options) (*manifestWriter, error) {
 	if err := opts.ValidateManifestPaths(""); err != nil {
 		return nil, err
+	}
+	if opts.stage != nil {
+		// Deliver owns the pinned directory through verification and cleanup.
+		file, err := createPrivate(opts.stage.root, opts.Manifest)
+		if err != nil {
+			return nil, err
+		}
+		return &manifestWriter{file: file}, nil
 	}
 	root, err := openDelivery(opts.Manifest)
 	if err != nil {
@@ -215,5 +224,6 @@ func (w *manifestWriter) finish(ctx context.Context, s Summary, columns int, fil
 	if err = errors.Join(err, w.file.Close()); err == nil && !w.unchanged(files, int64(len(raw))) {
 		return errDeliveryChanged
 	}
+	w.declared = m
 	return err
 }

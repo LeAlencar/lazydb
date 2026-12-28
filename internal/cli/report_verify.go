@@ -19,8 +19,8 @@ import (
 const verifyRule = "observed.ok checks the file set, sizes and SHA-256. ok also requires declared complete coverage and all requested mask positions. A mismatch returns the result and exits 1. Verification cannot establish data quality or inspect masking."
 
 func (o options) validateManifestFlags(f *pflag.FlagSet, duplicate string) error {
-	if f.Changed("require-mask") {
-		return errors.New("--require-mask requires report verify")
+	if f.Changed("require-mask") && !isReportDeliver(f) {
+		return errors.New("--require-mask requires report verify or report deliver")
 	}
 	if !f.Changed("manifest") {
 		return nil
@@ -45,13 +45,9 @@ func (o options) verifyReport(ctx context.Context, f *pflag.FlagSet, duplicate s
 	if invalid || export.ValidateDeliverySelection(f.Arg(2), f.Args()[3:]) != nil {
 		return report(p.err, p.machine, 2, errors.New("use report verify MANIFEST [NAME ...] [--require-mask INDEX]... with distinct sibling filenames and no target"))
 	}
-	var required []int
-	for _, arg := range o.requiredMasks {
-		n, err := strconv.Atoi(arg)
-		if err != nil || n < 0 || strconv.Itoa(n) != arg || slices.Contains(required, n) {
-			return report(p.err, p.machine, 2, errors.New("supply each --require-mask as a distinct zero-based decimal index"))
-		}
-		required = append(required, n)
+	required, err := o.requiredMaskIndexes()
+	if err != nil {
+		return report(p.err, p.machine, 2, err)
 	}
 	result, err := export.VerifyManifest(ctx, f.Arg(2), f.Args()[3:], required)
 	if err != nil {
@@ -70,6 +66,18 @@ func (o options) verifyReport(ctx context.Context, f *pflag.FlagSet, duplicate s
 		return report(p.err, p.machine, 1, errors.New("report verification failed, review file integrity, declared completeness and required masks"))
 	}
 	return 0
+}
+
+func (o options) requiredMaskIndexes() ([]int, error) {
+	var required []int
+	for _, arg := range o.requiredMasks {
+		n, err := strconv.Atoi(arg)
+		if err != nil || n < 0 || strconv.Itoa(n) != arg || slices.Contains(required, n) {
+			return nil, errors.New("supply each --require-mask as a distinct zero-based decimal index")
+		}
+		required = append(required, n)
+	}
+	return required, nil
 }
 
 func printVerification(out io.Writer, result export.Verification) error {

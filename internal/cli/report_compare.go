@@ -29,10 +29,10 @@ type reportCompareOptions struct {
 }
 
 func (c *reportCompareOptions) flags(f *pflag.FlagSet) {
-	f.StringVar(&c.period, "period", "", "Name of the month or date parameter for report compare")
+	f.StringVar(&c.period, "period", "", "Name of the month or date parameter for report compare or report deliver")
 	f.StringVar(&c.before, "before", "", "Baseline period for report compare")
 	f.StringVar(&c.after, "after", "", "Second period for report compare")
-	f.StringArrayVar(&c.values, "value", nil, "Exact numeric column for report compare (repeatable)")
+	f.StringArrayVar(&c.values, "value", nil, "Exact numeric column for report compare or report deliver (repeatable)")
 }
 
 func reportCompareFlags(f *pflag.FlagSet) bool {
@@ -64,7 +64,11 @@ func (o options) validateReportCompare(f *pflag.FlagSet) error {
 	if o.timeout <= 0 || o.limit < 1 || o.limit > export.DisplayMaxRows {
 		return fmt.Errorf("report compare requires a positive --timeout and --limit between 1 and %d", export.DisplayMaxRows)
 	}
-	columns := slices.Concat(o.keys, c.values)
+	return validateComparisonColumns(o.keys, c.values)
+}
+
+func validateComparisonColumns(keys, values []string) error {
+	columns := slices.Concat(keys, values)
 	for i, name := range columns {
 		if i >= export.DisplayMaxColumns || !utf8.ValidString(name) || strings.TrimSpace(name) == "" ||
 			len(name) > export.DisplayMaxLabelBytes || slices.Contains(columns[:i], name) {

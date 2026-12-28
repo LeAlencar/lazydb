@@ -85,7 +85,7 @@ func TestBriefHelpRegistry(t *testing.T) {
 
 func TestCommandHelpSelection(t *testing.T) {
 	for path, want := range map[string][]string{
-		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "compare", "run", "incremental", "bundle", "verify"},
+		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "compare", "run", "incremental", "deliver", "bundle", "verify"},
 		"connections": {"list", "add", "migrate", "remove", "import", "op-list", "import-op"}, "stats": {"query"}, "diff": {"query"},
 	} {
 		doc := readCommandHelp(t, path)
@@ -228,7 +228,7 @@ func prepareHelpExample(t *testing.T, path string) {
 	case "report incremental":
 		run(t, "", 0, "connections", "add", "reader", "--env", "WINDOW_TEST_ONLY")
 		saveReportSQL(t, "orders", "SELECT id FROM orders WHERE id >= {{lower:int}} AND id < {{upper:int}} ORDER BY id")
-	case "report describe", "report preview", "report run", "report list":
+	case "report describe", "report preview", "report run", "report deliver", "report list":
 		saveReportSQL(t, "sales", "SELECT id, {{month:month}} AS period FROM orders")
 	case "report compare":
 		schemaFile(t, "shop", "CREATE TABLE sales(month TEXT, customer INT, sku TEXT, amount TEXT); INSERT INTO sales VALUES('2026-01',7,'A','0'), ('2026-02',7,'A','3.5')")

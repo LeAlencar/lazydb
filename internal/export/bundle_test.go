@@ -271,7 +271,7 @@ func TestBundleCancellation(t *testing.T) {
 	// within a single large file.
 	ctx, cancel = context.WithCancel(t.Context())
 	defer cancel()
-	err = result.write(ctx, &cancelAfterWrite{cancel: cancel}, []bundleInput{{input, info, "csv"}})
+	err = result.write(ctx, &cancelAfterWrite{cancel: cancel}, []bundleInput{{input, info, "csv"}}, "")
 	offset, seekErr := input.Seek(0, io.SeekCurrent)
 	if !errors.Is(err, context.Canceled) || seekErr != nil || offset <= 0 || offset >= info.Size() {
 		t.Fatal("did not stop during streaming", offset, err, seekErr)

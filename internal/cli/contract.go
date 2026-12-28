@@ -26,7 +26,7 @@ func (o options) validateContract(f *pflag.FlagSet, args []string, duplicate str
 	supported := f.Arg(0) == "render" || f.Arg(0) == "report" && !reportDiscovery(f) && f.Arg(1) != "preview"
 	if !supported || o.paged || o.suggestions.review || parseFailed || requested != 1 || duplicate != "" ||
 		o.contractPath == "" || o.contractPath == "-" || strings.HasPrefix(o.contractPath, "--") {
-		return errors.New("use --contract FILE once on report, report run or render without --paged or --suggest-masks")
+		return errors.New("use --contract FILE once on report, report run, report deliver or render without --paged or --suggest-masks")
 	}
 	return nil
 }
@@ -35,7 +35,7 @@ const contractRule = "--contract FILE checks exact ordered labels and masked val
 
 func contractGuide() any {
 	return map[string]any{
-		"commands": []string{"report", "report run", "render"},
+		"commands": []string{"report", "report run", "report deliver", "render"},
 		"usage":    contractRule, "max_bytes": contract.MaxBytes,
 		"example": map[string]any{
 			"version": 1, "min_rows": 1,

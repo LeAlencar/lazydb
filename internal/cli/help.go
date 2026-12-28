@@ -101,7 +101,7 @@ func scopedHelp(f *pflag.FlagSet, version, duplicate string, out, stderr io.Writ
 	doc.Path = strings.Join(path, " ")
 	doc.ErrorSchema = schemas.errors(doc.Path == "doctor")
 	switch doc.Path {
-	case "report", "report run", "render":
+	case "report", "report run", "report deliver", "render":
 		doc.ErrorSchema.Properties["error"].Properties["contract"] = schemas.contractViolation()
 	}
 	if schemas.err != nil {
@@ -404,6 +404,10 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 	case "report incremental":
 		limit(0, 0)
 		describeIncremental(&form, add, schemas)
+	case "report deliver":
+		target(true)
+		limit(0, 0)
+		describeDelivery(&form, add, schemas)
 	case "report bundle":
 		describeBundle(&form, add, schemas)
 	case "report preview":

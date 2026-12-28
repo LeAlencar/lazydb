@@ -107,6 +107,28 @@ func TestReportVerifyCLI(t *testing.T) {
 	}
 }
 
+func TestReportDeliverCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(t.TempDir())
+	saveReportSQL(t, "orders", "SELECT id FROM orders ORDER BY id")
+	args := []string{"--demo", "report", "deliver", "orders", "--output-format", "csv", "--zip", "orders.zip"}
+	doc := readCommandHelp(t, "report deliver")
+	out, _ := run(t, "", 0, append(args, "--format=json")...)
+	checkHelpSchema(t, doc.Forms[0].Result, out, true)
+	var receipt export.DeliveryReceipt
+	if json.Unmarshal([]byte(out), &receipt) != nil || !receipt.Verified || receipt.ZIP != "orders.zip" ||
+		receipt.RowCount != 7 || receipt.Truncated || receipt.Metadata.Limit != 0 || receipt.Comparison != nil {
+		t.Fatal(out)
+	}
+	_, msg := run(t, "", 1, append(args, "--json")...)
+	checkHelpSchema(t, doc.ErrorSchema, msg, true)
+	checkErrorCode(t, msg, "export_conflict", "choose_new_file")
+	human, _ := run(t, "", 0, append(args[:len(args)-1], "human.zip", "--format=table")...)
+	if !strings.Contains(human, "Verified local ZIP human.zip") || !strings.Contains(human, "7 rows per file") {
+		t.Fatal(human)
+	}
+}
+
 func TestReportCompareCLI(t *testing.T) {
 	reportMaskProfiles(t)
 	saveReportSQL(t, "orders", `WITH sales(month, sku, variant, amount, qty) AS (VALUES
@@ -2333,7 +2355,7 @@ func TestReportDryRunHelp(t *testing.T) {
 	}
 	plan := guide.Report.DryRun
 	if guide.Flags["dry-run"] == nil || !plan.Offline || !strings.Contains(plan.Result, "deferred") ||
-		!slices.Equal(plan.Commands, []string{"report --dry-run", "report run NAME --dry-run"}) ||
+		!slices.Equal(plan.Commands, []string{"report --dry-run", "report run NAME --dry-run", "report deliver NAME --dry-run"}) ||
 		!slices.Contains(guide.Templates.Offline, "report run NAME --dry-run") {
 		t.Fatal("missing dry run discovery")
 	}
