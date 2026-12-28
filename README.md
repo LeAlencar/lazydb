@@ -109,7 +109,7 @@ Use [line and bar charts](docs/charts.md) to plot result columns in the terminal
 
 Use [`lazydb workbook`](docs/workbook.md) to combine reviewed local files in named Excel tabs. Choose number, date or boolean columns per sheet and keep other values as literal text.
 
-Use [`lazydb stats`](docs/stats.md) to check NULLs, exact totals and distributions before opening a wide result. It accepts the same offline data as `render`. For a live report, try `lazydb --demo stats query 'SELECT total FROM orders' --metrics sum,mean --format table`.
+Use [`lazydb stats`](docs/stats.md) to check NULLs, exact totals and distributions before opening a wide result. It accepts the same in-memory inputs as `render`. For a live report, try `lazydb --demo stats query 'SELECT total FROM orders' --metrics sum,mean --format table`.
 
 For a grid you can navigate, pipe a result into `lazydb render --interactive`. Try the demo, press **/** to find a value, **Enter** to inspect a row and **q** to quit.
 
@@ -117,6 +117,8 @@ For a grid you can navigate, pipe a result into `lazydb render --interactive`. T
 lazydb --demo query 'SELECT id, status, total FROM orders ORDER BY id' --json |
   lazydb render --interactive
 ```
+
+For [large local CSV, JSON Lines, JSON and Parquet files](docs/paged-render.md), browse on demand with `lazydb render --interactive --paged --input parquet -f sales.parquet`.
 
 ## Use an AI assistant
 
@@ -141,7 +143,7 @@ For a real database, use a restricted database role. Save an environment profile
 
 Use [`mcp --policy FILE`](docs/mcp-policy.md) to fix a saved profile and grant only selected tools and catalog objects to one assistant. A [reports-only policy](docs/mcp-reports.md) can export masked files from approved templates and return just a receipt.
 
-For a short task, [create a revocable grant](docs/mcp-grants.md) on one non-production profile and start `lazydb mcp --grant ID`. Choose read-only tools and a lifetime of up to one hour.
+For a short task, [create a revocable grant](docs/mcp-grants.md) on one non-production profile and start `lazydb mcp --grant ID`. Choose read-only tools or [one masked report](docs/mcp-report-grants.md) for up to one hour.
 
 For several approved profiles, [`mcp --discovery FILE`](docs/mcp-discovery.md) exposes public names and their granted tools through `list_connections`. Pass the exact `connection` name on every other call.
 
@@ -189,6 +191,8 @@ Keep a complete server URL in a [1Password field](docs/1password.md) with `lazyd
 
 For an existing [1Password database item with separate fields](docs/1password-fields.md), use `lazydb connections add orders --op-item op://work/orders --op-driver postgres`. Map custom field names with flags such as `--op-host-field server` and `--op-port-field port`.
 
+To [register several 1Password items from one vault](docs/1password-import.md), use `lazydb connections op-list VAULT_ID databases` to choose items. Review the selection offline with `lazydb connections import-op -f selection.json --dry-run` before applying it with the review ID.
+
 For [HashiCorp Vault KV](docs/vault.md), use `--secret-ref 'vault://secret/clients/acme/orders#database_url'`. The `vault` CLI reads the named field from a KV v1 or v2 secret.
 
 ### Connect by profile name
@@ -229,7 +233,7 @@ Percent-encode credentials in URLs. MySQL and MariaDB accept `tls=false` for iso
 <details>
 <summary><strong>Workspaces and controls</strong> · shortcuts, filters and related rows</summary>
 
-Each tab has its own connection, SQL draft, results, history and pending operations. Tabs live for the current process. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens a command palette that searches tabs, tables, views and actions. Type `cstm` to find `main.customers` in the demo, then press **Enter**. **Esc** returns to your draft. The [tab indicators](docs/tab-activity.md) show running work (◌), unread results (◆) and failures (!).
+Each tab has its own connection and [SQL buffers](docs/sql-buffers.md). Each buffer keeps its draft, cursor and results. Tabs live for the current process. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens a command palette that searches tabs, tables, views and actions. Type `cstm` to find `main.customers` in the demo, then press **Enter**. **Esc** returns to your draft. The [tab indicators](docs/tab-activity.md) show running work (◌), unread results (◆) and failures (!).
 
 To [restore named workspaces](docs/sessions.md) after a restart, enable session snapshots. Saving SQL drafts and typed filter values requires separate opt-ins.
 
@@ -238,13 +242,16 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | After Ctrl+B | Action |
 | --- | --- |
 | `c` or click `+` in the top bar | New tab for the current target |
+| `a` / `o` / `e` | New SQL buffer, open a file or switch [SQL buffers](docs/sql-buffers.md) on this connection |
+| `[` / `]` | Previous or next SQL buffer |
+| `f` / `Shift+S` / `d` | Save, save as or close the active SQL buffer |
 | `s` | Browse [client workspaces](docs/clients.md), press `Ctrl+E` to manage them or choose a tab, profile, query or report |
 | `w` or `g` | Jump by database, host, schema or table |
 | `m` | Search [query bookmarks](docs/bookmarks.md) for this profile. Use **Ctrl+K** → **Save query bookmark** to save the SQL draft |
 | `n` / `p` / `1–9` | Next, previous or numbered tab |
 | `h j k l` or arrows | Focus Explorer, SQL or table |
 | `z` / `b` / `r` | Zoom pane, toggle Explorer or reset divider positions |
-| `x` then `y` | Close the current tab and discard its draft |
+| `x` then `y` | Close the current tab and discard all its drafts |
 
 | Focus | Keys | Action |
 | --- | --- | --- |
@@ -287,9 +294,10 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | SQL | `F5` or `Ctrl+Enter` | Execute SQL against the target named above the editor |
 | SQL | `F6` | [Run the selection or current statement](docs/statements.md). Shift+arrows select text |
 | SQL | `F10` | [Preview SQL formatting](docs/format.md). Enter applies, Esc cancels and Ctrl+Z undoes |
+| SQL | `Ctrl+S` | [Save the active SQL buffer](docs/sql-buffers.md). An asterisk marks unsaved changes |
 | SQL | `Ctrl+G` | [Edit the draft in `VISUAL` or `EDITOR`](docs/external-editor.md). Saving leaves execution to you |
 | SQL | `Ctrl+O` / `Ctrl+F` | Browse results / expand editor |
-| SQL | `F8` / `F9` | [Previous or next result](docs/result-history.md) in this tab. Press `V` while browsing to see its SQL |
+| SQL | `F8` / `F9` | [Previous or next result](docs/result-history.md) in this buffer. Press `V` while browsing to see its SQL |
 | SQL | `F11` | [Compare two retained results](docs/compare-results.md) by one or more key columns. Also available in Ctrl+K |
 | SQL | `Ctrl+P / Ctrl+N` / `Ctrl+R` | Previous or next query / clear input |
 | SQL | `Ctrl+X` / `Esc` | Cancel running query / leave results or close editor |
@@ -325,6 +333,8 @@ After the cursor rests for 120 ms, the visible inspector reads the target column
 <summary><strong>Appearance</strong> · colors, profiles and keybindings</summary>
 
 See [keyboard cues and measured theme contrast](docs/terminal-cues.md) for plain markers, reduced motion and a color-vision checklist.
+
+Press **Ctrl+K** and choose **Edit theme** to [preview colors and styles](docs/theme-editor.md) on sample SQL and results. **Esc** discards the draft and **Ctrl+S** saves the active appearance across tabs without restarting.
 
 Press **Ctrl+K** and search for **Appearance** to try [Catppuccin Mocha, Tokyo Night, Gruvbox Dark or Nord](docs/palettes.md). To start with a preset, set `appearance.theme` to `catppuccin`, `tokyo-night`, `gruvbox` or `nord`.
 
@@ -400,6 +410,7 @@ lazydb --demo schemas --json
 lazydb --demo search customer_id --json
 lazydb --demo context main --limit 10 --json
 lazydb --demo context main --table customers --depth 1 --json
+lazydb --demo context --table orders --budget 1200 --format markdown
 lazydb --demo join orders customers --json
 lazydb --demo tables main --json
 lazydb --demo describe main orders --json
@@ -411,7 +422,7 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 ```
 
 - [`lazydb diff --from staging --to production`](docs/schema-diff.md) compares the two saved connections’ default schemas read-only. Check `partial`, both issue lists and `different_dialects` before interpreting differences. For files, use [offline diff](docs/diff.md).
-- [`context` and `join`](docs/catalog.md) inspect catalog metadata. Use `context` for a schema snapshot and `join` for shortest paths over declared foreign keys. Inspect `ambiguous` and `truncated` before choosing a path. Generated SQL is returned for review.
+- [`context` and `join`](docs/catalog.md) inspect catalog metadata. Use `context` for a schema snapshot or [budgeted context](docs/context-budget.md) and `join` for shortest paths over declared foreign keys. Inspect `ambiguous` and `truncated` before choosing a path. Generated SQL is returned for review.
 - [`lazydb mcp --demo`](docs/mcp.md) starts a single-target MCP server over stdio. The default tools are `ping`, `schemas`, `tables`, `describe`, `context`, `join` and `query`.
 - [`lazydb completion bash|zsh|fish`](docs/completion.md) generates a completion script offline. Choose one shell.
 - `tables` lists visible tables and views. Pass schema and table as separate arguments for names containing dots. `describe` includes types, nullability, defaults, primary keys, indexes and outgoing foreign keys. Pair `columns` and `target_columns` by index within each foreign key.
@@ -424,6 +435,8 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 ### Reports for a client
 
 Add [`--dry-run`](docs/report-dry-run.md) to `report` or `report run` to check inputs and plan the export offline. For example, `lazydb report -f orders.sql --csv orders.csv --dry-run --json` lists the formats and deferred checks without opening a database or creating files.
+
+Review a [daily saved report schedule](docs/report-schedules.md) offline with `lazydb schedule plan dispatch -f daily.toml`. After explicit enablement, `lazydb schedule run dispatch` checks once and exits. No timer is installed.
 
 For a [saved report](docs/report-templates.md), inspect parameters offline with `lazydb report describe NAME`. Then [preview a masked sample](docs/report-preview.md) with `lazydb --conn acme report preview NAME --mask email --limit 5`. Preview runs a read-only query and creates no files.
 
@@ -486,6 +499,8 @@ For a pull request, see the [code map and testing guide](AGENTS.md). Keep the ch
 
 The [first-use study kit](docs/first-use/README.md) covers navigation and safe exports with a fresh demo, participant tasks and a facilitator scoring guide.
 
+Use the [offline agent evaluation kit](docs/agent-evaluation.md) to replay simulated CLI and MCP tasks for Codex and Claude without contacting a model.
+
 Use the [performance benchmarks](docs/benchmarks.md) to compare catalog search, wide grid navigation and streaming CSV exports on synthetic data.
 
 <a name="development-and-packaging"></a>
@@ -512,6 +527,8 @@ make -j2 verify-dist VERSION=vX.Y.Z
 ```
 
 The build creates archives for Linux, macOS and Windows on amd64 and arm64 in `dist/`. Hosted workflows only run on manual dispatch. To opt in to a hosted draft, dispatch the release workflow against a version tag. Review the uploaded packages before publishing. See the [release checklist](TODO.md) and [MIT license](LICENSE).
+
+Maintainers can [prepare Homebrew, AUR, Scoop and WinGet manifests offline](docs/packages.md) from the six stable release archives and their checksums. Channel submission is manual.
 
 </details>
 

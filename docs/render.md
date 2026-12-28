@@ -22,6 +22,11 @@ Use [column masking](masking.md) to redact selected fields in terminal, JSON and
 
 ## Browse the rows in a terminal
 
+For [large local CSV, JSON Lines, JSON or Parquet files](paged-render.md),
+add `--paged` to `--interactive --file PATH`. This mode validates records
+as you browse. The full-input limits and validation below apply to ordinary
+`render`.
+
 Pipe data into a keyboard and mouse grid or open a file directly. The
 viewer checks the complete input and applies the limit and masks before
 you can view, search or copy cells.

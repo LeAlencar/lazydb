@@ -25,7 +25,7 @@ const (
 var (
 	grantID         = regexp.MustCompile(`^[A-Z2-7]{26,64}$`)
 	errGrant        = errcode.PermissionDenied.Wrap(errInactive)
-	errGrantScope   = errcode.InvalidInput.New("use a task ID, distinct read-only tools, a lifetime of 1s to 1h and positive MCP limits")
+	errGrantScope   = errcode.InvalidInput.New("use a task ID, distinct read-only tools or one report, a lifetime of 1s to 1h and positive MCP limits")
 	errGrantProfile = errcode.PermissionDenied.New("task grants require one exact, valid, non-production saved profile")
 )
 
@@ -48,30 +48,44 @@ type GrantScope struct {
 type Grant struct {
 	ID string `json:"id"`
 	GrantScope
+	Report    string    `json:"report,omitempty"`
+	Formats   []string  `json:"formats,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	ExpiresAt time.Time `json:"expires_at"`
 	Status    string    `json:"status"`
 }
 
-func (g Grant) compile() (*Policy, error) {
+func (g grantFile) compile() (*Policy, error) {
 	ttl := g.ExpiresAt.Sub(g.CreatedAt)
 	if !grantID.MatchString(g.ID) || !publicName.MatchString(g.Task) || g.CreatedAt.IsZero() ||
 		ttl < time.Second || ttl > maxGrantTTL || len(g.Tools) == 0 ||
-		g.MaxRows > db.MaxPageSize || g.MaxBytes > MaxGrantBytes ||
 		g.Status != "active" && g.Status != "revoked" {
 		return nil, errGrantScope
 	}
-	for _, name := range g.Tools {
-		if !slices.Contains(GrantTools(), name) {
-			return nil, errGrantScope
-		}
-	}
-	p, err := (policyFile{
+	file := policyFile{
 		Profile: g.Profile, Mode: "database-role", Tools: g.Tools,
 		ExpiresAt: new(g.ExpiresAt.Format(time.RFC3339Nano)),
 		Limits:    executionLimits{TimeoutMS: &g.TimeoutMS, MaxRows: &g.MaxRows, MaxBytes: &g.MaxBytes},
-	}).compile()
+	}
+	if g.Output != nil {
+		if err := g.configureReport(&file); err != nil {
+			return nil, err
+		}
+	} else {
+		if g.Report != "" || g.Formats != nil || g.MaxRows > db.MaxPageSize || g.MaxBytes > MaxGrantBytes {
+			return nil, errGrantScope
+		}
+		for _, name := range g.Tools {
+			if !slices.Contains(GrantTools(), name) {
+				return nil, errGrantScope
+			}
+		}
+	}
+	p, err := file.compile()
 	if err != nil {
+		if g.Output != nil {
+			return nil, errGrantReport
+		}
 		return nil, errGrantScope
 	}
 	return p, nil
@@ -79,13 +93,27 @@ func (g Grant) compile() (*Policy, error) {
 
 // CreateGrant validates the saved name offline. Only MCP startup resolves it.
 func CreateGrant(scope GrantScope, ttl time.Duration) (Grant, error) {
+	return newGrant(scope, ttl).create()
+}
+
+func newGrant(scope GrantScope, ttl time.Duration) grantFile {
 	now := time.Now().UTC()
-	g := Grant{ID: rand.Text(), GrantScope: scope, CreatedAt: now, ExpiresAt: now.Add(ttl), Status: "active"}
-	if _, err := g.compile(); err != nil {
+	return grantFile{Grant: Grant{ID: rand.Text(), GrantScope: scope, CreatedAt: now, ExpiresAt: now.Add(ttl), Status: "active"}}
+}
+
+func (g grantFile) create() (Grant, error) {
+	p, err := g.compile()
+	if err != nil {
 		return Grant{}, err
 	}
-	if !grantProfileAllowed(g.Profile) {
+	c, ok := grantProfile(g.Profile)
+	if !ok {
 		return Grant{}, errGrantProfile
+	}
+	if g.Output != nil {
+		if err := g.pinReport(p, c); err != nil {
+			return Grant{}, err
+		}
 	}
 	root, err := grantRoot(true)
 	if err != nil {
@@ -106,26 +134,41 @@ func RevokeGrant(id string) (Grant, error) {
 		return Grant{}, errGrant
 	}
 	g.Status = "revoked"
-	return saveGrant(root, g.Grant)
+	if g.Output != nil {
+		g.Output.ScopeHash = g.scopeHash()
+	}
+	return saveGrant(root, g.grantFile)
 }
 
-func grantProfileAllowed(profile string) bool {
-	cfg, err := config.Load()
+func grantProfile(profile string) (config.Connection, bool) {
+	path, err := config.Path()
 	if err != nil {
-		return false
+		return config.Connection{}, false
+	}
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return config.Connection{}, false
+	}
+	cfg, err := config.LoadFromPath(path)
+	if err != nil {
+		return config.Connection{}, false
 	}
 	i, err := cfg.Find(profile)
-	return err == nil && !cfg.Connections[i].Production && cfg.Connections[i].Validate() == nil
+	if err != nil {
+		return config.Connection{}, false
+	}
+	c := cfg.Connections[i]
+	return c, !c.Production && c.Validate() == nil
 }
 
 // A binding belongs to one stdio session. All calls, including connection
 // setup, share one monitor. A missing or changed record permanently cancels
 // this binding, even if a file later reappears under the same ID.
 type grantBinding struct {
-	id, profile string
-	record      []byte
-	ctx         context.Context
-	cancel      context.CancelFunc
+	id, profile, report string
+	output              *grantOutput
+	record              []byte
+	ctx                 context.Context
+	cancel              context.CancelFunc
 
 	mu         sync.Mutex
 	configInfo os.FileInfo
@@ -147,20 +190,39 @@ func LoadGrant(session context.Context, id string) (*Policy, error) {
 	if err := p.CheckExpiry(); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithDeadline(session, g.ExpiresAt)
-	p.grant = &grantBinding{id: id, profile: g.Profile, record: g.data, ctx: ctx, cancel: cancel}
-	if !p.grant.profileAllowed() {
-		cancel()
+	b := &grantBinding{id: id, profile: g.Profile, report: g.Report, output: g.Output, record: g.data}
+	c, ok := b.checkedProfile()
+	if !ok {
 		return nil, errGrantProfile
 	}
+	if g.Output != nil {
+		if !b.reportAllowed() {
+			return nil, errGrant
+		}
+		p, err = p.WithProfile(c)
+		if err != nil {
+			return nil, errGrantProfile
+		}
+	}
+	b.ctx, b.cancel = context.WithDeadline(session, g.ExpiresAt)
+	p.grant = b
 	go p.grant.watch()
 	return p, nil
 }
 
+func (b *grantBinding) checkedProfile() (config.Connection, bool) {
+	c, ok := grantProfile(b.profile)
+	return c, ok && (b.output == nil || reportProfileHash(c, b.report) == b.output.ProfileHash)
+}
+
 // A saved profile can be removed or marked as production mid-session.
-// Revalidate on config changes without retaining connection details or
-// decoding the whole config on every poll.
+// A report grant must also detect mask changes even if the file's size
+// and timestamp are preserved. Tool-only grants can use the stat cache.
 func (b *grantBinding) profileAllowed() bool {
+	if b.output != nil {
+		_, ok := b.checkedProfile()
+		return ok
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	path, err := config.Path()
@@ -174,14 +236,24 @@ func (b *grantBinding) profileAllowed() bool {
 	if old := b.configInfo; old != nil && os.SameFile(old, info) && old.ModTime() == info.ModTime() && old.Size() == info.Size() {
 		return true
 	}
-	if !grantProfileAllowed(b.profile) {
+	if _, ok := b.checkedProfile(); !ok {
 		return false
 	}
 	b.configInfo = info
 	return true
 }
 
+// Revalidate the reviewed files on admission and before releasing a result.
+// Check the live record last in case revocation raced with those reads.
 func (b *grantBinding) active() bool {
+	if b.output != nil && (b.ctx.Err() != nil || !b.reportAllowed()) {
+		b.cancel()
+		return false
+	}
+	return b.recordActive()
+}
+
+func (b *grantBinding) recordActive() bool {
 	if b.ctx.Err() != nil {
 		return false
 	}
@@ -206,7 +278,7 @@ func (b *grantBinding) watch() {
 		case <-b.ctx.Done():
 			return
 		case <-ticker.C:
-			if !b.active() {
+			if !b.recordActive() {
 				return
 			}
 		}

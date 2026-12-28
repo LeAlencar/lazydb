@@ -86,6 +86,6 @@ func (m *Model) runBookmark() tea.Cmd {
 		}
 		return result, err
 	}
-	cmd := executeUserQueryCmd(m.beginSQL(), d.sql, run)
+	cmd := executeUserQueryCmd(m.beginSQL(m.sqlBuffer), m.sqlBuffer, d.sql, run)
 	return tea.Batch(cmd, m.queryeditor.Init(), m.move("j"))
 }

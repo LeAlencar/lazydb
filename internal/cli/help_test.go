@@ -47,7 +47,7 @@ func checkHelpSchema(t *testing.T, s *schema, data string, valid bool) {
 func TestCommandHelpSelection(t *testing.T) {
 	for path, want := range map[string][]string{
 		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "run"},
-		"connections": {"list", "add", "migrate", "remove", "import"}, "stats": {"query"},
+		"connections": {"list", "add", "migrate", "remove", "import", "op-list", "import-op"}, "stats": {"query"},
 	} {
 		doc := readCommandHelp(t, path)
 		if !slices.Equal(doc.Subcommands, want) || (len(doc.Forms) == 0) != (path == "config") {
@@ -103,6 +103,9 @@ func TestCommandHelpExamples(t *testing.T) {
 				}
 				t.Run(form.ID, func(t *testing.T) {
 					isolatedKeyringCLI(t)
+					if path == "connections op-list" {
+						fakeOPList(t)
+					}
 					t.Chdir(t.TempDir())
 					prepareHelpExample(t, path)
 					args, err := shellquote.Split(form.Example)
@@ -137,6 +140,8 @@ func prepareHelpExample(t *testing.T, path string) {
 	switch path {
 	case "receipts paths":
 		run(t, "SELECT 1", 0, "--demo", "report", "--csv", "sample.csv", "--keep-receipts", "1")
+	case "schedule plan", "schedule enable", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
+		prepareScheduleExample(t, path)
 	case "update":
 		fakeUpdate(t)
 	case "grants create", "grants revoke":
@@ -156,6 +161,8 @@ func prepareHelpExample(t *testing.T, path string) {
 		}
 	case "connections import":
 		write("profiles.json", `{"version":1,"profiles":[{"name":"dev","env":"DEMO_URL"}]}`)
+	case "connections import-op":
+		write("selection.json", opSelectionFixture)
 	case "diff":
 		write("before.json", `[{"id":1,"v":null},{"id":2,"v":""}]`)
 		write("after.json", `[{"id":1,"v":"NULL"},{"id":3,"v":null}]`)

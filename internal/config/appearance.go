@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 )
 
@@ -23,6 +24,17 @@ type Appearance struct {
 
 var hexColor = regexp.MustCompile(`^#[[:xdigit:]]{6}$`)
 
+// ColorRoles lists the editable overrides in the theme editor's display order.
+var ColorRoles = []string{
+	"accent", "secondary", "background", "foreground", "sidebar", "bar",
+	"selection", "muted", "error", "warning", "success", "border",
+}
+
+func IsColor(s string) bool {
+	_, err := strconv.ParseUint(s, 10, 8)
+	return err == nil || IsHexColor(s)
+}
+
 func (a Appearance) Validate() error {
 	switch a.Theme {
 	case "", "auto", "dark", "light", "terminal", "catppuccin", "tokyo-night", "gruvbox", "nord":
@@ -33,12 +45,10 @@ func (a Appearance) Validate() error {
 		return fmt.Errorf("appearance.sidebar_width must be 0 (automatic) or 16–80")
 	}
 	for k, v := range a.Colors {
-		switch k {
-		case "accent", "secondary", "background", "foreground", "sidebar", "bar", "selection", "muted", "error", "warning", "success", "border":
-		default:
+		if !slices.Contains(ColorRoles, k) {
 			return fmt.Errorf("unknown appearance.colors key %q", k)
 		}
-		if _, err := strconv.ParseUint(v, 10, 8); err != nil && !IsHexColor(v) {
+		if !IsColor(v) {
 			return fmt.Errorf("appearance.colors.%s must be #RRGGBB or an ANSI index from 0 to 255", k)
 		}
 	}

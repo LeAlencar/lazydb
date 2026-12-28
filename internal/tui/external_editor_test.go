@@ -139,7 +139,7 @@ func TestExternalEditorStaleAndUnrepresentableEdits(t *testing.T) {
 			defer func() { m.Close() }()
 			original := m.workspace
 			typeText(&m, ":SELECT 1")
-			e := &externalEditor{tab: original, before: m.queryeditor.SQL(), after: tc.text}
+			e := &externalEditor{tab: original, buffer: original.sqlBuffer, before: m.queryeditor.SQL(), after: tc.text}
 			m.editor = e
 			want := e.before
 			switch tc.name {
@@ -167,7 +167,7 @@ func TestExternalEditorStaleAndUnrepresentableEdits(t *testing.T) {
 func TestExternalEditorBeforeDemoStartup(t *testing.T) {
 	m := NewWithDSN(&config.Config{}, db.DemoDSN)
 	defer m.Close()
-	m.editor = &externalEditor{tab: m.workspace, before: db.DemoQuery, after: "SELECT 2"}
+	m.editor = &externalEditor{tab: m.workspace, buffer: m.sqlBuffer, before: db.DemoQuery, after: "SELECT 2"}
 	step(&m, editorDone{editor: m.editor})
 	if cmd := step(&m, schemasMsg{}); cmd != nil || m.queryeditor.SQL() != "SELECT 2" {
 		t.Fatal("pending demo startup submitted the edited SQL")

@@ -1,0 +1,5 @@
+PackageIdentifier: LeAlencar.lazydb
+PackageVersion: {{.Version}}
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.28.0

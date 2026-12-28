@@ -33,7 +33,8 @@ starts on the first page. Previous results, row positions, page keys,
 navigation history and unfinished edits are discarded.
 
 - **Drafts** are off by default. Set `drafts` to `true` to save the current
-  editor contents, including comments, literals and previously submitted SQL.
+  [SQL buffer](sql-buffers.md) text in each tab, including comments, literals
+  and previously submitted SQL. File paths and other buffers are omitted.
   Restoration only fills the editor. Review the target and press **F5** to
   run the draft. Production profiles still require confirmation.
   [SQL history](history.md) has its own setting.
