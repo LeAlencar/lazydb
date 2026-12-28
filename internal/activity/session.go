@@ -101,7 +101,7 @@ func Begin(parent, ctx context.Context, cancel context.CancelFunc, tool string, 
 		return ctx
 	}
 	switch tool {
-	case "list_connections", "ping", "schemas", "tables", "describe", "context", "join", "query", "list_reports", "describe_report", "run_report":
+	case "list_connections", "ping", "schemas", "tables", "describe", "context", "join", "query", "list_reports", "describe_report", "run_report", "propose_export":
 	default:
 		tool = "unknown"
 	}
@@ -139,7 +139,7 @@ func CallID(ctx context.Context) string {
 // encoded result and remove the files after the exporter returns.
 func StageReceipt(ctx context.Context, receipt Receipt) {
 	c, _ := ctx.Value(callKey{}).(*call)
-	if c == nil || c.record.Tool != "run_report" {
+	if c == nil || (c.record.Tool != "run_report" && c.record.Tool != "propose_export") {
 		return
 	}
 	c.session.mu.Lock()

@@ -264,7 +264,7 @@ func (g Grid) StepColumn(width, col, delta int) int {
 			pos--
 		}
 	}
-	return g.sourceColumn(pos)
+	return g.SourceColumn(pos)
 }
 
 func (g Grid) viewport(width, height, row, col int) gridViewport {
@@ -304,7 +304,7 @@ func (g Grid) columnViewport(width, col int) gridViewport {
 	used := 0
 	selected := g.ColumnPosition(col)
 	for pos := range g.ColumnCount() {
-		i := g.sourceColumn(pos)
+		i := g.SourceColumn(pos)
 		if i == pin {
 			continue
 		}

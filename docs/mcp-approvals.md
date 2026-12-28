@@ -5,6 +5,10 @@ An operator can require a decision for each `query` and `run_report` on a
 the server arguments. Approval adds no tools, credentials, database
 privileges or report destinations.
 
+The [`propose_export` task grant](mcp-sql-export.md) always requires this
+inbox. Review the exact SQL, output labels, required masks and file
+destination for every proposal.
+
 ## Try the demo
 
 On Linux or macOS, start the inbox as the user who will run the MCP server.

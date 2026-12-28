@@ -37,6 +37,7 @@ type QueryErrMsg struct {
 type listingKey struct {
 	source              string
 	width, line, column int
+	passive             bool
 	selection           render.SQLSelection
 	theme               uint64
 }
@@ -75,6 +76,7 @@ type Model struct {
 	historyIdx int
 	draft      string
 	target     string
+	pane       string
 }
 
 func New() Model {
@@ -101,6 +103,12 @@ func (m Model) editorHeight() int {
 }
 
 func (m *Model) SetSize(w, h int) {
+	m.SetPaneSize(w, h, "")
+}
+
+// SetPaneSize uses an empty side for the regular, single-buffer layout.
+func (m *Model) SetPaneSize(w, h int, side string) {
+	m.pane = side
 	m.width, m.height = w, h
 	m.textarea.SetWidth(max(8, w-1))
 	m.textarea.SetHeight(m.editorHeight())
@@ -387,7 +395,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 }
 
 func (m Model) cursorLine() int {
-	if !m.focused || m.browsing {
+	if m.pane == "" && (!m.focused || m.browsing) {
 		return -1
 	}
 	return m.textarea.Line()
@@ -397,13 +405,18 @@ func (m Model) cursorLine() int {
 func (m Model) sqlWindow() ([]string, int) {
 	h := m.editorHeight()
 	key := listingKey{source: m.SQL(), width: max(1, m.width-1), line: m.cursorLine(), column: m.textarea.Column(), theme: theme.Revision()}
-	if start, end, ok := m.textarea.Selection(); ok && key.line >= 0 {
+	key.passive = m.pane != "" && (!m.focused || m.browsing)
+	if start, end, ok := m.textarea.Selection(); ok && key.line >= 0 && !key.passive {
 		key.selection = render.SQLSelection{StartLine: start.Row, StartCol: start.Col, EndLine: end.Row, EndCol: end.Col}
 	}
 	cache := m.listing
 	if cache.lines == nil || cache.key != key {
 		cache.key = key
-		cache.lines, cache.caret = render.EditorSQLSelection(key.source, key.width, key.line, key.column, key.selection)
+		if key.passive {
+			cache.lines, cache.caret = render.PassiveEditorSQL(key.source, key.width, key.line, key.column)
+		} else {
+			cache.lines, cache.caret = render.EditorSQLSelection(key.source, key.width, key.line, key.column, key.selection)
+		}
 		if key.source == "" {
 			cache.lines[0] += components.Muted("SELECT …")
 		}
@@ -466,7 +479,7 @@ func (m *Model) clickSQL(x, y int) {
 
 func (m *Model) setCursor(line, col int) {
 	if line < m.textarea.Line()-line {
-		// An unfocused editor shows the top, even for a caret far below it.
+		// For clicks near the top, start at the first logical line.
 		m.textarea.MoveToBegin()
 	}
 	// Bubbles moves one visual row at a time. Start each step at
@@ -530,13 +543,20 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 		}
 		return lipgloss.NewStyle().Bold(theme.Bold).Render(label)
 	}
-	left, right := title("SQL", !m.browsing), m.target
+	label := "SQL"
+	if m.pane != "" {
+		label += " " + m.pane
+	}
+	left, right := title(label, !m.browsing), m.target
 	if name != "" {
 		// Reserve room for the target before adding the filename. On a
 		// narrow screen a selection still needs its complete F6 hint.
 		room := max(4, min((w-5)/2, w-ansi.StringWidth(left)-16))
 		if m.focused && !m.browsing && m.textarea.HasSelection() {
 			room = min(room, max(4, w-ansi.StringWidth(left)-17))
+		}
+		if m.pane != "" {
+			room = max(room, 8) // Keep "*Draft 1" visible at the minimum split width.
 		}
 		left += " " + ansi.Truncate(name, room, "…")
 		right = ansi.Truncate(right, max(1, w-3-ansi.StringWidth(left)), "…")
@@ -552,13 +572,16 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 	header := components.Bar(m.width, left, components.Muted(ansi.Truncate(right, max(1, w-6), "…")))
 	lines, _ := m.sqlWindow()
 	editor := components.Surface(m.width, h, t.Bg, strings.Join(lines, "\n"))
-	label := title("Results", m.browsing)
+	label = title("Results", m.browsing)
 	var body, hint string
 	switch {
 	case m.menu != nil:
 		label, hint, body = m.suggestionView()
 	case m.loading && !m.partial:
 		body = theme.Symbol(m.spinner.View()+" Executing query…", "~ Executing query...")
+		if resultHint != "" {
+			body = components.Muted(resultHint)
+		}
 	case m.notice != "":
 		label = lipgloss.NewStyle().Foreground(t.Warning).Render("Warning")
 		body = lipgloss.NewStyle().Foreground(t.Warning).Render(ansi.Hardwrap(m.notice, w, true))

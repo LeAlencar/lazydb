@@ -145,7 +145,7 @@ func TestRetentionAndStaleSession(t *testing.T) {
 	s := &session{id: "TESTSESSION", target: "demo", calls: map[string]*call{}}
 	parent := context.WithValue(t.Context(), sessionKey{}, s)
 	for range recentLimit + 5 {
-		ctx := Begin(parent, t.Context(), nil, "run_report", Scope{})
+		ctx := Begin(parent, t.Context(), nil, tool, Scope{})
 		StageReceipt(ctx, Receipt{Files: 1})
 		Finish(ctx, "")
 	}
@@ -192,12 +192,20 @@ func TestRetentionAndStaleSession(t *testing.T) {
 }
 
 func TestReceiptRequiresFinalSuccess(t *testing.T) {
+	for _, tool := range []string{"run_report", "propose_export"} {
+		t.Run(tool, func(t *testing.T) {
+			checkFinalReceipt(t, tool)
+		})
+	}
+}
+
+func checkFinalReceipt(t *testing.T, tool string) {
 	isolated(t)
 	s := &session{id: "TESTSESSION", target: "demo", calls: map[string]*call{}}
 	parent := context.WithValue(t.Context(), sessionKey{}, s)
 	receipt := Receipt{Files: 2, Masked: 1} // A successful empty export.
 	for _, code := range []errcode.Code{"", errcode.Cancelled, errcode.Timeout, errcode.PermissionDenied, errcode.InvalidInput} {
-		ctx := Begin(parent, t.Context(), nil, "run_report", Scope{})
+		ctx := Begin(parent, t.Context(), nil, tool, Scope{})
 		StageReceipt(ctx, receipt)
 		if err := s.flush(false); err != nil {
 			t.Fatal(err)

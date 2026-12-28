@@ -26,6 +26,9 @@ func TestCatalogCacheKeysAndBudget(t *testing.T) {
 		return []ColumnInfo{{Name: fmt.Sprint(call)}}, nil
 	}}
 	c := NewCatalogCache(b)
+	if _, ok := c.CachedColumnNames("A.B", "C"); ok || b.calls.Load() != 0 {
+		t.Fatal("peek fetched missing metadata")
+	}
 	lookup := func(schema, table string, hit bool) {
 		t.Helper()
 		cols, cached, err := c.TableColumns(t.Context(), schema, table)
@@ -35,6 +38,11 @@ func TestCatalogCacheKeysAndBudget(t *testing.T) {
 		cols[0].Name = "modified"
 	}
 	lookup("A.B", "C", false)
+	names, ok := c.CachedColumnNames("A.B", "C")
+	if !ok || !slices.Equal(names, []string{"1"}) {
+		t.Fatal("cached names missing", names)
+	}
+	names[0] = "modified"
 	lookup("A", "B.C", false)
 	lookup("A.B", "c", false)
 	for i := 3; i < maxCatalogEntries; i++ {
@@ -120,6 +128,9 @@ func TestCatalogCacheConcurrentLookups(t *testing.T) {
 				waiter, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				first, second := request(owner, c), request(waiter, c)
+				if _, ok := c.CachedColumnNames("s", "t"); ok {
+					t.Fatal("pending descriptor published before completion")
+				}
 				if b.calls.Load() != 1 || len(second) != 0 {
 					t.Fatal("duplicate lookup bypassed the in-flight request")
 				}

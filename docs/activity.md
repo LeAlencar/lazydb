@@ -76,7 +76,8 @@ follows the same call as it changes state. A grant groups calls across
 sessions by its full ID. Calls without a grant share a task only within the
 same session. Reusing a label does not combine tasks.
 
-Select a successful `run_report` here or in Recent to see the file count,
+Select a successful `run_report` or [`propose_export`](mcp-sql-export.md)
+here or in Recent to see the file count,
 rows per file, number of masked columns and whether the query result was
 complete or truncated. This [receipt](receipts.md) summary is available
 after the server accepts the export, even if the client disconnects before

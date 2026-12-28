@@ -1,9 +1,10 @@
 # Check an export receipt
 
 Use `--json` when [report](reports.md), [report run](report-templates.md) or
-[render](render.md) writes files. The [MCP run_report tool](mcp-reports.md)
-returns the same fields in structured content. Check for a successful exit or
-tool result before using the receipt. A failed export has no success receipt.
+[render](render.md) writes files. The MCP tools [`run_report`](mcp-reports.md)
+and [`propose_export`](mcp-sql-export.md) return the same fields in structured
+content. Check for a successful exit or tool result before using the receipt.
+A failed export has no success receipt.
 Inspect `file_receipt` in `lazydb --help --json` for the metadata fields.
 
 ```sh
@@ -58,12 +59,53 @@ confirms the mask for this export only. It cannot detect secrets in other
 columns, headers, titles or filenames. The metadata includes no original
 labels, selectors, SQL, parameters, row values or paths.
 
+## Require a complete export
+
+Add `--require-complete` to a file export with `report`, `report run`,
+[`batch report`](batch-reports.md) or [`render`](render.md). Only
+`metadata.completeness` of `complete` passes. Without the flag you can
+still export a sample or input of unknown completeness.
+
+An SQL `LIMIT` defines the query result. The export cap `--limit` applies
+to that result. An exact fit and an empty result both pass. Even one extra
+row beyond the cap fails the export. The default cap for a [chart](charts.md)
+also applies to every file in that export.
+
+Try the same two-row query twice in a Unix shell. The first run exits with
+status 1 and discards both files. The second can reuse the paths and succeeds.
+
+```sh
+dir=$(mktemp -d)
+sql='SELECT id, total FROM orders ORDER BY id LIMIT 2'
+lazydb --demo report "$sql" --require-complete --limit 1 \
+  --csv "$dir/orders.csv" --html "$dir/orders.html" --json
+lazydb --demo report "$sql" --require-complete --limit 2 \
+  --csv "$dir/orders.csv" --html "$dir/orders.html" --json
+```
+
+Offline, `render` needs positional JSON whose producer declares
+`"truncated":false`. A matching row count alone leaves completeness
+unknown. CSV, JSON Lines and arrays of objects cannot make this declaration.
+Use a producer you trust.
+
+With `--json`, check [`error.code`](errors.md) on stderr for
+`export_incomplete` (upstream or local truncation) or `export_unverified`
+(unknown completeness). A rejected export leaves stdout empty and never
+adds or prunes [saved receipts](report-history.md). A batch still prints
+its result on stdout with `error_code` per failed target and retains
+successful targets. Wait for completion before using any files. The
+usual [cleanup limits](#interrupted-reports) apply.
+
+The flag requires file destinations. For a report `--dry-run`,
+`completeness` appears in the deferred checks. Only a live run reads rows.
+
 ## Interrupted reports
 
 Report paths are reserved before the query starts. A CSV can already contain
 valid rows when the connection drops. A failed stream produces no receipt,
 even if it reached the requested limit while waiting for the extra row.
-Only a successful receipt can tell you that the row limit caused truncation.
+Use the receipt or the strict export error to distinguish truncation
+from an interrupted stream.
 
 - **CLI.** Require exit status 0 and a complete receipt on stdout. For a
   streaming failure, `report --json` and `report run --json` exit with 1,
@@ -73,7 +115,7 @@ Only a successful receipt can tell you that the row limit caused truncation.
   `connection_failed`. An unclassified failure can report `operation_failed`.
   Streaming file reports withhold driver messages and hints because they
   can quote values from masked columns.
-- **MCP.** Require a successful `run_report` result with `structuredContent`.
+- **MCP.** Require a successful export result with `structuredContent`.
   A tool failure has `isError: true` and `_meta.error`, with no receipt.
   A cancelled client or closed transport may receive no response. The
   [policy](mcp-policy.md#set-an-expiry-and-execution-limits) is checked at
