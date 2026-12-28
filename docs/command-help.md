@@ -1,5 +1,34 @@
 # Discover a command and validate its output
 
+## Start with the command index
+
+1. Run `lazydb help --brief --json` and pick a `commands[]` entry by
+   `name` and `description`.
+2. Follow `scoped_help` to fetch just that operation's flags, examples and
+   schemas. Pass each word of `name` as a separate argument.
+
+```sh
+lazydb help --brief --json | jq '.commands[] | select(.name == "report preview")'
+lazydb help report preview --json
+```
+
+The index has `schema_version: 1` and the installed build's `version`. It
+lists one entry per registered form in guide order. The two `diff` entries
+share a name. Use their `id` (`rows` or `schema`) to select a form from
+`lazydb help diff --json`. The separate `diff query` path takes two words.
+The `aliases` array on `connections` also points to `connections list`.
+
+Both steps work offline without a profile, credentials, stdin or a terminal.
+Use `--brief` only with `help` and one of `--json` or `--format json`. Extra
+flags and command words return status 2.
+
+With 64 registered forms and build version `dev`, the index measured 7,010
+bytes and the full guide measured 44,641 bytes, including the final newline.
+Compare your build with `lazydb help --brief --json | wc -c` and
+`lazydb --help --json | wc -c`.
+
+## Inspect one operation
+
 Use `lazydb help COMMAND [SUBCOMMAND] --json` to inspect one operation offline.
 Pass only the command words, even when the operation takes arguments or needs
 a database. Help never opens the configuration, looks up a profile, reads
@@ -9,7 +38,11 @@ stdin or runs the example. `--format json` also works.
 lazydb help query --json
 lazydb help report --json
 lazydb help report preview --json
+lazydb help report compare --json
 lazydb help report run --json
+lazydb help report incremental --json
+lazydb help report bundle --json
+lazydb help report verify --json
 lazydb help stats query --json
 lazydb help connections list --json
 ```
@@ -23,8 +56,8 @@ It omits the supplied path from the diagnostic.
 
 `version` identifies the installed build and `path` is the selected command.
 `subcommands`, when present, lists the next words you can inspect. For example,
-`help report` describes direct SQL export and lists `list`, `describe`,
-`preview` and `run`. A group like `config` has an empty `forms` array.
+`help report` describes direct SQL export and lists `list`, `presets`, `describe`,
+`preview`, [`compare`](report-compare.md), `run`, [`incremental`](incremental-reports.md), [`bundle`](report-bundle.md) and [`verify`](report-verify.md). A group like `config` has an empty `forms` array.
 
 Each entry in `forms` describes a way to invoke the operation.
 

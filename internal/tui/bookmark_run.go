@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	tea "charm.land/bubbletea/v2"
@@ -82,7 +81,7 @@ func (m *Model) runBookmark() tea.Cmd {
 		result, err := db.ReadBatches(ctx, pool, sql, args, emit)
 		if err != nil && ctx.Err() == nil {
 			// Driver diagnostics may contain submitted values.
-			return nil, errors.New("Read-only query failed. Check the statement, types and permissions.")
+			return nil, queryeditor.ErrReadOnly
 		}
 		return result, err
 	}

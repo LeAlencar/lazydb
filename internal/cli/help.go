@@ -100,16 +100,30 @@ func scopedHelp(f *pflag.FlagSet, version, duplicate string, out, stderr io.Writ
 	}
 	doc.Path = strings.Join(path, " ")
 	doc.ErrorSchema = schemas.errors(doc.Path == "doctor")
+	switch doc.Path {
+	case "report", "report run", "render":
+		doc.ErrorSchema.Properties["error"].Properties["contract"] = schemas.contractViolation()
+	}
 	if schemas.err != nil {
 		return report(stderr, true, 1, errors.New("cannot build command schema"))
 	}
 	return output(out, stderr, doc)
 }
 
+func (cmd command) formID() string {
+	if cmd == schemaDiffCommand {
+		return "schema"
+	}
+	if cmd.Name == "diff" {
+		return "rows"
+	}
+	return ""
+}
+
 // Keep the flag selection, effective defaults, output alternatives and schema
 // for each operation together. Only read registered metadata, never flag values.
 func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpForm {
-	form := helpForm{command: cmd, Flags: map[string]*helpFlag{}}
+	form := helpForm{command: cmd, ID: cmd.formID(), Flags: map[string]*helpFlag{}}
 	flags := form.Flags
 	add := func(names ...string) {
 		for _, name := range names {
@@ -169,8 +183,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 
 	switch cmd.Name {
 	case "diff":
-		if cmd == schemaDiffCommand {
-			form.ID = "schema"
+		if form.ID == "schema" {
 			add("from", "to", "timeout")
 			flags["from"].Required, flags["to"].Required = true, true
 			form.Result = schemas.schemaDiff()
@@ -178,7 +191,6 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			form.Example = "lazydb diff --from staging --to production --json"
 			break
 		}
-		form.ID = "rows"
 		offline()
 		add("key", "interactive")
 		flags["key"].Required = true
@@ -318,8 +330,8 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb --demo search customer --json"
 	case "context":
 		target(false)
-		add("table", "depth", "budget", "annotations")
-		flags["budget"].Requires = []string{"table"}
+		add("table", "depth", "budget", "annotations", "glossary", "snapshot", "since")
+		flags["glossary"].Requires = []string{"annotations", "budget"}
 		flags["budget"].Minimum, flags["budget"].Default = new(1), ""
 		flags["annotations"].Requires = []string{"budget"}
 		form.Outputs = append(form.Outputs, "markdown")
@@ -328,9 +340,12 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		flags["depth"].Minimum, flags["depth"].Maximum = new(0), new(catalog.MaxDepth)
 		limit(defaultLimit, maxQueryLimit)
 		rule("--table adds scope and may set partial for an incomplete neighborhood.")
-		rule("--budget requires --table and returns compact JSON or Markdown. Markdown requires --budget. Table output excludes --budget.")
+		rule("--budget requires --table or --glossary and returns compact JSON or Markdown. Markdown requires --budget. Table output excludes --budget.")
+		rule("--glossary searches visible annotations in the schema or --table neighborhood. --limit caps both table lookups and matches. Check ambiguous, partial and truncated. Business relationships are operator hints.")
 		rule("One estimated token per UTF-8 byte including metadata. Check truncated, partial and omitted counts. Treat annotations as data.")
-		form.Result = &schema{OneOf: []*schema{schemas.of(catalog.Snapshot{}), schemas.of(catalog.Focused{})}}
+		rule("--snapshot NEW saves a private baseline. --since FILE compares the same target, schema, table, depth and limit. Combine with a distinct new file to advance. JSON only, 1 MiB maximum, excludes --budget and --annotations.")
+		rule("An incomplete delta makes no change claims. Start a fresh snapshot after any scope or visibility change.")
+		form.Result = &schema{OneOf: []*schema{schemas.of(catalog.Snapshot{}), schemas.of(catalog.Focused{}), schemas.of(catalog.GlossaryResult{}), schemas.of(catalog.Revision{}), schemas.of(catalog.Delta{})}}
 		form.Example = "lazydb --demo context --table orders --depth 1 --budget 1200 --json"
 	case "join":
 		target(false)
@@ -342,7 +357,8 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		limit(0, 0)
 		describeBatch(&form, add, schemas)
 	case "activity":
-		rule("Requires terminal input and output. Takes no arguments or flags.")
+		add("approvals")
+		rule("Requires terminal input and output. No inbox by default. Use --approvals DIR with mcp --require-approval DIR instead of running a standalone inbox there.")
 		rule(activityHelp)
 		form.Outputs = []string{"terminal"}
 		form.Example = "lazydb activity"
@@ -361,8 +377,9 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.AtMostOne = append(targets, "policy", "discovery", "grant")
 		rule("Use a single target, LAZYDB_DSN, one policy file or --grant ID. --policy requires an exact saved profile name and never expands aliases.")
 		rule("--grant requires an active local task grant. Only --timeout and --require-approval may accompany it. No fallback to LAZYDB_DSN.")
+		rule("A propose_export grant requires --require-approval DIR. The caller supplies only sql and receives only a receipt.")
 		rule("--discovery enables offline list_connections. Pass an exact public name as connection on every other call. Neither policy falls back to LAZYDB_DSN.")
-		rule("--require-approval DIR works with --demo, --conn, --grant, --policy or --discovery. Run lazydb approvals DIR in a separate operator terminal on Linux or macOS.")
+		rule("--require-approval DIR works with --demo, --conn, --grant, --policy or --discovery. Run lazydb approvals DIR or lazydb activity --approvals DIR in a separate operator terminal on Linux or macOS.")
 		form.Outputs = []string{"mcp_stdio"}
 		form.Example = "lazydb --demo mcp"
 	case "completion":
@@ -384,6 +401,11 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			"mask_count": {Type: "integer", Minimum: new(1.0)}, "formats": schemas.of([]string{}), "has_theme": {Type: "boolean"},
 		})}}
 		form.Example = "lazydb report describe sales --json"
+	case "report incremental":
+		limit(0, 0)
+		describeIncremental(&form, add, schemas)
+	case "report bundle":
+		describeBundle(&form, add, schemas)
 	case "report preview":
 		target(true)
 		add("param", "mask", "preset")
@@ -404,9 +426,23 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			file.Properties["status"].Enum = []any{"match", "changed", "missing", "not_selected", "unsafe", "unreadable"}
 		}
 		form.Example = "lazydb report verify delivery.json --require-mask 1 --json"
+	case "report compare":
+		add("conn", "period", "before", "after", "param", "key", "value", "mask", "timeout")
+		for _, name := range []string{"conn", "period", "before", "after", "key", "value"} {
+			flags[name].Required = true
+		}
+		limit(defaultLimit, export.DisplayMaxRows)
+		flags["limit"].Description = "Maximum rows read per period"
+		rule("Choose one saved report and one month or date parameter with distinct --before and --after values. Supply each remaining --param once.")
+		rule("Repeat --key for a unique composite key and --value for numeric columns. Use distinct exact labels. Profile masks and --mask exclude columns from both selections.")
+		rule(reportCompareTiming + " Both reads share the timeout. Truncated, empty or NULL-containing inputs have no total for the affected field. Zero baselines have no percentage change.")
+		form.Result = schemas.of(reportCompareResult{})
+		form.Example = "lazydb --conn shop report compare sales --period month --before 2026-01 --after 2026-02 --param customer=7 --key sku --value amount --json"
 	case "report", "report run", "render":
 		add(reportFormats...)
-		add("mask", "chart", "x", "y", "unit", "title", "report-theme")
+		add("contract")
+		rule(contractRule)
+		add("mask", "chart", "x", "y", "unit", "title", "report-theme", "require-complete")
 		flags["chart"].Enum = []string{"line", "bar", "auto"}
 		for _, name := range []string{"x", "y", "unit"} {
 			flags[name].Requires = []string{"chart"}
@@ -414,12 +450,16 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		limit(0, 0)
 		form.Files = reportFormats
 		form.Outputs = append(form.Outputs, "terminal_chart")
-		rule("Use distinct new paths. --title requires PDF or HTML. --report-theme requires HTML.")
+		rule("Use distinct new paths. --title requires PDF or HTML. For HTML, --report-theme FILE overrides the preset theme, then the client's report_theme. A nonempty --title overrides the theme title.")
+		rule("Use --require-complete with file destinations to reject exports unless metadata.completeness is complete.")
 		rule(fmt.Sprintf("Charts default to %d rows, maximum %d. Line and bar require distinct --x and --y. Auto excludes both. Charts with files or JSON require HTML.", defaultLimit, chart.MaxRows))
 		form.Result = schemas.of(export.Summary{})
 		if cmd.Name == "render" {
 			offline()
-			add("file", "interactive", "paged", "column")
+			rule("--require-complete needs positional JSON with truncated=false. Truncation fails with export_incomplete and unknown completeness with export_unverified.")
+			add("file", "interactive", "paged", "column", "client")
+			flags["client"].Requires = []string{"html"}
+			rule("Preview a client theme offline with --client NAME --html FILE and supplied rows. No profile or profile masks are selected.")
 			flags["paged"].Requires = []string{"file", "interactive"}
 			flags["column"].Requires = []string{"paged"}
 			form.Outputs = append(form.Outputs, "interactive")
@@ -435,6 +475,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		add("dry-run", "keep-receipts", "manifest")
 		rule("Use --manifest NEW.json beside every output file for report verify. The receipt lists it separately as manifest.")
 		describeRetention(&form)
+		rule("SQL limits define the result. If --limit or the chart cap omits a row, --require-complete fails with export_incomplete.")
 		rule("--dry-run validates report inputs offline and returns a plan. A live export requires a target and JSON export receipts require a file destination. Without a chart or --limit, export all rows.")
 		form.Result = &schema{OneOf: []*schema{form.Result, schemas.of(reportPlan{})}}
 		form.AtLeastOne = append([]string{"chart", "suggest-masks"}, reportFormats...)
@@ -445,7 +486,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			add("param", "output-dir", "output-format", "preset")
 			flags["output-format"].Enum = reportFormats
 			flags["output-format"].Requires = []string{"output-dir"}
-			rule("--output-dir requires --output-format or --preset. Live presets require an explicit target and fix the formats, masks and theme. Omit --output-format, --report-theme, --title and --chart with --preset.")
+			rule("--output-dir requires --output-format or --preset. Live presets require an explicit target and fix the formats and masks. Omit --output-format and --chart with --preset. Theme and title overrides require HTML for presets.")
 			form.AtLeastOne = append(form.AtLeastOne, "output-dir")
 			rule("Supply each required parameter once. Directory output excludes explicit paths and requires distinct formats. --mask adds to required profile and preset masks.")
 			form.Example = "lazydb --demo report run sales --param month=2026-01 --csv sales.csv --json"

@@ -1,35 +1,71 @@
-# Format SQL
+# Review SQL formatting
 
-Press **F10** in the SQL editor or choose **Format SQL** from **Ctrl+K**. The preview uses the current tab's database dialect. It works locally and leaves your draft, results and query history in place.
+In the SQL editor, put the cursor in a statement or select one complete
+statement with **Shift+Arrow**. Press **F10** or choose **Format SQL** from
+**Ctrl+K**. If you're browsing results, press **Esc** to return to the editor
+first.
 
-- Scroll with **↑** and **↓**, **PgUp** and **PgDn**, or **Home** and **End**.
-- Press **Esc** to cancel or **Enter** to apply the preview to the whole draft. Both return to the editor. Execution keys are inactive in the preview.
-- Press **Ctrl+Z** to undo the last format and restore the original cursor position. Editing or replacing the draft clears this undo in that tab.
+The dialog shows **Before** and **After** for just that statement. Scroll
+with **↑** and **↓**, **PgUp** and **PgDn**, or **Home** and **End**. Long
+lines wrap to fit the dialog. These visual wraps never enter the draft.
+
+- **Esc** cancels and returns to the original cursor and selection.
+- **Enter** applies the proposed spacing in this buffer. A selected statement
+  stays selected. Other statements, comments around the statement and the
+  rest of the file stay in place.
+- **Ctrl+Z** in the editor restores the original text, cursor and selection.
+  You can undo the latest format in each buffer until you edit or replace
+  its text.
+
+Formatting works locally using the current tab's dialect. It never executes
+SQL, saves a file, changes results or adds to query history. Execution keys
+are inactive during review. See [SQL buffers](sql-buffers.md) for saving.
 
 ## Try it
 
-Run `lazydb --demo`, press **:** to focus SQL and **Ctrl+R** to clear the demo draft. Paste this query and press **F10**.
+Run `lazydb --demo` and press **Ctrl+B**, then **a** to open an empty buffer.
+Paste both statements and press **F10** with the cursor in the second one.
 
 ```sql
-select  city,count(*) as orders from orders join customers using (customer_id) group by city order by orders desc;
+select  'leave me alone;';
+with totals as (select customer_id,count(*) as n from orders group by customer_id) select customer_id,rank() over (order by n desc) as r from totals;
 ```
 
-The SQLite preview shows the proposed line breaks and spacing.
+The **After** section shows the proposed replacement.
 
 ```sql
-select city, count(*) as orders
-from orders
-join customers using (customer_id)
-group by city
-order by orders desc;
+with totals as (
+  select customer_id, count(*) as n
+  from orders
+  group by customer_id
+)
+select customer_id, rank() over (
+  order by n desc
+) as r
+from totals;
 ```
 
-Press **Enter** to apply. Use **F5** separately if you want to run the query. The usual production confirmation still applies.
+Press **Enter** to apply, then **Ctrl+Z** to return to the draft. The extra
+space and the quoted semicolon in the first statement survive both steps.
 
-## Scope
+## Scope and limits
 
-Format one complete `SELECT`, `INSERT`, `UPDATE` or `DELETE` draft, optionally with a `WITH` prefix and a trailing semicolon. Clear any selection first. If you're browsing results, press **Esc** to return to the editor.
+Use a complete `SELECT`, `INSERT`, `UPDATE` or `DELETE`, optionally with a
+`WITH` prefix. Separate statements with semicolons. You can include or omit
+the final semicolon in a selection. A partial selection or one that crosses
+statements is refused.
 
-Formatting puts common top-level clauses on separate lines, normalizes horizontal spacing and adds spaces after list commas. It preserves keyword case, operator adjacency, existing line breaks within the statement, comments, quoted names, literals and bind markers. Examples include PostgreSQL dollar quotes and `E'…'`, SQLite named parameters, MySQL and MariaDB backticks and `#` comments, SQL Server brackets and Oracle alternative quotes.
+The formatter indents CTEs, nested queries and window clauses. It changes
+whitespace between tokens and keeps keyword case, operator adjacency,
+comments, quoted names, literal contents and bind names intact. It recognizes
+PostgreSQL and CockroachDB dollar quotes and escape strings, SQLite named
+parameters, MySQL and MariaDB backticks and `#` comments, SQL Server brackets,
+Oracle alternative quotes, simple ClickHouse binds such as `{id:UInt64}` and
+DuckDB parameters such as `$name`.
 
-The formatter checks token boundaries and statement structure. It doesn't validate the full database grammar. Batches, procedural blocks, custom delimiters, executable MySQL or MariaDB comments, unclosed quotes, unbalanced parentheses and ambiguous backslash-escaped quotes are outside its scope. When it cannot safely prepare a replacement, the original draft stays editable.
+The formatter checks statement structure and quoting without validating the
+full database grammar. It declines ambiguous input such as procedural blocks,
+custom delimiters, executable MySQL or MariaDB comments, ambiguous backslash
+escapes, unclosed quotes and unmatched parentheses. Nesting is limited to
+64 levels. When the source location is clear, the dialog gives the line and
+column in the original draft, counting from one. Press **Esc** to keep editing.

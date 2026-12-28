@@ -145,7 +145,9 @@ func TestRetentionAndStaleSession(t *testing.T) {
 	s := &session{id: "TESTSESSION", target: "demo", calls: map[string]*call{}}
 	parent := context.WithValue(t.Context(), sessionKey{}, s)
 	for range recentLimit + 5 {
-		Finish(Begin(parent, t.Context(), nil, "ping", Scope{}), "")
+		ctx := Begin(parent, t.Context(), nil, "run_report", Scope{})
+		StageReceipt(ctx, Receipt{Files: 1})
+		Finish(ctx, "")
 	}
 	_ = Begin(parent, t.Context(), nil, "query", Scope{})
 	if err := s.flush(false); err != nil {
@@ -160,6 +162,14 @@ func TestRetentionAndStaleSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	count := func(want int) {
+		t.Helper()
+		var n int
+		if err := db.QueryRow("SELECT count(*) FROM exports").Scan(&n); err != nil || n != want {
+			t.Fatalf("retained %d exports, want %d: %v", n, want, err)
+		}
+	}
+	count(recentLimit)
 	if _, err = db.Exec("UPDATE sessions SET seen=0; UPDATE calls SET ended=1 WHERE ended IS NOT NULL"); err != nil {
 		t.Fatal(err)
 	}
@@ -170,6 +180,7 @@ func TestRetentionAndStaleSession(t *testing.T) {
 	if err != nil || view.Sessions != 0 || len(view.Recent)+len(view.Running) != 0 {
 		t.Fatal("stale cleanup failed", err)
 	}
+	count(0)
 	// A paused process can resume after another writer reaps its lease.
 	s.lastBeat = s.lastBeat.Add(-stale)
 	if err := s.flush(false); err != nil {
@@ -177,5 +188,44 @@ func TestRetentionAndStaleSession(t *testing.T) {
 	}
 	if view, err = Read(); err != nil || len(view.Running) != 1 || view.Sessions != 1 {
 		t.Fatal("resumed publisher did not restore its live request", err)
+	}
+}
+
+func TestReceiptRequiresFinalSuccess(t *testing.T) {
+	for _, tool := range []string{"run_report", "propose_export"} {
+		t.Run(tool, func(t *testing.T) {
+			checkFinalReceipt(t, tool)
+		})
+	}
+}
+
+func checkFinalReceipt(t *testing.T, tool string) {
+	isolated(t)
+	s := &session{id: "TESTSESSION", target: "demo", calls: map[string]*call{}}
+	parent := context.WithValue(t.Context(), sessionKey{}, s)
+	receipt := Receipt{Files: 2, Masked: 1} // A successful empty export.
+	for _, code := range []errcode.Code{"", errcode.Cancelled, errcode.Timeout, errcode.PermissionDenied, errcode.InvalidInput} {
+		ctx := Begin(parent, t.Context(), nil, tool, Scope{})
+		StageReceipt(ctx, receipt)
+		if err := s.flush(false); err != nil {
+			t.Fatal(err)
+		}
+		view, err := Read()
+		if err != nil || len(view.Running) != 1 || view.Running[0].Receipt.Files != 0 {
+			t.Fatal("published unvalidated receipt", err)
+		}
+		Finish(ctx, code)
+	}
+	if err := s.flush(true); err != nil {
+		t.Fatal(err)
+	}
+	view, err := Read()
+	if err != nil || len(view.Recent) != 5 {
+		t.Fatal(view, err)
+	}
+	for _, r := range view.Recent {
+		if r.Status == "ok" && r.Receipt != receipt || r.Status != "ok" && r.Receipt != (Receipt{}) {
+			t.Fatal("incorrect final receipt", r)
+		}
 	}
 }

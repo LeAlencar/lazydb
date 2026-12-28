@@ -8,14 +8,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"math"
-	"path/filepath"
-	"strconv"
 	"time"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -52,29 +47,11 @@ func NewQueryPager(b Backend, key []byte, scope ...string) (*QueryPager, error) 
 	if err != nil {
 		return nil, err
 	}
-	target := []string{"lazydb/query/v1", b.Driver(), b.Host(), b.Database(), b.DefaultSchema()}
-	switch pool := b.(type) {
-	case *duckdbBackend:
-		target = append(target, pool.path)
-	case *sqliteBackend:
-		// Database() exposes only the basename. Resolve relative paths and links.
-		if filepath.IsAbs(pool.path) {
-			path, err := filepath.EvalSymlinks(pool.path)
-			if err != nil {
-				return nil, errPageQuery
-			}
-			target = append(target, path)
-		}
-	case interface{ Config() *pgxpool.Config }:
-		// A libpq DSN can omit values supplied by the environment.
-		c := pool.Config().ConnConfig
-		target = append(target, c.User, strconv.Itoa(int(c.Port)))
-	}
-	data, err := json.Marshal(append(target, scope...))
+	target, err := TargetFingerprint(b, "lazydb/query/v1", scope...)
 	if err != nil {
 		return nil, errPageQuery
 	}
-	return &QueryPager{pool: b, aead: aead, target: sha256.Sum256(data)}, nil
+	return &QueryPager{pool: b, aead: aead, target: target}, nil
 }
 
 func (p *QueryPager) position(token string, aad []byte, now time.Time) (offset, expiry int64, err error) {

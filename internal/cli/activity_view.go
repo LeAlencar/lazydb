@@ -49,10 +49,28 @@ func (m *activityView) heading() string {
 	if m.width < 50 {
 		title = "Activity"
 	}
+	if m.inbox != nil {
+		inbox := fmt.Sprintf("4 Review · %d local", len(m.pending))
+		if state == "Disconnected" {
+			state = "No publishers"
+		}
+		if m.width < 70 {
+			title = "Activity"
+		}
+		state = components.Across(m.width-ansi.StringWidth(title)-2, inbox, state)
+	}
 	return components.Across(m.width, m.paint(title, theme.Active.Primary, true), state)
 }
 
 func (m *activityView) tabs() string {
+	if t := m.task; t != nil {
+		scope := "Session " + shortActivityID(t.session)
+		if t.grant != "" {
+			scope = "Grant " + shortActivityID(t.grant)
+		}
+		name := ansi.Truncate("Task  "+render.Cell(t.name), m.width-ansi.StringWidth(scope)-2, "…")
+		return components.Across(m.width, m.paint(name, theme.Active.Primary, true), scope)
+	}
 	var labels []string
 	for i, name := range activityTabs {
 		label := fmt.Sprintf("%d %s %d", i+1, name, len(m.rows[i]))
@@ -102,13 +120,28 @@ func (m *activityView) line(r activity.Record, header, selected bool) string {
 	if header {
 		r.Task, r.Target, r.Tool, r.Status = "TASK", "TARGET", "TOOL", "STATUS"
 		elapsed, expires = "ELAPSED", "EXPIRES"
-		if m.tab == grantsTab {
+		if m.tab == grantsTab && m.task == nil {
 			r.Tool, elapsed = "TOOLS", "AGE"
 		}
 	}
 	w := m.width - 2
 	var cells []string
-	if w >= 78 {
+	if m.task != nil {
+		item, started, id := r.Tool, r.Started.Local().Format("15:04:05"), shortActivityID(r.ID)
+		if header {
+			item, started, id = "ITEM", "START", "ID"
+		} else if m.isGrant(r) {
+			item = "Grant"
+		}
+		switch {
+		case w >= 66:
+			cells = []string{activityCell(started, 8), activityCell(item, w-49), activityCell(id, 8), activityCell(elapsed, 9)}
+		case w >= 40:
+			cells = []string{activityCell(item, w-28), activityCell(id, 8)}
+		default:
+			cells = []string{activityCell(item, w-18)}
+		}
+	} else if w >= 78 {
 		task := (w - 59) / 2
 		cells = []string{activityCell(r.Task, task), activityCell(r.Target, w-59-task), activityCell(r.Tool, 16), activityCell(elapsed, 9), activityCell(expires, 8)}
 	} else if w >= 48 {
@@ -117,9 +150,12 @@ func (m *activityView) line(r activity.Record, header, selected bool) string {
 		cells = []string{activityCell(r.Task, w-18)}
 	}
 	status := render.Cell(r.Status)
+	if m.reviewFor(r) != nil {
+		status = "review here"
+	}
 	if !header && !selected {
 		switch r.Status {
-		case "cancelled", "timeout", "error", "denied", "revoked":
+		case "cancelled", "timeout", "error", "denied", "revoked", "expired":
 			status = m.paint(status, theme.Active.Error, false)
 		case activity.Requested, activity.Review:
 			status = m.paint(status, theme.Active.Warning, false)
@@ -139,6 +175,12 @@ func (m *activityView) line(r activity.Record, header, selected bool) string {
 }
 
 func (m *activityView) empty() (string, string) {
+	if m.task != nil {
+		if m.disconnected {
+			return "Activity store unavailable", "Check private permissions"
+		}
+		return "No retained calls", "Esc back to activity"
+	}
 	if m.now.IsZero() {
 		return "Reading local activity…", ""
 	}
@@ -155,6 +197,9 @@ func (m *activityView) empty() (string, string) {
 		return "No recent outcomes", "Last 50 calls · 30 minutes"
 	}
 	if m.tab == reviewTab {
+		if m.inbox != nil {
+			return "No pending reviews", "Private inbox listening"
+		}
 		return "No pending reviews", "Requires a local review gate"
 	}
 	if m.sessions == 0 {
@@ -165,27 +210,40 @@ func (m *activityView) empty() (string, string) {
 
 func shortActivityID(id string) string { return ansi.Truncate(render.Cell(id), 8, "") }
 
+func (m *activityView) hints(r activity.Record) string {
+	var keys []string
+	if m.task != nil {
+		keys = append(keys, "Esc back")
+	} else if r.Session != "" || m.isGrant(r) && r.ID != "" {
+		keys = append(keys, "Enter task")
+	}
+	if m.reviewFor(r) != nil {
+		keys = append(keys, "v review")
+	}
+	if m.canCancel(r) {
+		keys = append(keys, "c cancel")
+	} else if m.isGrant(r) && r.Status == "active" {
+		keys = append(keys, "r revoke")
+	}
+	nav := "↑↓ move"
+	if m.task == nil {
+		nav = "Tab switch · " + nav
+	}
+	hint := strings.Join(keys, " · ")
+	if hint == "" {
+		hint = nav
+	} else if ansi.StringWidth(nav+" · "+hint) <= m.width {
+		hint = nav + " · " + hint
+	} else if ansi.StringWidth(hint) > m.width {
+		hint = strings.Join(keys, " ")
+	}
+	return components.Across(m.width, hint, "q quit")
+}
+
 func (m *activityView) footer() []string {
 	var first, second string
-	action := ""
-	switch m.tab {
-	case runningTab, reviewTab:
-		action = "c cancel"
-	case grantsTab:
-		action = "r revoke"
-	}
-	hint := "Tab switch · ↑↓ move"
-	if action != "" {
-		hint += " · " + action
-	}
-	if m.width < 40 {
-		hint = "Tab ↑↓ " + action
-	}
-	if m.width >= 66 {
-		hint += " · 1–4 tabs · PgUp/PgDn"
-	}
-	hint = components.Across(m.width, hint, "q quit")
 	r := m.selected()
+	hint := m.hints(r)
 	if r.ID != "" {
 		elapsed, expires := m.times(r)
 		first = render.Cell(r.Target + " · " + r.Tool + " · " + r.Task)
@@ -197,12 +255,27 @@ func (m *activityView) footer() []string {
 			second = components.Across(m.width, second, "session "+shortActivityID(r.Session))
 		}
 		id := shortActivityID(r.ID)
-		if r.GrantID != "" {
+		if r.GrantID != "" && m.width >= 50 && m.task == nil {
 			id += " · grant " + shortActivityID(r.GrantID)
 		}
-		first = components.Across(m.width, first, id)
+		first = components.Across(m.width, ansi.Truncate(first, m.width-ansi.StringWidth(id)-2, "…"), id)
 	}
 	status := m.notice
+	if receipt := r.Receipt; receipt.Files > 0 {
+		counts := activityCount(receipt.Files, "file") + " · " + activityCount(receipt.Rows, "row")
+		if receipt.Files > 1 {
+			counts += " each"
+		}
+		state := "complete"
+		if receipt.Truncated {
+			state = "truncated"
+		}
+		masking := activityCount(receipt.Masked, "masked column")
+		second = "Export · " + counts + " · " + masking + " · " + state
+		if ansi.StringWidth(second) > m.width {
+			first, second = counts, state+" · "+masking
+		}
+	}
 	if a := m.confirm; a != nil {
 		id := shortActivityID(a.row.ID)
 		status = "Cancel request " + id + "?"
@@ -211,12 +284,23 @@ func (m *activityView) footer() []string {
 		}
 		hint = "y confirm · Esc or n back"
 	} else if status == "" && r.ID != "" {
-		status = components.Across(m.width, render.Cell(r.Status), fmt.Sprintf("%d / %d", m.cursor[m.tab]+1, len(m.rows[m.tab])))
+		rows, cursor := m.selection()
+		status = components.Across(m.width, render.Cell(r.Status), fmt.Sprintf("%d / %d", *cursor+1, len(rows)))
 	}
 	return []string{first, m.paint(second, theme.Active.Muted, false), m.paint(status, theme.Active.Warning, m.confirm != nil), hint}
 }
 
+func activityCount(n int, label string) string {
+	if n != 1 {
+		label += "s"
+	}
+	return fmt.Sprintf("%d %s", n, label)
+}
+
 func (m *activityView) View() tea.View {
+	if m.detail != nil {
+		return m.detail.View()
+	}
 	v := tea.View{AltScreen: true}
 	if m.width <= 0 || m.height <= 0 {
 		return v
@@ -226,13 +310,13 @@ func (m *activityView) View() tea.View {
 		return v
 	}
 	lines := []string{m.heading(), m.tabs()}
-	rows := m.rows[m.tab]
+	rows, cursor := m.selection()
 	if len(rows) == 0 {
 		message, hint := m.empty()
 		lines = append(lines, message, m.paint(hint, theme.Active.Muted, false))
 	} else {
 		lines = append(lines, m.line(activity.Record{}, true, false))
-		idx := m.cursor[m.tab]
+		idx := *cursor
 		start := max(0, idx-m.pageSize()+1)
 		for i := start; i < min(len(rows), start+m.pageSize()); i++ {
 			lines = append(lines, m.line(rows[i], false, i == idx))

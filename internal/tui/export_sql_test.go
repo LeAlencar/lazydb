@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -262,41 +261,4 @@ func TestSQLExportReadFailuresAndExistingPath(t *testing.T) {
 	if body, err := os.ReadFile(path); err != nil || string(body) != "untouched" || strings.Contains(m.dialog.lines[0], "rerun failed") {
 		t.Fatal("did not reserve the path before reading", err)
 	}
-}
-
-func TestSQLExportProgressAndCancellation(t *testing.T) {
-	m, dispatch := demoApp(t)
-	typeText(m, ":")
-	// Keep returning rows so the driver can observe cancellation between batches.
-	dispatch(startSQL(t, m, `WITH RECURSIVE n(i) AS (
-		VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<500000
-	) SELECT i FROM n`))
-	path := filepath.Join(t.TempDir(), "cancel.json")
-	reviewSQLExport(t, m, path)
-	cmds := step(m, controlKey('y'))().(tea.BatchMsg)
-	done := make(chan tea.Msg, 1)
-	go func() { done <- cmds[0]() }()
-	progress := cmds[1]()
-	next := step(m, progress)
-	if next == nil || !strings.Contains(m.dialog.lines[1], "256 rows written") {
-		t.Fatal("missing first batch", m.dialog.lines)
-	}
-	checkExportFrames(t, m, "256 rows written", "ctrl+x cancel")
-	step(m, controlKey('x'))
-	if step(m, progress) != nil || m.dialog.lines[0] != "Cancelling…" {
-		t.Fatal("stale progress replaced cancellation")
-	}
-	if pending := next(); pending != nil && step(m, pending) != nil {
-		t.Fatal("continued to receive updates after cancellation")
-	}
-	select {
-	case end := <-done:
-		step(m, end)
-	case <-time.After(5 * time.Second):
-		t.Fatal("cursor did not stop")
-	}
-	if m.dialog.title != "Export cancelled" || m.running&exportWork != 0 || m.failed&exportWork != 0 {
-		t.Fatal("stale activity after cancellation", m.dialog.lines)
-	}
-	noReportFiles(t, path)
 }

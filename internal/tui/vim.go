@@ -94,7 +94,7 @@ func (m *Model) vimInput(msg tea.Msg) (tea.Cmd, bool) {
 		return nil, true
 	case tea.KeyPressMsg:
 		key := e.String()
-		width := m.width - m.leftWidth() - 1
+		width := m.activeGridWidth()
 		v.notice = ""
 		if key == "esc" && (v.prompt != "" || v.count > 0) {
 			v.cancel()

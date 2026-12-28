@@ -44,8 +44,11 @@ lazydb report run orders --dry-run --param minimum=50 --param status=paid \
 - `destination` is `files` for explicit paths, `directory` for
   [generated names](report-output-directory.md) or `stdout` for a terminal
   chart. `formats` follows receipt order. Conflicting output options fail
-  offline, including two identical paths. A requested local theme and logo
-  are read and validated.
+  offline, including two identical paths. Explicit and preset themes and logos
+  are read and validated. With `--conn` and no selected theme, HTML plans
+  defer `client_report_theme` until profile lookup. Use
+  [render with sample rows](report-themes.md#preview-two-clients-offline)
+  to preview a client's settings offline.
 - `mask_count` counts [mask selectors](masking.md), from presets and flags,
   including repeats. A valid list can still fail to match result columns.
   For named reports with `--conn`, the plan explicitly defers

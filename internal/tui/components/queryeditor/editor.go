@@ -1,8 +1,6 @@
 package queryeditor
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -11,7 +9,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
@@ -37,6 +34,7 @@ type QueryErrMsg struct {
 type listingKey struct {
 	source              string
 	width, line, column int
+	passive             bool
 	selection           render.SQLSelection
 	theme               uint64
 }
@@ -65,6 +63,7 @@ type Model struct {
 	spinner                    spinner.Model
 	focused, loading, browsing bool
 	pending                    *string
+	origin                     *queryOrigin
 	partial                    bool
 	width, height              int
 	*resultSet
@@ -75,6 +74,7 @@ type Model struct {
 	historyIdx int
 	draft      string
 	target     string
+	pane       string
 }
 
 func New() Model {
@@ -101,6 +101,12 @@ func (m Model) editorHeight() int {
 }
 
 func (m *Model) SetSize(w, h int) {
+	m.SetPaneSize(w, h, "")
+}
+
+// SetPaneSize uses an empty side for the regular, single-buffer layout.
+func (m *Model) SetPaneSize(w, h int, side string) {
+	m.pane = side
 	m.width, m.height = w, h
 	m.textarea.SetWidth(max(8, w-1))
 	m.textarea.SetHeight(m.editorHeight())
@@ -143,7 +149,7 @@ func (m *Model) edit() {
 	m.results.ReleaseViewport()
 }
 
-func (m *Model) CancelRun() { m.loading, m.pending = false, nil }
+func (m *Model) CancelRun() { m.loading, m.pending, m.origin = false, nil, nil }
 
 func (m Model) Running() bool { return m.loading }
 
@@ -226,39 +232,13 @@ func (m *Model) ColumnGrid() *grid.Model {
 func (m Model) Browsing() bool { return m.browsing }
 func (m Model) Init() tea.Cmd  { return m.spinner.Tick }
 
-func queryError(msg QueryErrMsg) string {
-	var pg *pgconn.PgError
-	if !errors.As(msg.Err, &pg) {
-		return render.Cell(msg.Err.Error())
-	}
-	title := pg.Code
-	if pg.Position > 0 {
-		runes := []rune(msg.Query)
-		before := runes[:min(len(runes), int(pg.Position)-1)]
-		line, col := 1, 1
-		for _, r := range before {
-			if r == '\n' {
-				line++
-				col = 1
-			} else {
-				col++
-			}
-		}
-		title += fmt.Sprintf(" · line %d, column %d", line, col)
-	}
-	s := title + " · " + render.Cell(pg.Message)
-	if pg.Hint != "" {
-		s += "\nHint: " + render.Cell(pg.Hint)
-	}
-	return s
-}
-
 func (m *Model) Run() tea.Cmd {
 	m.DismissCompletion()
-	return m.run(m.SQL())
+	sql := m.SQL()
+	return m.run(sql, sql)
 }
 
-func (m *Model) run(query string) tea.Cmd {
+func (m *Model) run(query, draft string) tea.Cmd {
 	m.notice = ""
 	query = strings.TrimSpace(query)
 	if query == "" || m.loading {
@@ -272,6 +252,7 @@ func (m *Model) run(query string) tea.Cmd {
 	}
 	m.historyIdx, m.draft = -1, ""
 	// The address identifies this exact submission across all editors.
+	m.origin = &queryOrigin{draft, m.textarea.Line(), m.textarea.Column()}
 	m.pending = &query
 	msg := ExecuteQueryMsg{Query: query, token: m.pending}
 	return func() tea.Msg { return msg }
@@ -301,16 +282,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.AddBatch(msg.Query, render.NewGrid(msg.Result), false)
 		return m, nil
 	case QueryErrMsg:
+		m.err = m.queryError(msg)
 		m.CancelRun()
 		m.browsing, m.partial = false, false
-		switch {
-		case errors.Is(msg.Err, context.Canceled):
-			m.err = "Query cancelled"
-		case errors.Is(msg.Err, context.DeadlineExceeded):
-			m.err = "Error: query deadline exceeded"
-		default:
-			m.err = "Error: " + queryError(msg)
-		}
 		m.resultSet = &resultSet{}
 		return m, nil
 	case tea.KeyPressMsg:
@@ -387,7 +361,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 }
 
 func (m Model) cursorLine() int {
-	if !m.focused || m.browsing {
+	if m.pane == "" && (!m.focused || m.browsing) {
 		return -1
 	}
 	return m.textarea.Line()
@@ -397,13 +371,18 @@ func (m Model) cursorLine() int {
 func (m Model) sqlWindow() ([]string, int) {
 	h := m.editorHeight()
 	key := listingKey{source: m.SQL(), width: max(1, m.width-1), line: m.cursorLine(), column: m.textarea.Column(), theme: theme.Revision()}
-	if start, end, ok := m.textarea.Selection(); ok && key.line >= 0 {
+	key.passive = m.pane != "" && (!m.focused || m.browsing)
+	if start, end, ok := m.textarea.Selection(); ok && key.line >= 0 && !key.passive {
 		key.selection = render.SQLSelection{StartLine: start.Row, StartCol: start.Col, EndLine: end.Row, EndCol: end.Col}
 	}
 	cache := m.listing
 	if cache.lines == nil || cache.key != key {
 		cache.key = key
-		cache.lines, cache.caret = render.EditorSQLSelection(key.source, key.width, key.line, key.column, key.selection)
+		if key.passive {
+			cache.lines, cache.caret = render.PassiveEditorSQL(key.source, key.width, key.line, key.column)
+		} else {
+			cache.lines, cache.caret = render.EditorSQLSelection(key.source, key.width, key.line, key.column, key.selection)
+		}
 		if key.source == "" {
 			cache.lines[0] += components.Muted("SELECT …")
 		}
@@ -466,7 +445,7 @@ func (m *Model) clickSQL(x, y int) {
 
 func (m *Model) setCursor(line, col int) {
 	if line < m.textarea.Line()-line {
-		// An unfocused editor shows the top, even for a caret far below it.
+		// For clicks near the top, start at the first logical line.
 		m.textarea.MoveToBegin()
 	}
 	// Bubbles moves one visual row at a time. Start each step at
@@ -530,13 +509,20 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 		}
 		return lipgloss.NewStyle().Bold(theme.Bold).Render(label)
 	}
-	left, right := title("SQL", !m.browsing), m.target
+	label := "SQL"
+	if m.pane != "" {
+		label += " " + m.pane
+	}
+	left, right := title(label, !m.browsing), m.target
 	if name != "" {
 		// Reserve room for the target before adding the filename. On a
 		// narrow screen a selection still needs its complete F6 hint.
 		room := max(4, min((w-5)/2, w-ansi.StringWidth(left)-16))
 		if m.focused && !m.browsing && m.textarea.HasSelection() {
 			room = min(room, max(4, w-ansi.StringWidth(left)-17))
+		}
+		if m.pane != "" {
+			room = max(room, 8) // Keep "*Draft 1" visible at the minimum split width.
 		}
 		left += " " + ansi.Truncate(name, room, "…")
 		right = ansi.Truncate(right, max(1, w-3-ansi.StringWidth(left)), "…")
@@ -552,13 +538,16 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 	header := components.Bar(m.width, left, components.Muted(ansi.Truncate(right, max(1, w-6), "…")))
 	lines, _ := m.sqlWindow()
 	editor := components.Surface(m.width, h, t.Bg, strings.Join(lines, "\n"))
-	label := title("Results", m.browsing)
+	label = title("Results", m.browsing)
 	var body, hint string
 	switch {
 	case m.menu != nil:
 		label, hint, body = m.suggestionView()
 	case m.loading && !m.partial:
 		body = theme.Symbol(m.spinner.View()+" Executing query…", "~ Executing query...")
+		if resultHint != "" {
+			body = components.Muted(resultHint)
+		}
 	case m.notice != "":
 		label = lipgloss.NewStyle().Foreground(t.Warning).Render("Warning")
 		body = lipgloss.NewStyle().Foreground(t.Warning).Render(ansi.Hardwrap(m.notice, w, true))

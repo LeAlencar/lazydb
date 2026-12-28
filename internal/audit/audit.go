@@ -48,11 +48,12 @@ func StartCLI(stderr io.Writer, action string) *Operation {
 	}
 	switch action {
 	case "receipts list", "receipts paths", "receipts clear", "report verify":
+	case "report bundle":
 	case "schedule enable", "schedule list", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
 	case "batch report", "grants create", "grants list", "grants revoke", "activity":
 	case "config path", "config check", "clients", "clients add", "connections", "connections add", "connections import", "connections import-op", "connections op-list", "connections migrate", "connections remove",
-		"diff", "diff query", "drivers", "completion", "databases", "search", "mcp", "report", "report list", "report presets", "report describe", "report run", "render", "sql",
-		"stats", "stats query", "workbook", "dashboard", "explain", "doctor", "watch", "report preview", "update":
+		"diff", "diff query", "drivers", "completion", "databases", "search", "mcp", "report", "report list", "report presets", "report describe", "report run", "report incremental", "render", "sql",
+		"stats", "stats query", "workbook", "dashboard", "explain", "doctor", "watch", "report preview", "report compare", "update":
 	default:
 		action = toolAction(action)
 	}
@@ -62,7 +63,7 @@ func StartCLI(stderr io.Writer, action string) *Operation {
 // Never copy an unrecognized client-supplied name, even on validation failure.
 func toolAction(name string) string {
 	switch name {
-	case "list_connections", "ping", "schemas", "tables", "describe", "context", "join", "query", "list_reports", "describe_report", "run_report":
+	case "list_connections", "ping", "schemas", "tables", "describe", "context", "join", "query", "list_reports", "describe_report", "run_report", "propose_export":
 		return name
 	}
 	return "unknown"

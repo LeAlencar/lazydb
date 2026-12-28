@@ -26,6 +26,10 @@ func privateFile(path string) error {
 	if !errors.Is(err, os.ErrExist) {
 		return err
 	}
+	return checkPrivate(path)
+}
+
+func checkPrivate(path string) error {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return err
@@ -48,12 +52,36 @@ func Open(file, schema string) (*sql.DB, error) {
 	if err := privateFile(path); err != nil {
 		return nil, err
 	}
+	db, err := connect(path, "rw")
+	if err != nil {
+		return nil, err
+	}
+	if _, err = db.Exec(schema); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+// ReadOnly never creates a file or initializes a schema during discovery.
+func ReadOnly(file string) (*sql.DB, error) {
+	path, err := filepath.Abs(file)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkPrivate(path); err != nil {
+		return nil, err
+	}
+	return connect(path, "ro")
+}
+
+func connect(path, mode string) (*sql.DB, error) {
 	name := filepath.ToSlash(path)
 	if !strings.HasPrefix(name, "/") {
 		name = "/" + name
 	}
 	options := url.Values{
-		"mode":    {"rw"},
+		"mode":    {mode},
 		"_pragma": {"busy_timeout(3000)", "secure_delete(ON)", "trusted_schema(OFF)"},
 	}
 	uri := url.URL{Scheme: "file", Path: name, RawQuery: options.Encode()}
@@ -62,10 +90,5 @@ func Open(file, schema string) (*sql.DB, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	_, err = db.Exec(schema)
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
 	return db, nil
 }

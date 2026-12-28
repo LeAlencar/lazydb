@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/lealencar/lazydb/internal/chart"
+	"github.com/lealencar/lazydb/internal/contract"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/errcode"
 )
@@ -22,7 +23,9 @@ type Options struct {
 	MaxBytes         int64          // combined encoded output budget, zero for unlimited
 	Pending          *PendingReport // optional rollback handle until the caller accepts the receipt
 	Manifest         string         // optional local delivery manifest beside the report files
+	Sync             bool           // flush completed files to storage before closing
 	Chart            *chart.Spec
+	Contract         *contract.Contract
 	Mask             Mask
 	PDF              string
 	CSV, HTML, Title string
@@ -30,6 +33,7 @@ type Options struct {
 	XLSX             string
 	Parquet          string
 	Limit            int
+	RequireComplete  bool      // discard all outputs unless receipt metadata confirms completeness
 	Progress         func(int) // cumulative row count after each batch
 	Args             []any     // bound by the driver for live reports
 
@@ -60,6 +64,27 @@ func (p *PendingReport) Discard() error {
 		err = errors.Join(err, f.discard())
 	}
 	return err
+}
+
+// Link publishes a single staged file under a new name in the same root.
+// Discard still removes only the staging name. The caller must sync the
+// directory before recording a durable checkpoint.
+func (p *PendingReport) Link(name string) error {
+	if len(p.files) != 1 || p.files[0].root == nil {
+		return errors.New("expected a single staged report in a directory")
+	}
+	f := p.files[0]
+	current, err := f.root.Lstat(f.path)
+	if err != nil || !os.SameFile(current, f.original) || current.Size() != p.Bytes {
+		return errors.New("staged report was replaced")
+	}
+	if err := f.root.Link(f.path, name); err != nil {
+		return err
+	}
+	if info, err := f.root.Lstat(name); err != nil || !os.SameFile(info, f.original) || info.Size() != p.Bytes {
+		return errors.New("published report was replaced")
+	}
+	return nil
 }
 
 // Report streams one read-only query into all requested files. Reserve all
@@ -144,6 +169,9 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 	}
 	defer func() {
 		for _, f := range files {
+			if err == nil && opts.Sync {
+				err = f.Sync()
+			}
 			err = errors.Join(err, f.Close())
 		}
 		if delivery != nil {
@@ -235,6 +263,9 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 				return err
 			}
 		}
+		if err := opts.Contract.CheckBatch(ctx, batch, summary.RowCount); err != nil {
+			return err
+		}
 		if xlsx != nil {
 			if first {
 				book, err = newWorkbook(xlsx, batch.Columns)
@@ -284,9 +315,9 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 					}
 					plot.HTML(html)
 				}
-				writeTableHeader(html, batch.Columns)
+				writeTableHeader(html, batch.Columns, opts.Theme)
 			}
-			writeHTMLRows(html, batch)
+			writeHTMLRows(html, batch, opts.Theme)
 			if err := html.Flush(); err != nil {
 				return err
 			}
@@ -300,7 +331,15 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 	if err != nil {
 		return Summary{}, err
 	}
+	if err := opts.Contract.Finish(summary.RowCount); err != nil {
+		return Summary{}, err
+	}
 	summary.finishMetadata(meta)
+	if opts.RequireComplete {
+		if err := summary.Metadata.requireComplete(); err != nil {
+			return Summary{}, err
+		}
+	}
 	if doc != nil {
 		if err := doc.finish(ctx, pdf, summary); err != nil {
 			return Summary{}, err

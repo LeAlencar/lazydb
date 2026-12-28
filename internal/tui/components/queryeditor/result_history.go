@@ -55,6 +55,9 @@ func (m *Model) AddBatch(query string, batch render.Grid, more bool) {
 	}
 	m.err = ""
 	m.loading, m.partial = more, more
+	if !more {
+		m.origin = nil
+	}
 	m.results.Partial = more
 	r := m.resultSet
 	if more || r.results.Data == nil || len(r.results.Data.Columns) == 0 {
@@ -79,7 +82,7 @@ func (m *Model) AddBatch(query string, batch render.Grid, more bool) {
 }
 
 func (m *Model) ClearResults() {
-	m.pending = nil
+	m.pending, m.origin = nil, nil
 	m.resultSet, m.recent = &resultSet{}, nil
 	m.browsing, m.loading, m.partial = false, false, false
 	m.err, m.notice = "", ""

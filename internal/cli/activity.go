@@ -11,12 +11,13 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/lealencar/lazydb/internal/activity"
+	"github.com/lealencar/lazydb/internal/approval"
 	"github.com/lealencar/lazydb/internal/mcpserver"
 )
 
-const activityHelp = "Set LAZYDB_ACTIVITY=1 on each MCP server to publish private request metadata. Use lazydb activity in a separate operator terminal to monitor, cancel or revoke."
+const activityHelp = "Set LAZYDB_ACTIVITY=1 on each MCP server to publish private request metadata. Use lazydb activity in a separate operator terminal to follow tasks, cancel calls or revoke grants. Add --approvals DIR to host a private review inbox."
 
-var errActivityUsage = errors.New("lazydb activity requires terminal input and output and takes no arguments or flags")
+var errActivityUsage = errors.New("lazydb activity [--approvals DIR] requires terminal input and output")
 
 func (o options) startActivity(ctx context.Context, stderr io.Writer) (context.Context, func()) {
 	parent, closeActivity, err := activity.Start(ctx, o.name, o.demo, o.discoveryPath != "")
@@ -108,6 +109,9 @@ func (a activityAction) run() tea.Msg {
 
 type activityView struct {
 	activityData
+	source activityData
+	activityInbox
+	task               *activityTask
 	width, height, tab int
 	cursor             [tabCount]int
 	colors, busy       bool
@@ -116,50 +120,84 @@ type activityView struct {
 }
 
 func newActivityView(colors bool) *activityView { return &activityView{colors: colors} }
-func (m *activityView) Init() tea.Cmd           { return readActivity }
+func (m *activityView) Init() tea.Cmd {
+	if m.inbox != nil {
+		return tea.Batch(readActivity, m.nextEvent())
+	}
+	return readActivity
+}
+
+func (m *activityView) selection() ([]activity.Record, *int) {
+	if m.task != nil {
+		return m.task.rows, &m.task.cursor
+	}
+	return m.rows[m.tab], &m.cursor[m.tab]
+}
 
 func (m *activityView) selected() activity.Record {
-	rows := m.rows[m.tab]
+	rows, cursor := m.selection()
 	if len(rows) == 0 {
 		return activity.Record{}
 	}
-	return rows[m.cursor[m.tab]]
+	return rows[*cursor]
+}
+
+func activityIndex(rows []activity.Record, id string, fallback int) int {
+	if found := slices.IndexFunc(rows, func(r activity.Record) bool { return r.ID == id }); found >= 0 {
+		return found
+	}
+	return max(0, min(fallback, len(rows)-1))
+}
+
+func (m *activityView) refresh(data activityData) {
+	// Keep the public snapshot separate from transient, inbox-only rows.
+	m.source = data
+	data.rows[reviewTab] = m.withPending(data)
+	for tab, rows := range data.rows {
+		idx := m.cursor[tab]
+		if tab == recentTab && idx == 0 && m.task == nil {
+			continue // Follow the newest outcome until the operator scrolls.
+		}
+		if old := m.rows[tab]; idx < len(old) {
+			m.cursor[tab] = activityIndex(rows, old[idx].ID, idx)
+		}
+	}
+	m.activityData = data
+	if m.task != nil {
+		m.task.refresh(data, m.selected().ID)
+	}
+	// Never transfer a confirmation to a replacement row at the old cursor.
+	if a := m.confirm; a != nil {
+		if r := m.selected(); r.ID != a.row.ID || r.Status != a.row.Status || r.Target != a.row.Target || r.Task != a.row.Task {
+			m.confirm = nil
+			m.notice = "Selection changed · no action"
+		}
+	}
 }
 
 func (m *activityView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		if m.small() {
-			m.confirm = nil
+		m.confirm = nil
+		if m.detail != nil {
+			m.detail.Update(msg)
 		}
 	case activityData:
-		// Follow IDs across refreshes. Never transfer a confirmation to a
-		// replacement row at the old cursor position.
-		for tab, rows := range msg.rows {
-			idx := m.cursor[tab]
-			if tab == recentTab && idx == 0 {
-				continue // Follow the newest outcome until the operator scrolls.
-			}
-			if old := m.rows[tab]; idx < len(old) {
-				if found := slices.IndexFunc(rows, func(r activity.Record) bool { return r.ID == old[idx].ID }); found >= 0 {
-					idx = found
-				}
-			}
-			m.cursor[tab] = max(0, min(idx, len(rows)-1))
-		}
-		m.activityData = msg
-		if a := m.confirm; a != nil {
-			if r := m.selected(); r.ID != a.row.ID || r.Status != a.row.Status || r.Target != a.row.Target || r.Task != a.row.Task {
-				m.confirm = nil
-				m.notice = "Selection changed · no action"
-			}
-		}
+		m.refresh(msg)
 		return m, tea.Tick(time.Second, func(time.Time) tea.Msg { return readActivity() })
+	case approval.Event:
+		if m.inbox != nil {
+			m.event(msg)
+			return m, m.nextEvent()
+		}
 	case activityResult:
 		m.busy = false
 		m.notice = string(msg)
 	case tea.KeyPressMsg:
+		if m.detail != nil {
+			return m, m.reviewKey(msg)
+		}
 		return m, m.key(msg.String())
 	}
 	return m, nil
@@ -182,18 +220,34 @@ func (m *activityView) key(k string) tea.Cmd {
 		return nil
 	}
 	if k == "esc" {
+		if m.task != nil {
+			m.task, m.notice = nil, ""
+			return nil
+		}
 		return tea.Quit
 	}
 	if m.small() {
 		return nil
 	}
-	tab, idx := m.tab, m.cursor[m.tab]
+	rows, cursor := m.selection()
+	idx := *cursor
 	switch k {
+	case "enter":
+		if m.task == nil {
+			m.openTask()
+		}
+		return nil
+	case "v":
+		m.openReview()
+		return nil
 	case "tab", "right", "l":
+		m.task = nil
 		m.tab = (m.tab + 1) % tabCount
 	case "shift+tab", "left", "h":
+		m.task = nil
 		m.tab = (m.tab + tabCount - 1) % tabCount
 	case "1", "2", "3", "4":
+		m.task = nil
 		m.tab = int(k[0] - '1')
 	case "up", "k":
 		idx--
@@ -206,15 +260,14 @@ func (m *activityView) key(k string) tea.Cmd {
 	case "home", "g":
 		idx = 0
 	case "end", "G":
-		idx = len(m.rows[m.tab]) - 1
+		idx = len(rows) - 1
 	case "c", "r":
 		if m.busy {
 			return nil
 		}
 		row := m.selected()
 		revoke := k == "r"
-		if revoke && m.tab == grantsTab && row.Status == "active" ||
-			!revoke && (m.tab == runningTab || m.tab == reviewTab) && (row.Status == activity.Running || row.Status == activity.Review) {
+		if revoke && m.isGrant(row) && row.Status == "active" || !revoke && m.canCancel(row) {
 			m.notice = ""
 			m.confirm = &activityAction{revoke, row}
 		} else if revoke {
@@ -229,6 +282,6 @@ func (m *activityView) key(k string) tea.Cmd {
 	if !m.busy {
 		m.notice = ""
 	}
-	m.cursor[tab] = max(0, min(idx, len(m.rows[tab])-1))
+	*cursor = max(0, min(idx, len(rows)-1))
 	return nil
 }

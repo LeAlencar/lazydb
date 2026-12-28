@@ -42,7 +42,9 @@ formats = ["csv", "html"]
 ```
 
 Choose distinct formats from `csv`, `html`, `xlsx`, `pdf` and `parquet`.
-A preset fixes the formats and optional HTML theme. The timeout covers
+A preset fixes the formats and optional HTML theme. Without a preset
+theme, HTML uses the [client default](report-themes.md#set-a-client-default).
+Changing the selected theme path requires a new plan. The timeout covers
 credential resolution, connection and streaming, defaults to 15 seconds
 and must be between 1 second and 1 hour. A positive `limit` caps rows.
 Omit it to stream all rows. The plan takes no SQL, URLs, shell commands,

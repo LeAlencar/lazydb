@@ -9,6 +9,12 @@ import (
 // A driver can report an interrupted socket or statement when our context
 // expired. Prefer the known reason while preserving the driver's diagnostics.
 func databaseError(ctx context.Context, err error, fallback errcode.Code) error {
+	if d, ok := err.(errcode.Diagnostic); ok {
+		if ctx.Err() != nil {
+			return errcode.Diagnose(ctx.Err(), "")
+		}
+		return d
+	}
 	cause := err
 	if ctx.Err() != nil {
 		cause = ctx.Err()

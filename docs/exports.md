@@ -63,6 +63,8 @@ and `"truncated":false`. The grid still holds the first 1,000 rows.
    two fields called `name` can be masked independently. Check each
    occurrence you want to redact.
    Masked values become `[REDACTED]` in the file. SQL NULL stays NULL.
+   Press **p** in the mask picker to [profile the loaded sample](stats.md#compare-columns-in-a-grid).
+   Hidden and masked fields contribute no statistics. Press **q** to return.
 3. Enter a new path such as `orders.json` and press **Enter** to review.
    Check the scope, destination, field order and any `[hidden]` or `[MASK]`
    markers. For a SQL rerun, check the target and the submitted statement,
@@ -79,6 +81,8 @@ A change to the reviewed target or result invalidates the rerun. If the
 column names or their order change, review a fresh result. A failed or
 cancelled write removes the incomplete file. Your grid, selection and SQL
 draft stay unchanged. Masks apply to this file only.
+See [SQL rerun recovery](export-recovery.md#terminal-sql-rerun) for how to
+reconnect and review a fresh export after a disconnect.
 
 Relative paths start in the directory where you launched lazydb. The
 directory must exist. The action selects the format regardless of the file

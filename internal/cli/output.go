@@ -11,6 +11,7 @@ import (
 
 	"github.com/lealencar/lazydb/internal/audit"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/render"
 )
@@ -127,7 +128,7 @@ func (p printer) database(ctx context.Context, pool db.Backend, cmd string, args
 		start := time.Now()
 		result, err := pool.ReadQuery(ctx, sql, opts.limit)
 		if err != nil {
-			return err
+			return errcode.Diagnose(err, sql)
 		}
 		return p.query(sql, result, time.Since(start))
 	}

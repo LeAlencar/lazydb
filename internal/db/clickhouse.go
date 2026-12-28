@@ -172,7 +172,8 @@ func (b *clickHouseBackend) readQuery(ctx context.Context, statement string, out
 		return nil, errcode.Classify(err, errcode.ConnectionFailed).New("ClickHouse HTTP request failed")
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("X-ClickHouse-Exception-Code") != "" {
+	exception := resp.Header.Get("X-ClickHouse-Exception-Code")
+	if resp.StatusCode != http.StatusOK || exception != "" {
 		// The response body and status text may contain SQL, data or credentials.
 		code := errcode.Failed
 		switch resp.StatusCode {
@@ -185,7 +186,7 @@ func (b *clickHouseBackend) readQuery(ctx context.Context, statement string, out
 		}
 		// ClickHouse also returns permission and timeout errors as HTTP 500.
 		// Classify only known server codes, never arbitrary header text.
-		switch resp.Header.Get("X-ClickHouse-Exception-Code") {
+		switch exception {
 		case "164", "497", "516": // READONLY, ACCESS_DENIED, AUTHENTICATION_FAILED
 			code = errcode.PermissionDenied
 		case "159", "209": // TIMEOUT_EXCEEDED, SOCKET_TIMEOUT
@@ -193,7 +194,7 @@ func (b *clickHouseBackend) readQuery(ctx context.Context, statement string, out
 		case "394": // QUERY_WAS_CANCELLED
 			code = errcode.Cancelled
 		}
-		return nil, code.New(fmt.Sprintf("ClickHouse request failed (HTTP %d)", resp.StatusCode))
+		return nil, errcode.ClickHouseQuery(code, exception)
 	}
 	return scanClickHouse(ctx, resp.Body, out)
 }

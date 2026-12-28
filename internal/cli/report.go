@@ -3,23 +3,52 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/render"
+	"github.com/spf13/pflag"
 )
 
 func (o options) writesFiles() bool {
 	return o.outputDir != "" || o.csvPath != "" || o.pdfPath != "" || o.htmlPath != "" || o.xlsxPath != "" || o.parquetPath != ""
 }
 
+func (o options) validateRequireComplete(f *pflag.FlagSet, args []string, duplicate string) error {
+	// A missing flag value (e.g. --csv --require-complete) must never
+	// silently disable the guard. Honor positional arguments after --.
+	if at := f.ArgsLenAtDash(); at >= 0 {
+		args = args[:len(args)-(f.NArg()-at)]
+	}
+	seen := false
+	for _, arg := range args {
+		if name, _, _ := strings.Cut(arg, "="); name == "--require-complete" {
+			if seen || !f.Changed("require-complete") {
+				return errors.New("invalid or misplaced --require-complete flag")
+			}
+			seen = true
+		}
+	}
+	if !seen {
+		return nil
+	}
+	supported := f.Arg(0) == "render" || f.Arg(0) == "report" && !reportDiscovery(f) && f.Arg(1) != "preview" ||
+		f.Arg(0) == "batch" && f.Arg(1) == "report"
+	if !supported || !o.writesFiles() || duplicate != "" {
+		return errors.New("use --require-complete once with report, report run, batch report or render and file destinations")
+	}
+	return nil
+}
+
 var receiptFields = []string{"row_count", "truncated", "files", "metadata"}
 
 func receiptGuide() any {
 	return map[string]string{
-		"scope":            "query_result for report and run_report, supplied_rows for render",
+		"scope":            "query_result for report, run_report and propose_export, supplied_rows for render",
 		"completeness":     "complete, incomplete or unknown. Render relies on the producer's truncated flag.",
 		"limit":            "Row cap for each file, including chart defaults and MCP policy. Zero means uncapped.",
 		"max_bytes":        "Combined output byte budget when configured by MCP policy",
@@ -40,6 +69,11 @@ func reportGuide() any {
 			"verify":  "report verify MANIFEST [NAME ...] [--require-mask INDEX]...",
 			"offline": true, "result": verifyRule,
 		},
+		"bundle": map[string]any{
+			"offline": true, "usage": bundleCommand.Args, "formats": reportFormats,
+			"review": bundleReview, "max_receipt_bytes": export.MaxBundleReceiptBytes,
+			"result": "Version 1 inventory with report metadata, selected files, summary, sizes and SHA-256 checksums",
+		},
 		"dry_run": map[string]any{
 			"commands": []string{"report --dry-run", "report run NAME --dry-run"},
 			"offline":  true,
@@ -50,10 +84,18 @@ func reportGuide() any {
 
 func reportThemeGuide() any {
 	return map[string]any{
-		"usage": "--report-theme FILE with --html on report, report run or render",
+		"usage":         "--report-theme FILE with HTML output on report, report run, batch report or render",
+		"client":        "Set clients[].report_theme to a local NAME.json in the reports directory beside config.json.",
+		"preview":       "Pipe sample rows to render --client NAME --html NEW.html",
+		"precedence":    "--report-theme replaces the preset theme, which replaces the client theme. A nonempty --title overrides the selected title.",
+		"columns":       "Exact labels mapped to date, number or currency. Only HTML table cells change. Currency requires an ISO 4217 code.",
+		"language":      []string{"en-US", "pt-BR"},
+		"date_format":   []string{"YYYY-MM-DD", "MM/DD/YYYY", "DD/MM/YYYY"},
+		"number_format": []string{"1,234.56", "1.234,56"},
 		"example": map[string]any{
 			"version": 1, "brand": "Harbor & Field", "title": "Orders", "subtitle": "By city",
 			"primary": "#173653", "accent": "#ed7849", "footer": "Operations team",
+			"language": "en-US", "currency": "USD", "columns": map[string]string{"total": "currency", "placed": "date"},
 		},
 		"logo":      "Optional PNG filename beside the local JSON file",
 		"max_bytes": export.MaxReportThemeBytes, "max_logo_bytes": export.MaxLogoBytes,
@@ -63,16 +105,18 @@ func reportThemeGuide() any {
 
 func (o options) reportOptions() export.Options {
 	opts := export.Options{
-		Manifest: o.manifestPath,
-		Mask:     o.mask,
-		CSV:      o.csvPath,
-		PDF:      o.pdfPath,
-		HTML:     o.htmlPath,
-		XLSX:     o.xlsxPath,
-		Parquet:  o.parquetPath,
-		Title:    o.title,
-		Theme:    o.reportTheme,
-		Limit:    o.limit,
+		Manifest:        o.manifestPath,
+		Contract:        o.contract,
+		Mask:            o.mask,
+		CSV:             o.csvPath,
+		PDF:             o.pdfPath,
+		HTML:            o.htmlPath,
+		XLSX:            o.xlsxPath,
+		Parquet:         o.parquetPath,
+		Title:           o.title,
+		Theme:           o.reportTheme,
+		Limit:           o.limit,
+		RequireComplete: o.requireComplete,
 	}
 	if o.chart.Kind != "" {
 		opts.Chart = &o.chart
@@ -86,6 +130,9 @@ func (p printer) reportFiles(ctx context.Context, pool db.Backend, sql string, o
 	if !o.writesFiles() {
 		data, err := export.ReadBounded(ctx, pool, sql, o.limit, o.mask, args...)
 		if err != nil {
+			return err
+		}
+		if err := o.contract.Check(ctx, data); err != nil {
 			return err
 		}
 		p.audit.Result(len(data.Rows), data.Truncated)

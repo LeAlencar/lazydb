@@ -148,9 +148,9 @@ func (g Grid) writeTo(ctx context.Context, out io.Writer, format string) (int, e
 		case "html":
 			if first {
 				writeHTMLHeader(w, "", nil)
-				writeTableHeader(w, r.Columns)
+				writeTableHeader(w, r.Columns, nil)
 			}
-			writeHTMLRows(w, r)
+			writeHTMLRows(w, r, nil)
 		case "json":
 			if g.Full == nil {
 				if err := WriteJSON(w, r); err != nil {

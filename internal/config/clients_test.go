@@ -11,7 +11,7 @@ import (
 func TestClientsRoundTrip(t *testing.T) {
 	ref := ClientResource{Name: "common", Label: "Orders"}
 	cfg := &Config{ActiveConnIndex: -1, Clients: []Client{
-		{Name: "North", Profiles: []string{"live"}, Aliases: ClientAliases{"prod": "live"}, Queries: []ClientResource{ref}, Reports: []ClientResource{ref}},
+		{Name: "North", Profiles: []string{"live"}, Aliases: ClientAliases{"prod": "live"}, Queries: []ClientResource{ref}, Reports: []ClientResource{ref}, ReportTheme: "north.json"},
 		{Name: "South", Profiles: []string{"Live"}, Queries: []ClientResource{ref}, Reports: []ClientResource{ref}},
 		{Name: "Empty", Profiles: []string{}},
 	}}
@@ -55,6 +55,10 @@ func TestClientsRejectAmbiguousAndInlineDefinitions(t *testing.T) {
 		`{"name":"A","profiles":["a"],"aliases":{},"Aliases":{"prod":"secret"}}`,
 		`{"name":"A","profiles":["a"],"aliases":null}`,
 		`{"name":"A","profiles":["a"],"aliases":{"prod":null}}`,
+		`{"name":"A","profiles":["a"],"report_theme":null}`,
+		`{"name":"A","profiles":["a"],"report_theme":"../secret.json"}`,
+		`{"name":"A","profiles":["a"],"report_theme":"https://secret/x.json"}`,
+		`{"name":"A","profiles":["a"],"report_theme":"x.json","Report_Theme":"secret.json"}`,
 	} {
 		var c Client
 		if err := json.Unmarshal([]byte(raw), &c); err == nil || strings.Contains(err.Error(), "secret") {

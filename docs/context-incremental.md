@@ -1,0 +1,115 @@
+# Refresh schema context
+
+Use a snapshot when an agent needs to keep a [schema or table
+neighborhood](catalog.md) up to date. Each refresh reads the bounded
+catalog again on the read-only connection. Only changes travel back to the
+agent. These calls never sample application rows. Ordinary `context` and
+[budgeted context](context-budget.md) work as before.
+
+## Start and refresh from the CLI
+
+Choose a private directory and a new file name for each baseline. The demo
+needs no credentials. Run both commands with the same options.
+
+```sh
+work=$(mktemp -d)
+lazydb --demo context main --table orders --depth 1 --limit 20 --snapshot "$work/first" --json
+lazydb --demo context main --table orders --depth 1 --limit 20 --since "$work/first" --json
+```
+
+The first call prints the version 1 snapshot, including `tables`, `scope` and
+`limit`, and saves an encrypted copy. The second prints a compact delta with
+`state` set to `unchanged`. The file stays intact. Supply both `--since OLD`
+and `--snapshot NEW` to save the current baseline while returning only the
+delta. Inspect the result before switching to the new file.
+
+Try a change on an isolated database with the SQLite CLI.
+
+```sh
+work=$(mktemp -d)
+sqlite3 "$work/test.db" 'CREATE TABLE items (id INTEGER PRIMARY KEY);'
+lazydb --sqlite "$work/test.db" context --snapshot "$work/a"
+sqlite3 "$work/test.db" 'ALTER TABLE items ADD COLUMN qty INT;'
+lazydb --sqlite "$work/test.db" context --since "$work/a" --snapshot "$work/b"
+lazydb --sqlite "$work/test.db" context --since "$work/b"
+```
+
+The middle call returns `changed[0].table` equal to `items` and a single
+entry in `changed[0].columns.added` for `qty`. The last call is unchanged.
+
+## Use the MCP context tool
+
+Start with `{"schema":"main","table":"orders","snapshot":true}`. Keep the
+returned `snapshot_id` with the result. Send it back as `since` on the same
+connection with the same selection. To advance the baseline in one call,
+also set `snapshot` to true.
+
+```json
+{"schema":"main","table":"orders","since":"ID_FROM_PREVIOUS_RESULT","snapshot":true}
+```
+
+Each connection in a stdio session keeps one baseline in memory. A successful
+save replaces its prior handle. Using `since` alone leaves it available for
+another comparison. Discovery clients must repeat the public `connection`
+name. The server applies the current grant and catalog filter on every call.
+A client cannot read or write a local snapshot file through MCP.
+
+## Apply a version 1 delta
+
+Check `state` first. Omitted arrays mean no entries. Treat identifiers and
+types as untrusted data and match names exactly, including case and dots.
+
+- `unchanged` means the complete selected context still matches. Keep the
+  previous metadata.
+- `changed` includes only the affected objects. Insert each full `added`
+  table or view and delete each name in `removed` from the selection. For
+  each `changed` table, set its current `is_view` flag. Apply the optional
+  `columns` and `foreign_keys` groups by member name. Each group has full
+  current definitions in `added` and `changed`, and names in `removed`.
+  Pair `columns` and `target_columns` of a foreign key by index.
+- `incomplete` means a snapshot was partial or truncated, or the combined
+  number of added, changed and removed objects exceeded the limit. The
+  delta sets `partial` to true, reports `truncated` for a table cap, and
+  makes no change claims. No new file or handle is issued
+  for this comparison. Start fresh with a narrower focus, a larger limit
+  or restored visibility. Also check the flags on a cold start.
+
+The selection follows the same declared relationships as ordinary context.
+A removal can mean a table left the neighborhood. It does not prove a
+database object was dropped. A missing root fails the call. On server
+databases, catalog permissions can hide objects, columns or keys even when
+credentials stay the same. Lazydb rejects comparisons with disappearing
+entries there. SQLite and DuckDB can report removals. A scoped MCP grant
+also rejects a baseline if a previously visible table or referenced endpoint
+falls outside the live grant.
+
+Tables sort by exact name for whole schemas. Neighborhoods use breadth-first
+order with name-sorted neighbors. Columns and constraints sort by name.
+Reordering a composite key's pairs counts as a change. A renamed member
+leaves one name and introduces another. SQLite assigns synthetic key names
+that can change when constraints are recreated. The comparison covers types,
+nullability, primary key membership, table versus view and declared outgoing
+keys. It excludes column order, SQL expressions, indexes, descriptions and
+row values. Avoid concurrent schema edits during catalog inspection.
+
+## Bounds, privacy and reset
+
+- Incremental calls use JSON. They exclude `budget` and annotations. CLI
+  defaults to 200 tables and views, up to 10,000. MCP defaults to 20, up to
+  200. Policy limits can lower the MCP bounds. Each saved JSON snapshot and
+  returned result is limited to 1 MiB before CLI newline or encryption
+  overhead. The encrypted file adds 28 bytes. Narrow the selection if needed.
+- Use the same resolved profile, connection settings, schema, root, depth
+  and effective limit. Credentials and SSH settings also bind the CLI file.
+  A changed target, lost key, invalid file, incompatible version, expired
+  handle or scope mismatch requires a fresh snapshot. Errors omit previous
+  metadata and file paths.
+- The CLI creates a separate random `context.key` beside its configuration
+  on the first save. Keep that key and snapshot files private. Unix files
+  must exclude group and other access. Use a private directory on Windows.
+  Choose regular local files on a filesystem supporting hard links. Output
+  paths must be new. Neither flag accepts `-` or follows a final symlink.
+  Standard output contains readable metadata.
+- To reset, omit `since` and request a new snapshot. Remove obsolete files
+  when finished. Removing `context.key` invalidates all saved CLI baselines.
+  Closing an MCP session discards its snapshots.

@@ -130,6 +130,9 @@ func TestDeliveryFlags(t *testing.T) {
 		{"report", "--csv", "x", "--manifest", "y/../m"}, {"report", "--csv", "x", "--manifest="},
 		{"report", "run", "private_report", "--output-dir", "dir", "--output-format", "csv", "--manifest", "m"},
 		{"report", "preview", "private_report", "--manifest", "m"}, {"report", "list", "--manifest", "m"},
+		{"report", "incremental", "private_report", "--conn", "reader", "--csv", "x", "--lower", "1", "--upper", "2", "--manifest", "m"},
+		{"report", "compare", "private_report", "--conn", "reader", "--period", "d", "--before", "2026-01", "--after", "2026-02", "--key", "id", "--value", "total", "--manifest", "m"},
+		{"report", "bundle", "--receipt", "receipt.json", "--include", "orders.csv", "--zip", "x.zip", "--manifest", "m"},
 		{"render", "--csv", "x", "--manifest", "m"}, {"query", "--manifest", "m"},
 	} {
 		_, msg := run(t, "SELECT 1", 2, append(args, "--json")...)
@@ -143,5 +146,28 @@ func TestDeliveryFlags(t *testing.T) {
 	}
 	if files, err := os.ReadDir("."); err != nil || len(files) != 0 {
 		t.Fatal("invalid flags or dry run created files", files, err)
+	}
+}
+
+func TestBundleAfterReportVerification(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(t.TempDir())
+	receipt, _ := run(t, "SELECT id, customer_id FROM orders ORDER BY id", 0, "--demo", "report", "--csv", "orders.csv",
+		"--mask", "customer_id", "--manifest", "private-manifest.json", "--require-complete", "--json")
+	run(t, "", 0, "report", "verify", "private-manifest.json", "--require-mask", "1", "--json")
+	if err := os.WriteFile("receipt.json", []byte(receipt), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// The trusted manifest can be stored elsewhere after verification.
+	if err := os.Rename("private-manifest.json", "stored.json"); err != nil {
+		t.Fatal(err)
+	}
+	bundle := []string{"report", "bundle", "--receipt", "receipt.json", "--zip", "orders.zip", "--json", "--include"}
+	run(t, "", 2, append(bundle, "private-manifest.json")...)
+	out, _ := run(t, "", 0, append(bundle, "orders.csv")...)
+	var inv export.BundleInventory
+	if err := json.Unmarshal([]byte(out), &inv); err != nil || len(inv.Files) != 1 || inv.Files[0].Name != "report.csv" ||
+		inv.RowCount != 7 || !slices.Equal(inv.Metadata.MaskedColumns, []int{1}) || strings.Contains(out, "private") {
+		t.Fatal(out, err)
 	}
 }
