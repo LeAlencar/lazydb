@@ -118,3 +118,36 @@ func TestLabelsAndPrivateFile(t *testing.T) {
 	}
 	check()
 }
+
+func TestBookmarkNameDiscovery(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "new", "config.json")
+	a, b := New(path, "A"), New(path, "B")
+	if names, err := a.Names(ctx); err != nil || len(names) != 0 {
+		t.Fatal(names, err)
+	}
+	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Fatal("discovery created files")
+	}
+	e := Entry{Name: "Totals", Folder: "東京", Description: "Private", SQL: "SELECT 1"}
+	if a.Save(ctx, e) != nil || b.Save(ctx, e) != nil {
+		t.Fatal("fixture")
+	}
+	names, err := a.Names(ctx)
+	if err != nil || len(names) != 1 || names[0].Name != e.Name || names[0].Folder != e.Folder || names[0].SQL != "" || names[0].Description != "" {
+		t.Fatal("wrong projection", names, err)
+	}
+	selected, err := a.Load(ctx, names[0])
+	if err != nil || selected.SQL != e.SQL || selected.Description != e.Description {
+		t.Fatal("missing review", err)
+	}
+	if _, err := b.Load(ctx, names[0]); err == nil {
+		t.Fatal("crossed profile")
+	}
+	if a.Delete(ctx, selected) != nil || a.Save(ctx, e) != nil {
+		t.Fatal("replace fixture")
+	}
+	if _, err := a.Load(ctx, names[0]); err == nil {
+		t.Fatal("accepted stale name")
+	}
+}

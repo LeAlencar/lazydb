@@ -41,6 +41,34 @@ func typeText(m *Model, s string) {
 	}
 }
 
+func TestGlobalSearchFocusAndLayout(t *testing.T) {
+	m, drive := plainApp(t, &config.Config{Snippets: map[string]string{"Café 東京": "SELECT 'hidden'"}}, db.DemoDSN)
+	key := bookmarkKeys(m, drive)
+	key(":")
+	m.queryeditor.SetQuery("SELECT 'unsaved'")
+	draft := m.queryeditor.SQL()
+	key(controlKey('k'), "global", tea.KeyEnter, tea.PasteMsg{Content: "QUERY:cafe\u0301 東京👩‍💻"}, tea.KeyBackspace)
+	checkCues(t, m, panelQuery, "Global search", "> [query] Café 東京", "Snippets", "enter insert", "esc close")
+	frame := checkFrame(t, m, 144, 44)
+	for _, private := range []string{"hidden", "unsaved", "São Paulo", "Marina"} {
+		if strings.Contains(frame, private) {
+			t.Fatal("search exposed SQL or data", frame)
+		}
+	}
+	key(tea.KeyTab)
+	checkCues(t, m, panelQuery, "No matches", "buffer:")
+	key(tea.KeyEnter, tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift})
+	checkCues(t, m, panelQuery, "> [query] Café 東京")
+	key(tea.KeyEscape)
+	if m.picker != nil || m.activePanel != panelQuery || m.queryeditor.SQL() != draft || m.running != 0 {
+		t.Fatal("cancel changed the editor or left a search running")
+	}
+	key(tea.KeyF1)
+	if !strings.Contains(ansi.Strip(strings.Join(m.helpLines(), "\n")), "global search") {
+		t.Fatal("global search missing from help")
+	}
+}
+
 func TestClientManagerEmptyAndCancel(t *testing.T) {
 	m, _ := plainApp(t, &config.Config{ActiveConnIndex: -1}, db.DemoDSN)
 	typeText(m, ":")

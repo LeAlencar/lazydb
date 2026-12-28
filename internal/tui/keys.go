@@ -164,7 +164,7 @@ func (m Model) shortHelp() string {
 }
 
 func (m Model) workspaceHints() []key.Binding {
-	return append([]key.Binding{hint("s", "client workspaces")}, workspaceKeys...)
+	return append([]key.Binding{hint("s", "client workspaces"), hint("/", "global search")}, workspaceKeys...)
 }
 
 func (m Model) helpLines() []string {

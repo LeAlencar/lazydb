@@ -202,6 +202,10 @@ func (m Model) SelectedProfile() string {
 	return item.conn.Name
 }
 
+// Highlight moves the cursor in the unfiltered Connections list. Only
+// explicit confirmation there changes the active profile.
+func (m *Model) Highlight(index int) { m.list.Select(index) }
+
 func (m *Model) RefreshClients() {
 	index := m.list.GlobalIndex()
 	m.list = m.buildList()

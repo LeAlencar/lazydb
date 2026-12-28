@@ -252,6 +252,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | `f` / `Shift+S` / `d` | Save, save as or close the active SQL buffer |
 | `s` | Browse [client workspaces](docs/clients.md), press `Ctrl+E` to manage them or choose a tab, profile, query or report |
 | `w` or `g` | Jump by database, host, schema or table |
+| `/` | [Global search](docs/search.md#global-search) across clients, profiles, the active catalog, saved queries, SQL buffers and reports |
 | `m` | Search [query bookmarks](docs/bookmarks.md) for this profile. Use **Ctrl+K** → **Save query bookmark** to save the SQL draft |
 | `n` / `p` / `1–9` | Next, previous or numbered tab |
 | `h j k l` or arrows | Focus Explorer, SQL or table |
