@@ -150,6 +150,7 @@ _lazydb
 				{"lazydb connections add demo --op-driver cock", "cockroachdb"},
 				{"lazydb connections add demo --ssh-known-hosts kno", "known_hosts"},
 				{"lazydb render --report-theme the", "theme.json"},
+				{"lazydb report --contract the", "theme.json"},
 				{"lazydb batch rep", "report"},
 				{"lazydb batch report --target ", ""},
 				{"lazydb batch report --retry-failed the", "theme.json"},

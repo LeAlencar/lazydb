@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/lealencar/lazydb/internal/contract"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/export"
@@ -115,6 +116,9 @@ func (p printer) discoverReports(action, name string) int {
 
 // Query and driver errors may quote the SQL, arguments or returned data.
 func templateRunError(ctx context.Context, err error) error {
+	if v, ok := errors.AsType[*contract.Violation](err); ok && ctx.Err() == nil {
+		return v
+	}
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()

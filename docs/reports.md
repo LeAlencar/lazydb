@@ -45,6 +45,10 @@ lazydb --conn staging report -f inventory.sql --html inventory.html --title 'Inv
 
 To hide whole columns in every output, [mask their labels](masking.md) with `--mask cpf,email`.
 
+Use [`--contract FILE`](result-contracts.md) on `report` or `report run` to
+check ordered labels, masked values, nullability and row counts before
+delivery. A violation discards this run's files.
+
 ## File handling
 
 Choose a distinct new path for each output in an existing directory.

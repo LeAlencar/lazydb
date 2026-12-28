@@ -104,6 +104,10 @@ func (p printer) planReport(o options, f *pflag.FlagSet, template *boundReport) 
 	if o.reportTheme != nil {
 		plan.Verified = append(plan.Verified, "report_theme")
 	}
+	if o.contract != nil {
+		plan.Verified = append(plan.Verified, "contract_syntax")
+		plan.Deferred = append(plan.Deferred, "result_contract")
+	}
 
 	var err error
 	if p.machine {
