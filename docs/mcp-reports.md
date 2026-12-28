@@ -137,6 +137,8 @@ The deadline returns a `timeout` tool error. Server shutdown ends the session.
 In all three cases, lazydb signals the database to stop. Cleanup runs when
 the query returns, so a client can finish cancelling before the files disappear.
 The timeout cannot guarantee when a driver will stop executing SQL.
+See [interrupted reports](receipts.md#interrupted-reports) for policy expiry,
+connection failures and how to handle a missing receipt.
 
 During [#167](https://github.com/LeAlencar/lazydb/issues/167), a stack dump
 about 172 seconds into a race test showed SQLite still in `sqlite3_step` for

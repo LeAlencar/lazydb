@@ -13,14 +13,16 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/lealencar/lazydb/internal/releasefile"
 )
 
 const (
 	latestURL    = "https://api.github.com/repos/LeAlencar/lazydb/releases/latest"
 	checksums    = "sha256sums.txt"
 	maxMetadata  = 1 << 20
-	maxChecksums = 16 << 10
-	maxArchive   = 96 << 20
+	maxChecksums = releasefile.MaxChecksums
+	maxArchive   = releasefile.MaxArchive
 )
 
 type asset struct {

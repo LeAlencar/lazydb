@@ -1,0 +1,17 @@
+{
+    "version": "{{.Version}}",
+    "description": "Terminal database browser and SQL client",
+    "homepage": "https://github.com/LeAlencar/lazydb",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "{{.Assets.windows_amd64.URL}}",
+            "hash": "{{.Assets.windows_amd64.SHA256}}"
+        },
+        "arm64": {
+            "url": "{{.Assets.windows_arm64.URL}}",
+            "hash": "{{.Assets.windows_arm64.SHA256}}"
+        }
+    },
+    "bin": "lazydb.exe"
+}

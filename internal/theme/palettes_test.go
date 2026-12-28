@@ -2,7 +2,6 @@ package theme
 
 import (
 	"image/color"
-	"math"
 	"testing"
 
 	"charm.land/lipgloss/v2"
@@ -38,24 +37,6 @@ func TestPresetConfiguration(t *testing.T) {
 	}
 }
 
-// Relative luminance of opaque sRGB colors, per WCAG 2.2.
-func luminance(c color.Color) float64 {
-	linear := func(v uint32) float64 {
-		x := float64(v) / 65535
-		if x <= 0.04045 {
-			return x / 12.92
-		}
-		return math.Pow((x+0.055)/1.055, 2.4)
-	}
-	r, g, b, _ := c.RGBA()
-	return 0.2126*linear(r) + 0.7152*linear(g) + 0.0722*linear(b)
-}
-
-func contrast(fg, bg color.Color) float64 {
-	a, b := luminance(fg), luminance(bg)
-	return (max(a, b) + 0.05) / (min(a, b) + 0.05)
-}
-
 func TestBuiltinContrast(t *testing.T) {
 	// Only opaque RGB palettes have known luminances. Terminal colors
 	// are indexes into the user's palette, even on a truecolor terminal.
@@ -88,5 +69,24 @@ func TestBuiltinContrast(t *testing.T) {
 				t.Error("selection blends into its background")
 			}
 		})
+	}
+}
+
+func TestPreviewColorsAndContrast(t *testing.T) {
+	base := Palette(Dark)
+	for _, role := range config.ColorRoles {
+		if c := base.WithColors(map[string]string{role: "#123456"}).Colors()[role]; c != lipgloss.Color("#123456") {
+			t.Fatalf("cannot override %s", role)
+		}
+	}
+	if c := base.TextContrast(); c.Partial || c.Ratio < 5.24 || c.Ratio > 5.26 || c.Text != "muted" || c.Surface != "selection" {
+		t.Fatalf("unexpected minimum contrast %+v", c)
+	}
+	if c := Palette(Terminal).TextContrast(); !c.Partial || c.Ratio != 0 {
+		t.Fatal("guessed native contrast")
+	}
+	mixed := base.WithColors(map[string]string{"error": "2", "muted": "255", "foreground": "#101418"})
+	if c := mixed.TextContrast(); !c.Partial || c.Ratio != 1 || c.Text != "foreground" || c.Surface != "background" {
+		t.Fatalf("ANSI colors hid a known low-contrast pair %+v", c)
 	}
 }

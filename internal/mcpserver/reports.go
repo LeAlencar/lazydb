@@ -131,7 +131,7 @@ func (t tools) runReport(ctx context.Context, in runReportArgs) (export.Summary,
 		return export.Summary{}, errOutputLimit
 	}
 	if err != nil {
-		return export.Summary{}, toolError("report failed, check permissions, output limits and required masks")
+		return export.Summary{}, toolError("report failed, check permissions, output limits and required masks").causedBy(err)
 	}
 	return result, nil
 }
