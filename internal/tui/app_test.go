@@ -235,6 +235,46 @@ func TestFormatSQLPaletteAndRefusal(t *testing.T) {
 	}
 }
 
+func TestFormatReviewStatementOnly(t *testing.T) {
+	m, _ := plainApp(t, &config.Config{}, db.DemoDSN)
+	typeText(m, ":")
+	const prefix = "SELECT  'outside;';\n"
+	const selected = "select  '東京',x from t;"
+	const formatted = "select '東京', x\nfrom t;"
+	m.queryeditor.SetQuery(prefix + selected)
+	for range selected {
+		step(m, tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModShift})
+	}
+	press := func(key rune) {
+		t.Helper()
+		if step(m, tea.KeyPressMsg{Code: key}) != nil {
+			t.Fatal("unexpected command in format review")
+		}
+	}
+	press(tea.KeyF10)
+	checkCues(t, m, panelQuery, "Before", "enter apply", "esc cancel")
+	if m.dialog == nil || strings.Join(m.dialog.lines, "\n") != "Before\n"+selected+"\n\nAfter\n"+formatted {
+		t.Fatal("review did not isolate the selected statement")
+	}
+	press(tea.KeyEnd)
+	if view := checkFrame(t, m, 32, 12); !strings.Contains(view, "After") || !strings.Contains(view, "from t;") {
+		t.Fatal(view)
+	}
+	press(tea.KeyEscape)
+	checkCues(t, m, panelQuery, "F6 selection")
+	press(tea.KeyF10)
+	press(tea.KeyEnter)
+	if m.queryeditor.SQL() != prefix+formatted || m.queryeditor.Running() || m.cancelQuery != nil {
+		t.Fatal("review changed another statement or started a query")
+	}
+	checkCues(t, m, panelQuery, "F6 selection")
+	step(m, controlKey('z'))
+	if m.queryeditor.SQL() != prefix+selected || m.queryeditor.CanUndoFormat() {
+		t.Fatal("undo changed draft or left a stale edit")
+	}
+	checkCues(t, m, panelQuery, "F6 selection")
+}
+
 func TestFilterAndHelpOwnInput(t *testing.T) {
 	m := testApp(t)
 	typeText(&m, "/cust")
