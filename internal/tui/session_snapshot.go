@@ -31,7 +31,7 @@ func sessionTarget(name, dsn string, ssh *sshtunnel.Config) string {
 	if strings.TrimSpace(dsn) == "" || dsn == db.DemoDSN {
 		return ""
 	}
-	if scheme, encoded, ok := strings.Cut(dsn, ":"); ok && strings.EqualFold(scheme, "sqlite") {
+	if scheme, encoded, ok := strings.Cut(dsn, ":"); ok && (strings.EqualFold(scheme, "sqlite") || strings.EqualFold(scheme, "duckdb")) {
 		path, err := url.PathUnescape(strings.TrimPrefix(encoded, "//"))
 		if err != nil || path == "" {
 			return ""
@@ -43,7 +43,7 @@ func sessionTarget(name, dsn string, ssh *sshtunnel.Config) string {
 		if err != nil {
 			return ""
 		}
-		dsn = config.SQLiteDSN(path)
+		dsn = strings.ToLower(scheme) + ":" + (&url.URL{Path: filepath.ToSlash(path)}).EscapedPath()
 	}
 	route := ""
 	if ssh != nil {
@@ -54,7 +54,7 @@ func sessionTarget(name, dsn string, ssh *sshtunnel.Config) string {
 
 // Free-form SQL and filter operands still require explicit consent. Reject
 // recognizable connection strings and command options even in opted-in text.
-var connectionText = regexp.MustCompile(`(?i)://|sqlite:|--[a-z][\w-]*(?:=|\s)|\b(?:host|user|password|pwd|dbname|port|sslmode|dsn|lazydb_dsn)\s*=|\bpassword\s+['"]`)
+var connectionText = regexp.MustCompile(`(?i)://|sqlite:|duckdb:|--[a-z][\w-]*(?:=|\s)|\b(?:host|user|password|pwd|dbname|port|sslmode|dsn|lazydb_dsn)\s*=|\bpassword\s+['"]`)
 
 func sessionName(s string) bool {
 	return len(s) <= 512 && config.ValidateConnectionName(s) == nil && !connectionText.MatchString(s)

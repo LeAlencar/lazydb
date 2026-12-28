@@ -21,11 +21,11 @@ import (
 )
 
 const (
-	watchSQLBytes   = 64 << 10
-	watchMaxRows    = 1000
-	watchMaxColumns = 64
-	watchMaxBytes   = 2 << 20
-	watchCellBytes  = 16 << 10
+	snapshotSQLBytes = 64 << 10
+	watchMaxRows     = 1000
+	watchMaxColumns  = 64
+	watchMaxBytes    = 2 << 20
+	watchCellBytes   = 16 << 10
 )
 
 func watchGuide() any {
@@ -36,7 +36,7 @@ func watchGuide() any {
 		"interval":      "Required --interval 1s to 1h, measured from completion. Each attempt has its own --timeout (up to 5m).",
 		"controls":      "p pause or resume, arrows move, enter record, q or esc cancel",
 		"default_limit": defaultLimit, "max_rows": watchMaxRows, "max_columns": watchMaxColumns,
-		"max_label_bytes": rowdata.MaxLabelBytes, "max_sql_bytes": watchSQLBytes,
+		"max_label_bytes": rowdata.MaxLabelBytes, "max_sql_bytes": snapshotSQLBytes,
 		"max_bytes": watchMaxBytes, "max_cell_bytes": watchCellBytes,
 	}
 }
@@ -62,37 +62,37 @@ func (o options) validateWatch(f *pflag.FlagSet) error {
 	return nil
 }
 
-func readWatchSQL(path string, in io.Reader) (string, error) {
+func readSnapshotSQL(command, path string, in io.Reader) (string, error) {
 	if path != "" && path != "-" {
 		f, err := os.Open(path)
 		if err != nil {
-			return "", errors.New("cannot open watch SQL file")
+			return "", fmt.Errorf("cannot open %s SQL file", command)
 		}
 		defer f.Close()
 		in = f
-	} else if isTerminal(in) {
-		return "", errors.New("pipe SQL to watch or supply --file PATH")
+	} else if in == nil || isTerminal(in) {
+		return "", fmt.Errorf("pipe SQL to %s or supply --file PATH", command)
 	}
-	b, err := io.ReadAll(io.LimitReader(in, watchSQLBytes+1))
+	b, err := io.ReadAll(io.LimitReader(in, snapshotSQLBytes+1))
 	if err != nil {
-		return "", errors.New("cannot read watch SQL")
+		return "", fmt.Errorf("cannot read %s SQL", command)
 	}
-	if len(b) > watchSQLBytes {
-		return "", errors.New("watch SQL exceeds 64 KiB")
+	if len(b) > snapshotSQLBytes {
+		return "", fmt.Errorf("%s SQL exceeds 64 KiB", command)
 	}
 	sql := strings.TrimPrefix(string(b), "\ufeff")
 	if !utf8.ValidString(sql) || strings.ContainsRune(sql, 0) || strings.TrimSpace(sql) == "" {
-		return "", errors.New("expected non-empty UTF-8 watch SQL without NUL bytes")
+		return "", fmt.Errorf("expected non-empty UTF-8 %s SQL without NUL bytes", command)
 	}
 	return sql, nil
 }
 
-func watchQuery(sql, dsn string) bool {
+func queryForDSN(sql, dsn string) bool {
 	// The plan scanner distinguishes PostgreSQL quoting (including libpq
 	// connection strings) from the common SELECT syntax used by other drivers.
 	driver, _, _ := strings.Cut(dsn, ":")
 	switch strings.ToLower(driver) {
-	case "sqlite", "demo", "mysql", "mariadb", "sqlserver", "oracle":
+	case "sqlite", "demo", "mysql", "mariadb", "clickhouse", "sqlserver", "oracle":
 	default:
 		driver = "postgres"
 	}
@@ -107,7 +107,7 @@ func (o options) watchSource(sql string, ssh *sshtunnel.Config) *watchSource {
 			if err != nil {
 				return nil, err
 			}
-			if !watchQuery(sql, resolved) {
+			if !queryForDSN(sql, resolved) {
 				return nil, errors.New("expected one read-only watch query")
 			}
 			dsn = resolved
@@ -126,7 +126,7 @@ func (o options) watchSource(sql string, ssh *sshtunnel.Config) *watchSource {
 func (p printer) watch(ctx context.Context, in io.Reader, sql string, o options, ssh *sshtunnel.Config) int {
 	// With a secret reference the SQL dialect is unknown until the user
 	// approves the first read. Check the actual dialect on every open.
-	if !watchQuery(sql, o.dsn) && (o.watchProfile == nil || !plan.IsQuery(sql, "mysql")) {
+	if !queryForDSN(sql, o.dsn) && (o.watchProfile == nil || !plan.IsQuery(sql, "mysql")) {
 		return report(p.err, false, 2, errors.New("watch requires one read-only SELECT or VALUES query, optionally with WITH"))
 	}
 	src := o.watchSource(sql, ssh)

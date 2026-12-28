@@ -14,7 +14,15 @@ import (
 
 func renderGuide() any {
 	return map[string]any{
-		"offline":             true,
+		"offline": true,
+		"paged": map[string]any{
+			"requires":         []string{"--interactive", "--file PATH"},
+			"input":            []string{"json", "jsonl", "csv", "parquet"},
+			"columns":          "Repeat --column for exact labels in display order. Duplicate labels select every occurrence. Masks apply before selection and search.",
+			"validation":       "Local regular file only. Read on demand, partial until EOF for text. JSON envelopes require columns before rows.",
+			"max_page_rows":    rowdata.PageRows,
+			"max_record_bytes": rowdata.MaxRecordBytes,
+		},
 		"input":               []string{"json", "jsonl", "csv"},
 		"json":                "query --json result or array of flat objects, preserve field order from the first row",
 		"jsonl":               "one flat object per line, with the same fields on every row",
@@ -32,10 +40,13 @@ func renderGuide() any {
 	}
 }
 
-// Handle data before any config, keyring or database access. Parsing finishes
-// before output starts, including when --limit hides trailing input rows.
+// Handle data before any config, keyring or database access. Only the explicit
+// paged viewer can start displaying rows before validation finishes.
 func (p printer) offlineRows(ctx context.Context, cmd string, o options, in io.Reader) int {
 	fail := func(code int, err error) int { return report(p.err, p.machine, code, err) }
+	if o.paged {
+		return p.browseFile(ctx, in, o)
+	}
 	source := in
 	if o.file != "" && o.file != "-" {
 		f, err := os.Open(o.file)
@@ -53,6 +64,9 @@ func (p printer) offlineRows(ctx context.Context, cmd string, o options, in io.R
 			return fail(1, ctx.Err())
 		}
 		return fail(2, err)
+	}
+	if o.suggestions.review {
+		return p.maskReview(input.Columns, o.mask)
 	}
 	if o.writesFiles() {
 		opts := o.reportOptions()

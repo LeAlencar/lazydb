@@ -20,10 +20,14 @@ import (
 var errProfileImportUsage = errors.New("use connections import --file FILE (--dry-run | --apply) with optional --json or --format table|json. Use --file - for stdin")
 
 func (o options) validateProfileImport(f *pflag.FlagSet) error {
+	fromOP := f.Arg(1) == "import-op"
+	if (fromOP && o.apply) != f.Changed("review-id") || f.Changed("review-id") && len(o.reviewID) != 64 {
+		return errOPUsage
+	}
 	invalid := false
 	f.Visit(func(flag *pflag.Flag) {
 		switch flag.Name {
-		case "file", "dry-run", "apply", "json", "format":
+		case "file", "dry-run", "apply", "json", "format", "review-id":
 		default:
 			invalid = true
 		}
@@ -31,6 +35,9 @@ func (o options) validateProfileImport(f *pflag.FlagSet) error {
 	if invalid || f.NArg() != 2 || strings.TrimSpace(o.file) == "" || o.file != "-" && strings.HasPrefix(o.file, "-") ||
 		f.Changed("dry-run") == f.Changed("apply") || !o.dryRun && !o.apply ||
 		f.Changed("format") && o.format != "json" && (o.format != "table" || o.json) {
+		if fromOP {
+			return errOPUsage
+		}
 		return errProfileImportUsage
 	}
 	return nil
@@ -73,7 +80,7 @@ func readProfileManifest(path string, in io.Reader) ([]byte, error) {
 	return raw, nil
 }
 
-func (p printer) importProfiles(ctx context.Context, o options, in io.Reader) int {
+func (p printer) importProfiles(ctx context.Context, o options, in io.Reader, fromOP bool) int {
 	fail := func(code int, err error) int { return report(p.err, p.machine, code, err) }
 	raw, err := readProfileManifest(o.file, in)
 	if err != nil {
@@ -83,7 +90,17 @@ func (p printer) importProfiles(ctx context.Context, o options, in io.Reader) in
 	if err != nil {
 		return fail(1, profileError(err))
 	}
-	next, profiles, err := cfg.PlanImport(raw)
+	var next *config.Config
+	var profiles []config.ImportProfile
+	var review config.OPImportReview
+	if fromOP {
+		next, review, err = cfg.PlanOPImport(raw)
+		if err == nil && o.apply && (next == nil || o.reviewID != review.ReviewID) {
+			return fail(2, errors.New("selection changed, conflicts found or review ID mismatch, repeat --dry-run and review the plan"))
+		}
+	} else {
+		next, profiles, err = cfg.PlanImport(raw)
+	}
 	if err != nil {
 		return fail(2, err)
 	}
@@ -95,8 +112,23 @@ func (p printer) importProfiles(ctx context.Context, o options, in io.Reader) in
 			return fail(1, errcode.Redact(err, "cannot save the imported profiles, check config.json directory permissions"))
 		}
 	}
+	if fromOP {
+		err = p.printOPReview(o.dryRun, review)
+	} else {
+		err = p.printImport(o.dryRun, profiles)
+	}
+	if err != nil {
+		if o.apply {
+			return fail(1, errors.New("profiles saved but could not write the receipt to stdout"))
+		}
+		return fail(1, errors.New("cannot write the import plan to stdout"))
+	}
+	return 0
+}
+
+func (p printer) printImport(dryRun bool, profiles []config.ImportProfile) error {
 	p.audit.Result(len(profiles), false)
-	result := importResult{DryRun: o.dryRun, Count: len(profiles), Profiles: profiles}
+	result := importResult{DryRun: dryRun, Count: len(profiles), Profiles: profiles}
 	for _, profile := range profiles {
 		if profile.Production {
 			result.ProductionCount++
@@ -106,25 +138,18 @@ func (p printer) importProfiles(ctx context.Context, o options, in io.Reader) in
 		}
 	}
 	if p.machine {
-		err = json.NewEncoder(p.out).Encode(result)
-	} else {
-		action := "Imported"
-		if o.dryRun {
-			action = "Dry run, would import"
-		}
-		table := &db.QueryResult{Columns: []string{"Name", "Source", "Production", "Client"}}
-		for _, profile := range profiles {
-			table.Rows = append(table.Rows, []string{profile.Name, profile.Source, strconv.FormatBool(profile.Production), profile.Client})
-		}
-		if _, err = fmt.Fprintf(p.out, "%s %d profiles (%d production, %d assigned)\n", action, result.Count, result.ProductionCount, result.AssignedCount); err == nil {
-			err = p.table(table)
-		}
+		return json.NewEncoder(p.out).Encode(result)
 	}
-	if err != nil {
-		if o.apply {
-			return fail(1, errors.New("profiles saved but could not write the receipt to stdout"))
-		}
-		return fail(1, errors.New("cannot write the import plan to stdout"))
+	action := "Imported"
+	if dryRun {
+		action = "Dry run, would import"
 	}
-	return 0
+	table := &db.QueryResult{Columns: []string{"Name", "Source", "Production", "Client"}}
+	for _, profile := range profiles {
+		table.Rows = append(table.Rows, []string{profile.Name, profile.Source, strconv.FormatBool(profile.Production), profile.Client})
+	}
+	if _, err := fmt.Fprintf(p.out, "%s %d profiles (%d production, %d assigned)\n", action, result.Count, result.ProductionCount, result.AssignedCount); err != nil {
+		return err
+	}
+	return p.table(table)
 }

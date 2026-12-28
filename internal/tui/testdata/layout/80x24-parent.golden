@@ -9,7 +9,7 @@
  RECORD         1/1
 
  customer_id      2  customer_id = "2"                                esc clear
- name          João  SQL                                            demo / main
+ name          João  SQL Draft 1                                    demo / main
  city         Belém  1  SELECT city, COUNT(*) AS orders, SUM(total) AS revenue
                      2  FROM orders JOIN customers USING (customer_id)
                      3  GROUP BY city ORDER BY revenue DESC;

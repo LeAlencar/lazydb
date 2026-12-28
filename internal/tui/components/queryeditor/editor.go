@@ -21,7 +21,7 @@ import (
 
 type ExecuteQueryMsg struct {
 	Query string
-	id    uint64
+	token *string
 }
 type QueryResultMsg struct {
 	Result *db.QueryResult
@@ -64,7 +64,7 @@ type Model struct {
 	textarea                   textarea.Model
 	spinner                    spinner.Model
 	focused, loading, browsing bool
-	runID                      uint64
+	pending                    *string
 	partial                    bool
 	width, height              int
 	*resultSet
@@ -143,17 +143,17 @@ func (m *Model) edit() {
 	m.results.ReleaseViewport()
 }
 
-func (m *Model) CancelRun() { m.loading = false }
+func (m *Model) CancelRun() { m.loading, m.pending = false, nil }
 
 func (m Model) Running() bool { return m.loading }
 
 // A queued F5 or F6 may arrive after cancellation, a new run, or a new
 // connection. Consume its token once, before even asking for approval.
 func (m *Model) TakeRun(msg ExecuteQueryMsg) bool {
-	if !m.loading || msg.id != m.runID {
+	if !m.loading || m.pending == nil || msg.token != m.pending {
 		return false
 	}
-	m.runID++
+	m.pending = nil
 	return true
 }
 
@@ -167,7 +167,7 @@ func (m *Model) BeginRead() bool {
 	m.edit()
 	m.notice = ""
 	m.loading = true
-	m.runID++ // Invalidate queued submissions from before this read.
+	m.pending = nil // Invalidate queued submissions from before this read.
 	return true
 }
 
@@ -271,8 +271,9 @@ func (m *Model) run(query string) tea.Cmd {
 		m.history = append(m.history, query)
 	}
 	m.historyIdx, m.draft = -1, ""
-	m.runID++
-	msg := ExecuteQueryMsg{Query: query, id: m.runID}
+	// The address identifies this exact submission across all editors.
+	m.pending = &query
+	msg := ExecuteQueryMsg{Query: query, token: m.pending}
 	return func() tea.Msg { return msg }
 }
 
@@ -300,7 +301,8 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.AddBatch(msg.Query, render.NewGrid(msg.Result), false)
 		return m, nil
 	case QueryErrMsg:
-		m.loading, m.browsing, m.partial = false, false, false
+		m.CancelRun()
+		m.browsing, m.partial = false, false
 		switch {
 		case errors.Is(msg.Err, context.Canceled):
 			m.err = "Query cancelled"
@@ -516,6 +518,10 @@ func (m *Model) Scroll(delta int) {
 func (m Model) View() string { return m.ViewWithHint("") }
 
 func (m Model) ViewWithHint(resultHint string) string {
+	return m.ViewBuffer("", resultHint)
+}
+
+func (m Model) ViewBuffer(name, resultHint string) string {
 	w, h := max(1, m.width-1), m.editorHeight()
 	t := theme.Active
 	title := func(label string, active bool) string {
@@ -525,6 +531,16 @@ func (m Model) ViewWithHint(resultHint string) string {
 		return lipgloss.NewStyle().Bold(theme.Bold).Render(label)
 	}
 	left, right := title("SQL", !m.browsing), m.target
+	if name != "" {
+		// Reserve room for the target before adding the filename. On a
+		// narrow screen a selection still needs its complete F6 hint.
+		room := max(4, min((w-5)/2, w-ansi.StringWidth(left)-16))
+		if m.focused && !m.browsing && m.textarea.HasSelection() {
+			room = min(room, max(4, w-ansi.StringWidth(left)-17))
+		}
+		left += " " + ansi.Truncate(name, room, "…")
+		right = ansi.Truncate(right, max(1, w-3-ansi.StringWidth(left)), "…")
+	}
 	if m.focused && !m.browsing {
 		pos := fmt.Sprintf("Ln %d  Col %d", m.textarea.Line()+1, m.textarea.Column()+1)
 		if m.textarea.HasSelection() {

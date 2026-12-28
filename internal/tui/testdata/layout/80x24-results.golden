@@ -9,7 +9,7 @@
  RECORD         2/7        106                  1         118.5   paid
                            107                  2          18.5   shipped
  id             102
- customer_id    2 ↗  SQL                                            demo / main
+ customer_id    2 ↗  SQL *Draft 1                                   demo / main
  total       154.25  1  SELECT name, '東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 → 深
  status        paid     圳 → 香港 → 新加坡 → München → Zürich → Bogotá → São Pa
                         ulo → ' || city AS route

@@ -34,6 +34,7 @@ func reportGuide() any {
 		"read_only": true, "unlimited_by_default": true,
 		"outputs": []string{"--csv", "--pdf", "--html", "--xlsx", "--parquet", "--chart"},
 		"result":  receiptFields,
+		"history": receiptHistoryGuide(),
 		"dry_run": map[string]any{
 			"commands": []string{"report --dry-run", "report run NAME --dry-run"},
 			"offline":  true,
@@ -99,7 +100,13 @@ func (p printer) reportFiles(ctx context.Context, pool db.Backend, sql string, o
 	if err != nil {
 		return err
 	}
-	return p.receipt(result, "truncated by --limit")
+	if err := p.receipt(result, "truncated by --limit"); err != nil {
+		return err
+	}
+	if o.receipts.keep > 0 {
+		p.saveReceipt(ctx, o, result)
+	}
+	return nil
 }
 
 func (p printer) receipt(result export.Summary, truncated string) error {

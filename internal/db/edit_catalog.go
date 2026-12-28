@@ -124,8 +124,12 @@ func keyColumns(ctx context.Context, driver string, pg querier, pool SQLQuerier,
 	switch driver {
 	case "postgres":
 		stmt = postgresEditCatalog
+	case "cockroachdb":
+		stmt = cockroachPageCatalog
 	case "sqlite":
 		stmt = sqliteEditCatalog
+	case "duckdb":
+		stmt = duckPageColumns
 	case "mysql", "mariadb":
 		stmt = mysqlEditCatalog
 	case "sqlserver":
@@ -140,7 +144,7 @@ func keyColumns(ctx context.Context, driver string, pg querier, pool SQLQuerier,
 		Scan(...any) error
 		Err() error
 	}
-	if driver == "postgres" {
+	if driver == "postgres" || driver == "cockroachdb" {
 		r, err := pg.Query(ctx, stmt, pgx.QueryExecModeExec, schema, table)
 		if err != nil {
 			return nil, err

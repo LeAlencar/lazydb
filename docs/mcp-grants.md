@@ -1,10 +1,11 @@
 # Give an MCP agent access for one task
 
 Use a local task grant when an agent needs a few read-only [MCP tools](mcp.md)
-on one saved, non-production profile. The operator creates the grant and
-controls the process that starts the server. Give the agent only the stdio
-connection. A grant ID selects a local record. It contains no credentials
-and has no authority on a different installation.
+or [one masked report export](mcp-report-grants.md) on a saved, non-production
+profile. The operator creates the grant and controls the process that starts
+the server. Give the agent only the stdio connection. A grant ID selects a
+local record. It contains no credentials and has no authority on a different
+installation.
 
 ## Operator workflow
 
@@ -30,8 +31,9 @@ lazydb mcp --grant GRANT_ID
 For a client with an argument array, use `["mcp", "--grant", "GRANT_ID"]`.
 Replace `GRANT_ID` with the returned ID. Keep database URLs, passwords and
 secret provider credentials out of chat and command arguments. The server
-waits on stdio. The only optional session flag is `--timeout`, which can
-shorten the grant's timeout. Other targets, `--policy` and `--discovery`
+waits on stdio. Use `--timeout` to shorten the grant's timeout or add
+[`--require-approval DIR`](mcp-approvals.md) for individual reviews.
+Other targets, `--policy` and `--discovery`
 are rejected. Missing or invalid grants never fall back to `LAZYDB_DSN`.
 
 Revoke access as soon as the task ends. Use a second operator terminal with
@@ -64,15 +66,17 @@ or revoke grants over MCP.
 - Use a public task label such as a ticket ID. Choose 1–64 ASCII letters,
   digits, underscores, dots or hyphens. Start with a letter, digit or
   underscore. Keep sensitive descriptions out of both task and profile names.
-- Supply a lifetime from `1s` to `1h` and repeat `--tool` once per allowed
-  tool. Choose from `ping`, `schemas`, `tables`, `describe`, `context`, `join`
-  and `query`. Report tools and file exports are unavailable.
-- Grants use [database-role mode](mcp-policy.md#choose-a-mode). The selected
+- Supply a lifetime from `1s` to `1h`. For read access, repeat `--tool` once
+  per allowed tool. Choose from `ping`, `schemas`, `tables`, `describe`, `context`,
+  `join` and `query`. For [report-only access](mcp-report-grants.md), use
+  `--report NAME` with a private directory, formats and masks. The two scopes
+  are mutually exclusive.
+- `--tool` grants use [database-role mode](mcp-policy.md#choose-a-mode). The selected
   tools can see the role's metadata. Grant `query` only if the role can
   safely read everything it exposes, including other schemas and functions.
   For object allowlists use a catalog policy instead.
 - [Policy limits](mcp-policy.md#set-an-expiry-and-execution-limits) apply.
-  `--limit` caps page size from 1 to 200 (default cap 200, default request
+  For `--tool`, `--limit` caps page size from 1 to 200 (default cap 200, default request
   20 or the smaller cap). `--max-bytes` caps structured JSON from 1 to
   1048576 bytes (default 1048576). `--timeout` is a positive duration in
   whole milliseconds (default 15s) for setup and separately for each call.
@@ -80,7 +84,8 @@ or revoke grants over MCP.
 - JSON creation and revocation return `action` and `grant`. Listing returns
   `grants`, an array ordered by ID. Each receipt contains `id`, `profile`,
   `task`, `tools`, `timeout_ms`, `max_rows`, `max_bytes`, UTC `created_at` and
-  `expires_at`, and `status` (`active`, `expired` or `revoked`). Use
+  `expires_at`, and `status` (`active`, `expired` or `revoked`). Report grants also
+  include `report` and `formats` and grant only `run_report`. Use
   `lazydb help grants create --json` for the schema.
 
 ## Revocation and local access

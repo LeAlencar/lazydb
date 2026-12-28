@@ -43,6 +43,7 @@ can be omitted from the projection. A unique index alone does not qualify.
 | --- | --- |
 | SQLite and demo | Default schema `main`. Use double quotes for exact names. Nullable primary keys are rejected. Binary comparisons break remaining ties if the key index and column use different collations. |
 | PostgreSQL | Always specify `schema.table`. Unquoted names fold to lowercase. Use double quotes to preserve case. Ordinary tables without inheritance children and partitioned tables with non-deferrable keys qualify. |
+| [CockroachDB](cockroachdb.md) | Always specify `schema.table`. Unquoted names fold to lowercase. Use double quotes to preserve case. The complete primary key must be visible. An implicit hidden `rowid` cannot be used for continuation tokens. |
 | MySQL and MariaDB | Use exact names and backticks for quoting. Use permanent InnoDB tables with permission to select all columns. |
 | SQL Server | Use exact names and brackets for quoting. The primary key index must be enabled. |
 | Oracle | Unquoted names fold to uppercase. Use double quotes to preserve case. Use permanent tables with an enabled, validated, non-deferrable key. |

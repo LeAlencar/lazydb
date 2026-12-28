@@ -48,6 +48,9 @@ ORDER BY id
   masks in force. Restart lazydb after editing the rules. If the saved
   profile or its rules become unavailable or change before a read, the
   browser discards the review.
+- The export review lists [suggested masks](mask-suggestions.md) for
+  additional columns. Press **a** to add them to **Masks** and review a
+  new preview. **Tab** lets you edit the selection before confirming.
 - Both reads require confirmation. **PROD** also shows the statement with
   driver placeholders for each review. Scroll with **↑/↓** or **PgUp/PgDn**.
   **Tab** from a review or sample returns to editing and discards the preview,

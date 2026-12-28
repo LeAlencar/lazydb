@@ -46,7 +46,7 @@ func (o *options) preparePreset(f *pflag.FlagSet) (*reporttemplate.Preset, error
 	if !validReportFormats(preset.Formats) {
 		return nil, errors.New("choose each preset format once from " + strings.Join(reportFormats, ", "))
 	}
-	if f.Arg(1) == "run" || batch {
+	if batch || f.Arg(1) == "run" && !o.suggestions.review {
 		if f.Changed("output-dir") {
 			o.outputFormats = preset.Formats
 		} else {

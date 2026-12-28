@@ -121,9 +121,9 @@ func (t tools) describe(ctx context.Context, args describeArgs) (description, er
 }
 
 type queryArgs struct {
-	SQL       string `json:"sql" jsonschema:"One read-only statement starting with SELECT, WITH or VALUES as supported by the driver."`
+	SQL       string `json:"sql" jsonschema:"One read-only statement starting with SELECT, WITH or VALUES as supported by the driver. ClickHouse accepts SELECT only, without INTO, FORMAT, TOTALS or SETTINGS."`
 	Limit     int    `json:"limit,omitempty" jsonschema:"Maximum rows to return."`
-	Page      bool   `json:"page,omitempty" jsonschema:"Start paging SELECT columns FROM schema.table ORDER BY columns ending with the full non-null primary key. No other clauses. Returns next_page_token if truncated."`
+	Page      bool   `json:"page,omitempty" jsonschema:"Start paging SELECT columns FROM schema.table ORDER BY columns ending with the full non-null primary key. No other clauses. Returns next_page_token if truncated. Unavailable on ClickHouse."`
 	PageToken string `json:"page_token,omitempty" jsonschema:"Continue with next_page_token and identical SQL in this session within 15 minutes. Implies page."`
 }
 
@@ -153,7 +153,7 @@ func (t tools) query(ctx context.Context, args queryArgs) (queryResult, error) {
 		}
 		r, next, err = pager.Read(ctx, args.SQL, args.Limit, args.PageToken)
 		switch err {
-		case db.ErrPageShape, db.ErrPageSchema, db.ErrPageOrder, db.ErrPageToken:
+		case db.ErrClickHousePaging, db.ErrPageShape, db.ErrPageSchema, db.ErrPageOrder, db.ErrPageToken:
 			return queryResult{}, toolError(err.Error())
 		}
 	} else {

@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -52,6 +54,8 @@ func NewQueryPager(b Backend, key []byte, scope ...string) (*QueryPager, error) 
 	}
 	target := []string{"lazydb/query/v1", b.Driver(), b.Host(), b.Database(), b.DefaultSchema()}
 	switch pool := b.(type) {
+	case *duckdbBackend:
+		target = append(target, pool.path)
 	case *sqliteBackend:
 		// Database() exposes only the basename. Resolve relative paths and links.
 		if filepath.IsAbs(pool.path) {
@@ -61,7 +65,7 @@ func NewQueryPager(b Backend, key []byte, scope ...string) (*QueryPager, error) 
 			}
 			target = append(target, path)
 		}
-	case *postgresBackend:
+	case interface{ Config() *pgxpool.Config }:
 		// A libpq DSN can omit values supplied by the environment.
 		c := pool.Config().ConnConfig
 		target = append(target, c.User, strconv.Itoa(int(c.Port)))
@@ -100,6 +104,9 @@ func (p *QueryPager) position(token string, aad []byte, now time.Time) (offset, 
 // Read returns a continuation only when an extra row exists. Callers can
 // change the page size between reads. The deadline never slides forward.
 func (p *QueryPager) Read(ctx context.Context, sql string, limit int, token string) (*QueryResult, string, error) {
+	if p.pool.Driver() == "clickhouse" {
+		return nil, "", ErrClickHousePaging
+	}
 	if limit < 1 || limit > MaxPageSize {
 		return nil, "", errors.New("query page size must be between 1 and 200")
 	}
