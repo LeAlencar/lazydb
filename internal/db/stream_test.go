@@ -285,9 +285,9 @@ func TestStreamReadIntegration(t *testing.T) {
 					t.Fatalf("bookmark: batches=%d tail=%v err=%v", count, tail, err)
 				}
 			})
-			// Interrupt a real cursor between batches. The next full read
-			// below must still work on this backend, even if the driver
-			// had to discard the connection.
+			// Interrupt a real cursor between batches and immediately read
+			// again on this backend. With go-mssqldb v1.9.5, the next BEGIN
+			// could race the cancelled transaction's rollback response.
 			t.Run("cancel", func(t *testing.T) {
 				request, stop := context.WithCancel(ctx)
 				defer stop()
