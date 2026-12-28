@@ -1387,6 +1387,54 @@ func TestCockroachBrowserActions(t *testing.T) {
 	}
 }
 
+func TestPalettePreviewFocusAndWidths(t *testing.T) {
+	m, drive := plainApp(t, &config.Config{Snippets: map[string]string{"東京": "SELECT 'snippet-only'"}}, db.DemoDSN)
+	typeText(m, ":")
+	m.production = true
+	const draft = "SELECT 'draft-only'"
+	m.queryeditor.SetQuery(draft)
+	before, table := m.queryeditor.Results(), m.currentTable()
+	idle := func(msg tea.Msg) {
+		t.Helper()
+		if step(m, msg) != nil || m.dialog != nil || m.hasRunningSQL() || m.activePanel != panelQuery {
+			t.Fatalf("preview scheduled work, changed focus or opened a dialog for %v", msg)
+		}
+	}
+	idle(controlKey('k'))
+	idle(tea.KeyPressMsg{Code: tea.KeyDown})
+	idle(tea.KeyPressMsg{Code: tea.KeyUp})
+	for _, item := range []struct{ filter, target, effect string }{
+		{"main.customers", "main.customers", "Load the first table page"},
+		{"東京", "東京", "Insert SQL without running"},
+		{"export table page as csv", "Page 1", "Review CSV and masks"},
+		{"saved reports", "Saved reports", "List report templates"},
+		{"current statement", "Selection", "Review SQL before running"},
+	} {
+		idle(controlKey('u'))
+		idle(tea.PasteMsg{Content: item.filter})
+		checkCues(t, m, panelQuery, "Preview", "PROD", "READ ONLY", item.target, item.effect)
+	}
+	if !strings.Contains(ansi.Strip(m.View().Content), "F6") {
+		t.Fatal("narrow selection lost the statement shortcut")
+	}
+	idle(controlKey('y'))
+	idle(tea.PasteMsg{Content: "no such command"})
+	idle(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if view := checkFrame(t, m, 120, 30); !strings.Contains(view, "No matches") || strings.Contains(view, "Review SQL before running") {
+		t.Fatal("stale preview", view)
+	}
+	idle(tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.picker != nil || m.currentTable() != table || m.queryeditor.SQL() != draft || m.queryeditor.Results() != before {
+		t.Fatal("cancellation changed the table, draft or results")
+	}
+	idle(controlKey('k'))
+	idle(tea.PasteMsg{Content: "current statement"})
+	drive(step(m, tea.KeyPressMsg{Code: tea.KeyEnter}))
+	if m.dialog == nil || m.dialog.mode != runDialog || m.dialog.sql != draft || m.hasRunningSQL() {
+		t.Fatal("selecting a statement skipped production review")
+	}
+}
+
 func TestSQLBufferPaletteFocusAndHelp(t *testing.T) {
 	m, drive := plainApp(t, &config.Config{}, db.DemoDSN)
 	key := bookmarkKeys(m, drive)

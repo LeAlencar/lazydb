@@ -25,7 +25,7 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 		return nil
 	}
 	if m.picker != nil {
-		w, h, start, entries := m.switcherSize()
+		entries := m.matches()
 		if wheel {
 			if e.Button == tea.MouseWheelDown {
 				m.picker.row = max(0, min(m.picker.row+1, len(entries)-1))
@@ -33,12 +33,13 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 				m.picker.row = max(0, m.picker.row-1)
 			}
 		} else if click && e.Button == tea.MouseLeft {
-			left, top := (m.width-w)/2, (m.height-h)/2
-			row := e.Y - top - 3 + start
-			if x < left || x >= left+w || e.Y < top || e.Y >= top+h {
+			layout := m.switcherSize(len(entries))
+			left, top := (m.width-layout.width)/2, (m.height-layout.height)/2
+			row := e.Y - top - 3
+			if x < left || x >= left+layout.width || e.Y < top || e.Y >= top+layout.height {
 				m.closePicker()
-			} else if e.Y >= top+3 && e.Y < top+h-2 && row < len(entries) {
-				return m.chooseEntry(entries[row])
+			} else if x < left+layout.listWidth && row >= 0 && row < layout.rows && row+layout.first < len(entries) {
+				return m.chooseEntry(entries[row+layout.first])
 			}
 		}
 		return nil

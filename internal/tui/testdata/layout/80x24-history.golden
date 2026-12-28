@@ -4,17 +4,17 @@
  › customers        ›                     2   João             Belém
    orders
  ◇ pending_orders
-
-
- RECOR────────────────────────────────────────────────────────────────────
-        Jump back
- custo  / ▏Filter choices                                                 clear
- name   · › main.orders                                  page 1 · row 2    main
- city                                                                     enue
-
-        ↑↓ move   enter select   esc close
       ────────────────────────────────────────────────────────────────────
-                     Results  ·  5 rows                           ctrl+o browse
+        Jump back
+ RECOR  / ▏Filter choices
+        · › main.orders                                  page 1 · row 2
+ custo                                                                    clear
+ name                                                                      main
+ city   Preview                                                READ ONLY  enue
+        main.orders · demo
+        Reload page 1 · row 2
+        ↑↓ move   enter select   esc close
+      ────────────────────────────────────────────────────────────────────rowse
                       city                          orders            revenue
                       São Paulo                          2             211.25
                       Belém                              2             172.75
