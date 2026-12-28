@@ -49,7 +49,7 @@ func (d *dialog) exportMaskReceipt(fields []export.Field) {
 func exportFailure(err error) string {
 	switch {
 	case errors.Is(err, os.ErrExist):
-		return "File already exists. Choose a new path."
+		return "Destination file exists. Choose a new path."
 	case errors.Is(err, context.DeadlineExceeded):
 		return "Export timed out."
 	default:
