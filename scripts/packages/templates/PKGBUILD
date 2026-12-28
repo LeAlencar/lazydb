@@ -1,0 +1,19 @@
+pkgname=lazydb-bin
+pkgver={{.Version}}
+pkgrel=1
+pkgdesc='Terminal database browser and SQL client'
+arch=('x86_64' 'aarch64')
+url='https://github.com/LeAlencar/lazydb'
+license=('MIT')
+provides=("lazydb=$pkgver")
+conflicts=('lazydb')
+options=('!strip' '!debug')
+source_x86_64=('{{.Assets.linux_amd64.URL}}')
+sha256sums_x86_64=('{{.Assets.linux_amd64.SHA256}}')
+source_aarch64=('{{.Assets.linux_arm64.URL}}')
+sha256sums_aarch64=('{{.Assets.linux_arm64.SHA256}}')
+
+package() {
+    install -Dm755 "$srcdir/lazydb" "$pkgdir/usr/bin/lazydb"
+    install -Dm644 "$srcdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
@@ -25,6 +26,51 @@ func (w *cancelAfterWrite) Write(p []byte) (int, error) {
 	n, err := w.buf.Write(p)
 	w.cancel()
 	return n, err
+}
+
+type stalledRead struct {
+	batch   *db.QueryResult
+	release chan struct{}
+}
+
+func (r stalledRead) Stream(ctx context.Context, consume func(*db.QueryResult) error) error {
+	if err := consume(r.batch); err != nil {
+		return err
+	}
+	<-r.release // Simulate a driver still computing the next row.
+	return ctx.Err()
+}
+
+func TestGridCancellationDiscardsFileBeforeCursorReturns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "partial.csv")
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		data := &db.QueryResult{Columns: []string{"id"}, Rows: [][]string{{"1"}}}
+		read := stalledRead{batch: data, release: make(chan struct{})}
+		job := Grid{Source: data, Fields: []Field{{Index: 0}}, Full: read}
+		done := make(chan error, 1)
+		go func() {
+			_, err := job.Write(ctx, path, "csv")
+			done <- err
+		}()
+		synctest.Wait()
+		if info, err := os.Stat(path); err != nil || info.Size() == 0 {
+			t.Error("expected a flushed batch", err)
+		}
+		cancel()
+		synctest.Wait()
+		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+			t.Error("cancelled export still visible", err)
+		}
+		if err := os.WriteFile(path, []byte("replacement"), 0600); err != nil {
+			t.Error(err)
+		}
+		close(read.release)
+		if err := <-done; !errors.Is(err, context.Canceled) || readReport(t, path) != "replacement" {
+			t.Fatal("late cursor completion changed cancellation or replaced file", err)
+		}
+	})
 }
 
 func TestGridFullReadAcrossBatches(t *testing.T) {

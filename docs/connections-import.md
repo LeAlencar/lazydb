@@ -1,5 +1,8 @@
 # Import saved connections offline
 
+For 1Password items in one vault, use the [selection and review workflow](1password-import.md)
+to discover field IDs and require a matching review ID before saving.
+
 Use one reviewed manifest to **add** several profiles. Copy the
 [example manifest](profiles.example.json) to `profiles.json`. Point the
 SQLite entry at an existing local file or remove that entry. Keep names

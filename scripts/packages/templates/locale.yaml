@@ -1,0 +1,11 @@
+PackageIdentifier: LeAlencar.lazydb
+PackageVersion: {{.Version}}
+PackageLocale: en-US
+Publisher: LeAlencar
+PackageName: lazydb
+PackageUrl: https://github.com/LeAlencar/lazydb
+License: MIT
+LicenseUrl: https://github.com/LeAlencar/lazydb/blob/{{.Tag}}/LICENSE
+ShortDescription: Terminal database browser and SQL client
+ManifestType: defaultLocale
+ManifestVersion: 1.28.0

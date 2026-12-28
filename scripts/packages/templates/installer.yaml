@@ -1,0 +1,18 @@
+PackageIdentifier: LeAlencar.lazydb
+PackageVersion: {{.Version}}
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: lazydb.exe
+    PortableCommandAlias: lazydb
+Commands:
+  - lazydb
+Installers:
+  - Architecture: x64
+    InstallerUrl: {{.Assets.windows_amd64.URL}}
+    InstallerSha256: "{{upper .Assets.windows_amd64.SHA256}}"
+  - Architecture: arm64
+    InstallerUrl: {{.Assets.windows_arm64.URL}}
+    InstallerSha256: "{{upper .Assets.windows_arm64.SHA256}}"
+ManifestType: installer
+ManifestVersion: 1.28.0

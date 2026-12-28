@@ -27,7 +27,7 @@ func TestChoices(t *testing.T) {
 		{"v", "i", `{"id":"wrong","vault":{"id":"v"},"fields":[]}`, ErrInvalid},
 		{"v", "i", `{"id":"i","vault":{"id":"wrong"},"fields":[]}`, ErrInvalid},
 		{"v", "i", `{"id":"i","vault":{"id":"v"},"fields":[{"id":"u","label":"pass"},{"id":"pass"}]}`, ErrAmbiguous},
-		{"", "", "[" + strings.Repeat(`{"id":"a"},`, maxChoices) + `{"id":"b"}]`, ErrTooLarge},
+		{"", "", "[" + strings.Repeat(`{"id":"a"},`, MaxChoices) + `{"id":"b"}]`, ErrTooLarge},
 	} {
 		if got, err := choices([]byte(tc.data), tc.vault, tc.item); got != nil || err != tc.want {
 			t.Errorf("expected %v, got %v", tc.want, err)

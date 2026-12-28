@@ -372,3 +372,42 @@ columns=["tag"]
 		t.Fatal("review content reached audit")
 	}
 }
+
+func TestApprovalReportGrant(t *testing.T) {
+	reportMaskProfiles(t)
+	const sql = "SELECT 'private_mail' AS email, 'private_value' AS private_label"
+	saveReportSQL(t, "orders", sql)
+	dst := grantOutputDir(t)
+	out, _ := run(t, "", 0, append(reportGrantArgs(dst), "--limit", "2", "--json")...)
+	var created struct{ Grant struct{ ID string } }
+	if err := json.Unmarshal([]byte(out), &created); err != nil || created.Grant.ID == "" {
+		t.Fatal("missing report grant")
+	}
+	dir, inbox := approvalInbox(t)
+	s, _ := approvalSession(t, dir, "--grant", created.Grant.ID)
+	request := map[string]any{"name": "orders"}
+	for _, accept := range []bool{false, true} {
+		done := beginReview(t.Context(), s, "run_report", request)
+		r := approvalEvent(t, inbox, false)
+		if !strings.Contains(r.Scope, "task grant") || r.Directory != dst || r.Rows != 2 ||
+			!slices.Equal(r.Formats, []string{"csv"}) || !slices.Equal(r.Masks, []string{"private_label", "Email"}) {
+			t.Fatal("review lost the grant limits or profile masks")
+		}
+		if files, err := os.ReadDir(dst); err != nil || len(files) != 0 {
+			t.Fatal("export created before approval")
+		}
+		r.Decide(accept)
+		approvalEvent(t, inbox, true)
+		text := finishReview(t, done, accept)
+		if accept {
+			var receipt export.Summary
+			if json.Unmarshal([]byte(text), &receipt) != nil || len(receipt.Files) != 1 {
+				t.Fatal("missing approved receipt")
+			}
+			data, err := os.ReadFile(filepath.Join(dst, receipt.Files[0]))
+			if err != nil || bytes.Count(data, []byte("[REDACTED]")) != 2 || bytes.Contains(data, []byte("private_mail")) || bytes.Contains(data, []byte("private_value")) {
+				t.Fatal("approved report lost a required mask")
+			}
+		}
+	}
+}

@@ -45,24 +45,25 @@ func completion(shell string) (string, error) {
 		if f.NoOptDefVal == "" {
 			values = append(values, opts...)
 			switch f.Name {
-			case "file", "policy", "discovery", "sqlite", "pdf", "html", "csv", "xlsx", "parquet", "report-theme":
+			case "file", "policy", "discovery", "sqlite", "pdf", "html", "csv", "xlsx", "parquet", "report-theme", "annotations":
 				fishFlags.WriteString(" -r -F")
 			case "op-driver":
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(opDrivers, " "))
 			case "chart":
 				fishFlags.WriteString(" -x -a 'line bar auto'")
 			case "input":
-				fishFlags.WriteString(" -x -a 'json jsonl csv'")
+				fishFlags.WriteString(" -x -a 'json jsonl csv'\ncomplete -c lazydb -l input -n '__fish_seen_subcommand_from render' -x -a 'parquet'")
 			case "metrics":
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(statsMetrics, " "))
 			case "tool":
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(mcpserver.GrantTools(), " "))
 			case "format":
-				fishFlags.WriteString(" -x -a 'table json csv'")
+				fishFlags.WriteString(" -x -a 'table json csv'\ncomplete -c lazydb -l format -n 'contains -- context (commandline -opc)' -x -a markdown")
 			case "output-dir", "require-approval":
 				fishFlags.WriteString(" -x -a '(__fish_complete_directories)'")
 			case "output-format":
-				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(reportFormats, " "))
+				fmt.Fprintf(&fishFlags, " -n '__lazydb_commands grants' -x -a '%s'\n", strings.Join(mcpserver.ReportFormats(), " "))
+				fmt.Fprintf(&fishFlags, "complete -c lazydb -l output-format -n 'not __lazydb_commands grants' -x -a '%s'", strings.Join(reportFormats, " "))
 			case "ssh-known-hosts":
 				fishFlags.WriteString(" -r -F -d 'OpenSSH known_hosts file'")
 			default:
@@ -93,7 +94,7 @@ func completion(shell string) (string, error) {
 			start, files, dirs, end = zshStart, "_files", "_files -/", zshEnd
 		}
 		return start + fmt.Sprintf(completionBody, strings.Join(values, "|"), strings.Join(opDrivers, " "), strings.Join(statsMetrics, " "),
-			strings.Join(mcpserver.GrantTools(), " "), strings.Join(reportFormats, " "), dirs, files,
+			strings.Join(mcpserver.GrantTools(), " "), strings.Join(mcpserver.ReportFormats(), " "), strings.Join(reportFormats, " "), dirs, files,
 			strings.Join(flags, " "), strings.Join(names, " "), cases.String()) + end, nil
 	default:
 		return "", errors.New("usage: lazydb completion bash|zsh|fish")
@@ -124,7 +125,7 @@ const zshEnd = `    compadd -- "${candidates[@]}"
 
 // Both shells expose the words before the cursor as positional parameters.
 // Skip flag values even when they happen to look like commands.
-const completionBody = `    local word cmd='' pending=''
+const completionBody = `    local word cmd='' pending='' first=''
     local -a candidates
     for word in "$@"; do
         if [[ -n $pending ]]; then
@@ -133,14 +134,15 @@ const completionBody = `    local word cmd='' pending=''
         fi
         case "$word" in
             --) return 0 ;;
-            --ssh-known-hosts|--policy|--discovery|--report-theme) pending=--file ;;
+            --ssh-known-hosts|--policy|--discovery|--report-theme|--annotations) pending=--file ;;
             %s) pending=$word ;;
             -*) ;;
-            *) if [[ -z $cmd ]]; then cmd=$word; else cmd=done; fi ;;
+            *) if [[ -z $cmd ]]; then cmd=$word; first=$word; elif [[ $cmd != context ]]; then cmd=done; fi ;;
         esac
     done
     if [[ $pending == --input ]]; then
         candidates=(json jsonl csv)
+        if [[ $cmd == render || -z $cmd ]]; then candidates+=(parquet); fi
     elif [[ $pending == --chart ]]; then
         candidates=(line bar auto)
     elif [[ $pending == --op-driver ]]; then
@@ -152,8 +154,9 @@ const completionBody = `    local word cmd='' pending=''
     elif [[ $pending == --format ]]; then
         candidates=(table json)
         if [[ $cmd == query || -z $cmd ]]; then candidates+=(csv); fi
+        if [[ $cmd == context || -z $cmd ]]; then candidates+=(markdown); fi
     elif [[ $pending == --output-format ]]; then
-        candidates=(%s)
+        if [[ $first == grants ]]; then candidates=(%s); else candidates=(%s); fi
     elif [[ $pending == --output-dir || $pending == --require-approval || ( -z $pending && $cmd == approvals && $cur != -* ) ]]; then
         %s
         return 0
@@ -190,10 +193,15 @@ const fishCompletion = `function __lazydb_commands
             case '-*'
                 continue
             case '*'
+                if test (count $argv) -gt 0
+                    test "$word" = "$argv[1]"
+                    return $status
+                end
                 test -z "$cmd"; or return
                 set cmd "$word"
         end
     end
+    test (count $argv) -eq 0; or return 1
     test $pending = 0; or return
     switch "$cmd"
         case ''

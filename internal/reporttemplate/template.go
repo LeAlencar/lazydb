@@ -1,6 +1,7 @@
 package reporttemplate
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"regexp"
@@ -24,6 +25,7 @@ type Parameter struct {
 type Template struct {
 	Name       string      `json:"name"`
 	Parameters []Parameter `json:"parameters"`
+	sourceHash [sha256.Size]byte
 	fragments  []string
 	order      []string
 	byName     map[string]Parameter
@@ -35,13 +37,18 @@ var (
 	errMarker = errors.New("expected {{name:type}} with type text, int, bool, date or month")
 )
 
+// SourceHash identifies the exact reviewed bytes, including repeated marker
+// names that would be lost in the driver SQL. It is never part of discovery.
+func (t *Template) SourceHash() string { return fmt.Sprintf("%x", t.sourceHash) }
+
 // Parse validates a template in memory without reading a file or selecting a target.
 func Parse(name, sql string) (*Template, error) {
+	sourceHash := sha256.Sum256([]byte(sql))
 	sql = strings.TrimPrefix(sql, "\ufeff")
 	if !utf8.ValidString(sql) || strings.ContainsRune(sql, 0) || strings.TrimSpace(sql) == "" {
 		return nil, errors.New("expected non-empty UTF-8 report SQL without NUL bytes")
 	}
-	t := &Template{Name: name, Parameters: []Parameter{}, byName: make(map[string]Parameter)}
+	t := &Template{sourceHash: sourceHash, Name: name, Parameters: []Parameter{}, byName: make(map[string]Parameter)}
 	start := 0
 	for i := 0; i < len(sql); {
 		s := sql[i:]

@@ -280,6 +280,10 @@ func (m *renderView) hints() string {
 }
 
 func (m *renderView) View() tea.View {
+	return m.frame(m.header, m.status, m.hints)
+}
+
+func (m *renderView) frame(header, status, hints func() string) tea.View {
 	v := tea.View{AltScreen: true}
 	if m.width <= 0 || m.height <= 0 {
 		return v
@@ -293,7 +297,7 @@ func (m *renderView) View() tea.View {
 	}
 	h := m.gridHeight()
 	body := components.Surface(m.width, h, theme.Active.Bg, m.grid.View(m.width, h))
-	footer := components.Surface(m.width, 1, theme.Active.Bg, " "+components.Muted(m.hints()))
-	v.Content = strings.Join([]string{m.header(), body, m.status(), footer}, "\n")
+	footer := components.Surface(m.width, 1, theme.Active.Bg, " "+components.Muted(hints()))
+	v.Content = strings.Join([]string{header(), body, status(), footer}, "\n")
 	return v
 }
