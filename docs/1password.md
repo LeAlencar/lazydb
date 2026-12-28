@@ -3,6 +3,9 @@
 If your item already has [separate database fields](1password-fields.md),
 use `--op-item` and `--op-driver` to reuse them.
 
+To register multiple items in one operation, [select profiles from a vault](1password-import.md)
+and review them offline before saving.
+
 Give lazydb a public reference to a field containing **one complete server
 database URL**. Give the agent just the saved profile name. Anyone able to
 run arbitrary commands as the authenticated user may also be able to read

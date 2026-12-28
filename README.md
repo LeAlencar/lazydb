@@ -189,6 +189,8 @@ Keep a complete server URL in a [1Password field](docs/1password.md) with `lazyd
 
 For an existing [1Password database item with separate fields](docs/1password-fields.md), use `lazydb connections add orders --op-item op://work/orders --op-driver postgres`. Map custom field names with flags such as `--op-host-field server` and `--op-port-field port`.
 
+To [register several 1Password items from one vault](docs/1password-import.md), use `lazydb connections op-list VAULT_ID databases` to choose items. Review the selection offline with `lazydb connections import-op -f selection.json --dry-run` before applying it with the review ID.
+
 For [HashiCorp Vault KV](docs/vault.md), use `--secret-ref 'vault://secret/clients/acme/orders#database_url'`. The `vault` CLI reads the named field from a KV v1 or v2 secret.
 
 ### Connect by profile name

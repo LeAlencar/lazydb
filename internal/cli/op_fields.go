@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"errors"
 	"slices"
 	"strings"
@@ -45,14 +44,7 @@ func (o *options) prepareOPFields(f *pflag.FlagSet, duplicate string) error {
 			return errors.New("supply a nonempty 1Password field name or omit the flag")
 		}
 	}
-	m.HostField = cmp.Or(m.HostField, "host")
-	m.UsernameField = cmp.Or(m.UsernameField, "username")
-	m.PasswordField = cmp.Or(m.PasswordField, "password")
-	if m.Driver == "oracle" {
-		m.ServiceField = cmp.Or(m.ServiceField, "service")
-	} else {
-		m.DatabaseField = cmp.Or(m.DatabaseField, "database")
-	}
+	*m = m.WithDefaults()
 	if err := m.Validate(); err != nil {
 		return profileError(err)
 	}
