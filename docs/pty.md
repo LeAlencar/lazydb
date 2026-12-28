@@ -54,8 +54,8 @@ the draft. **Ctrl+C** must trigger its SIGINT trap. The test observes the
 acknowledgment before allowing the editor to exit unsuccessfully. It checks
 the cancellation dialog and that the next edit gets the original draft
 byte for byte. The successful retry must show the new draft alongside the
-old query results. **Ctrl+C** in lazydb must restore the primary screen
-and visible cursor and exit successfully.
+old query results. **Ctrl+C** in lazydb prompts about unsaved SQL.
+**Ctrl+Y** confirms, restores the primary screen and visible cursor, and exits.
 
 A Linux PTY can report `EIO` when the last slave closes. While waiting for
 a cue, this fails the test even if the process exited successfully. Check

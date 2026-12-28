@@ -73,7 +73,7 @@ func TestBookmarkKeyboardFlow(t *testing.T) {
 	if m.dialog == nil || !strings.Contains(ansi.Strip(m.View().Content), "Duplicate") {
 		t.Fatal("duplicate name accepted")
 	}
-	key(tea.KeyEscape, controlKey('r'), tea.PasteMsg{Content: draft}, tea.KeyEscape)
+	key(tea.KeyEscape, controlKey('r'), controlKey('y'), tea.PasteMsg{Content: draft}, tea.KeyEscape)
 	origin := m.activePanel
 	review := func() {
 		t.Helper()
@@ -189,7 +189,7 @@ func TestBookmarksBindAndProtectProduction(t *testing.T) {
 		t.Fatal("wrong result or recorded values", result)
 	}
 	const write = "DELETE FROM Inventory WHERE ID = {{id:int}}"
-	key(controlKey('r'), tea.PasteMsg{Content: write}, tea.KeyF5, "1", tea.KeyEnter, controlKey('y'))
+	key(controlKey('r'), controlKey('y'), tea.PasteMsg{Content: write}, tea.KeyF5, "1", tea.KeyEnter, controlKey('y'))
 	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "Read-only query failed") {
 		t.Fatal("write accepted", view)
 	}
@@ -276,7 +276,7 @@ func TestBookmarkMarkerScope(t *testing.T) {
 	if m.dialog == nil || m.dialog.title != "Invalid template" || m.queryeditor.Results() != previous || m.cancelQuery != nil {
 		t.Fatal("invalid template reached the driver")
 	}
-	key(tea.KeyEscape, controlKey('r'), "SELECT '{{id:int}}' /* {{id:date}} */", tea.KeyF5)
+	key(tea.KeyEscape, controlKey('r'), controlKey('y'), "SELECT '{{id:int}}' /* {{id:date}} */", tea.KeyF5)
 	if data := m.queryeditor.Results(); m.dialog != nil || data == nil || data.Rows[0][0] != "{{id:int}}" {
 		t.Fatal("quoted markers changed editor behavior")
 	}

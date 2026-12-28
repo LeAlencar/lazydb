@@ -139,6 +139,7 @@ func countRowsCmd(owner context.Context, pool db.Backend, schema, table string, 
 }
 
 type queryMsg struct {
+	buffer   *sqlBuffer
 	batch    render.Grid
 	next     tea.Cmd
 	query    string
@@ -148,7 +149,7 @@ type queryMsg struct {
 
 type batchQuery func(context.Context, string, func(*db.QueryResult) error) (*db.QueryResult, error)
 
-func executeUserQueryCmd(owner context.Context, query string, execute batchQuery) tea.Cmd {
+func executeUserQueryCmd(owner context.Context, buffer *sqlBuffer, query string, execute batchQuery) tea.Cmd {
 	return func() tea.Msg {
 		if owner.Err() != nil {
 			return nil
@@ -163,7 +164,7 @@ func executeUserQueryCmd(owner context.Context, query string, execute batchQuery
 			case msg := <-updates:
 				return response{owner, msg}
 			case <-ctx.Done():
-				return response{owner, queryMsg{query: query, duration: time.Since(start), err: ctx.Err()}}
+				return response{owner, queryMsg{buffer: buffer, query: query, duration: time.Since(start), err: ctx.Err()}}
 			}
 		}
 		go func() {
@@ -172,7 +173,7 @@ func executeUserQueryCmd(owner context.Context, query string, execute batchQuery
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
-				msg := queryMsg{batch: render.NewGrid(r), next: more, query: query, duration: time.Since(start), err: err}
+				msg := queryMsg{buffer: buffer, batch: render.NewGrid(r), next: more, query: query, duration: time.Since(start), err: err}
 				select {
 				case updates <- msg:
 					return nil
