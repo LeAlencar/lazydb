@@ -28,8 +28,12 @@ func (c *Config) BrowserKeys() map[string]string {
 }
 
 func (c *Config) SelectedAppearance() Appearance {
-	if c.AppearanceProfile != "" {
-		return c.AppearanceProfiles[c.AppearanceProfile]
+	return c.AppearanceFor(c.AppearanceProfile)
+}
+
+func (c *Config) AppearanceFor(profile string) Appearance {
+	if profile != "" {
+		return c.AppearanceProfiles[profile]
 	}
 	return c.Appearance
 }

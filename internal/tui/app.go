@@ -53,6 +53,10 @@ type Model struct {
 	current                     int
 	connmanager                 connmanager.Model
 	clients                     *clientManager
+	themeEditor                 *themeEditor
+	appearanceProfile           string
+	sessionPalette              theme.Name
+	lightBackground             bool
 	width, height               int
 	showHelp, manualTheme       bool
 	helpOffset                  int
@@ -132,9 +136,10 @@ func New(cfg *config.Config) Model {
 func newModel(cfg *config.Config) Model {
 	a := cfg.SelectedAppearance()
 	m := Model{cfg: cfg, open: db.OpenWithSSH, relatedPreview: a.RelatedPreview == nil || *a.RelatedPreview, manualTheme: theme.Configure(a), sidebarWidth: a.SidebarWidth, connmanager: connmanager.New(cfg),
-		spring:        harmonica.NewSpring(harmonica.FPS(60), 49, 1),
-		reducedMotion: a.ReducedMotion || os.Getenv("LAZYDB_REDUCE_MOTION") == "1",
-		mouseEnabled:  (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"}
+		appearanceProfile: cfg.AppearanceProfile,
+		spring:            harmonica.NewSpring(harmonica.FPS(60), 49, 1),
+		reducedMotion:     a.ReducedMotion || os.Getenv("LAZYDB_REDUCE_MOTION") == "1",
+		mouseEnabled:      (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"}
 	m.vimEnabled = cfg.VimNavigation
 	m.configureKeys()
 	return m
@@ -361,6 +366,9 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	switch msg := msg.(type) {
 	case tea.BackgroundColorMsg:
+		if msg.Color != nil {
+			m.lightBackground = !msg.IsDark()
+		}
 		if !m.manualTheme && msg.Color != nil && msg.IsDark() != (theme.Active.Name == theme.Dark) {
 			theme.Toggle()
 			m.restyle()
@@ -848,6 +856,8 @@ func (m Model) View() tea.View {
 		return v
 	case m.width < 32 || m.height < 12:
 		v.Content = ansi.Truncate("Resize to at least 32 × 12", m.width, "…")
+	case m.themeEditor != nil:
+		v.Content = m.themeEditorView()
 	case m.clients != nil:
 		v.Content = m.clientManagerView()
 	case m.connmanager.Active():
@@ -916,7 +926,7 @@ func (m Model) View() tea.View {
 
 func (m *Model) toggleTheme() {
 	m.manualTheme = true
-	theme.Toggle()
+	m.sessionPalette = theme.Toggle()
 	m.restyle()
 }
 

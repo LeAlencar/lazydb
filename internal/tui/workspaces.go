@@ -81,6 +81,12 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		owner.workspace = event.tab
 		return bind(event.tab, owner.process(event.msg))
 	}
+	if m.themeEditor != nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return m.themeEditorInput(msg)
+		}
+	}
 	if m.clients != nil {
 		switch msg.(type) {
 		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
