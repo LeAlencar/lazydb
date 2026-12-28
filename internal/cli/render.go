@@ -54,6 +54,9 @@ func (p printer) offlineRows(ctx context.Context, cmd string, o options, in io.R
 		}
 		return fail(2, err)
 	}
+	if o.suggestions.review {
+		return p.maskReview(input.Columns, o.mask)
+	}
 	if o.writesFiles() {
 		opts := o.reportOptions()
 		opts.InputTruncationKnown = input.TruncationKnown

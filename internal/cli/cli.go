@@ -95,7 +95,7 @@ func guide(f *pflag.FlagSet, version string) any {
 	})
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
-		"query_read_only": true, "default_limit": defaultLimit,
+		"query_read_only": true, "default_limit": defaultLimit, "mask_suggestions": maskSuggestionGuide(),
 		"setup":        setupGuide(),
 		"doctor":       doctorGuide(),
 		"clients":      clientGuide(),
@@ -138,6 +138,7 @@ type options struct {
 	chart                                chart.Spec
 	maskArgs                             []string
 	mask                                 export.Mask
+	suggestions                          suggestionOptions
 	input                                string
 	clientProfiles                       []string
 	stats                                statsOptions
@@ -177,6 +178,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f := pflag.NewFlagSet("lazydb", pflag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	o.grant.flags(f)
+	o.suggestions.flags(f)
 	f.StringVar(&o.chart.Kind, "chart", "", "Plot render or report rows in terminal or --html (line, bar or auto, 200 rows by default, 500 max)")
 	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
 	f.StringVar(&o.chart.Y, "y", "", "Exact numeric column for --chart line or bar")
@@ -347,7 +349,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 			}
 			seen[path] = true
 		}
-		if !o.writesFiles() && o.chart.Kind == "" {
+		if !o.writesFiles() && o.chart.Kind == "" && !o.suggestions.review {
 			return errors.New("choose at least one of --csv FILE, --pdf FILE, --html FILE, --xlsx FILE or --parquet FILE")
 		}
 		if f.Changed("title") && o.pdfPath == "" && o.htmlPath == "" {
@@ -611,6 +613,11 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		machine = false
 	}
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
+	if !o.help && !o.version && cmd != "help" {
+		if problem := o.suggestions.validate(f, args, duplicate, err != nil); problem != nil {
+			return fail(2, problem)
+		}
+	}
 	// A misplaced --apply must not fall through to implicit help and exit 0.
 	if f.Changed("apply") && !o.help && !o.version && cmd != "help" && cmd != "update" {
 		if !importing {
@@ -727,6 +734,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if err != nil {
 			return fail(2, err)
 		}
+	}
+	if o.suggestions.accept {
+		o.mask = o.mask.WithSuggestions()
 	}
 	if f.Changed("report-theme") {
 		if (o.htmlPath == "" && !slices.Contains(o.outputFormats, "html")) || o.reportThemePath == "" || o.reportThemePath == "-" {
@@ -918,7 +928,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(code, errcode.Redact(err, "cannot resolve MCP policy profile"))
 		}
 	}
-	if template != nil || layout != nil {
+	if template != nil || layout != nil || o.suggestions.review || o.suggestions.accept {
 		failTarget = func(code int, err error) int {
 			if ctx.Err() != nil {
 				return fail(1, ctx.Err())
@@ -1086,13 +1096,16 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if cmd == "report" {
 		var reportArgs []any
 		if template != nil {
-			if f.Arg(1) == "preview" {
-				return p.previewReport(ctx, pool, template, o)
-			}
 			sql, reportArgs = template.SQL(pool.Driver()), template.args
 		}
+		if o.suggestions.review {
+			return p.reportMaskReview(ctx, pool, sql, o.mask, reportArgs...)
+		}
+		if f.Arg(1) == "preview" {
+			return p.previewReport(ctx, pool, template, o)
+		}
 		if err := p.reportFiles(ctx, pool, sql, o, reportArgs...); err != nil {
-			if template != nil {
+			if template != nil || o.suggestions.accept {
 				err = templateRunError(ctx, err)
 			}
 			return fail(1, databaseError(ctx, err, errcode.Failed))

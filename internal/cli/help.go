@@ -363,9 +363,9 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		}
 		target(false)
 		add("dry-run")
-		rule("--dry-run validates report inputs offline and returns a plan. A live export requires a target and JSON requires a file destination. Without a chart or --limit, export all rows.")
+		rule("--dry-run validates report inputs offline and returns a plan. A live export requires a target and JSON export receipts require a file destination. Without a chart or --limit, export all rows.")
 		form.Result = &schema{OneOf: []*schema{form.Result, schemas.of(reportPlan{})}}
-		form.AtLeastOne = append([]string{"chart"}, reportFormats...)
+		form.AtLeastOne = append([]string{"chart", "suggest-masks"}, reportFormats...)
 		if cmd.Name == "report" {
 			sql()
 			form.Example = "lazydb --demo report 'SELECT id FROM orders' --csv orders.csv --json"
@@ -429,6 +429,17 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		sql()
 		form.Example = "lazydb sql -f orders.sql --json"
 		form.Result = object(properties{"sql": {Type: "string"}})
+	}
+	switch cmd.Name {
+	case "report", "report run", "report preview", "render":
+		add("suggest-masks", "mask-suggested")
+		rule(maskSuggestionRule)
+		review := schemas.of(export.MaskReview{})
+		review.Description = "With --suggest-masks"
+		if len(form.Result.OneOf) == 0 {
+			form.Result = &schema{OneOf: []*schema{form.Result}}
+		}
+		form.Result.OneOf = append(form.Result.OneOf, review)
 	}
 	if form.Example == "" {
 		prefix := "lazydb "

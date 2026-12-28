@@ -16,7 +16,8 @@ const redacted = "[REDACTED]"
 // Mask selects whole columns by their output labels. An empty mask leaves
 // the result untouched. Parse user-supplied lists with ParseMask.
 type Mask struct {
-	names []string
+	names     []string
+	suggested bool
 }
 
 // SelectorCount counts requested labels, including repeats, before column matching.
@@ -28,7 +29,8 @@ func (m Mask) WithRequired(labels []string) Mask {
 	if len(labels) == 0 {
 		return m
 	}
-	return Mask{names: slices.Concat(m.names, labels)}
+	m.names = slices.Concat(m.names, labels)
+	return m
 }
 
 func ParseMask(lists []string) (Mask, error) {
@@ -61,12 +63,19 @@ func (m Mask) Match(columns []string) ([]bool, error) {
 			return nil, errcode.InvalidInput.Wrap(fmt.Errorf("mask entry %d did not match any output column", i+1))
 		}
 	}
+	if m.suggested {
+		for i, label := range columns {
+			hide[i] = hide[i] || MaskReason(label) != ""
+		}
+	}
 	return hide, nil
 }
 
+func (m Mask) empty() bool { return len(m.names) == 0 && !m.suggested }
+
 // Apply keeps the database or caller's batch unchanged.
 func (m Mask) Apply(src *db.QueryResult) (*db.QueryResult, error) {
-	if len(m.names) == 0 {
+	if m.empty() {
 		return src, nil
 	}
 	if src == nil {

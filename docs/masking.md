@@ -1,5 +1,9 @@
 # Mask columns in a report
 
+Use [`--suggest-masks`](mask-suggestions.md) to review potential CPF, email
+and phone columns without printing rows. Accept all with `--mask-suggested`
+or choose individual labels with `--mask`.
+
 Supply the **output column names** to `--mask`. Use a comma-separated list
 or repeat the flag. Matching ignores case and surrounding whitespace. A
 matching label hides every occurrence, including duplicate labels from a JOIN.

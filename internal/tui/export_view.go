@@ -105,7 +105,11 @@ func (m Model) exportList(fields []export.Field) (lines []string, n, last int) {
 		if e.hidden[field.Index] {
 			label += "[hidden] "
 		}
-		add(label + strconv.Quote(d.data.Columns[field.Index]))
+		label += strconv.Quote(d.data.Columns[field.Index])
+		if reason := e.reasons[field.Index]; reason != "" && !field.Mask {
+			label += " · suggested (" + reason + ")"
+		}
+		add(label)
 	}
 	add(e.source + " · " + m.statusbar.Connection())
 	if criteria := e.criteriaLabel(); criteria != "" {
@@ -123,11 +127,17 @@ func (m Model) exportView(background string) string {
 	w := min(m.width-2, 88)
 	width := w - 4
 	fields := e.fields()
-	masked := 0
+	masked, suggested := 0, 0
 	for _, f := range fields {
 		if f.Mask {
 			masked++
+		} else if e.reasons[f.Index] != "" {
+			suggested++
 		}
+	}
+	if e.step != exportPath {
+		// Keep the underlying grid and editor out of the mask review.
+		background = components.Surface(m.width, m.height, theme.Active.Bg, "")
 	}
 	title := d.title
 	if e.step == exportReview {
@@ -168,9 +178,13 @@ func (m Model) exportView(background string) string {
 		if e.all {
 			alternate = "switch to visible fields"
 		}
+		masks := fmt.Sprintf("F4 Masks · %d of %d", masked, len(fields))
+		if suggested > 0 {
+			masks = fmt.Sprintf("F4 Masks %d/%d · %d suggested", masked, len(fields), suggested)
+		}
 		body = append(body, rangeLine, scope, components.Muted(hint),
 			components.Across(width, "F3 "+e.fieldScope(), components.Muted(alternate)),
-			fmt.Sprintf("F4 Masks · %d of %d", masked, len(fields)))
+			masks)
 		if m.height >= 16 {
 			if criteria := e.criteriaLabel(); criteria != "" {
 				body = append(body, criteria)
@@ -191,7 +205,11 @@ func (m Model) exportView(background string) string {
 			if f.Mask {
 				tick = "[x]"
 			}
-			label := fmt.Sprintf("%s #%d %s", tick, f.Index+1, render.Cell(d.data.Columns[f.Index]))
+			label := render.Cell(d.data.Columns[f.Index])
+			if reason := e.reasons[f.Index]; reason != "" && !f.Mask {
+				label = "[" + reason + "?] " + label
+			}
+			label = fmt.Sprintf("%s #%d %s", tick, f.Index+1, label)
 			if i == d.offset {
 				label = components.Title("> " + label)
 			} else {
@@ -199,7 +217,11 @@ func (m Model) exportView(background string) string {
 			}
 			body = append(body, label)
 		}
-		body = append(body, components.Muted(theme.Symbol("↑↓ select   space toggle", "up/down move  space toggle")), components.Muted("enter done     esc cancel"))
+		done := "enter done     esc cancel"
+		if suggested > 0 {
+			done = "a mask suggested  enter OK"
+		}
+		body = append(body, components.Muted(theme.Symbol("↑↓ select   space toggle", "up/down move  space toggle")), components.Muted(done))
 	case exportReview:
 		lines, n, last := m.exportList(fields)
 		start := min(d.offset, last)
@@ -222,6 +244,9 @@ func (m Model) exportView(background string) string {
 		}
 		position := fmt.Sprintf("%s %d/%d", theme.Symbol("↑↓", "up/down"), start+1, last+1)
 		hint := components.Across(width, theme.Symbol("← back  esc", "left  esc"), position)
+		if suggested > 0 {
+			hint = components.Across(width, "a mask suggested  F4 edit", position)
+		}
 		body = append(body, components.Muted(hint), components.Title(key))
 	}
 	h := len(body) + 2
