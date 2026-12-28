@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/lealencar/lazydb/internal/releasefile"
 	"golang.org/x/mod/semver"
 )
 
@@ -33,15 +34,11 @@ type platform struct {
 }
 
 func (p platform) marker(version string) string {
-	return "lazydb-standalone/" + version + "/" + p.os + "-" + p.arch + "/"
+	return releasefile.Marker(version, p.os, p.arch)
 }
 
 func (p platform) archive(version string) string {
-	ext := ".tar.gz"
-	if p.os == "windows" {
-		ext = ".zip"
-	}
-	return "lazydb_" + version + "_" + p.os + "_" + p.arch + ext
+	return releasefile.Name(version, p.os, p.arch)
 }
 
 func stable(v string) bool {

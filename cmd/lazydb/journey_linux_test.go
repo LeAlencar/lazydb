@@ -46,7 +46,7 @@ func TestFirstRunTerminal(t *testing.T) {
 		p.send("\x0bexport sql results as csv") // Ctrl+K, then filter the palette
 		p.expect("Command palette", "› Export SQL results as CSV", "enter select")
 		p.send("\r")
-		p.expect("Export CSV · SQL results", "2 rows complete", "SQL is never replayed", "existing files are protected", "enter review", "esc cancel")
+		p.expect("Export CSV · SQL results", "2 rows complete", "F2 rerun original SQL", "existing files are protected", "enter review", "esc cancel")
 		p.send(path)
 		p.expect("> " + path)
 	}
@@ -90,6 +90,15 @@ func TestFirstRunTerminal(t *testing.T) {
 	p.expect("Export complete", "2 rows saved to new.csv", "esc close")
 	p.send("\x1b")
 	p.expect("› Marina!", "esc edit", "SELECT name||")
+	openExport("rerun.csv")
+	p.send("\x1bOQ") // F2
+	p.expect("Rerun SQL · read-only", "All matching rows", "F2 return to snapshot")
+	p.send("\r")
+	p.expect("Review CSV · SQL results", "SELECT name||'!' AS who FROM customers ORDER BY customer_id LIMIT 2", "ctrl+y rerun SQL + save")
+	p.send("\x19")
+	p.expect("Export complete", "2 rows (complete rerun) saved to rerun.csv")
+	p.send("\x1b")
+	p.expect("› Marina!", "esc edit", "SELECT name||")
 	p.send("j")
 	p.expect("› João!", "esc edit")
 	p.quit()
@@ -97,6 +106,9 @@ func TestFirstRunTerminal(t *testing.T) {
 	const want = "\"who\"\n\"Marina!\"\n\"João!\"\n"
 	if data, err := os.ReadFile(path); err != nil || string(data) != want {
 		t.Fatalf("expected the two demo results in CSV, read %d bytes (error %v)", len(data), err)
+	}
+	if data, err := os.ReadFile(filepath.Join(p.cmd.Dir, "rerun.csv")); err != nil || string(data) != want {
+		t.Fatalf("expected the rerun to preserve the SQL limit, read %d bytes (error %v)", len(data), err)
 	}
 	info, err := os.Lstat(path)
 	if err != nil {

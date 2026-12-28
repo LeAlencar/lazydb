@@ -49,6 +49,10 @@ func (p *Policy) loadReports() (*reportService, error) {
 		if err != nil {
 			return nil, err
 		}
+		if b := p.grant; b != nil && b.output != nil && !b.output.matches(s.root, s.templates[b.report]) {
+			s.close()
+			return nil, errGrant
+		}
 	}
 	return s, nil
 }
@@ -127,7 +131,7 @@ func (t tools) runReport(ctx context.Context, in runReportArgs) (export.Summary,
 		return export.Summary{}, errOutputLimit
 	}
 	if err != nil {
-		return export.Summary{}, toolError("report failed, check permissions, output limits and required masks")
+		return export.Summary{}, toolError("report failed, check permissions, output limits and required masks").causedBy(err)
 	}
 	return result, nil
 }

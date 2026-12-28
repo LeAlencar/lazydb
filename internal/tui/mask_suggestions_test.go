@@ -116,3 +116,21 @@ func TestSavedReportMaskSuggestions(t *testing.T) {
 		t.Fatal("saved report differs from mask preview", err)
 	}
 }
+
+func TestMaskSuggestionsCoverSQLRerun(t *testing.T) {
+	m, dispatch, _ := sqlExportApp(t)
+	dispatch(startSQL(t, m, "SELECT id, label AS email FROM items ORDER BY id"))
+	path := filepath.Join(t.TempDir(), "masked.json")
+	reviewSQLExport(t, m, path)
+	dispatch(step(m, tea.KeyPressMsg{Code: 'a'}))
+	if !slices.Equal(m.dialog.export.masked, []bool{false, true}) {
+		t.Fatal("suggestions lost the rerun field positions")
+	}
+	noReportFiles(t, path)
+	dispatch(step(m, controlKey('y')))
+	raw, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(raw), "private") ||
+		strings.Count(string(raw), "[REDACTED]") != 1024 {
+		t.Fatal("expected every non-NULL email masked, including rows beyond the snapshot", err)
+	}
+}

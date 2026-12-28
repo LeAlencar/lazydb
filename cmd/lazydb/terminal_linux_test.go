@@ -126,6 +126,8 @@ func (p *demoTerminal) expect(cues ...string) {
 func (p *demoTerminal) quit() {
 	p.t.Helper()
 	p.send("\x03")
+	p.expect("Quit with unsaved SQL?", "ctrl+y quit", "esc cancel")
+	p.send("\x19")
 	// Linux reports EIO on the master after the last slave closes. Only
 	// accept that here, alongside a clean exit and a restored terminal.
 	for {

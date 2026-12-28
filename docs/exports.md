@@ -17,14 +17,39 @@ and format. The default saves a **snapshot of the loaded rows** with the
   The file can reflect changes since the page loaded. Results stream in
   batches. A change to the source headers stops the export so you can
   refresh and review the new fields. Press **F2** again for a snapshot.
-- **Export SQL results** saves the selected [completed result](result-history.md)
-  up to the editor's 1,000-row limit. A partial snapshot omits rows beyond
-  that limit. The export never executes the editor draft or replays a
-  submitted statement. Use [`lazydb report`](reports.md) with a reviewed
-  read-only statement for a larger SQL result.
+- **Export SQL results** starts with a snapshot of the selected
+  [completed result](result-history.md), up to the editor's 1,000-row
+  limit. A partial snapshot omits rows beyond that limit.
+- Press **F2** for **Rerun SQL** to stream every row returned by the
+  original read-only statement. This uses the SQL submitted for that
+  result, including an **F6** selection or a result recalled with **F8**.
+  The current draft is never submitted. Any limit in the SQL still applies.
+  The database may have changed since the first run. Press **F2** again
+  to keep the loaded rows instead.
 - A local demo city filter applies only to the loaded rows. Clear it before
   requesting a full table read. When a read-only table query is unavailable,
   the prompt explains why and keeps the export on the snapshot.
+
+SQL reruns require a single read-only query without parameters, such as
+`SELECT` or `VALUES` with an optional read-only `WITH`. The driver's
+read-only restrictions still apply. A write with `RETURNING` or a query
+that used bound values can only be saved as a snapshot. Result history
+does not retain the values needed to bind a second run.
+
+To try both scopes in the demo, press **:** and **Ctrl+R**, then run this
+query with **F5**.
+
+```sql
+WITH RECURSIVE numbers(n) AS (
+  VALUES (1) UNION ALL SELECT n + 1 FROM numbers WHERE n < 1200
+)
+SELECT n FROM numbers ORDER BY n;
+```
+
+Choose **Ctrl+K → Export SQL results as JSON**. The snapshot shows
+1,000 rows and **partial**. Press **F2**, enter `numbers.json` and review
+the original SQL before confirming. The completed file has 1,200 rows
+and `"truncated":false`. The grid still holds the first 1,000 rows.
 
 ## Choose the fields and destination
 
@@ -40,14 +65,20 @@ and format. The default saves a **snapshot of the loaded rows** with the
    Masked values become `[REDACTED]` in the file. SQL NULL stays NULL.
 3. Enter a new path such as `orders.json` and press **Enter** to review.
    Check the scope, destination, field order and any `[hidden]` or `[MASK]`
-   markers. Scroll with the same navigation keys. **←** or **Backspace**
-   returns to the path and choices. **Esc** cancels the export.
+   markers. For a SQL rerun, check the target and the submitted statement,
+   especially when the review shows **PROD**. Scroll with the same navigation
+   keys. **←** or **Backspace** returns to the path and choices. **Esc** cancels
+   the export.
 4. Press **Ctrl+Y** to save the snapshot or confirm the new read and save.
-   Wait for the row count. While saving, **Ctrl+X** or **Esc** requests
-   cancellation. You can [switch tabs](tab-activity.md) and return for the
-   outcome. A failed or cancelled write removes the incomplete file. Your
-   grid, selection and SQL draft stay unchanged. Masks apply to this file
-   only.
+   A rerun shows the number of rows written as batches finish. Check the
+   final row count and whether the export is complete before using the file.
+   While saving, press **Ctrl+X** or **Esc** to cancel. You can
+   [switch tabs](tab-activity.md) and return for the outcome.
+
+A change to the reviewed target or result invalidates the rerun. If the
+column names or their order change, review a fresh result. A failed or
+cancelled write removes the incomplete file. Your grid, selection and SQL
+draft stay unchanged. Masks apply to this file only.
 
 Relative paths start in the directory where you launched lazydb. The
 directory must exist. The action selects the format regardless of the file

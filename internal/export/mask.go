@@ -23,6 +23,9 @@ type Mask struct {
 // SelectorCount counts requested labels, including repeats, before column matching.
 func (m Mask) SelectorCount() int { return len(m.names) }
 
+// Labels returns a copy of all effective selectors for operator review.
+func (m Mask) Labels() []string { return slices.Clone(m.names) }
+
 // WithRequired adds validated profile labels without changing the original
 // mask. Match still requires every label from both sources.
 func (m Mask) WithRequired(labels []string) Mask {

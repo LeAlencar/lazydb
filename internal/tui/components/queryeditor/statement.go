@@ -142,7 +142,7 @@ func compoundSQL(driver, verb, token string) bool {
 // statementToken consumes one lexeme. Whitespace and comments have no token.
 // Driver-specific quotes keep embedded delimiters in the same statement.
 func statementToken(s, driver string) (int, string, error) {
-	pg := driver == "postgres"
+	pg := driver == "postgres" || driver == "cockroachdb"
 	mysql := driver == "mysql" || driver == "mariadb"
 	switch {
 	case s[0] <= ' ':
@@ -189,10 +189,11 @@ func statementToken(s, driver string) (int, string, error) {
 	quote := s[len(word)]
 	switch {
 	case quote == '\'' || quote == '"':
-		escaped = escaped || mysql
+		escaped = escaped || mysql || driver == "clickhouse"
 	case quote == '[' && (driver == "sqlite" || driver == "sqlserver"):
 		quote = ']'
-	case quote == '`' && (driver == "sqlite" || mysql):
+	case quote == '`' && (driver == "sqlite" || mysql || driver == "clickhouse"):
+		escaped = driver == "clickhouse"
 	default:
 		_, n := utf8.DecodeRuneInString(s)
 		return n, "*", nil

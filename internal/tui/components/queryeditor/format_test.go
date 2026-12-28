@@ -14,6 +14,7 @@ func TestFormatSQL(t *testing.T) {
 	for _, tc := range []struct {
 		driver, sql, want string
 	}{
+		{"cockroachdb", "SELECT  $$x,  y$$,$1::STRING", "SELECT $$x,  y$$, $1::STRING"},
 		{"postgres",
 			`  SeLeCt  E'it\'s,  from',foo$tag$,$1::text,$tag$ ; ' where  x,y $tag$,"a"" b" from  t /* a /* b */ c */ where j->>'a' <> $$x,y$$;`,
 			`SeLeCt E'it\'s,  from', foo$tag$, $1::text, $tag$ ; ' where  x,y $tag$, "a"" b"

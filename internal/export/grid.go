@@ -18,12 +18,18 @@ type Field struct {
 	Mask  bool
 }
 
+// FullRead delivers all rows in bounded batches, including the headers
+// when the result is empty. A partial read must return an error.
+type FullRead interface {
+	Stream(context.Context, func(*db.QueryResult) error) error
+}
+
 // Grid always requires an explicit, nonempty field list. A full read replaces
 // the rows but must still match the source headers reviewed by the user.
 type Grid struct {
 	Source *db.QueryResult
 	Fields []Field
-	Full   *db.TableRead
+	Full   FullRead
 }
 
 // Write saves a snapshot with all its original columns.
@@ -62,7 +68,17 @@ func (g Grid) Write(ctx context.Context, path, format string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
+	// A driver may stay inside Next after cancellation, even past the
+	// terminal's shutdown deadline. Close and discard the partial file
+	// independently. Exactly one path owns cleanup, including close errors.
+	cleaned := make(chan error, 1)
+	stopCleanup := context.AfterFunc(ctx, func() {
+		cleaned <- errors.Join(f.Close(), f.discard())
+	})
 	count, err := g.writeTo(ctx, f, format)
+	if !stopCleanup() {
+		return 0, errors.Join(ctx.Err(), <-cleaned)
+	}
 	if err = errors.Join(err, f.Close()); err == nil {
 		err = ctx.Err()
 	}
@@ -76,7 +92,7 @@ func (g Grid) Write(ctx context.Context, path, format string) (int, error) {
 // never reach a writer, and even a NULL cell can have backing text.
 func (g Grid) project(batch *db.QueryResult) (*db.QueryResult, error) {
 	if !slices.Equal(g.Source.Columns, batch.Columns) {
-		return nil, errors.New("table columns changed, refresh the page and review the fields again")
+		return nil, errors.New("source columns changed, reload the result and review the fields again")
 	}
 	n := len(g.Fields)
 	out := &db.QueryResult{

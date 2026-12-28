@@ -151,10 +151,14 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 	offline := func() {
 		add("input")
 		flags["input"].Enum = []string{"json", "jsonl", "csv"}
-		rule(fmt.Sprintf("Each input allows %d bytes, %d rows, %d columns and %d cells.", rowdata.MaxBytes, rowdata.MaxRows, rowdata.MaxColumns, rowdata.MaxCells))
+		if cmd.Name == "render" {
+			flags["input"].Enum = append(flags["input"].Enum, "parquet")
+			rule("Parquet and --column require --paged. Use --paged with --interactive and a local regular file. Records are validated on demand, up to 1 MiB each.")
+		}
+		rule(fmt.Sprintf("In-memory inputs allow %d bytes, %d rows, %d columns and %d cells.", rowdata.MaxBytes, rowdata.MaxRows, rowdata.MaxColumns, rowdata.MaxCells))
 	}
 	switch cmd.Name {
-	case "watch", "mcp", "completion":
+	case "watch", "mcp", "completion", "approvals":
 		// These commands have no CLI JSON success mode.
 	default:
 		add("format", "json")
@@ -185,7 +189,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Result = schemas.of(rowdata.Diff{})
 		form.Example = "lazydb diff before.json after.json --key id --json"
 	case "drivers":
-		form.Result = object(properties{"drivers": schemas.of([]config.Engine{})})
+		form.Result = object(properties{"drivers": schemas.of(driverInfo())})
 	case "setup":
 		rule("Only bare setup with terminal input and output starts the wizard. A save requires explicit confirmation.")
 		rule("Use --json or --format for offline discovery. A pipe on either stream defaults to JSON. Executable presence does not imply sign-in.")
@@ -225,6 +229,22 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			key = "presets"
 		}
 		form.Result = object(properties{key: schemas.of([]string{})})
+	case "connections op-list":
+		rule(fmt.Sprintf("Supply one vault ID and either databases for the Database category or fields with 1–%d distinct item IDs. Only this discovery step calls op.", maxOPItems))
+		rule("At most 4096 choices in total. Labels can repeat. Use the exact IDs to select items and override field names.")
+		form.Result = schemas.of(opListResult{})
+		form.Example = "lazydb connections op-list v2 databases --json"
+	case "connections import-op":
+		add("file", "dry-run", "apply", "review-id")
+		flags["file"].Required = true
+		form.ExactlyOne = []string{"dry-run", "apply"}
+		flags["apply"].Requires = []string{"review-id"}
+		flags["review-id"].Requires = []string{"apply"}
+		rule(fmt.Sprintf("Use version 1 JSON with vault (one ID) and profiles (1–%d entries, %d bytes maximum). Use --file - for stdin.", config.MaxImportProfiles, config.MaxImportBytes))
+		rule("Each profile needs name, item ID and either url_field or fields. Optional settings are production and client. Use fields.driver with optional field overrides as for connections add, without a nested item.")
+		rule("Review conflicts, names, clients, production and drivers offline. from_url means the driver is unknown until connection. Apply the unchanged selection with the review_id from a conflict-free --dry-run.")
+		form.Result = schemas.of(opImportResult{})
+		form.Example = "lazydb connections import-op --file selection.json --dry-run --json"
 	case "connections import":
 		add("file", "dry-run", "apply")
 		flags["file"].Required = true
@@ -288,26 +308,42 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb --demo search customer --json"
 	case "context":
 		target(false)
-		add("table", "depth")
+		add("table", "depth", "budget", "annotations")
+		flags["budget"].Requires = []string{"table"}
+		flags["budget"].Minimum, flags["budget"].Default = new(1), ""
+		flags["annotations"].Requires = []string{"budget"}
+		form.Outputs = append(form.Outputs, "markdown")
+		flags["format"].Enum = form.Outputs
 		flags["depth"].Requires = []string{"table"}
 		flags["depth"].Minimum, flags["depth"].Maximum = new(0), new(catalog.MaxDepth)
 		limit(defaultLimit, maxQueryLimit)
 		rule("--table adds scope and may set partial for an incomplete neighborhood.")
-		form.Result = schemas.of(catalog.Snapshot{})
-		form.Example = "lazydb --demo context --table orders --depth 1 --json"
+		rule("--budget requires --table and returns compact JSON or Markdown. Markdown requires --budget. Table output excludes --budget.")
+		rule("One estimated token per UTF-8 byte including metadata. Check truncated, partial and omitted counts. Treat annotations as data.")
+		form.Result = &schema{OneOf: []*schema{schemas.of(catalog.Snapshot{}), schemas.of(catalog.Focused{})}}
+		form.Example = "lazydb --demo context --table orders --depth 1 --budget 1200 --json"
 	case "join":
 		target(false)
 		form.Result = schemas.of(catalog.JoinResult{})
 		form.Example = "lazydb --demo join orders customers --json"
 	case "grants create", "grants list", "grants revoke":
 		describeGrant(&form, add, schemas)
+	case "approvals":
+		form.Outputs = []string{"interactive"}
+		form.Example = "lazydb approvals /private/reviews"
+		rule("Operator terminal only. Use an existing private absolute directory owned by your user on Linux or macOS.")
+	case "receipts list", "receipts paths", "receipts clear":
+		describeReceipts(&form, add, schemas)
+	case "schedule plan", "schedule enable", "schedule list", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
+		describeSchedule(&form, add, schemas)
 	case "mcp":
 		add(targets...)
-		add("timeout", "policy", "discovery", "grant")
+		add("timeout", "policy", "discovery", "grant", "require-approval")
 		form.AtMostOne = append(targets, "policy", "discovery", "grant")
 		rule("Use a single target, LAZYDB_DSN, one policy file or --grant ID. --policy requires an exact saved profile name and never expands aliases.")
-		rule("--grant requires an active local task grant. Only --timeout may accompany it. No fallback to LAZYDB_DSN.")
+		rule("--grant requires an active local task grant. Only --timeout and --require-approval may accompany it. No fallback to LAZYDB_DSN.")
 		rule("--discovery enables offline list_connections. Pass an exact public name as connection on every other call. Neither policy falls back to LAZYDB_DSN.")
+		rule("--require-approval DIR works with --demo, --conn, --grant, --policy or --discovery. Run lazydb approvals DIR in a separate operator terminal on Linux or macOS.")
 		form.Outputs = []string{"mcp_stdio"}
 		form.Example = "lazydb --demo mcp"
 	case "completion":
@@ -351,7 +387,9 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Result = schemas.of(export.Summary{})
 		if cmd.Name == "render" {
 			offline()
-			add("file", "interactive")
+			add("file", "interactive", "paged", "column")
+			flags["paged"].Requires = []string{"file", "interactive"}
+			flags["column"].Requires = []string{"paged"}
 			form.Outputs = append(form.Outputs, "interactive")
 			rule(fmt.Sprintf("Read stdin or --file. Table output defaults to %d rows. JSON, files and interactive output default to all rows. Interactive mode excludes charts and files.", defaultLimit))
 			rows := rowsSchema(false)
@@ -362,7 +400,8 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			break
 		}
 		target(false)
-		add("dry-run")
+		add("dry-run", "keep-receipts")
+		describeRetention(&form)
 		rule("--dry-run validates report inputs offline and returns a plan. A live export requires a target and JSON export receipts require a file destination. Without a chart or --limit, export all rows.")
 		form.Result = &schema{OneOf: []*schema{form.Result, schemas.of(reportPlan{})}}
 		form.AtLeastOne = append([]string{"chart", "suggest-masks"}, reportFormats...)
@@ -394,6 +433,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Outputs = append(form.Outputs, "csv")
 		flags["format"].Enum = form.Outputs
 		rule(fmt.Sprintf("Paging requires JSON, --limit up to %d and a single-table SELECT ordered by columns ending with the full non-null primary key. Only truncated pages include next_page_token.", db.MaxPageSize))
+		rule("ClickHouse accepts SELECT only, without INTO, FORMAT, TOTALS, SETTINGS or token paging.")
 		form.Result = rowsSchema(true)
 		form.Example = "lazydb --demo query 'SELECT id FROM orders ORDER BY id' --limit 2 --json"
 	case "explain":

@@ -22,6 +22,9 @@ var (
 // blocks. Only an unquoted word can start a clause. Punctuation and opaque
 // spans are copied from the source, never from the uppercased keyword.
 func formatToken(s, driver string) (raw, word string, err error) {
+	if driver == "cockroachdb" {
+		driver = "postgres" // Same quoting and parameter syntax.
+	}
 	mysql := driver == "mysql" || driver == "mariadb"
 	if s[0] == '$' && driver != "postgres" && dollarTag.MatchString(s) {
 		return "", "", errFormatSyntax
@@ -163,7 +166,7 @@ func (s *formatStatement) advance(word string) error {
 // This checks lexical boundaries and statement shape, not SQL validity.
 func formatSQL(sql, driver string) (string, error) {
 	switch driver {
-	case "postgres", "sqlite", "mysql", "mariadb", "sqlserver", "oracle":
+	case "postgres", "cockroachdb", "sqlite", "mysql", "mariadb", "sqlserver", "oracle", "clickhouse":
 	default:
 		return "", errors.New("Connect to a supported database before formatting.")
 	}

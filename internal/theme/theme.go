@@ -59,6 +59,7 @@ var terminalTheme = Theme{
 
 var (
 	revision            uint64
+	base                = darkTheme
 	Active              = darkTheme
 	Bold, Italic, Icons = true, true, true
 	overrides           map[string]string
@@ -85,7 +86,16 @@ func Configure(a config.Appearance) bool {
 // Revision identifies the applied palette, including user overrides.
 func Revision() uint64 { return revision }
 
+// Base returns the resolved palette before overrides, including colors read
+// from an external palette when the current appearance was applied.
+func Base() Theme { return base }
+
 func Set(name Name) {
+	apply(Palette(name))
+}
+
+// Palette returns a built-in palette without changing the active appearance.
+func Palette(name Name) Theme {
 	t := darkTheme
 	switch name {
 	case Light:
@@ -100,22 +110,39 @@ func Set(name Name) {
 			}
 		}
 	}
-	apply(t)
+	return t
 }
 
 func apply(t Theme) {
-	fields := map[string]*color.Color{
+	base = t
+	Active = t.WithColors(overrides)
+	revision++
+}
+
+func (t *Theme) fields() map[string]*color.Color {
+	return map[string]*color.Color{
 		"accent": &t.Primary, "secondary": &t.Secondary, "background": &t.Bg, "foreground": &t.Fg,
 		"sidebar": &t.Sidebar, "bar": &t.Bar, "selection": &t.Selected, "muted": &t.Muted,
 		"error": &t.Error, "warning": &t.Warning, "success": &t.Success, "border": &t.Border,
 	}
+}
+
+func (t Theme) WithColors(overrides map[string]string) Theme {
+	fields := t.fields()
 	for k, v := range overrides {
 		if f := fields[k]; f != nil {
 			*f = lipgloss.Color(v)
 		}
 	}
-	Active = t
-	revision++
+	return t
+}
+
+func (t Theme) Colors() map[string]color.Color {
+	colors := make(map[string]color.Color)
+	for name, field := range t.fields() {
+		colors[name] = *field
+	}
+	return colors
 }
 
 func Symbol(icon, fallback string) string {
@@ -137,9 +164,13 @@ func Toggle() Name {
 // Fill restores the surface colors after each nested Lip Gloss style reset.
 // Each line remains self-contained for horizontal joins and overlays.
 func Fill(line string, bg color.Color) string {
+	return Active.Fill(line, bg)
+}
+
+func (t Theme) Fill(line string, bg color.Color) string {
 	var base ansi.Style
-	if Active.Fg != nil {
-		base = base.ForegroundColor(Active.Fg)
+	if t.Fg != nil {
+		base = base.ForegroundColor(t.Fg)
 	}
 	if bg != nil {
 		base = base.BackgroundColor(bg)
