@@ -89,6 +89,7 @@ var commands = []command{
 	{"report describe", "NAME | --preset NAME", "Show parameter types and requirements offline"},
 	{"report preview", "NAME | --preset NAME", fmt.Sprintf("Show a read-only sample on an explicit target, no files (--limit 1–%d, default %d)", maxPreviewLimit, defaultPreviewLimit)},
 	{"report run", "NAME | --preset NAME", "Run a saved report with --param NAME=VALUE. Choose new files or --output-dir DIR with preset formats or --output-format"},
+	incrementalCommand,
 	{"watch", "--interval DURATION --key COLUMN [-f PATH]", "Review and watch a read-only query from a file or stdin in a terminal"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"explain", "[SQL]", "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)"},
@@ -155,6 +156,7 @@ func guide(f *pflag.FlagSet, version string) any {
 }
 
 type options struct {
+	window                               windowOptions
 	batch                                batchOptions
 	receipts                             receiptOptions
 	grant                                grantOptions
@@ -205,6 +207,7 @@ type options struct {
 func (o *options) flags() *pflag.FlagSet {
 	f := pflag.NewFlagSet("lazydb", pflag.ContinueOnError)
 	f.SetOutput(io.Discard)
+	o.window.flags(f)
 	o.receipts.flags(f)
 	o.grant.flags(f)
 	o.batch.flags(f)
@@ -232,7 +235,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.knownHosts, "ssh-known-hosts", "", "Absolute known_hosts file for --ssh (default ~/.ssh/known_hosts)")
 	f.BoolVar(&o.keyring, "keyring", false, "Use the OS keyring for connections add or migrate")
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
-	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal, migration or receipts clear")
+	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal, migration, receipts clear or incremental report reset")
 	f.StringVarP(&o.file, "file", "f", "", "Schedule or workbook plan, SQL, render or stats input, dashboard layout or connections import manifest (stdin via - for SQL, render or import)")
 	f.StringVar(&o.input, "input", "json", "Row format (json, jsonl or csv, also parquet for render --paged)")
 	f.StringArrayVar(&o.stats.columns, "column", nil, "Exact column label for stats or render --paged (repeatable, defaults to all)")
@@ -262,9 +265,9 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal. Enter opens a record, left/right change rows and / finds a field")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
-	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, batch report, report or report run offline without connecting or writing files. Use report preview for a live sample")
+	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, batch report, report incremental, report or report run offline without connecting or writing files. Use report preview for a live sample")
 	f.BoolVar(&o.apply, "apply", false, "Save a validated profile import or install a verified standalone update")
-	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report run, batch report or dashboard (repeat once per name)")
+	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report run, report incremental, batch report or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
 	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for report run or batch report with --preset or --output-format. For grants create --report use a private absolute directory")
 	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run or batch report --output-dir or receipts list ("+strings.Join(reportFormats, ", ")+") or grants create --report ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
@@ -310,6 +313,9 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	}
 	if err := o.validateFocus(f); err != nil {
 		return err
+	}
+	if isIncremental(f) {
+		return o.validateIncremental(f)
 	}
 	if cmd == "batch" {
 		return o.validateBatch(f)
@@ -758,6 +764,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		return fail(2, err)
 	}
+	if !o.help && cmd != "help" && !o.version && !isIncremental(f) && (f.Changed("lower") || f.Changed("upper") || f.Changed("reset")) {
+		return fail(2, errIncrementalUsage)
+	}
 	// Reject misplaced selectors before a missing command falls back to help.
 	if cmd != "batch" && cmd != "help" && !o.help && !o.version && batchFlags(f) {
 		return fail(2, errBatchUsage)
@@ -989,6 +998,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			if f.Arg(1) == "preview" {
 				o.limit = defaultPreviewLimit
 			}
+		}
+		if isIncremental(f) {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, o.timeout)
+			defer cancel()
+			return p.incremental(ctx, o, f.Arg(2), preset)
 		}
 		if executesTemplate(f) {
 			template, err = o.bindReport(f.Arg(2), preset)

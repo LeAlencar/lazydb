@@ -10,6 +10,9 @@ to enter parameters, preview a sample and confirm a full export.
 Use a separate [report preset](report-presets.md) to reuse typed defaults,
 required masks, output formats and an HTML theme across preview and export.
 
+For inserts and updates, [export one incremental window](incremental-reports.md)
+with typed bounds and a private checkpoint for each saved profile and filter set.
+
 ## Discover and run
 
 ```sh

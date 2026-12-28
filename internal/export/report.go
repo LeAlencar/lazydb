@@ -20,6 +20,7 @@ type Options struct {
 	Root             *os.Root       // optional directory for all output names
 	MaxBytes         int64          // combined encoded output budget, zero for unlimited
 	Pending          *PendingReport // optional rollback handle until the caller accepts the receipt
+	Sync             bool           // flush completed files to storage before closing
 	Chart            *chart.Spec
 	Mask             Mask
 	PDF              string
@@ -57,6 +58,27 @@ func (p *PendingReport) Discard() error {
 		err = errors.Join(err, f.discard())
 	}
 	return err
+}
+
+// Link publishes a single staged file under a new name in the same root.
+// Discard still removes only the staging name. The caller must sync the
+// directory before recording a durable checkpoint.
+func (p *PendingReport) Link(name string) error {
+	if len(p.files) != 1 || p.files[0].root == nil {
+		return errors.New("expected a single staged report in a directory")
+	}
+	f := p.files[0]
+	current, err := f.root.Lstat(f.path)
+	if err != nil || !os.SameFile(current, f.original) || current.Size() != p.Bytes {
+		return errors.New("staged report was replaced")
+	}
+	if err := f.root.Link(f.path, name); err != nil {
+		return err
+	}
+	if info, err := f.root.Lstat(name); err != nil || !os.SameFile(info, f.original) || info.Size() != p.Bytes {
+		return errors.New("published report was replaced")
+	}
+	return nil
 }
 
 // Report streams one read-only query into all requested files. Reserve all
@@ -127,6 +149,9 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 	var files []*privateFile
 	defer func() {
 		for _, f := range files {
+			if err == nil && opts.Sync {
+				err = f.Sync()
+			}
 			err = errors.Join(err, f.Close())
 		}
 		if err == nil {
