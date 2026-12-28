@@ -63,7 +63,7 @@ var commands = []command{
 	{"search", "[schema] TERM", "Find tables, views, columns and indexes"},
 	{"context", "[schema]", "Explore schema keys or focus --table NAME with --depth N and optional --budget N"},
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
-	{"grants create", "--conn NAME --task ID --ttl DURATION --tool NAME ...", "Allow selected read-only MCP tools on one non-production profile"},
+	{"grants create", "--conn NAME --task ID --ttl DURATION (--tool NAME ... | --report NAME --output-dir DIR --output-format FORMAT --mask LABEL)", "Grant read-only tools or one masked report on a non-production profile"},
 	{"grants list", "", "List local MCP task grants and their status"},
 	{"grants revoke", "ID", "Cancel an MCP task grant including live calls"},
 	{"mcp", "[--policy FILE | --discovery FILE | --grant ID]", "Serve read-only MCP tools and optionally export approved reports"},
@@ -132,7 +132,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"error_codes": errcode.Codes(),
 		"templates":   templateGuide(),
 		"mcp": map[string]any{
-			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and its read-only tool scope until expiry or revocation.",
+			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and either --tool selections or one --report export until expiry or revocation.",
 			"policy":              "mcp --policy FILE requires an exact saved profile name and explicit tool grants. Client aliases are not expanded.",
 			"discovery":           "mcp --discovery FILE enables offline list_connections. Pass an exact public name as connection on every other call and use only its listed tools.",
 			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report"},
@@ -196,7 +196,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
 	f.StringVar(&o.chart.Y, "y", "", "Exact numeric column for --chart line or bar")
 	f.StringVar(&o.chart.Unit, "unit", "", "Display unit for --chart values")
-	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in report, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
+	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in report, grants create --report, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name or explicit CLIENT/ALIAS from lazydb clients --json")
 	f.StringArrayVar(&o.clientProfiles, "profile", []string{}, "Exact ungrouped connection name for clients add (repeatable)")
 	f.StringVar(&o.discoveryPath, "discovery", "", "MCP only: TOML allowlist of public connection names and separate grants for each saved profile")
@@ -247,8 +247,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.apply, "apply", false, "Save a validated profile import or install a verified standalone update")
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report run or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
-	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for new report run files (requires --preset or --output-format, excludes explicit file paths)")
-	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run --output-dir ("+strings.Join(reportFormats, ", ")+"). Repeat once per format")
+	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for report run with --preset or --output-format. For grants create --report use a private absolute directory")
+	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run --output-dir ("+strings.Join(reportFormats, ", ")+") or grants create --report ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
 	return f
 }
 
@@ -711,7 +711,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if !o.help && cmd != "help" {
 		if (cmd == "grants" || grantFlags(f)) && (cmd == "" || duplicate != "") {
-			return fail(2, errors.New("specify a grant command and supply each flag once except --tool"))
+			return fail(2, errors.New("specify a grant command and supply each flag once except --tool, --mask and --output-format"))
 		}
 		if err := o.prepareOPFields(f, duplicate); err != nil {
 			return fail(2, err)
@@ -757,7 +757,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			o.limit = 0
 		}
 	}
-	if len(o.maskArgs) > 0 && cmd != "workbook" {
+	if len(o.maskArgs) > 0 && cmd != "workbook" && cmd != "grants" {
 		if cmd != "report" && cmd != "render" && cmd != "stats" {
 			return fail(2, errors.New("--mask requires report, render, workbook or stats"))
 		}

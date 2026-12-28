@@ -134,6 +134,10 @@ func addTool[In, Out any](r registry, name, description string, run func(tools, 
 		input.Properties["budget"].Minimum = new(1.0)
 		input.DependentRequired = map[string][]string{"depth": {"table"}, "budget": {"table"}}
 	}
+	if p := r.fixed.policy; name == "run_report" && p != nil && p.grant != nil {
+		input.Properties["name"].Enum = []any{p.grant.report}
+		input.Properties["params"].Description = "One NAME=VALUE string per input agreed with the operator."
+	}
 	if name == "join" {
 		input.Properties["from"].MinLength = new(1)
 		input.Properties["to"].MinLength = new(1)

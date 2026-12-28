@@ -81,7 +81,8 @@ Only a successful receipt can tell you that the row limit caused truncation.
   work. Even a finished export is discarded if that final check fails.
   A cached call receives `permission_denied`. Start a new authorized session
   to resume. Editing the policy file does not revoke a running session.
-  Revocable [task grants](mcp-grants.md) cannot run reports.
+  Use a [report grant](mcp-report-grants.md) for revocable access to one
+  reviewed export. Query grants cannot run reports.
 
 On failure during export, lazydb closes all outputs and attempts to remove
 the entire new set once the driver returns. Existing files and replacements

@@ -198,23 +198,8 @@ func TestTaskGrantLiveCLI(t *testing.T) {
 	t.Setenv("LAZYDB_GRANT_FIXTURE", db.DemoDSN)
 	run(t, "", 0, "connections", "add", "reader", "--env", "LAZYDB_GRANT_FIXTURE")
 	g := createTestGrant(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-	stdin, send := io.Pipe()
-	recv, stdout := io.Pipe()
-	var stderr bytes.Buffer
-	done := make(chan int, 1)
-	go func() {
-		code := Run(ctx, "test", []string{"mcp", "--grant", g.ID}, stdin, stdout, &stderr)
-		stdout.Close()
-		done <- code
-	}()
-	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
-	session, err := client.Connect(ctx, &mcp.IOTransport{Reader: recv, Writer: send}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer session.Close()
+	session := liveGrantCLI(t, g.ID)
+	ctx := t.Context()
 	list, err := session.ListTools(ctx, nil)
 	if err != nil || len(list.Tools) != 2 || list.Tools[0].Name != "ping" || list.Tools[1].Name != "query" {
 		t.Fatal("unexpected granted tools")
@@ -228,13 +213,37 @@ func TestTaskGrantLiveCLI(t *testing.T) {
 	if err != nil || !res.IsError || res.StructuredContent != nil {
 		t.Fatal("cached call succeeded after revocation")
 	}
-	send.Close()
-	select {
-	case code := <-done:
-		if code != 0 || stderr.Len() != 0 {
-			t.Fatal("unexpected MCP stderr or exit")
-		}
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
+}
+
+func liveGrantCLI(t *testing.T, id string) *mcp.ClientSession {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	t.Cleanup(cancel)
+	stdin, send := io.Pipe()
+	recv, stdout := io.Pipe()
+	var stderr bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		code := Run(ctx, "test", []string{"mcp", "--grant", id}, stdin, stdout, &stderr)
+		stdout.Close()
+		done <- code
+	}()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	session, err := client.Connect(ctx, &mcp.IOTransport{Reader: recv, Writer: send}, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { session.Close() })
+	t.Cleanup(func() {
+		send.Close()
+		select {
+		case code := <-done:
+			if code != 0 || stderr.Len() != 0 {
+				t.Fatal("unexpected MCP stderr or exit")
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	})
+	return session
 }

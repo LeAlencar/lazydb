@@ -49,6 +49,10 @@ func (p *Policy) loadReports() (*reportService, error) {
 		if err != nil {
 			return nil, err
 		}
+		if b := p.grant; b != nil && b.output != nil && !b.output.matches(s.root, s.templates[b.report]) {
+			s.close()
+			return nil, errGrant
+		}
 	}
 	return s, nil
 }

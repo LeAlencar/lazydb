@@ -149,7 +149,7 @@ func TestTaskGrantChecksBeforeReturningData(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		g := grantFixture(t)
 		s, _ := connectPolicy(t, demo(t), time.Minute, grantPolicy(t, g))
-		// Task grants exclude run_report. Revoke query access during the
+		// Query grants exclude run_report. Revoke query access during the
 		// one-row lookahead, after SQLite returned the private row but
 		// before the next monitor poll can cancel the call.
 		calls := 0
