@@ -189,7 +189,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Result = schemas.of(rowdata.Diff{})
 		form.Example = "lazydb diff before.json after.json --key id --json"
 	case "drivers":
-		form.Result = object(properties{"drivers": schemas.of([]config.Engine{})})
+		form.Result = object(properties{"drivers": schemas.of(driverInfo())})
 	case "setup":
 		rule("Only bare setup with terminal input and output starts the wizard. A save requires explicit confirmation.")
 		rule("Use --json or --format for offline discovery. A pipe on either stream defaults to JSON. Executable presence does not imply sign-in.")

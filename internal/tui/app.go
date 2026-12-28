@@ -459,7 +459,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			}
 		}
 		m.pool = msg.pool
-		driver := config.Connection{Driver: m.pool.Driver()}.Engine().Name
+		driver := m.engineName()
 		m.statusbar.SetConnection(driver+"  ·  "+m.pool.Database(), m.pool.Host(), msg.latency)
 		target := m.statusbar.Connection()
 		if m.dsn == db.DemoDSN {

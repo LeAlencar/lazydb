@@ -28,6 +28,9 @@ func (m Model) resultRerun(data *db.QueryResult) (*sqlRerun, string) {
 		return nil, "Connection unavailable"
 	}
 	sql, driver := m.queryeditor.ResultSQL(), m.pool.Driver()
+	if driver == "duckdb" {
+		return nil, "DuckDB requires a row limit"
+	}
 	if !plan.IsQuery(sql, driver) || queryeditor.HasTemplateMarker(sql, driver) {
 		return nil, "Needs a parameterless read"
 	}

@@ -146,7 +146,7 @@ func (m *Model) startEdit() tea.Cmd {
 		return nil
 	}
 	g, _ := m.tableview.Record()
-	if m.pool == nil || m.dsn == db.DemoDSN || !m.tableview.DataActive() || g.Data == nil || len(g.Data.Rows) == 0 {
+	if m.pool == nil || m.readOnly() || !m.tableview.DataActive() || g.Data == nil || len(g.Data.Rows) == 0 {
 		m.notify("Edit cell", "Select a row on a writable table first.")
 		return nil
 	}

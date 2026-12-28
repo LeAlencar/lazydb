@@ -219,6 +219,7 @@ lazydb connections import --file profiles.json --apply --json
 | --- | --- | --- |
 | PostgreSQL | `postgres://user@host:5432/db?sslmode=verify-full` | `public`. Also accepts `postgresql://` and libpq key/value strings |
 | SQLite | `sqlite:///absolute/path/data.db` | `main`. Use `--sqlite FILE` for an existing local file |
+| [DuckDB](docs/duckdb.md) | `duckdb:./data.duckdb` | `main`. Optional native build, read-only. Check `available` in `lazydb drivers --json` |
 | MySQL | `mysql://user:password@host:3306/db` | The named database. TLS verified by default |
 | MariaDB | `mariadb://user:password@host:3306/db` | The named database. TLS verified by default |
 | SQL Server | `sqlserver://user:password@host:1433/db` | Login's default schema, usually `dbo`. Encryption on by default |
@@ -486,6 +487,7 @@ Use a restricted database account for automation. The `query` command is intende
 
 - PostgreSQL uses a read-only transaction and the extended protocol.
 - SQLite opens files read-only, enables `query_only` and accepts `SELECT`, `WITH`, `VALUES` or `EXPLAIN`.
+- [DuckDB](docs/duckdb.md) accepts bounded `SELECT`, `WITH` or `VALUES` queries on one trusted file with external access and extension downloads disabled.
 - MySQL and MariaDB use a read-only transaction, restrict statement types and reject file exports and executable comments.
 - SQL Server runs a single `SELECT` as a derived table and rolls the transaction back. Paging generates a catalog-checked `SELECT` with an outermost `ORDER BY` in the same rollback mode. Leading CTEs, `INTO`, remote rowsets and sequence calls are unsupported. Use a login limited to the required reads.
 - Oracle requires a `SELECT` in a read-only transaction. The CLI rejects `SYS`, leading `WITH`, locking reads, `INTO` and `NEXTVAL`.

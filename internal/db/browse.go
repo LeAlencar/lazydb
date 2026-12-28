@@ -42,6 +42,8 @@ func browserFor(b Backend) (browser, error) {
 		d.pool, d.quote = b.pool, mysqlQuote
 	case *sqliteBackend:
 		d.pool, d.quote = b.db, sqliteIdent
+	case *duckdbBackend:
+		d.pool, d.quote = b.db, sqliteIdent
 	case *sqlServer:
 		d.pool, d.quote = b.db, mssql.TSQLQuoter{}.ID
 	case *oracleBackend:

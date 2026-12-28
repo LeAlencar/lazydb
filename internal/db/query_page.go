@@ -52,6 +52,8 @@ func NewQueryPager(b Backend, key []byte, scope ...string) (*QueryPager, error) 
 	}
 	target := []string{"lazydb/query/v1", b.Driver(), b.Host(), b.Database(), b.DefaultSchema()}
 	switch pool := b.(type) {
+	case *duckdbBackend:
+		target = append(target, pool.path)
 	case *sqliteBackend:
 		// Database() exposes only the basename. Resolve relative paths and links.
 		if filepath.IsAbs(pool.path) {
