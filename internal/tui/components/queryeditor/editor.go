@@ -1,8 +1,6 @@
 package queryeditor
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -11,7 +9,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
@@ -65,6 +62,7 @@ type Model struct {
 	spinner                    spinner.Model
 	focused, loading, browsing bool
 	pending                    *string
+	origin                     *queryOrigin
 	partial                    bool
 	width, height              int
 	*resultSet
@@ -143,7 +141,7 @@ func (m *Model) edit() {
 	m.results.ReleaseViewport()
 }
 
-func (m *Model) CancelRun() { m.loading, m.pending = false, nil }
+func (m *Model) CancelRun() { m.loading, m.pending, m.origin = false, nil, nil }
 
 func (m Model) Running() bool { return m.loading }
 
@@ -226,39 +224,13 @@ func (m *Model) ColumnGrid() *grid.Model {
 func (m Model) Browsing() bool { return m.browsing }
 func (m Model) Init() tea.Cmd  { return m.spinner.Tick }
 
-func queryError(msg QueryErrMsg) string {
-	var pg *pgconn.PgError
-	if !errors.As(msg.Err, &pg) {
-		return render.Cell(msg.Err.Error())
-	}
-	title := pg.Code
-	if pg.Position > 0 {
-		runes := []rune(msg.Query)
-		before := runes[:min(len(runes), int(pg.Position)-1)]
-		line, col := 1, 1
-		for _, r := range before {
-			if r == '\n' {
-				line++
-				col = 1
-			} else {
-				col++
-			}
-		}
-		title += fmt.Sprintf(" · line %d, column %d", line, col)
-	}
-	s := title + " · " + render.Cell(pg.Message)
-	if pg.Hint != "" {
-		s += "\nHint: " + render.Cell(pg.Hint)
-	}
-	return s
-}
-
 func (m *Model) Run() tea.Cmd {
 	m.DismissCompletion()
-	return m.run(m.SQL())
+	sql := m.SQL()
+	return m.run(sql, sql)
 }
 
-func (m *Model) run(query string) tea.Cmd {
+func (m *Model) run(query, draft string) tea.Cmd {
 	m.notice = ""
 	query = strings.TrimSpace(query)
 	if query == "" || m.loading {
@@ -272,6 +244,7 @@ func (m *Model) run(query string) tea.Cmd {
 	}
 	m.historyIdx, m.draft = -1, ""
 	// The address identifies this exact submission across all editors.
+	m.origin = &queryOrigin{draft, m.textarea.Line(), m.textarea.Column()}
 	m.pending = &query
 	msg := ExecuteQueryMsg{Query: query, token: m.pending}
 	return func() tea.Msg { return msg }
@@ -301,16 +274,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.AddBatch(msg.Query, render.NewGrid(msg.Result), false)
 		return m, nil
 	case QueryErrMsg:
+		m.err = m.queryError(msg)
 		m.CancelRun()
 		m.browsing, m.partial = false, false
-		switch {
-		case errors.Is(msg.Err, context.Canceled):
-			m.err = "Query cancelled"
-		case errors.Is(msg.Err, context.DeadlineExceeded):
-			m.err = "Error: query deadline exceeded"
-		default:
-			m.err = "Error: " + queryError(msg)
-		}
 		m.resultSet = &resultSet{}
 		return m, nil
 	case tea.KeyPressMsg:

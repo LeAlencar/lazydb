@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 	"github.com/lealencar/lazydb/internal/tui/components/connmanager"
@@ -1097,7 +1098,12 @@ func TestCLIWithPostgres(t *testing.T) {
 		t.Fatal(out)
 	}
 	_, msg := run(t, "", 1, "query", "select 1/0", "--json")
-	if !strings.Contains(msg, `"sqlstate":"22012"`) {
+	if !strings.Contains(msg, `"sqlstate":"22012"`) || !strings.Contains(msg, `"category":"division_by_zero"`) {
+		t.Fatal(msg)
+	}
+	_, msg = run(t, "SELECT '東京',\n  missing_column\n", 1, "query", "--json")
+	if strings.Contains(msg, "missing_column") || !strings.Contains(msg, `"category":"missing_object"`) ||
+		!strings.Contains(msg, `"position":16`) || !strings.Contains(msg, `"line":2`) || !strings.Contains(msg, `"column":3`) {
 		t.Fatal(msg)
 	}
 	for _, args := range [][]string{{"schemas"}, {"databases"}, {"tables"}, {"describe", "pg_catalog", "pg_class"}} {
@@ -2693,5 +2699,62 @@ func TestPagedRenderFlags(t *testing.T) {
 	flags := readCommandHelp(t, "render").Forms[0].Flags
 	if !slices.Contains(flags["input"].Enum, "parquet") || !flags["column"].Repeatable || !slices.Contains(flags["paged"].Requires, "file") {
 		t.Fatal("missing scoped help")
+	}
+}
+
+type rejectedQuery struct {
+	db.Backend
+	calls []string
+	err   error
+}
+
+func (b *rejectedQuery) ReadQuery(_ context.Context, sql string, _ int) (*db.QueryResult, error) {
+	b.calls = append(b.calls, sql)
+	return nil, b.err
+}
+
+func TestQueryDiagnostics(t *testing.T) {
+	isolatedCLI(t)
+	const sql = "SELECT '東京',\n  private_column"
+	const secret = "private_value\r\n\x1b[2J"
+	b := &rejectedQuery{err: &pgconn.PgError{Code: "42703", Position: 16, Message: secret, Hint: secret, Detail: secret}}
+	var out, stderr bytes.Buffer
+	p := printer{out: &out, err: &stderr, machine: true}
+	err := p.database(t.Context(), b, "query", nil, sql, options{limit: 1})
+	if err == nil || out.Len() != 0 || len(b.calls) != 1 || b.calls[0] != sql {
+		t.Fatal("changed, retried or published a failed statement")
+	}
+	report(&stderr, true, 1, databaseError(t.Context(), err, errcode.Failed))
+	msg := stderr.String()
+	checkErrorCode(t, msg, "operation_failed", "stop")
+	checkHelpSchema(t, readCommandHelp(t, "query").ErrorSchema, msg, true)
+	for _, want := range []string{`"category":"missing_object"`, `"position":16`, `"line":2`, `"column":3`, `"sqlstate":"42703"`, `"hint":"Check the schema`} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("missing %s in %s", want, msg)
+		}
+	}
+	stderr.Reset()
+	report(&stderr, false, 1, err)
+	if strings.Contains(msg+stderr.String(), "private") || strings.Contains(msg, `\u001b`) ||
+		!strings.Contains(stderr.String(), "line 2, column 3") {
+		t.Fatal("unsafe or incomplete query error")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	stderr.Reset()
+	report(&stderr, true, 1, databaseError(ctx, err, errcode.Failed))
+	checkErrorCode(t, stderr.String(), "cancelled", "stop")
+	if strings.Contains(stderr.String(), "position") || strings.Contains(stderr.String(), "42703") {
+		t.Fatal("cancelled query retained a stale driver position")
+	}
+
+	for _, format := range []string{"json", "table"} {
+		_, msg = run(t, "SELECT private_identifier FROM orders", 1, "--demo", "query", "--format", format)
+		if strings.Contains(msg, "private") || !strings.Contains(msg, "Query failed") {
+			t.Fatal("unsafe SQLite error")
+		}
+		if format == "json" && (!strings.Contains(msg, `"category":"unknown"`) || strings.Contains(msg, `"position"`)) {
+			t.Fatal("guessed cause or position from generic SQLITE_ERROR")
+		}
 	}
 }

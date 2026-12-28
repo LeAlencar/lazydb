@@ -436,7 +436,7 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 - `row_count` counts returned rows. The default `query` limit is 200, adjustable with `--limit` from 1 to 10,000. The default `--timeout 15s` covers connection and database work.
 - For a single table, [`query --page --limit 20`](docs/query-paging.md) returns JSON and a `next_page_token` when truncated. End `ORDER BY` with the complete primary key and repeat the SQL with `--page-token` to continue.
 - Database commands default to JSON on redirected stdout and a table on a terminal. Use `--json` or `--format table` to pin the format. JSON contains no terminal styling. Use `NO_COLOR=1` for plain CLI text.
-- Exit codes are **0** for success, **1** for runtime errors and **2** for invalid usage. In JSON mode stderr carries one error object with `message`, `code` and `action`. PostgreSQL errors include `sqlstate` and optional `position` and `hint`. See [CLI and MCP error codes](docs/errors.md) for retry guidance and a Python example.
+- Exit codes are **0** for success, **1** for runtime errors and **2** for invalid usage. In JSON mode stderr carries one error object with `message`, `code` and `action`. Direct query failures include a [diagnostic category and hint](docs/errors.md#query-diagnostics). PostgreSQL can also provide `sqlstate`, `position`, `line` and `column`. See [CLI and MCP error codes](docs/errors.md) for retry guidance and a Python example.
 
 ### Reports for a client
 

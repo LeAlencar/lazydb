@@ -100,7 +100,9 @@ func (p *Policy) interrupted(ctx context.Context) *mcp.CallToolResult {
 		return failure("database operation cancelled", errcode.Cancelled)
 	}
 	if deadline, ok := ctx.Deadline(); ctx.Err() == context.DeadlineExceeded || ok && !time.Now().Before(deadline) {
-		return failure("database operation timed out", errcode.Timeout)
+		r := failure("database operation timed out", errcode.Timeout)
+		r.Meta["error"] = errcode.Diagnose(context.DeadlineExceeded, "").Fields()
+		return r
 	}
 	return nil
 }

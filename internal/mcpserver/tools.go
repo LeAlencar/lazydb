@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 )
 
 type tools struct {
@@ -156,11 +157,14 @@ func (t tools) query(ctx context.Context, args queryArgs) (queryResult, error) {
 		case db.ErrClickHousePaging, db.ErrPageShape, db.ErrPageSchema, db.ErrPageOrder, db.ErrPageToken:
 			return queryResult{}, toolError(err.Error())
 		}
+		if err != nil {
+			return queryResult{}, toolError("read-only query failed, check syntax, names and permissions").causedBy(err)
+		}
 	} else {
 		r, err = t.pool.ReadQuery(ctx, args.SQL, args.Limit)
-	}
-	if err != nil {
-		return queryResult{}, toolError("read-only query failed, check syntax, names and permissions").causedBy(err)
+		if err != nil {
+			return queryResult{}, errcode.Diagnose(err, args.SQL)
+		}
 	}
 	// Reject large cells before the SDK copies and validates the JSON.
 	remaining, tooLarge := t.policy.resultLimit(0)

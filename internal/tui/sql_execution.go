@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"errors"
-
 	tea "charm.land/bubbletea/v2"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
@@ -23,7 +21,7 @@ func (m *Model) submitSQL(b *sqlBuffer, sql string) tea.Cmd {
 	m.demoStartup = false
 	if m.pool == nil {
 		m.statusbar.SetStatus("not connected")
-		b.queryeditor, _ = b.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Not connected. Press F12 to reconnect.")})
+		b.queryeditor, _ = b.queryeditor.Update(queryeditor.QueryErrMsg{Err: queryeditor.ErrNotConnected})
 		return nil
 	}
 	// A confirmation belongs in the initiating editor. Do not take focus or

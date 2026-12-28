@@ -1307,7 +1307,12 @@ func report(stderr io.Writer, machine bool, code int, err error) int {
 	message := err.Error()
 	details := errcode.Classify(err, fallback).Fields()
 	var pg *pgconn.PgError
-	if errors.As(err, &pg) {
+	if d, ok := errors.AsType[errcode.Diagnostic](err); ok {
+		message, details = d.Message, d.Fields()
+		if d.SQLState != "" {
+			details["sqlstate"] = d.SQLState
+		}
+	} else if errors.As(err, &pg) {
 		message = pg.Message
 		details["sqlstate"] = pg.Code
 		if pg.Position > 0 {

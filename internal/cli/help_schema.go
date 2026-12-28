@@ -159,6 +159,12 @@ func (b *schemaBuilder) errors(doctor bool) *schema {
 	detail := object(properties{"message": {Type: "string"}, "code": {Type: "string"}, "action": {Type: "string"}})
 	detail.Properties["sqlstate"] = &schema{Type: "string"}
 	detail.Properties["position"] = &schema{Type: "integer", Minimum: new(1.0)}
+	detail.Properties["line"] = &schema{Type: "integer", Minimum: new(1.0)}
+	detail.Properties["column"] = &schema{Type: "integer", Minimum: new(1.0)}
+	detail.Properties["category"] = &schema{Type: "string"}
+	for _, category := range errcode.QueryCategories() {
+		detail.Properties["category"].Enum = append(detail.Properties["category"].Enum, category)
+	}
 	detail.Properties["hint"] = &schema{Type: "string"}
 	detail.Properties["retryable"] = constant(true)
 	// Restrict each code to its registered action and retry policy.
