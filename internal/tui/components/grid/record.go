@@ -211,7 +211,7 @@ func (m Model) recordHeading(w int) string {
 	if m.ColumnPosition(m.col) < 0 {
 		label += " (hidden)"
 	}
-	title := fmt.Sprintf("Row %d · #%d %s", m.row+1, m.col+1, label)
+	title := fmt.Sprintf("Row %d · #%d %s", m.RowOffset+m.row+1, m.col+1, label)
 	if m.record.matches != nil {
 		status := "No match"
 		if n := len(m.record.matches); n > 0 {

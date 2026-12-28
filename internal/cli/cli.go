@@ -86,7 +86,7 @@ var commands = []command{
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"explain", "[SQL]", "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)"},
 	{"report", "[SQL]", "Stream all rows to any combination of --csv, --pdf, --html, --xlsx and --parquet. Use --limit to cap rows"},
-	{"render", "", "Display or export JSON, JSON Lines or CSV from stdin or --file without a database"},
+	{"render", "", "Display or export JSON, JSON Lines or CSV from stdin or --file offline, browse large files including Parquet with --paged"},
 	{"workbook", "-f PLAN --xlsx FILE", "Combine local results in TOML [[sheets]] order with optional column types and masks"},
 	{"stats", "", "Summarize columns from stdin or --file offline with --column and --metrics"},
 	{"stats query", "[SQL]", "Stream column statistics from one read-only statement, optionally capped by --limit"},
@@ -178,7 +178,7 @@ type options struct {
 	depth                                int
 	keys                                 []string
 	from, to                             string
-	interactive                          bool
+	interactive, paged                   bool
 	interval, timeout                    time.Duration
 	json, help, version                  bool
 	dryRun, apply                        bool
@@ -216,8 +216,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
 	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal or migration")
 	f.StringVarP(&o.file, "file", "f", "", "Schedule or workbook plan, SQL, render or stats input, dashboard layout or connections import manifest (stdin via - for SQL, render or import)")
-	f.StringVar(&o.input, "input", "json", "Row format for render, stats or both diff inputs (json, jsonl or csv)")
-	f.StringArrayVar(&o.stats.columns, "column", nil, "Exact stats column label (repeatable, defaults to all)")
+	f.StringVar(&o.input, "input", "json", "Row format (json, jsonl or csv, also parquet for render --paged)")
+	f.StringArrayVar(&o.stats.columns, "column", nil, "Exact column label for stats or render --paged (repeatable, defaults to all)")
 	f.StringArrayVar(&o.stats.metrics, "metrics", nil, "Comma-separated stats metrics (default all except distribution): "+strings.Join(statsMetrics, ", "))
 	f.StringVar(&o.csvPath, "csv", "", "New CSV file for report or render")
 	f.StringVar(&o.pdfPath, "pdf", "", "New paginated PDF file for report or render")
@@ -240,6 +240,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.DurationVar(&o.interval, "interval", 0, "Required watch delay after each refresh (1s to 1h)")
 	f.StringVar(&o.from, "from", "", "Source connection name for schema diff")
 	f.StringVar(&o.to, "to", "", "Destination connection name for schema diff")
+	f.BoolVar(&o.paged, "paged", false, "Browse a large local file on demand with render --interactive --file PATH")
 	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal. Enter opens a record, left/right change rows and / finds a field")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
@@ -271,6 +272,9 @@ func isTerminal(f any) bool {
 
 func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	cmd := f.Arg(0)
+	if f.Changed("paged") && cmd != "render" || o.paged && (!o.interactive || o.file == "" || o.file == "-") {
+		return errors.New("use --paged with render --interactive --file PATH and a local regular file")
+	}
 	if err := o.validateFocus(f); err != nil {
 		return err
 	}
@@ -323,11 +327,11 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if f.Changed("input") && cmd != "render" && cmd != "diff" && cmd != "stats" {
 		return errors.New("--input requires render, stats or diff")
 	}
-	if cmd != "stats" && (f.Changed("column") || f.Changed("metrics")) {
-		return errors.New("--column and --metrics require stats")
+	if cmd != "stats" && (f.Changed("column") && !o.paged || f.Changed("metrics")) {
+		return errors.New("--metrics requires stats, --column requires stats or render --paged")
 	}
-	if f.Changed("input") && o.input != "json" && o.input != "jsonl" && o.input != "csv" {
-		return errors.New("expected --input json, jsonl or csv")
+	if f.Changed("input") && o.input != "json" && o.input != "jsonl" && o.input != "csv" && !(o.paged && o.input == "parquet") {
+		return errors.New("expected --input json, jsonl or csv, or parquet with render --paged")
 	}
 	if f.Changed("interval") && cmd != "watch" {
 		return errors.New("--interval requires watch")

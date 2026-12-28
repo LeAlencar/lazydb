@@ -109,7 +109,7 @@ Use [line and bar charts](docs/charts.md) to plot result columns in the terminal
 
 Use [`lazydb workbook`](docs/workbook.md) to combine reviewed local files in named Excel tabs. Choose number, date or boolean columns per sheet and keep other values as literal text.
 
-Use [`lazydb stats`](docs/stats.md) to check NULLs, exact totals and distributions before opening a wide result. It accepts the same offline data as `render`. For a live report, try `lazydb --demo stats query 'SELECT total FROM orders' --metrics sum,mean --format table`.
+Use [`lazydb stats`](docs/stats.md) to check NULLs, exact totals and distributions before opening a wide result. It accepts the same in-memory inputs as `render`. For a live report, try `lazydb --demo stats query 'SELECT total FROM orders' --metrics sum,mean --format table`.
 
 For a grid you can navigate, pipe a result into `lazydb render --interactive`. Try the demo, press **/** to find a value, **Enter** to inspect a row and **q** to quit.
 
@@ -117,6 +117,8 @@ For a grid you can navigate, pipe a result into `lazydb render --interactive`. T
 lazydb --demo query 'SELECT id, status, total FROM orders ORDER BY id' --json |
   lazydb render --interactive
 ```
+
+For [large local CSV, JSON Lines, JSON and Parquet files](docs/paged-render.md), browse on demand with `lazydb render --interactive --paged --input parquet -f sales.parquet`.
 
 ## Use an AI assistant
 
