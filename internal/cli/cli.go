@@ -40,6 +40,7 @@ type command struct {
 var commands = []command{
 	{"diff", "BEFORE AFTER --key COLUMN", "Compare offline results by key, use - for one input on stdin"},
 	schemaDiffCommand,
+	{"diff query", "--from NAME --to NAME --key COLUMN [-f PATH]", "Compare one bounded read-only query from a file or stdin on two saved connections"},
 	{"drivers", "", "List database engines and URL examples"},
 	{"setup", "[--json]", "Guide connection setup in a terminal, or list sources and local provider CLIs offline with --json"},
 	{"update", "[--apply]", "Check GitHub for a stable standalone release. Only --apply installs it"},
@@ -53,20 +54,34 @@ var commands = []command{
 	{"connections migrate", "NAME --keyring --yes", "Move a saved server profile into the OS keyring"},
 	{"connections remove", "NAME --yes", "Remove a saved profile and its keyring entry"},
 	{"connections import", "--file FILE (--dry-run | --apply)", "Plan or save new profiles from a version 1 JSON manifest offline. Use - for stdin"},
+	{"connections op-list", "VAULT_ID (databases | fields ITEM_ID...)", "List 1Password database items or field choices for selected items"},
+	{"connections import-op", "--file FILE (--dry-run | --apply --review-id ID)", "Review or save selected 1Password profiles from one vault offline"},
 	{"ping", "", "Verify the target and show its default schema"},
 	{"databases", "", "List databases accessible to the current role"},
 	{"schemas", "", "List user schemas"},
 	{"tables", "[schema]", "List tables and views, optionally limited to one schema"},
 	{"describe", "[schema] table", "Inspect columns, indexes and foreign keys"},
 	{"search", "[schema] TERM", "Find tables, views, columns and indexes"},
-	{"context", "[schema]", "List tables and keys or explore --table NAME --depth N"},
+	{"context", "[schema]", "Explore schema keys or focus --table NAME with --depth N and optional --budget N"},
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
-	{"grants create", "--conn NAME --task ID --ttl DURATION --tool NAME ...", "Allow selected read-only MCP tools on one non-production profile"},
+	{"grants create", "--conn NAME --task ID --ttl DURATION (--tool NAME ... | --report NAME --output-dir DIR --output-format FORMAT --mask LABEL)", "Grant read-only tools or one masked report on a non-production profile"},
 	{"grants list", "", "List local MCP task grants and their status"},
 	{"grants revoke", "ID", "Cancel an MCP task grant including live calls"},
 	{"activity", "", "Monitor local MCP requests with LAZYDB_ACTIVITY=1 and manage grants in a terminal"},
-	{"mcp", "[--policy FILE | --discovery FILE | --grant ID]", "Serve read-only MCP tools and optionally export approved reports"},
+	{"approvals", "DIR", "Review individual MCP queries and report runs in a private terminal inbox"},
+	{"mcp", "[--policy FILE | --discovery FILE | --grant ID] [--require-approval DIR]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
+	{"receipts list", "[TERM]", "Search private report history by profile, target or template. Filter by --output-format"},
+	{"receipts paths", "ID", "Reveal the recorded local paths for one report receipt without opening any file"},
+	{"receipts clear", "--yes", "Clear all saved receipts and keep the report files"},
+	{"schedule plan", "NAME [-f JOB.toml]", "Review a daily saved report, target, masks, directory and next runs offline"},
+	{"schedule enable", "NAME -f JOB.toml", "Save a new local schedule without installing a timer"},
+	{"schedule list", "", "List local schedule names and states"},
+	{"schedule pause", "NAME", "Stop future runs of a local schedule"},
+	{"schedule resume", "NAME", "Resume from the next scheduled time"},
+	{"schedule remove", "NAME", "Delete a schedule and its receipts, keeping exported files"},
+	{"schedule run", "NAME", "Run today's report once if due, then exit"},
+	{"schedule receipts", "NAME", "Show up to 30 recent attempts, newest first"},
 	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
 	{"report list", "", "List saved report names offline"},
 	{"report presets", "", "List saved report preset names offline"},
@@ -77,7 +92,7 @@ var commands = []command{
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"explain", "[SQL]", "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)"},
 	{"report", "[SQL]", "Stream all rows to any combination of --csv, --pdf, --html, --xlsx and --parquet. Use --limit to cap rows"},
-	{"render", "", "Display or export JSON, JSON Lines or CSV from stdin or --file without a database"},
+	{"render", "", "Display or export JSON, JSON Lines or CSV from stdin or --file offline, browse large files including Parquet with --paged"},
 	{"workbook", "-f PLAN --xlsx FILE", "Combine local results in TOML [[sheets]] order with optional column types and masks"},
 	{"stats", "", "Summarize columns from stdin or --file offline with --column and --metrics"},
 	{"stats query", "[SQL]", "Stream column statistics from one read-only statement, optionally capped by --limit"},
@@ -95,9 +110,10 @@ func guide(f *pflag.FlagSet, version string) any {
 		flags[flag.Name] = map[string]string{"type": flag.Value.Type(), "default": flag.DefValue, "description": flag.Usage}
 	})
 	return map[string]any{
-		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
+		"version": version, "commands": commands, "flags": flags, "drivers": driverInfo(),
 		"query_read_only": true, "default_limit": defaultLimit,
 		"setup":        setupGuide(),
+		"schedule":     scheduleGuide(),
 		"doctor":       doctorGuide(),
 		"clients":      clientGuide(),
 		"explain":      explainGuide(),
@@ -123,7 +139,8 @@ func guide(f *pflag.FlagSet, version string) any {
 		"templates":   templateGuide(),
 		"mcp": map[string]any{
 			"activity":            activityHelp,
-			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and its read-only tool scope until expiry or revocation.",
+			"approvals":           "Operator only. Start lazydb approvals DIR in a separate terminal and add --require-approval DIR to mcp to gate query and run_report. Each call needs a fresh decision.",
+			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and either --tool selections or one --report export until expiry or revocation.",
 			"policy":              "mcp --policy FILE requires an exact saved profile name and explicit tool grants. Client aliases are not expanded.",
 			"discovery":           "mcp --discovery FILE enables offline list_connections. Pass an exact public name as connection on every other call and use only its listed tools.",
 			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report"},
@@ -136,6 +153,7 @@ func guide(f *pflag.FlagSet, version string) any {
 }
 
 type options struct {
+	receipts                             receiptOptions
 	grant                                grantOptions
 	chart                                chart.Spec
 	maskArgs                             []string
@@ -145,12 +163,14 @@ type options struct {
 	stats                                statsOptions
 	secretRef                            string
 	opFields                             secretref.OPFields
+	reviewID                             string
 	watchProfile                         *config.Connection
 	keyring                              bool
 	client                               string
 	sshEndpoint, knownHosts              string
 	name, dsn, file, format, sqlite, env string
 	policyPath, discoveryPath            string
+	approvalDir                          string
 	pdfPath                              string
 	csvPath, htmlPath, xlsxPath, title   string
 	reportThemePath                      string
@@ -162,10 +182,13 @@ type options struct {
 	page                                 bool
 	pageToken                            string
 	table                                string
+	budget                               int
+	annotationsPath                      string
+	annotations                          catalog.Annotations
 	depth                                int
 	keys                                 []string
 	from, to                             string
-	interactive                          bool
+	interactive, paged                   bool
 	interval, timeout                    time.Duration
 	json, help, version                  bool
 	dryRun, apply                        bool
@@ -178,12 +201,14 @@ type options struct {
 func (o *options) flags() *pflag.FlagSet {
 	f := pflag.NewFlagSet("lazydb", pflag.ContinueOnError)
 	f.SetOutput(io.Discard)
+	o.receipts.flags(f)
 	o.grant.flags(f)
+	f.StringVar(&o.approvalDir, "require-approval", "", "MCP only: require one terminal decision per query or run_report via lazydb approvals DIR")
 	f.StringVar(&o.chart.Kind, "chart", "", "Plot render or report rows in terminal or --html (line, bar or auto, 200 rows by default, 500 max)")
 	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
 	f.StringVar(&o.chart.Y, "y", "", "Exact numeric column for --chart line or bar")
 	f.StringVar(&o.chart.Unit, "unit", "", "Display unit for --chart values")
-	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in report, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
+	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in diff query, report, grants create --report, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name or explicit CLIENT/ALIAS from lazydb clients --json")
 	f.StringArrayVar(&o.clientProfiles, "profile", []string{}, "Exact ungrouped connection name for clients add (repeatable)")
 	f.StringVar(&o.discoveryPath, "discovery", "", "MCP only: TOML allowlist of public connection names and separate grants for each saved profile")
@@ -193,6 +218,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
 	f.BoolVar(&o.ping, "ping", false, "Check connectivity with doctor and one explicit target")
 	o.opFlags(f)
+	f.StringVar(&o.reviewID, "review-id", "", "ID from the offline connections import-op dry run, required with --apply")
 	f.StringVar(&o.secretRef, "secret-ref", "", "Public reference to a server URL for connections add ("+strings.Join(secretref.Formats(), ", ")+")")
 	f.StringVar(&o.client, "client", "", "Assign the new profile to an existing client by exact name (connections add)")
 	f.StringVar(&o.env, "env", "", "Variable name for connections add")
@@ -200,10 +226,10 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.knownHosts, "ssh-known-hosts", "", "Absolute known_hosts file for --ssh (default ~/.ssh/known_hosts)")
 	f.BoolVar(&o.keyring, "keyring", false, "Use the OS keyring for connections add or migrate")
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
-	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal or migration")
-	f.StringVarP(&o.file, "file", "f", "", "Workbook plan, SQL, render or stats input, dashboard layout or connections import manifest (stdin via - for SQL, render or import)")
-	f.StringVar(&o.input, "input", "json", "Row format for render, stats or both diff inputs (json, jsonl or csv)")
-	f.StringArrayVar(&o.stats.columns, "column", nil, "Exact stats column label (repeatable, defaults to all)")
+	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal, migration or receipts clear")
+	f.StringVarP(&o.file, "file", "f", "", "Schedule or workbook plan, SQL, render or stats input, dashboard layout or connections import manifest (stdin via - for SQL, render or import)")
+	f.StringVar(&o.input, "input", "json", "Row format (json, jsonl or csv, also parquet for render --paged)")
+	f.StringArrayVar(&o.stats.columns, "column", nil, "Exact column label for stats or render --paged (repeatable, defaults to all)")
 	f.StringArrayVar(&o.stats.metrics, "metrics", nil, "Comma-separated stats metrics (default all except distribution): "+strings.Join(statsMetrics, ", "))
 	f.StringVar(&o.csvPath, "csv", "", "New CSV file for report or render")
 	f.StringVar(&o.pdfPath, "pdf", "", "New paginated PDF file for report or render")
@@ -212,27 +238,30 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.parquetPath, "parquet", "", "New Parquet file with nullable text and binary columns for report or render")
 	f.StringVar(&o.title, "title", "", "Title for --pdf and --html")
 	f.StringVar(&o.reportThemePath, "report-theme", "", "Local JSON theme for --html with report or render (version 1, --title overrides its title)")
-	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
+	f.StringVar(&o.format, "format", "", "table, json, csv (query) or markdown (context with --budget)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
 	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows or catalog results (1–10000 unless otherwise specified)")
 	f.BoolVar(&o.page, "page", false, "Page a single-table SELECT in JSON with ORDER BY ending in the full primary key (--limit 1–200)")
 	f.StringVar(&o.pageToken, "page-token", "", "Continue query with next_page_token, identical SQL and connection within 15 minutes (implies --page)")
 	f.DurationVar(&o.timeout, "timeout", 15*time.Second, "CLI connection and query deadline")
 	f.StringVar(&o.table, "table", "", "Start context at this exact table name")
+	f.IntVar(&o.budget, "budget", 0, "Estimated token limit for context --table (one token per UTF-8 byte, JSON or Markdown)")
+	f.StringVar(&o.annotationsPath, "annotations", "", "Local JSON descriptions and sensitivity labels for context --budget (1 MiB maximum)")
 	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
 	f.StringArrayVar(&o.keys, "key", nil, "Exact diff or watch key column, repeat for a composite key")
 	f.DurationVar(&o.interval, "interval", 0, "Required watch delay after each refresh (1s to 1h)")
-	f.StringVar(&o.from, "from", "", "Source connection name for schema diff")
-	f.StringVar(&o.to, "to", "", "Destination connection name for schema diff")
+	f.StringVar(&o.from, "from", "", "Exact source connection name for schema or query diff")
+	f.StringVar(&o.to, "to", "", "Exact destination connection name for schema or query diff")
+	f.BoolVar(&o.paged, "paged", false, "Browse a large local file on demand with render --interactive --file PATH")
 	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal. Enter opens a record, left/right change rows and / finds a field")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
-	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, report or report run offline without connecting or writing files. Use report preview for a live sample")
-	f.BoolVar(&o.apply, "apply", false, "Save the validated connections import batch or install a verified standalone update")
+	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, report or report run offline without connecting or writing files. Use report preview for a live sample")
+	f.BoolVar(&o.apply, "apply", false, "Save a validated profile import or install a verified standalone update")
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report run or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
-	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for new report run files (requires --preset or --output-format, excludes explicit file paths)")
-	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run --output-dir ("+strings.Join(reportFormats, ", ")+"). Repeat once per format")
+	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for report run with --preset or --output-format. For grants create --report use a private absolute directory")
+	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run --output-dir or receipts list ("+strings.Join(reportFormats, ", ")+") or grants create --report ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
 	return f
 }
 
@@ -261,6 +290,21 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		}
 		return nil
 	}
+	if cmd == "approvals" {
+		if !interactive || f.NFlag() != 0 || f.NArg() != 2 || f.Arg(1) == "" {
+			return errors.New("use lazydb approvals DIR with terminal input and output")
+		}
+		return nil
+	}
+	if f.Changed("require-approval") && (cmd != "mcp" || o.approvalDir == "" || !o.demo && o.name == "" && o.policyPath == "" && o.discoveryPath == "" && o.grant.id == "") {
+		return errors.New("use mcp --require-approval DIR with --demo, --conn, --policy, --discovery or --grant")
+	}
+	if f.Changed("paged") && cmd != "render" || o.paged && (!o.interactive || o.file == "" || o.file == "-") {
+		return errors.New("use --paged with render --interactive --file PATH and a local regular file")
+	}
+	if err := o.validateFocus(f); err != nil {
+		return err
+	}
 	if cmd == "grants" || grantFlags(f) {
 		return o.validateGrant(f)
 	}
@@ -270,11 +314,14 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if reportDiscovery(f) {
 		cmd += " " + f.Arg(1)
 	}
-	if cmd == "connections" && f.Arg(1) == "import" {
+	if cmd == "connections" && (f.Arg(1) == "import" || f.Arg(1) == "import-op") {
 		return o.validateProfileImport(f)
 	}
+	if cmd == "connections" && f.Arg(1) == "op-list" {
+		return o.validateOPList(f)
+	}
 	if f.Changed("dry-run") && (cmd != "report" || f.Arg(1) == "preview") {
-		return errors.New("--dry-run requires connections import, report or report run")
+		return errors.New("--dry-run requires connections import, connections import-op, report or report run")
 	}
 	if f.Changed("discovery") && (cmd != "mcp" || o.discoveryPath == "" || o.discoveryPath == "-" ||
 		f.Changed("policy") || f.Changed("conn") || f.Changed("dsn") || f.Changed("sqlite") || f.Changed("demo")) {
@@ -295,6 +342,9 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 			return errors.New("provide a non-empty --page-token without --page=false")
 		}
 	}
+	if isQueryDiff(f) {
+		return o.validateQueryDiff(f)
+	}
 	if f.Changed("from") || f.Changed("to") {
 		return o.validateSchemaDiff(f)
 	}
@@ -307,11 +357,11 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if f.Changed("input") && cmd != "render" && cmd != "diff" && cmd != "stats" {
 		return errors.New("--input requires render, stats or diff")
 	}
-	if cmd != "stats" && (f.Changed("column") || f.Changed("metrics")) {
-		return errors.New("--column and --metrics require stats")
+	if cmd != "stats" && (f.Changed("column") && !o.paged || f.Changed("metrics")) {
+		return errors.New("--metrics requires stats, --column requires stats or render --paged")
 	}
-	if f.Changed("input") && o.input != "json" && o.input != "jsonl" && o.input != "csv" {
-		return errors.New("expected --input json, jsonl or csv")
+	if f.Changed("input") && o.input != "json" && o.input != "jsonl" && o.input != "csv" && !(o.paged && o.input == "parquet") {
+		return errors.New("expected --input json, jsonl or csv, or parquet with render --paged")
 	}
 	if f.Changed("interval") && cmd != "watch" {
 		return errors.New("--interval requires watch")
@@ -363,13 +413,13 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		}
 	}
 	switch o.format {
-	case "", "table", "json":
+	case "", "table", "json", "markdown":
 	case "csv":
 		if cmd != "query" {
 			return errors.New("CSV is available for query only")
 		}
 	default:
-		return errors.New("expected --format table, json or csv")
+		return errors.New("expected --format table, json, csv or markdown")
 	}
 	if o.timeout <= 0 || o.limit < 1 {
 		return errors.New("--timeout and --limit must be positive")
@@ -563,6 +613,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return f.Set(flag.Name, value)
 	})
 	cmd := f.Arg(0)
+	if err != nil && (cmd == "schedule" || cmd == "" && slices.Contains(args, "schedule")) {
+		return report(stderr, o.json || o.format == "json" || !isTerminal(out), 2, errScheduleUsage)
+	}
 	// Setup has no target or audit side effects. Reject malformed flags
 	// without quoting potentially private input from the parser.
 	if err != nil && (cmd == "setup" || cmd == "" && slices.Contains(args, "setup")) {
@@ -579,10 +632,15 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if cmd == "help" && !o.help && !o.version && f.NArg() > 1 && (o.json || o.format == "json") {
 		return scopedHelp(f, version, duplicate, out, stderr)
 	}
-	importing := cmd == "connections" && f.Arg(1) == "import"
+	importOP := cmd == "connections" && f.Arg(1) == "import-op"
+	listOP := cmd == "connections" && f.Arg(1) == "op-list"
+	importing := importOP || cmd == "connections" && f.Arg(1) == "import"
 	if err != nil || (cmd == "report" || importing) && !o.dryRun {
 		// Fail before audit setup even if parsing stopped before --dry-run.
 		requested, format := dryRunFlags(f, args)
+		if importOP && requested || err != nil && slices.Contains(args, "connections") && (slices.Contains(args, "import-op") || slices.Contains(args, "op-list")) {
+			return report(stderr, format == "json" || format == "" && !isTerminal(out), 2, errOPUsage)
+		}
 		if importing && requested || err != nil && slices.Contains(args, "connections") && slices.Contains(args, "import") {
 			machine := format == "json" || format == "" && !isTerminal(out)
 			return report(stderr, machine, 2, errProfileImportUsage)
@@ -619,10 +677,13 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		machine = false
 	}
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
+	if !o.help && !o.version && cmd != "help" && (f.Changed("review-id") && !importOP || duplicate != "" && (importOP || listOP)) {
+		return fail(2, errOPUsage)
+	}
 	// A misplaced --apply must not fall through to implicit help and exit 0.
 	if f.Changed("apply") && !o.help && !o.version && cmd != "help" && cmd != "update" {
 		if !importing {
-			return fail(2, errors.New("--apply requires connections import or update"))
+			return fail(2, errors.New("--apply requires connections import, connections import-op or update"))
 		}
 		if duplicate != "" {
 			return fail(2, errProfileImportUsage)
@@ -631,6 +692,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if err != nil {
 		if cmd == "activity" || cmd == "" && slices.Contains(args, "activity") {
 			return fail(2, errActivityUsage)
+		}
+		if cmd == "receipts" || cmd == "" && slices.Contains(args, "receipts") {
+			return fail(2, errReceiptsUsage)
 		}
 		if cmd == "update" || cmd == "" && slices.Contains(args, "update") {
 			return fail(2, errUpdateUsage)
@@ -647,7 +711,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(2, errors.New("invalid clients flag or missing value, see lazydb --help"))
 		}
 		if slices.ContainsFunc(args, func(a string) bool {
-			return a == "--policy" || strings.HasPrefix(a, "--policy=") || a == "--discovery" || strings.HasPrefix(a, "--discovery=")
+			return a == "--require-approval" || strings.HasPrefix(a, "--require-approval=") || a == "--policy" || strings.HasPrefix(a, "--policy=") || a == "--discovery" || strings.HasPrefix(a, "--discovery=")
 		}) {
 			return fail(2, errors.New("invalid MCP flag or missing value, see lazydb --help"))
 		}
@@ -656,6 +720,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		if cmd == "doctor" || cmd == "" && slices.Contains(args, "doctor") {
 			return fail(2, errors.New("invalid doctor flag or missing value, see lazydb --help"))
+		}
+		if cmd == "diff" || cmd == "" && slices.Contains(args, "diff") {
+			return fail(2, errors.New("invalid diff flag or missing value, see lazydb --help"))
 		}
 		if cmd == "watch" || cmd == "" && slices.Contains(args, "watch") {
 			return fail(2, errors.New("invalid watch flag or missing value, see lazydb --help"))
@@ -686,8 +753,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return 0
 	}
 	if !o.help && cmd != "help" {
+		if cmd == "receipts" {
+			return o.browseReceipts(ctx, f, duplicate, printer{out: out, err: stderr, machine: machine, audit: op})
+		}
+		if err := o.validateReceiptFlags(f, duplicate); err != nil {
+			return fail(2, err)
+		}
 		if (cmd == "grants" || grantFlags(f)) && (cmd == "" || duplicate != "") {
-			return fail(2, errors.New("specify a grant command and supply each flag once except --tool"))
+			return fail(2, errors.New("specify a grant command and supply each flag once except --tool, --mask and --output-format"))
 		}
 		if err := o.prepareOPFields(f, duplicate); err != nil {
 			return fail(2, err)
@@ -696,6 +769,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if f.Changed("secret-ref") && !o.help && cmd != "help" && (cmd == "" || duplicate != "") {
 		return fail(2, errors.New("use --secret-ref once with connections add NAME"))
 	}
+	if f.Changed("require-approval") && !o.help && cmd != "help" && (cmd != "mcp" || duplicate != "") {
+		return fail(2, errors.New("use --require-approval DIR once with mcp and no duplicate flags"))
+	}
 	if o.help || cmd == "help" || (cmd == "" && !o.dryRun && !f.Changed("client") && (machine || (!tty && o.format == ""))) {
 		if o.json || o.format == "json" {
 			return output(out, stderr, guide(f, version))
@@ -703,11 +779,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (duplicate == "conn" || o.dryRun || f.Changed("client") || f.Changed("from") || f.Changed("to") || f.Changed("policy") || f.Changed("discovery") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
+	if duplicate != "" && (duplicate == "conn" || f.Changed("budget") || f.Changed("annotations") || o.dryRun || f.Changed("client") || f.Changed("from") || f.Changed("to") || f.Changed("policy") || f.Changed("discovery") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	if cmd == "update" {
 		return o.update(ctx, f, duplicate, version, printer{out: out, err: stderr, machine: machine})
+	}
+	if cmd == "schedule" {
+		return o.schedule(ctx, f, duplicate, printer{out: out, err: stderr, machine: machine, audit: op})
 	}
 	preset, err := o.preparePreset(f)
 	if err != nil {
@@ -730,11 +809,17 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			o.limit = 0
 		}
 	}
-	if len(o.maskArgs) > 0 && cmd != "workbook" {
-		if cmd != "report" && cmd != "render" && cmd != "stats" {
-			return fail(2, errors.New("--mask requires report, render, workbook or stats"))
+	if len(o.maskArgs) > 0 && cmd != "workbook" && cmd != "grants" {
+		if cmd != "report" && cmd != "render" && cmd != "stats" && !isQueryDiff(f) {
+			return fail(2, errors.New("--mask requires diff query, report, render, workbook or stats"))
 		}
 		o.mask, err = export.ParseMask(o.maskArgs)
+		if err != nil {
+			return fail(2, err)
+		}
+	}
+	if o.annotationsPath != "" {
+		o.annotations, err = loadAnnotations(o.annotationsPath)
 		if err != nil {
 			return fail(2, err)
 		}
@@ -755,8 +840,19 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	p := printer{audit: op, out: out, err: stderr, width: width, colors: tty && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", machine: machine, csv: o.format == "csv"}
+	if cmd == "approvals" {
+		return p.approvals(ctx, in, f.Arg(1))
+	}
+	if o.approvalDir != "" {
+		parent, closeActivity := o.startActivity(op.Context(session), stderr)
+		defer closeActivity()
+		return p.reviewedMCP(parent, in, version, o)
+	}
 	if importing {
-		return p.importProfiles(ctx, o, in)
+		return p.importProfiles(ctx, o, in, importOP)
+	}
+	if listOP {
+		return p.listOP(ctx, f.Args()[2:])
 	}
 	if cmd == "workbook" {
 		return p.workbook(ctx, o)
@@ -819,6 +915,16 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return 0
 	}
 	if cmd == "diff" {
+		if isQueryDiff(f) {
+			sql, err := readSnapshotSQL("diff query", o.file, in)
+			if err != nil {
+				return fail(2, err)
+			}
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, o.timeout)
+			defer cancel()
+			return p.diffQuery(ctx, o, sql)
+		}
 		if o.from != "" {
 			return p.diffSchemas(ctx, o)
 		}
@@ -908,7 +1014,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	var policy *mcpserver.Policy
 	failTarget := fail
 	if cmd == "watch" {
-		sql, err = readWatchSQL(o.file, in)
+		sql, err = readSnapshotSQL("watch", o.file, in)
 		if err != nil {
 			return fail(2, err)
 		}
@@ -1106,6 +1212,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 				return p.previewReport(ctx, pool, template, o)
 			}
 			sql, reportArgs = template.SQL(pool.Driver()), template.args
+			o.receipts.report = template.Name
 		}
 		if err := p.reportFiles(ctx, pool, sql, o, reportArgs...); err != nil {
 			if template != nil {

@@ -12,6 +12,7 @@ import (
 
 	"github.com/lealencar/lazydb/internal/chart"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 )
 
 // Options selects one or more new report files. A zero Limit reads all rows.
@@ -70,7 +71,20 @@ func Report(ctx context.Context, b db.Backend, sql string, opts Options) (Summar
 			}
 			return data.Truncated, consume(data)
 		}
-		return db.StreamRead(ctx, b, sql, opts.Limit, consume, opts.Args...)
+		// Driver errors can quote even masked values, including when the
+		// first batch is still filling. Preserve consumer errors separately.
+		var writeErr error
+		truncated, err := db.StreamRead(ctx, b, sql, opts.Limit, func(batch *db.QueryResult) error {
+			writeErr = consume(batch)
+			return writeErr
+		}, opts.Args...)
+		if err != nil && writeErr == nil {
+			if ctx.Err() != nil {
+				return false, ctx.Err()
+			}
+			return false, errcode.Redact(err, "report query failed, check the connection and read-only SQL")
+		}
+		return truncated, err
 	})
 }
 

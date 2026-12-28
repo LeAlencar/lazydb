@@ -12,11 +12,21 @@ import (
 
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/errcode"
+	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/rowdata"
 )
 
 func diffGuide() any {
 	return map[string]any{
+		"query": map[string]any{
+			"usage":     "diff query --from NAME --to NAME --key COLUMN [-f PATH] [--mask LABELS] [--limit N] [--timeout DURATION] [--json | --format table]",
+			"read_only": true, "offline": false, "read_timing": queryDiffTiming,
+			"source":        "One reviewed query from --file or stdin. Use two distinct, exact saved connection names.",
+			"limit":         "Cap rows per side. Include all differences within those reads. Check before_truncated and after_truncated for uncertain matches.",
+			"default_limit": defaultLimit, "max_rows": export.DisplayMaxRows, "max_bytes": export.DisplayMaxBytes,
+			"max_columns": export.DisplayMaxColumns, "max_label_bytes": export.DisplayMaxLabelBytes, "max_sql_bytes": snapshotSQLBytes,
+			"mask": "Apply --mask to both sides after comparing. masked_columns lists zero-based indexes in from order.",
+		},
 		"schema": map[string]any{
 			"usage":     "diff --from NAME --to NAME [--timeout DURATION] [--json | --format table]",
 			"read_only": true,

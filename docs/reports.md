@@ -49,7 +49,9 @@ Relative paths start in the working directory. Existing files and symbolic
 links are protected. On Unix, lazydb requests mode `0600`. On Windows,
 choose a directory with appropriate permissions. Wait for the command to
 succeed before using either file. If the query or a write fails, or you
-cancel with **Ctrl+C**, lazydb removes the files it created for that run.
+cancel with **Ctrl+C**, lazydb closes the outputs and attempts to remove
+the files it created for that run. See [interrupted reports](receipts.md#interrupted-reports)
+for exit status, cleanup and lost receipts.
 
 Reports contain the selected data in plain text. Choose columns and a
 title suitable for the people who will receive the files.
@@ -83,5 +85,6 @@ brand the HTML. A nonempty `--title` overrides the title in the theme.
 
 For a [snapshot of already loaded rows](exports.md), press **Ctrl+K** in
 the browser and choose **Export table page as HTML** or **Export SQL results
-as HTML**. The default saves the loaded rows without a query. For table
-exports only, **F2** offers a new read-only query for all matching rows.
+as HTML**. The default saves the loaded rows without a query. **F2** offers
+a fresh read of all matching table rows or a reviewed rerun of the
+selected result's original read-only SQL when no parameters are needed.

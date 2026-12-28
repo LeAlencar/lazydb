@@ -1,6 +1,6 @@
 # Compare SQL results in one tab
 
-Press **F11** while editing SQL or browsing results. You can also open **Ctrl+K** and search for **Compare SQL results** or `diff`. Comparison uses the current tab's [retained results](result-history.md#retention-and-privacy). It runs no SQL and saves no rows or comparison files. Wait for a running query to finish. Results marked **live only** are unavailable.
+Press **F11** while editing SQL or browsing results. You can also open **Ctrl+K** and search for **Compare SQL results** or `diff`. Comparison uses the current SQL buffer's [retained results](result-history.md#retention-and-privacy). It runs no SQL and saves no rows or comparison files. Wait for a running query to finish. Results marked **live only** are unavailable.
 
 ## Try it in the demo
 

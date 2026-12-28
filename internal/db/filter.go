@@ -76,6 +76,10 @@ func (d browser) from(schema, table string, filters []Filter) (string, []any, er
 		case OpEqual, OpNotEqual, OpLess, OpAtMost, OpGreater, OpAtLeast:
 			terms = append(terms, name+" "+f.Operator()+" "+bind(f.Value))
 		case OpContains:
+			if d.driver == "clickhouse" {
+				terms = append(terms, "position("+name+", "+bind(f.Value)+") > 0")
+				continue
+			}
 			terms = append(terms, name+" LIKE "+bind(d.containsPattern(f.Value))+" ESCAPE '!'")
 		case OpBetween:
 			if len(f.Values) != 2 {

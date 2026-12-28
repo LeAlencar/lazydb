@@ -22,6 +22,19 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 	// query can be an entire SQL statement.
 	action := cmd
 	switch cmd {
+	case "diff":
+		if isQueryDiff(f) {
+			action = "diff query"
+		}
+	case "receipts":
+		if sub := f.Arg(1); sub == "list" || sub == "paths" || sub == "clear" {
+			action += " " + sub
+		}
+	case "schedule":
+		if f.Arg(1) == "plan" {
+			return nil
+		}
+		action += " " + f.Arg(1)
 	case "grants":
 		if sub := f.Arg(1); sub == "create" || sub == "list" || sub == "revoke" {
 			action += " " + sub
@@ -35,7 +48,7 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 			action += " " + sub
 		}
 	case "connections":
-		if sub := f.Arg(1); sub == "add" || sub == "import" || sub == "migrate" || sub == "remove" {
+		if sub := f.Arg(1); sub == "add" || sub == "import" || sub == "import-op" || sub == "op-list" || sub == "migrate" || sub == "remove" {
 			action += " " + sub
 		}
 	case "stats":

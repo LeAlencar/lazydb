@@ -23,7 +23,7 @@ func OpenWithSSH(ctx context.Context, dsn string, readOnly bool, cfg *sshtunnel.
 		return Open(ctx, dsn, readOnly)
 	}
 	scheme, _, _ := strings.Cut(dsn, ":")
-	if dsn == DemoDSN || strings.EqualFold(scheme, "sqlite") {
+	if dsn == DemoDSN || strings.EqualFold(scheme, "sqlite") || strings.EqualFold(scheme, "duckdb") {
 		return nil, errcode.InvalidProfile.New("SSH requires a network database")
 	}
 	tunnel, err := sshtunnel.Open(ctx, *cfg)
@@ -57,14 +57,20 @@ func open(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunn
 	}
 	scheme, _, found := strings.Cut(dsn, ":")
 	switch strings.ToLower(scheme) {
+	case "clickhouse":
+		return openClickHouse(ctx, dsn, tunnel)
 	case "oracle":
 		return openOracle(ctx, dsn, readOnly, tunnel)
 	case "sqlite":
 		return openSQLite(ctx, dsn, readOnly)
+	case "duckdb":
+		return openDuckDB(ctx, dsn)
 	case "mysql", "mariadb":
 		return openMySQL(ctx, dsn, readOnly, tunnel)
 	case "sqlserver":
 		return openSQLServer(ctx, dsn, readOnly, tunnel)
+	case "cockroachdb":
+		return openCockroach(ctx, dsn, tunnel)
 	case "postgres", "postgresql":
 	default:
 		if (found && !strings.Contains(scheme, "=")) || !strings.Contains(dsn, "=") {
@@ -75,6 +81,14 @@ func open(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunn
 	if err != nil {
 		return nil, errcode.InvalidProfile.New("invalid PostgreSQL connection string")
 	}
+	pool, err := openPGPool(ctx, cfg, tunnel)
+	if err != nil {
+		return nil, err
+	}
+	return &postgresBackend{pool, readOnly, tunnel}, nil
+}
+
+func openPGPool(ctx context.Context, cfg *pgxpool.Config, tunnel *sshtunnel.Tunnel) (*pgxpool.Pool, error) {
 	if tunnel != nil {
 		c := cfg.ConnConfig
 		network, target := pgconn.NetworkAddress(c.Host, c.Port)
@@ -99,7 +113,7 @@ func open(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunn
 		pool.Close()
 		return nil, err
 	}
-	return &postgresBackend{pool, readOnly, tunnel}, nil
+	return pool, nil
 }
 
 type postgresBackend struct {

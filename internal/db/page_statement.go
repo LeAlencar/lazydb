@@ -50,6 +50,8 @@ func parsePageSelect(driver, schema, sql string) (pageSelect, error) {
 	} else if driver == "postgres" {
 		// A search_path can resolve a different table than DefaultSchema.
 		return q, ErrPageSchema
+	} else if driver == "cockroachdb" {
+		return q, ErrPageShape
 	}
 	if q.schema == "" || q.table == "" || !p.take("ORDER") || !p.take("BY") {
 		return q, ErrPageShape
@@ -90,7 +92,7 @@ func (p *pageParser) identifier() string {
 	if name := pageWord.FindString(p.rest); name != "" {
 		p.rest = strings.TrimSpace(p.rest[len(name):])
 		switch p.driver {
-		case "postgres":
+		case "postgres", "cockroachdb":
 			return strings.ToLower(name)
 		case "oracle":
 			return strings.ToUpper(name)

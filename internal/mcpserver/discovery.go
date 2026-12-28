@@ -57,6 +57,10 @@ type workspaces map[string]*workspace
 
 // Serve owns every pool, pager and report directory for this stdio session.
 func (d *Discovery) Serve(ctx context.Context, version string, timeout time.Duration, in io.Reader, out io.Writer) error {
+	return d.serve(ctx, version, timeout, in, out, nil)
+}
+
+func (d *Discovery) serve(ctx context.Context, version string, timeout time.Duration, in io.Reader, out io.Writer, reviews *reviewSession) error {
 	ws := make(workspaces)
 	var roots []os.FileInfo
 	for name, p := range d.grants {
@@ -67,7 +71,7 @@ func (d *Discovery) Serve(ctx context.Context, version string, timeout time.Dura
 		if err != nil {
 			return err
 		}
-		w := &workspace{policy: p, reports: reports, gate: make(chan struct{}, 1)}
+		w := &workspace{review: reviews.bind(name), policy: p, reports: reports, gate: make(chan struct{}, 1)}
 		ws[name] = w
 		closeWorkspace := sync.OnceFunc(w.close)
 		defer closeWorkspace()

@@ -47,7 +47,7 @@ func checkHelpSchema(t *testing.T, s *schema, data string, valid bool) {
 func TestCommandHelpSelection(t *testing.T) {
 	for path, want := range map[string][]string{
 		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "run"},
-		"connections": {"list", "add", "migrate", "remove", "import"}, "stats": {"query"},
+		"connections": {"list", "add", "migrate", "remove", "import", "op-list", "import-op"}, "stats": {"query"}, "diff": {"query"},
 	} {
 		doc := readCommandHelp(t, path)
 		if !slices.Equal(doc.Subcommands, want) || (len(doc.Forms) == 0) != (path == "config") {
@@ -95,7 +95,7 @@ func TestCommandHelpExamples(t *testing.T) {
 				if form.Name != path || form.Description == "" || len(form.Outputs) == 0 || form.Example == "" {
 					t.Fatal("incomplete command description")
 				}
-				if path == "mcp" || path == "completion" || path == "watch" || path == "activity" {
+				if path == "activity" || path == "approvals" || path == "mcp" || path == "completion" || path == "watch" {
 					if form.Result != nil || form.Flags["json"] != nil || form.Flags["format"] != nil {
 						t.Fatal("unexpected CLI JSON output")
 					}
@@ -103,6 +103,9 @@ func TestCommandHelpExamples(t *testing.T) {
 				}
 				t.Run(form.ID, func(t *testing.T) {
 					isolatedKeyringCLI(t)
+					if path == "connections op-list" {
+						fakeOPList(t)
+					}
 					t.Chdir(t.TempDir())
 					prepareHelpExample(t, path)
 					args, err := shellquote.Split(form.Example)
@@ -135,6 +138,10 @@ func prepareHelpExample(t *testing.T, path string) {
 		}
 	}
 	switch path {
+	case "receipts paths":
+		run(t, "SELECT 1", 0, "--demo", "report", "--csv", "sample.csv", "--keep-receipts", "1")
+	case "schedule plan", "schedule enable", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
+		prepareScheduleExample(t, path)
 	case "update":
 		fakeUpdate(t)
 	case "grants create", "grants revoke":
@@ -154,11 +161,17 @@ func prepareHelpExample(t *testing.T, path string) {
 		}
 	case "connections import":
 		write("profiles.json", `{"version":1,"profiles":[{"name":"dev","env":"DEMO_URL"}]}`)
+	case "connections import-op":
+		write("selection.json", opSelectionFixture)
 	case "diff":
 		write("before.json", `[{"id":1,"v":null},{"id":2,"v":""}]`)
 		write("after.json", `[{"id":1,"v":"NULL"},{"id":3,"v":null}]`)
 		schemaFile(t, "staging", "CREATE TABLE old(id INT); CREATE TABLE t(x TEXT)")
 		schemaFile(t, "production", "CREATE TABLE new(id INT); CREATE TABLE t(x INT)")
+	case "diff query":
+		write("items.sql", "SELECT id, qty FROM items ORDER BY id")
+		schemaFile(t, "staging", "CREATE TABLE items(id INT, qty INT); INSERT INTO items VALUES(1,NULL)")
+		schemaFile(t, "production", "CREATE TABLE items(id INT, qty INT); INSERT INTO items VALUES(1,3)")
 	case "dashboard":
 		write("layout.json", `{"title":"Sample","sections":[{"name":"Sales","report":"sales","limit":2}]}`)
 		saveReportSQL(t, "sales", "SELECT id FROM orders")

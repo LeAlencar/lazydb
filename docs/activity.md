@@ -62,8 +62,10 @@ as an alternative. Neither action is an MCP tool.
 
 The panel refreshes about once a second without animation. It honours
 `NO_COLOR` and requires at least 28 columns and 8 rows for actions. Widen
-the terminal for more columns. Review stays empty without a review gate.
-This command neither enables approvals nor changes the server's policy.
+the terminal for more columns. Review lists calls waiting for a decision when the
+server uses `mcp --require-approval DIR`. Use `lazydb approvals DIR` in a separate
+terminal to read the SQL and approve or deny a request. The activity monitor
+only tracks the status and leaves the server policy unchanged.
 
 ## Privacy and troubleshooting
 
