@@ -1356,3 +1356,85 @@ func TestThemeEditorFocusAndWidths(t *testing.T) {
 		t.Fatal("did not return to the grid")
 	}
 }
+
+func TestSQLSplitFocusAndWidths(t *testing.T) {
+	m, drive := plainApp(t, &config.Config{}, db.DemoDSN)
+	key := bookmarkKeys(m, drive)
+	prefix := controlKey('b')
+	back := tea.KeyPressMsg{Code: tea.KeyTab, Mod: tea.ModShift}
+	left := m.sqlBuffer
+	left.queryeditor.SetQuery(strings.Repeat("-- lines\n", 40) + "SELECT '左端'")
+	checkFrame(t, m, 144, 40)
+	key(prefix, "v", tea.PasteMsg{Content: "SELECT '東京 👩‍💻 Cafe\u0301'"}, tea.KeyLeft)
+	right := m.sqlBuffer
+	if left == right || m.activePanel != panelQuery || len(m.buffers) != 2 || m.split.other != left {
+		t.Fatal("split did not focus a new buffer on the right")
+	}
+	frame := func(w, h int, want ...string) {
+		t.Helper()
+		view := checkFrame(t, m, w, h)
+		for _, line := range strings.Split(view, "\n") {
+			if !utf8.ValidString(line) || ansi.StringWidth(line) != w {
+				t.Fatalf("invalid row at %dx%d: %q", w, h, line)
+			}
+		}
+		for _, s := range want {
+			if !strings.Contains(view, s) {
+				t.Fatalf("missing %q at %dx%d\n%s", s, w, h, view)
+			}
+		}
+		if m.animating || m.hasRunningSQL() || left.queryeditor.Running() || right.queryeditor.Running() {
+			t.Fatal("layout change started animation or SQL")
+		}
+	}
+	frame(144, 40, "SQL L *Draft 1", "> SQL R *Draft 2", "左端", "東京 👩‍💻 Cafe\u0301")
+	key(back, tea.KeyLeft, "!", tea.KeyTab, "?")
+	if m.sqlBuffer != right || !strings.HasSuffix(left.queryeditor.SQL(), "左端!'") || right.queryeditor.SQL() != "SELECT '東京 👩‍💻 Cafe\u0301?'" {
+		t.Fatal("Tab moved a cursor or edited the wrong buffer")
+	}
+	key(tea.KeyTab)
+	if m.activePanel != panelSidebar {
+		t.Fatal("Tab did not leave the right pane")
+	}
+	key(tea.KeyTab, tea.KeyTab)
+	if m.activePanel != panelQuery || m.sqlBuffer != left {
+		t.Fatal("forward traversal did not enter the left pane")
+	}
+	key(back, back, back)
+	if m.activePanel != panelQuery || m.sqlBuffer != right {
+		t.Fatal("reverse traversal did not enter the right pane")
+	}
+
+	origin := m.sqlDivider()
+	key(prefix, ">", prefix, ">")
+	changed := m.sqlDivider()
+	if changed != origin+8 || m.activeGridWidth() != m.width-m.leftWidth()-changed-2 {
+		t.Fatal("keyboard resize missed the active result grid")
+	}
+	key(prefix, "v")
+	frame(144, 40, "> SQL R", "^B v restore")
+	if strings.Contains(ansi.Strip(m.View().Content), "SQL L") || m.sqlDivider() != 0 {
+		t.Fatal("collapsed split still shows a second pane")
+	}
+	key(prefix, tea.KeyTab, prefix, "v")
+	frame(144, 40, "> SQL L", "SQL R", "左端!")
+	if m.sqlDivider() != changed || m.sqlBuffer != left {
+		t.Fatal("restore changed side or ratio")
+	}
+	frame(32, 12, "> SQL L", "needs 65 cols")
+	key(prefix, tea.KeyTab)
+	frame(64, 20, "> SQL R", "東京")
+	frame(65, 20, "SQL L", "> SQL R", "左端!")
+	frame(80, 24, "ctrl+f show split")
+	key(controlKey('f'))
+	frame(80, 24, "SQL L", "> SQL R")
+	key(controlKey('f'))
+	frame(144, 40, "SQL L", "> SQL R")
+	if m.sqlDivider() != changed {
+		t.Fatal("narrow fallback overwrote the preferred ratio")
+	}
+	key(prefix, "r")
+	if m.sqlDivider() != origin {
+		t.Fatal("reset did not center the SQL divider")
+	}
+}

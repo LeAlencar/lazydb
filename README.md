@@ -249,6 +249,8 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | `c` or click `+` in the top bar | New tab for the current target |
 | `a` / `o` / `e` | New SQL buffer, open a file or switch [SQL buffers](docs/sql-buffers.md) on this connection |
 | `[` / `]` | Previous or next SQL buffer |
+| `v` / `Tab` | [Split two SQL buffers](docs/sql-buffers.md#view-two-buffers), collapse or restore the split / switch SQL panes |
+| `<` / `>` / `q` | Move the SQL divider left or right / close the active pane and keep its buffer |
 | `f` / `Shift+S` / `d` | Save, save as or close the active SQL buffer |
 | `s` | Browse [client workspaces](docs/clients.md), press `Ctrl+E` to manage them or choose a tab, profile, query or report |
 | `w` or `g` | Jump by database, host, schema or table |

@@ -70,6 +70,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	switch msg.(type) {
+	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseReleaseMsg:
+		m.drag = noDivider
+	}
+	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.WindowSizeMsg:
 		m.recordMove = nil
 	}
@@ -421,5 +425,11 @@ func (m *Model) toggleZoom() tea.Cmd {
 			return nil
 		}
 	}
+	return m.transition()
+}
+
+func (m *Model) resetSplits() tea.Cmd {
+	m.customWidth, m.customHeight = 0, 0
+	m.split.fraction = 0.5
 	return m.transition()
 }
