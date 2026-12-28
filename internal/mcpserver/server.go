@@ -66,6 +66,9 @@ func (r registry) serve(ctx context.Context, in io.Reader, out io.Writer) error 
 	addTool(r, "list_reports", "List approved report names for this connection.", tools.listReports)
 	addTool(r, "describe_report", "Show required parameters and types without the statement.", tools.describeReport)
 	addTool(r, "run_report", "Create new masked files in the configured directory. Returns file IDs, row count, query completeness, policy limits and zero-based masked column indexes.", tools.runReport)
+	if r.lazy != nil && r.lazy.review != nil && r.lazy.policy.grant != nil {
+		addTool(r, SQLExportTool, "Propose one read-only SQL export for operator review. On approval creates private masked files and returns only a receipt with file IDs, row count, completeness, limits and masked column indexes.", tools.proposeExport)
+	}
 	if err := r.fixed.policy.CheckExpiry(); err != nil {
 		return err
 	}
@@ -90,7 +93,8 @@ type output struct{ io.Writer }
 func (output) Close() error { return nil }
 
 func addTool[In, Out any](r registry, name, description string, run func(tools, context.Context, In) (Out, error)) {
-	report := name == "list_reports" || name == "describe_report" || name == "run_report"
+	writesFiles := name == "run_report" || name == SQLExportTool
+	report := name == "list_reports" || name == "describe_report" || writesFiles
 	if r.discovery != nil {
 		if !r.discovery.grants(name) {
 			return
@@ -151,7 +155,7 @@ func addTool[In, Out any](r registry, name, description string, run func(tools, 
 		tool.OutputSchema = contextSchema()
 	}
 	if report {
-		tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: name != "run_report", DestructiveHint: new(false)}
+		tool.Annotations = &mcp.ToolAnnotations{ReadOnlyHint: !writesFiles, DestructiveHint: new(false)}
 	}
 	mcp.AddTool(r.server, tool, func(ctx context.Context, _ *mcp.CallToolRequest, args In) (*mcp.CallToolResult, Out, error) {
 		t := r.fixed
@@ -227,7 +231,7 @@ func (p *Policy) toolCalls(parent context.Context, timeout time.Duration) mcp.Mi
 			}
 			ctx = p.trackCall(parent, op.Context(ctx), req, cancel)
 			var pending export.PendingReport
-			if p != nil && p.tools["run_report"] {
+			if p != nil && p.output != nil {
 				ctx = context.WithValue(ctx, reportKey{}, &pending)
 			}
 			defer func() {

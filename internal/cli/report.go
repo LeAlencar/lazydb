@@ -19,7 +19,7 @@ var receiptFields = []string{"row_count", "truncated", "files", "metadata"}
 
 func receiptGuide() any {
 	return map[string]string{
-		"scope":            "query_result for report and run_report, supplied_rows for render",
+		"scope":            "query_result for report, run_report and propose_export, supplied_rows for render",
 		"completeness":     "complete, incomplete or unknown. Render relies on the producer's truncated flag.",
 		"limit":            "Row cap for each file, including chart defaults and MCP policy. Zero means uncapped.",
 		"max_bytes":        "Combined output byte budget when configured by MCP policy",

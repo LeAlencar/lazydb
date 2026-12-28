@@ -12,7 +12,7 @@ import (
 )
 
 // WithProfile pins the selected profile's required masks for this session.
-// Only existing run_report grants are eligible. Keep credentials out of Policy.
+// Only named templates have profile mask rules. Keep credentials out of Policy.
 func (p *Policy) WithProfile(c config.Connection) (*Policy, error) {
 	if p.grant != nil && c.Production {
 		return nil, errGrantProfile
@@ -64,17 +64,8 @@ func (p *Policy) configureReports(output *reportOutput) error {
 		}
 		return nil
 	}
-	if output == nil || !filepath.IsAbs(output.Directory) || filepath.Clean(output.Directory) != output.Directory ||
-		output.MaxRows < 1 || output.MaxRows > maxReportRows || output.MaxBytes < 1 || output.MaxBytes > maxReportBytes ||
-		len(output.Formats) == 0 || len(output.Masks) != len(p.reports) {
+	if output == nil || len(output.Masks) != len(p.reports) {
 		return errPolicy
-	}
-	formats := make(map[string]bool)
-	for _, format := range output.Formats {
-		if formats[format] || !slices.Contains(ReportFormats(), format) {
-			return errPolicy
-		}
-		formats[format] = true
 	}
 	p.masks = make(map[string]export.Mask)
 	for _, entry := range output.Masks {
@@ -86,6 +77,22 @@ func (p *Policy) configureReports(output *reportOutput) error {
 			return errPolicy
 		}
 		p.masks[entry.Report] = mask
+	}
+	return p.configureOutput(output)
+}
+
+func (p *Policy) configureOutput(output *reportOutput) error {
+	if !filepath.IsAbs(output.Directory) || filepath.Clean(output.Directory) != output.Directory ||
+		output.MaxRows < 1 || output.MaxRows > maxReportRows || output.MaxBytes < 1 || output.MaxBytes > maxReportBytes ||
+		len(output.Formats) == 0 {
+		return errPolicy
+	}
+	formats := make(map[string]bool)
+	for _, format := range output.Formats {
+		if formats[format] || !slices.Contains(ReportFormats(), format) {
+			return errPolicy
+		}
+		formats[format] = true
 	}
 	output.MaxRows = p.rowLimit(output.MaxRows)
 	if p.limits.MaxBytes != nil {
