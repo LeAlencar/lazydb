@@ -77,21 +77,33 @@ func Redact(err error, message string) error {
 
 // Classify uses fallback when only the caller knows which operation failed.
 func Classify(err error, fallback Code) Code {
+	code, _ := classify(err, fallback)
+	return code
+}
+
+func classify(err error, fallback Code) (Code, string) {
 	if e, ok := errors.AsType[classified](err); ok {
-		return e.code
+		if e.code == InvalidInput || e.code == Failed {
+			_, category := driverFailure(e.error, e.code)
+			return e.code, category
+		}
+		return e.code, ""
 	}
 	switch {
 	case errors.Is(err, context.Canceled):
-		return Cancelled
+		return Cancelled, ""
 	case errors.Is(err, context.DeadlineExceeded):
-		return Timeout
+		return Timeout, ""
 	case errors.Is(err, fs.ErrPermission):
-		return PermissionDenied
+		return PermissionDenied, ""
 	case errors.Is(err, driver.ErrBadConn):
-		return ConnectionFailed
+		return ConnectionFailed, ""
 	}
 	if e, ok := errors.AsType[net.Error](err); ok && e.Timeout() {
-		return Timeout
+		return Timeout, ""
 	}
-	return driverCode(err, fallback)
+	if d, ok := errors.AsType[Diagnostic](err); ok {
+		return d.Code, d.Category
+	}
+	return driverFailure(err, fallback)
 }

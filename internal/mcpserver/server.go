@@ -273,6 +273,11 @@ func (p *Policy) toolCalls(parent context.Context, timeout time.Duration) mcp.Mi
 			}
 			r := result.(*mcp.CallToolResult)
 			if r.IsError {
+				if d, ok := errors.AsType[errcode.Diagnostic](r.GetError()); ok {
+					result := &mcp.CallToolResult{Meta: mcp.Meta{"error": d.Fields()}}
+					result.SetError(d)
+					return result, nil
+				}
 				message, ok := errors.AsType[toolError](r.GetError())
 				if !ok {
 					return failure("invalid tool arguments, check the input schema", errcode.InvalidInput), nil

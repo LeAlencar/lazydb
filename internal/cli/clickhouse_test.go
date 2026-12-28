@@ -31,6 +31,7 @@ func TestClickHouseCLI(t *testing.T) {
 ["String","UInt64"]
 ["Analytics","1"]`)
 		case strings.Contains(string(query), "lazydb_missing_91"):
+			w.Header().Set("X-ClickHouse-Exception-Code", "60")
 			http.Error(w, "private", http.StatusNotFound)
 		case strings.Contains(string(query), "UNION ALL"):
 			fmt.Fprintln(w, `["sample_id","memo"]
@@ -45,6 +46,10 @@ func TestClickHouseCLI(t *testing.T) {
 	t.Setenv("LAZYDB_DSN", "clickhouse://reader:private@"+server.Listener.Addr().String()+"/Analytics?tls=false")
 	checkPing(t, "clickhouse")
 	checkSelect(t, "clickhouse")
+	_, msg = run(t, "SELECT * FROM lazydb_missing_91", 1, "query", "--json")
+	if !strings.Contains(msg, `"category":"missing_object"`) || strings.Contains(msg, "private") || strings.Contains(msg, "lazydb_missing_91") {
+		t.Fatal("expected a safe ClickHouse exception diagnostic")
+	}
 	_, msg = run(t, "SELECT secret", 1, "query", "--json")
 	checkErrorCode(t, msg, "permission_denied", "check_permissions")
 	if strings.Contains(msg, "private") || strings.Contains(msg, "secret") {

@@ -11,9 +11,9 @@ missing profile exits with 2 and an unreadable profile can exit with 1.
 ```
 
 Branch on `code`. The suggested `action` is a fixed identifier. These fields
-never include SQL, arguments, data, credentials or paths. Treat the existing
-CLI `message` and PostgreSQL `hint` as potentially sensitive display text.
-PostgreSQL also supplies `sqlstate` and, when available, `position`.
+never include SQL, arguments, data, credentials or paths. For direct query
+failures, lazydb supplies a fixed message and hint. Other CLI operations may
+include sensitive display text in `message` and the PostgreSQL `hint`.
 
 | Code | Action | When to use it |
 | --- | --- | --- |
@@ -34,6 +34,58 @@ and replay only operations you know are safe to repeat. An absent hint gives
 no assurance that retrying will help. Stop on unknown codes. Classification
 uses typed errors and driver numbers. For instance, a missing or invisible
 table alone cannot establish a permission denial.
+
+## Query diagnostics
+
+For a direct, unpaged `query`, look for `error.category` and `error.hint` on
+CLI stderr or in the MCP tool result at `_meta.error`. Use the category to
+explain a failure and the hint to guide a manual correction. Keep using
+`code`, `action` and `retryable` for control flow. Lazydb never edits or
+replays the statement in response to a diagnostic. Argument errors, paging
+and operations with generated SQL can omit these fields.
+
+For example, on a PostgreSQL profile named `sample`, try
+
+```sh
+lazydb --conn sample query --json <<'SQL'
+SELECT '東京',
+  missing_column
+SQL
+```
+
+The driver can point to the first character of the reference on line 2.
+The CLI retains the PostgreSQL SQLSTATE and replaces the server's message
+and hint with fixed text.
+
+```json
+{"error":{"action":"stop","category":"missing_object","code":"operation_failed","column":3,"hint":"Check the schema, spelling and case against the visible catalog.","line":2,"message":"Object not found or not visible","position":16,"sqlstate":"42703"}}
+```
+
+- `position`, `line` and `column` start at 1 in the submitted statement.
+  Positions and columns count Unicode code points. A line feed starts the
+  next line. A position just past the final character indicates end of input.
+- PostgreSQL and CockroachDB can supply a statement position. Internal
+  queries, invalid offsets and invalid UTF-8 cannot establish a location.
+  Other drivers can return line numbers relative to generated SQL or offsets
+  with different units. Lazydb omits the coordinates in those cases.
+- `syntax`, `missing_object`, `ambiguous_column` and `division_by_zero` come
+  from specific driver codes. For `ambiguous_column`, qualify the column
+  with the table name or alias. A `missing_object` may also be hidden from
+  the active role. Check the visible catalog before changing permissions.
+- Other categories include `invalid_input`, `timeout`, `permission_denied`,
+  `busy`, `cancelled` and `connection_failed`. Use `lazydb help query --json`
+  for the installed error schema.
+- `unknown` means the driver gave no reliable distinction. For example,
+  `lazydb --demo query 'SELECT missing_column FROM orders' --json` returns
+  a generic SQLite failure. SQLite can use the same code for malformed SQL.
+  Lazydb never infers a cause or position from message text.
+
+In the [SQL editor](statements.md), a known error location moves the cursor
+in an unchanged, focused draft. An active selection, a moved cursor or an
+open completion menu stays in place. When the draft changes or the submitted
+text occurs more than once, the error shows the line and column within the
+submitted statement. Without a reliable position, the editor shows guidance
+and leaves the cursor where it is.
 
 ## Small Python client
 
@@ -64,7 +116,7 @@ For a failed `tools/call`, check `result.isError` and read the same fields at
 schemas and `structuredContent` are unchanged.
 
 ```json
-{"isError":true,"content":[{"type":"text","text":"database operation timed out"}],"_meta":{"error":{"code":"timeout","action":"review_timeout"}}}
+{"isError":true,"content":[{"type":"text","text":"database operation timed out"}],"_meta":{"error":{"code":"timeout","action":"review_timeout","category":"timeout","hint":"Narrow the request or review the deadline."}}}
 ```
 
 An unknown tool keeps JSON-RPC error number `-32602` and carries the fields

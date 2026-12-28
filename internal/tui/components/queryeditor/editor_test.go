@@ -144,8 +144,8 @@ func TestQueryError(t *testing.T) {
 	if updated.err == "" {
 		t.Error("should have error message")
 	}
-	if !strings.Contains(updated.err, "relation does not exist") {
-		t.Errorf("error = %q, should contain original error", updated.err)
+	if !strings.Contains(updated.err, "Query failed") || strings.Contains(updated.err, "relation does not exist") {
+		t.Errorf("error = %q, expected a fixed diagnostic", updated.err)
 	}
 }
 
@@ -246,7 +246,7 @@ func TestViewWithError(t *testing.T) {
 	m, _ = m.Update(QueryErrMsg{Err: errors.New("syntax error"), Query: "bad sql"})
 
 	view := m.View()
-	if !strings.Contains(view, "syntax error") {
+	if !strings.Contains(view, "Query failed") || strings.Contains(view, "syntax error") {
 		t.Error("view should show error message")
 	}
 }

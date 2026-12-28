@@ -107,7 +107,7 @@ func TestProgressiveErrorClearsProvisionalRows(t *testing.T) {
 	step(m, controlKey('o'))
 	step(m, next())
 	if r, _ := m.queryeditor.SelectedResult(); r != nil || m.queryeditor.Browsing() || m.cancelQuery != nil ||
-		!m.statusbar.Failed() || !strings.Contains(ansi.Strip(m.queryeditor.View()), "integer overflow") {
+		!m.statusbar.Failed() || !strings.Contains(ansi.Strip(m.queryeditor.View()), "Error: Query failed") {
 		t.Fatal("late error treated as success")
 	}
 }

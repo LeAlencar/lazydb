@@ -105,3 +105,25 @@ func TestToolErrorIntegration(t *testing.T) {
 		})
 	}
 }
+
+func TestQueryDiagnostics(t *testing.T) {
+	const private = "private_value\x1b[2J\r\nSELECT 'private'"
+	b := failingBackend{demo(t), &pgconn.PgError{Code: "42702", Position: 16, Message: private, Hint: private, Where: private}}
+	s, _ := connect(t, b, time.Second)
+	r, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "query", Arguments: args{"sql": "SELECT '東京',\n  private_column"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, ok := r.Meta["error"].(map[string]any)
+	if !ok || !r.IsError || len(r.Content) != 1 || r.StructuredContent != nil ||
+		fields["code"] != "operation_failed" || fields["action"] != "stop" ||
+		fields["category"] != "ambiguous_column" || fields["hint"] != "Qualify the column with its table name or alias." ||
+		fields["position"] != float64(16) || fields["line"] != float64(2) || fields["column"] != float64(3) {
+		t.Fatalf("unexpected diagnostic: %v", r.Meta)
+	}
+	data, err := json.Marshal(r)
+	if err != nil || strings.Contains(string(data), "private") || strings.Contains(string(data), `\u001b`) ||
+		!strings.Contains(r.Content[0].(*mcp.TextContent).Text, "line 2, column 3") {
+		t.Fatal("unsafe or incomplete query diagnostic")
+	}
+}

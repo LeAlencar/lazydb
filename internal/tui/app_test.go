@@ -12,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
@@ -1497,6 +1498,31 @@ func TestThemeEditorFocusAndWidths(t *testing.T) {
 	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if m.activePanel != panelMain || m.themeEditor != nil {
 		t.Fatal("did not return to the grid")
+	}
+}
+
+func TestSQLDiagnosticPresentation(t *testing.T) {
+	t.Setenv("LAZYDB_REDUCE_MOTION", "1")
+	m := testApp(t)
+	const sql = "SELECT '東京',\n  bad"
+	pool := &recoveryDB{execute: func(context.Context, func(*db.QueryResult) error) (*db.QueryResult, error) {
+		return nil, &pgconn.PgError{Code: "42703", Position: 16, Message: "private\x1b[2J", Hint: "private"}
+	}}
+	m.pool = pool
+	typeText(&m, ":")
+	if cmd := step(&m, startSQL(t, &m, sql)()); cmd != nil || m.activePanel != panelQuery ||
+		!m.statusbar.Failed() || len(pool.calls) != 1 || pool.calls[0] != sql || m.queryeditor.SQL() != sql {
+		t.Fatal("failure changed focus, changed SQL or scheduled more work")
+	}
+	for _, size := range [][2]int{{32, 12}, {68, 20}, {120, 30}} {
+		view := checkFrame(t, &m, size[0], size[1])
+		if strings.Contains(view, "private") || !strings.Contains(view, "line 2, column 3") {
+			t.Fatal(view)
+		}
+	}
+	typeText(&m, "x")
+	if m.queryeditor.SQL() != "SELECT '東京',\n  xbad" {
+		t.Fatal("cursor did not move to the failing character")
 	}
 }
 

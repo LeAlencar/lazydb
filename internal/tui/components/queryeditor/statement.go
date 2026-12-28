@@ -45,7 +45,7 @@ func (m *Model) RunStatement(driver string) tea.Cmd {
 			m.notice = errNoStatement.Error()
 			return nil
 		}
-		return m.run(query)
+		return m.run(query, m.SQL())
 	}
 	sql := m.SQL()
 	query, err := statementAt(sql, m.caretByte(sql), driver)
@@ -53,7 +53,7 @@ func (m *Model) RunStatement(driver string) tea.Cmd {
 		m.notice = err.Error()
 		return nil
 	}
-	return m.run(query)
+	return m.run(query, sql)
 }
 
 // Logical textarea columns count runes, not terminal cells or encoded bytes.
