@@ -3,7 +3,7 @@ package tui
 import "github.com/lealencar/lazydb/internal/db"
 
 // Invalidate queued batches when reconnecting.
-func (w *workspace) stopQuery() {
+func (w *sqlBuffer) stopQuery() {
 	if w.cancelQuery != nil {
 		w.cancelQuery()
 		w.cancelQuery = nil

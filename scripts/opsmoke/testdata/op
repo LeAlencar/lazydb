@@ -1,0 +1,49 @@
+#!/bin/sh
+# Copied into the only directory on PATH. Record operations, never arguments.
+set -eu
+IFS= read -r mode < "$PATH/mode"
+log="$PATH/calls"
+vault=vvvvvvvvvvvvvvvvvvvvvvvvvv
+item=iiiiiiiiiiiiiiiiiiiiiiiiii
+url=postgres://smoke:synthetic@lazydb.invalid/fixture
+
+[ "$HOME" != "$PATH" ] && [ "$HOME" = "$TMPDIR" ] && [ "$HOME" = "$XDG_CONFIG_HOME" ] &&
+    [ "$HOME" = "$OP_CONFIG_DIR" ] && [ "$OP_SERVICE_ACCOUNT_TOKEN" = synthetic-test-token ] &&
+    [ "$OP_DEBUG" = false ] && [ "$OP_CACHE" = false ] && [ "$OP_BIOMETRIC_UNLOCK_ENABLED" = false ] &&
+    [ -z "${OP_SESSION_other-}${OP_CONNECT_HOST-}${LAZYDB_DSN-}${LAZYDB_AUDIT_DIR-}${LAZYDB_TEST_OP_TOKEN-}" ] || exit 1
+if read -r input; then exit 1; fi
+printf 'do_not_emit %s %s %s\n' "$*" "$url" "$OP_SERVICE_ACCOUNT_TOKEN" >&2
+
+case "$*" in
+    "item list --vault $vault --format=json")
+        printf L >> "$log"
+        title=lazydb-smoke-do_not_emit
+        extra=
+        case "$mode" in
+            locked) printf do_not_emit; exit 1 ;;
+            empty) printf '[]'; exit 0 ;;
+            vault) vault=other ;;
+            extra) extra=',{"id":"other","title":"do_not_emit"}' ;;
+            other) item=other ;;
+            unmarked) title=do_not_emit ;;
+        esac
+        printf '[{"id":"%s","title":"%s","vault":{"id":"%s"}}%s]' "$item" "$title" "$vault" "$extra" ;;
+    "read op://$vault/$item/database_url")
+        printf R >> "$log"
+        [ -f "$HOME/lazydb/config.json" ] || exit 1
+        case "$mode" in
+            denied) printf '%s' "$url"; exit 1 ;;
+            wrong) printf 'postgres://do_not_emit@wrong.invalid/db'; exit 0 ;;
+            lost) [ ! -f "$HOME/refused" ] || exit 1 ;;
+        esac
+        printf '%s\n' "$url" ;;
+    "read op://$vault/lazydb-unavailable/database_url")
+        printf M >> "$log"
+        : > "$HOME/refused"
+        case "$mode" in
+            found) printf '%s' "$url" ;;
+            invalid) printf do_not_emit ;;
+            *) printf 'do_not_emit %s %s' "$*" "$url"; exit 1 ;;
+        esac ;;
+    *) printf X >> "$log"; exit 1 ;;
+esac

@@ -35,7 +35,11 @@ func (m Model) labels(keys []key.Binding) []key.Binding {
 }
 
 func (m *Model) useAppearance(a config.Appearance) tea.Cmd {
+	m.sessionPalette = ""
 	m.manualTheme = theme.Configure(a)
+	if !m.manualTheme && m.lightBackground {
+		theme.Set(theme.Light)
+	}
 	m.sidebarWidth = a.SidebarWidth
 	m.relatedPreview = a.RelatedPreview == nil || *a.RelatedPreview
 	m.reducedMotion = a.ReducedMotion || os.Getenv("LAZYDB_REDUCE_MOTION") == "1"

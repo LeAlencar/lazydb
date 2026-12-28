@@ -27,8 +27,12 @@ func (m *Model) reconnect() tea.Cmd {
 	if !m.hasTarget() || m.cancelConnect != nil {
 		return nil
 	}
-	if m.cancelQuery != nil {
-		m.statusbar.SetRunning("cancel SQL with ctrl+x before reconnecting")
+	if m.hasRunningSQL() {
+		if m.cancelQuery == nil {
+			m.notify("SQL running", "Switch buffers with Ctrl+B e and cancel running queries before reconnecting.")
+		} else {
+			m.statusbar.SetRunning("cancel SQL with ctrl+x before reconnecting")
+		}
 		return nil
 	}
 
@@ -41,8 +45,8 @@ func (m *Model) reconnect() tea.Cmd {
 	if old.secretProfile == nil {
 		w.queries = old.queries
 	}
-	w.queryeditor = old.queryeditor
-	w.queryeditor.SetTarget("offline")
+	w.sqlBuffer, w.buffers, w.bufferNumber = old.sqlBuffer, old.buffers, old.bufferNumber
+	w.setSQLTarget("offline")
 	w.showQuery, w.fullQuery, w.hideExplorer = old.showQuery, old.fullQuery, old.hideExplorer
 	w.zoomed, w.customWidth, w.customHeight = old.zoomed, old.customWidth, old.customHeight
 	w.activePanel = old.activePanel
@@ -127,7 +131,9 @@ func (w *workspace) close() <-chan struct{} {
 	w.cancelSession()
 	w.discardCatalog()
 	w.closeComparison()
-	w.queryeditor.ClearResults()
+	for _, b := range w.buffers {
+		b.queryeditor.ClearResults()
+	}
 	pool := w.pool
 	var writer *exportDraft
 	if d := w.dialog; d != nil && d.mode == savingDialog {

@@ -18,7 +18,7 @@
 
 
                                      row 2/7  ·  col 2/4
-                                     › SQL   demo / main                                                                           Ln 3  Col 22
+                                     › SQL *Draft 1   demo / main                                                                  Ln 3  Col 22
                                      1  SELECT name,
                                         '東京 · Café 👩‍💻 · 京都 → 大阪 → 上海 → 深圳 → 香港 → 新加坡 → München → Zürich → Bogotá → São Paulo → '
  RECORD                         2/7      || city AS route

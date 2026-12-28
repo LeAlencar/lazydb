@@ -23,7 +23,7 @@ func OpenWithSSH(ctx context.Context, dsn string, readOnly bool, cfg *sshtunnel.
 		return Open(ctx, dsn, readOnly)
 	}
 	scheme, _, _ := strings.Cut(dsn, ":")
-	if dsn == DemoDSN || strings.EqualFold(scheme, "sqlite") {
+	if dsn == DemoDSN || strings.EqualFold(scheme, "sqlite") || strings.EqualFold(scheme, "duckdb") {
 		return nil, errcode.InvalidProfile.New("SSH requires a network database")
 	}
 	tunnel, err := sshtunnel.Open(ctx, *cfg)
@@ -57,10 +57,14 @@ func open(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunn
 	}
 	scheme, _, found := strings.Cut(dsn, ":")
 	switch strings.ToLower(scheme) {
+	case "clickhouse":
+		return openClickHouse(ctx, dsn, tunnel)
 	case "oracle":
 		return openOracle(ctx, dsn, readOnly, tunnel)
 	case "sqlite":
 		return openSQLite(ctx, dsn, readOnly)
+	case "duckdb":
+		return openDuckDB(ctx, dsn)
 	case "mysql", "mariadb":
 		return openMySQL(ctx, dsn, readOnly, tunnel)
 	case "sqlserver":

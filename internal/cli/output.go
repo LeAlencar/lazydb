@@ -42,6 +42,9 @@ func (p printer) names(key string, names []string) error {
 func (p printer) database(ctx context.Context, pool db.Backend, cmd string, args []string, sql string, opts options) error {
 	switch cmd {
 	case "context", "join":
+		if opts.budget > 0 {
+			return p.focus(ctx, pool, args, opts)
+		}
 		return p.catalog(ctx, pool, cmd, args, opts.limit, opts.table, opts.depth)
 	case "search":
 		return p.search(ctx, pool, args, opts.limit)

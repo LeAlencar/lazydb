@@ -92,7 +92,7 @@ func queryForDSN(sql, dsn string) bool {
 	// connection strings) from the common SELECT syntax used by other drivers.
 	driver, _, _ := strings.Cut(dsn, ":")
 	switch strings.ToLower(driver) {
-	case "sqlite", "demo", "mysql", "mariadb", "sqlserver", "oracle":
+	case "sqlite", "demo", "mysql", "mariadb", "clickhouse", "sqlserver", "oracle":
 	default:
 		driver = "postgres"
 	}

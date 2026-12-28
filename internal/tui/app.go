@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"math"
 	"os"
 	"strings"
@@ -38,7 +37,7 @@ const (
 
 type animTickMsg struct{}
 
-// Model owns the terminal. Each workspace owns a separate connection, editor,
+// Model owns the terminal. Each workspace owns a separate connection, SQL buffers,
 // outstanding database requests and navigation history.
 type Model struct {
 	cfg                 *config.Config
@@ -53,6 +52,10 @@ type Model struct {
 	current                     int
 	connmanager                 connmanager.Model
 	clients                     *clientManager
+	themeEditor                 *themeEditor
+	appearanceProfile           string
+	sessionPalette              theme.Name
+	lightBackground             bool
 	width, height               int
 	showHelp, manualTheme       bool
 	helpOffset                  int
@@ -63,53 +66,56 @@ type Model struct {
 	prefix, confirming          bool
 	drag                        divider
 	editor                      *externalEditor
+	quitPrompt                  *dialog
 }
 
 type workspace struct {
 	tabActivity
-	cancelConnect                                           context.CancelFunc
-	demoStartup                                             bool
-	picker                                                  *switcher
-	ssh                                                     *sshtunnel.Config
-	production, skipCount, keyring                          bool
-	queries                                                 history.Store
-	favorites                                               objectFavorites
-	dialog                                                  *dialog
-	reportWrite                                             sync.Mutex
-	pendingEdit                                             *db.CellEdit
-	tree                                                    *jsonview.Model
-	preview                                                 previewRequest
-	columns                                                 *columnPicker
-	comparison                                              *resultComparison
-	filter                                                  *columnFilter
-	demoCities                                              map[string]string
-	demoResults                                             bool
-	jump                                                    objectFocus
-	profileName, clientName                                 string
-	restoreTable                                            *savedTable
-	dsn                                                     string
-	secretProfile                                           *config.Connection
-	secretID                                                string
-	restoreSecret                                           *savedTab
-	pool                                                    db.Backend
-	catalog                                                 *db.CatalogCache
-	catalogCtx                                              context.Context
-	cancelCatalog                                           context.CancelFunc
-	session, selection                                      context.Context
-	cancelSession, cancelSelection, cancelPage, cancelQuery context.CancelFunc
-	activePanel                                             panel
-	showQuery, fullQuery, hideExplorer                      bool
-	zoomed                                                  bool
-	sidebar                                                 sidebar.Model
-	tableview                                               tableview.Model
-	queryeditor                                             queryeditor.Model
-	statusbar                                               statusbar.Model
-	back                                                    []location
-	recordMove                                              *recordMove
-	customWidth, customHeight                               int
-	explorerWidth, explorerVelocity                         float64
-	queryHeight, queryVelocity                              float64
-	animating                                               bool
+	cancelConnect                  context.CancelFunc
+	demoStartup                    bool
+	picker                         *switcher
+	ssh                            *sshtunnel.Config
+	production, skipCount, keyring bool
+	queries                        history.Store
+	favorites                      objectFavorites
+	dialog                         *dialog
+	reportWrite                    sync.Mutex
+	pendingEdit                    *db.CellEdit
+	tree                           *jsonview.Model
+	preview                        previewRequest
+	columns                        *columnPicker
+	comparison                     *resultComparison
+	filter                         *columnFilter
+	demoCities                     map[string]string
+	*sqlBuffer
+	buffers                                    []*sqlBuffer
+	bufferNumber                               int
+	sqlTarget                                  string
+	jump                                       objectFocus
+	profileName, clientName                    string
+	restoreTable                               *savedTable
+	dsn                                        string
+	secretProfile                              *config.Connection
+	secretID                                   string
+	restoreSecret                              *savedTab
+	pool                                       db.Backend
+	catalog                                    *db.CatalogCache
+	catalogCtx                                 context.Context
+	cancelCatalog                              context.CancelFunc
+	session, selection                         context.Context
+	cancelSession, cancelSelection, cancelPage context.CancelFunc
+	activePanel                                panel
+	showQuery, fullQuery, hideExplorer         bool
+	zoomed                                     bool
+	sidebar                                    sidebar.Model
+	tableview                                  tableview.Model
+	statusbar                                  statusbar.Model
+	back                                       []location
+	recordMove                                 *recordMove
+	customWidth, customHeight                  int
+	explorerWidth, explorerVelocity            float64
+	queryHeight, queryVelocity                 float64
+	animating                                  bool
 }
 
 func New(cfg *config.Config) Model {
@@ -132,9 +138,10 @@ func New(cfg *config.Config) Model {
 func newModel(cfg *config.Config) Model {
 	a := cfg.SelectedAppearance()
 	m := Model{cfg: cfg, open: db.OpenWithSSH, relatedPreview: a.RelatedPreview == nil || *a.RelatedPreview, manualTheme: theme.Configure(a), sidebarWidth: a.SidebarWidth, connmanager: connmanager.New(cfg),
-		spring:        harmonica.NewSpring(harmonica.FPS(60), 49, 1),
-		reducedMotion: a.ReducedMotion || os.Getenv("LAZYDB_REDUCE_MOTION") == "1",
-		mouseEnabled:  (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"}
+		appearanceProfile: cfg.AppearanceProfile,
+		spring:            harmonica.NewSpring(harmonica.FPS(60), 49, 1),
+		reducedMotion:     a.ReducedMotion || os.Getenv("LAZYDB_REDUCE_MOTION") == "1",
+		mouseEnabled:      (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"}
 	m.vimEnabled = cfg.VimNavigation
 	m.configureKeys()
 	return m
@@ -178,6 +185,7 @@ func (m *Model) startBrowser() {
 		m.focus(panelMain)
 		m.showQuery = true
 		m.queryeditor.SetQuery(db.DemoQuery)
+		m.clean = db.DemoQuery
 	}
 }
 
@@ -361,6 +369,9 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	switch msg := msg.(type) {
 	case tea.BackgroundColorMsg:
+		if msg.Color != nil {
+			m.lightBackground = !msg.IsDark()
+		}
 		if !m.manualTheme && msg.Color != nil && msg.IsDark() != (theme.Active.Name == theme.Dark) {
 			theme.Toggle()
 			m.restyle()
@@ -398,8 +409,14 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 		var a tea.Cmd
 		m.sidebar, a = m.sidebar.Update(msg)
-		m.queryeditor, cmd = m.queryeditor.Update(msg)
-		cmd = tea.Batch(a, cmd)
+		ticks := []tea.Cmd{a}
+		for _, b := range m.buffers {
+			if b.queryeditor.Running() {
+				b.queryeditor, cmd = b.queryeditor.Update(msg)
+				ticks = append(ticks, cmd)
+			}
+		}
+		cmd = tea.Batch(ticks...)
 	case connmanager.ConnectionSavedMsg:
 		cmd = m.openProfile(msg.Conn)
 	case connmanager.ConnectionSelectedMsg:
@@ -436,22 +453,23 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 			m.initHistory(m.cfg)
 			if tab := m.restoreSecret; tab != nil {
 				m.restoreSecret = nil
-				if m.queryeditor.SQL() == "" {
+				if len(m.buffers) == 1 && m.number == 1 && m.queryeditor.SQL() == "" {
 					m.resumeTab(*tab)
 				}
 			}
 		}
 		m.pool = msg.pool
-		driver := config.Connection{Driver: m.pool.Driver()}.Engine().Name
+		driver := m.engineName()
 		m.statusbar.SetConnection(driver+"  ·  "+m.pool.Database(), m.pool.Host(), msg.latency)
 		target := m.statusbar.Connection()
 		if m.dsn == db.DemoDSN {
 			target = "demo / main"
 		}
-		m.stopQuery()
-		m.demoResults = false
+		if m.profileName != "" {
+			target = m.bookmarkProfile() + " · " + target
+		}
 		m.closeComparison()
-		m.queryeditor.SetTarget(target)
+		m.setSQLTarget(target)
 		m.statusbar.SetStatus("loading schema…")
 		cmd = tea.Batch(m.loadSchemas(), m.initFavorites())
 	case schemasMsg:
@@ -579,56 +597,11 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	case checkedFavorite:
 		return m.finishFavoriteCheck(msg)
 	case queryeditor.ExecuteQueryMsg:
-		if !m.queryeditor.TakeRun(msg) {
-			return nil
-		}
-		m.demoStartup = false
-		if m.pool == nil {
-			m.statusbar.SetStatus("not connected")
-			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: errors.New("Not connected. Press F12 to reconnect.")})
-			return cmd
-		}
-		if cmd, handled := m.promptTemplate(msg.Query); handled {
-			return cmd
-		}
-		if m.production {
-			if m.dialog != nil {
-				m.queryeditor.CancelRun()
-				m.statusbar.SetStatus("busy · query cancelled")
-				return nil
-			}
-			m.confirmSQL(msg.Query)
-			return nil
-		}
-		return m.executeSQL(msg.Query)
+		return m.takeSubmission(msg)
 	case queryMsg:
-		if msg.err == nil {
-			m.queryeditor.AddBatch(msg.query, msg.batch, msg.next != nil)
-			result, _ := m.queryeditor.SelectedResult()
-			if msg.next != nil {
-				m.statusbar.SetRunning(result.Summary() + " · ctrl+x cancel")
-				return msg.next
-			}
-			if queryeditor.ChangesCatalog(msg.query, m.pool.Driver()) {
-				cmd = m.reloadCatalog(true)
-			}
-			m.statusbar.SetStatus(result.Summary())
-		}
-		m.finishWork(sqlWork, msg.err != nil)
-		m.demoResults = m.dsn == db.DemoDSN && msg.err == nil && msg.query == db.DemoQuery
-		if m.cancelQuery != nil {
-			m.cancelQuery()
-			m.cancelQuery = nil
-		}
-		if msg.err != nil {
-			m.statusbar.SetStatus("query failed")
-			m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: msg.err, Query: msg.query})
-		}
-		if m.demoResults {
-			m.statusbar.SetStatus("")
-		} else {
-			m.statusbar.SetExecDuration(msg.duration)
-		}
+		return m.receiveSQL(msg)
+	case sqlFileResult:
+		return m.finishSQLFile(msg)
 	default:
 		cmd = m.input(msg)
 	}
@@ -640,7 +613,7 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	press, isKey := msg.(tea.KeyPressMsg)
 	k := press.String()
 	if isKey && k == "ctrl+c" {
-		return tea.Quit
+		return m.requestQuit()
 	}
 	if m.connmanager.Active() {
 		m.connmanager, cmd = m.connmanager.Update(msg)
@@ -672,7 +645,9 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	if isKey && k == "ctrl+x" && (m.cancelQuery != nil || m.queryeditor.Running()) {
 		m.demoStartup = false
 		m.stopQuery()
-		m.running &^= sqlWork
+		if !m.hasRunningSQL() {
+			m.running &^= sqlWork
+		}
 		m.statusbar.SetStatus("query cancelled")
 		m.queryeditor, cmd = m.queryeditor.Update(queryeditor.QueryErrMsg{Err: context.Canceled})
 		return cmd
@@ -697,6 +672,17 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 				return nil
 			}
 			msg = tea.KeyPressMsg{Code: rune(k[0]), Text: k}
+		}
+	}
+	if isKey && m.activePanel == panelQuery {
+		switch k {
+		case "ctrl+s":
+			return m.bufferAction("buffer-save")
+		case "ctrl+r":
+			if !m.queryeditor.Browsing() && m.dirty() && m.queryeditor.SQL() != "" {
+				m.confirmDiscard("Clear SQL draft?", clearBufferDialog)
+				return nil
+			}
 		}
 	}
 	if isKey && k == "f7" {
@@ -803,7 +789,7 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 			}
 			switch k {
 			case "q":
-				return tea.Quit
+				return m.requestQuit()
 			case "t":
 				m.toggleTheme()
 				return nil
@@ -848,6 +834,8 @@ func (m Model) View() tea.View {
 		return v
 	case m.width < 32 || m.height < 12:
 		v.Content = ansi.Truncate("Resize to at least 32 × 12", m.width, "…")
+	case m.themeEditor != nil:
+		v.Content = m.themeEditorView()
 	case m.clients != nil:
 		v.Content = m.clientManagerView()
 	case m.connmanager.Active():
@@ -891,7 +879,7 @@ func (m Model) View() tea.View {
 					hint = "click city to filter"
 				}
 			}
-			body += m.queryeditor.ViewWithHint(hint)
+			body += m.queryeditor.ViewBuffer(m.label(), hint)
 		}
 		if m.width >= 68 && m.leftWidth() > 0 && !(m.zoomed && m.activePanel == panelSidebar) {
 			side := m.sidebar.View()
@@ -911,12 +899,15 @@ func (m Model) View() tea.View {
 			v.Content = m.dialogView(v.Content)
 		}
 	}
+	if m.quitPrompt != nil && m.width >= 32 && m.height >= 12 {
+		v.Content = m.renderDialog(m.quitPrompt, v.Content)
+	}
 	return v
 }
 
 func (m *Model) toggleTheme() {
 	m.manualTheme = true
-	theme.Toggle()
+	m.sessionPalette = theme.Toggle()
 	m.restyle()
 }
 

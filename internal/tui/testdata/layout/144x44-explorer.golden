@@ -18,7 +18,7 @@
 
 
                                      row 2/7  ·  col 2/4
-                                     SQL                                                                                            demo / main
+                                     SQL Draft 1                                                                                    demo / main
                                      1  SELECT city, COUNT(*) AS orders, SUM(total) AS revenue
                                      2  FROM orders JOIN customers USING (customer_id)
  RECORD                         2/7  3  GROUP BY city ORDER BY revenue DESC;

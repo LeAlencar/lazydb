@@ -25,6 +25,7 @@ type browser struct {
 	driver string
 	quote  func(string) string
 	pool   SQLQuerier
+	reader queryReader
 	pg     *postgresBackend
 }
 
@@ -35,9 +36,13 @@ func browserFor(b Backend) (browser, error) {
 	case *postgresBackend:
 		d.pg = b
 		d.quote = func(s string) string { return pgx.Identifier{s}.Sanitize() }
+	case *clickHouseBackend:
+		d.reader, d.quote = b, clickHouseQuote
 	case *mysqlBackend:
 		d.pool, d.quote = b.pool, mysqlQuote
 	case *sqliteBackend:
+		d.pool, d.quote = b.db, sqliteIdent
+	case *duckdbBackend:
 		d.pool, d.quote = b.db, sqliteIdent
 	case *sqlServer:
 		d.pool, d.quote = b.db, mssql.TSQLQuoter{}.ID
@@ -53,6 +58,8 @@ func browserFor(b Backend) (browser, error) {
 // BindMarker returns a driver placeholder for a one-based argument position.
 func BindMarker(driver string, n int) string {
 	switch driver {
+	case "clickhouse":
+		return "{p" + strconv.Itoa(n) + ":String}"
 	case "postgres":
 		return "$" + strconv.Itoa(n)
 	case "sqlserver":
@@ -69,6 +76,9 @@ func (d browser) bind(n int) string {
 }
 
 func (d browser) read(ctx context.Context, statement string, args []any, limit int) (*QueryResult, error) {
+	if d.reader != nil {
+		return d.reader.readQuery(ctx, statement, readOptions{limit: limit, args: args})
+	}
 	if d.pg != nil {
 		return query(ctx, d.pg, statement, limit, nil, args...)
 	}

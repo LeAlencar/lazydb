@@ -14,6 +14,17 @@ import (
 
 type tabHit struct{ start, end, index int }
 
+func (m Model) engineName() string {
+	if m.pool.Driver() == "duckdb" {
+		return "DuckDB"
+	}
+	return config.Connection{Driver: m.pool.Driver()}.Engine().Name
+}
+
+func (m Model) readOnly() bool {
+	return m.dsn == db.DemoDSN || m.clickHouse() || m.pool != nil && m.pool.Driver() == "duckdb"
+}
+
 func (m Model) workspaceBar() (string, []tabHit) {
 	t := theme.Active
 	left := components.Title(theme.Symbol(" ▞ lazydb  ", " lazydb  "))
@@ -28,8 +39,8 @@ func (m Model) workspaceBar() (string, []tabHit) {
 		left += " " + components.Title(" + ")
 		right := m.statusbar.View()
 		if m.pool != nil {
-			engine := config.Connection{Driver: m.pool.Driver()}.Engine().Name
-			if m.dsn == db.DemoDSN {
+			engine := m.engineName()
+			if m.readOnly() {
 				engine += "   READ ONLY"
 			}
 			if right == "" {

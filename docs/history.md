@@ -11,9 +11,10 @@ values you type into SQL.
 Press **F3** or choose **Search SQL history** in **Ctrl+K**. Type to filter
 and use the arrows to select a statement. **Ctrl+S** toggles its star,
 **Ctrl+D** removes it from saved history and **Enter** loads the complete
-SQL into the editor, replacing the current draft without executing it.
+SQL into the editor without executing it. A file or unsaved draft stays
+open in its own [SQL buffer](sql-buffers.md).
 **Esc** leaves the draft untouched. **Ctrl+P** and **Ctrl+N** still navigate
-the current tab's in-memory history while editing.
+the current buffer's in-memory history while editing.
 
 An empty search lists favorites first, with the most recently run query first
 in each group. Type characters in order to find a match anywhere in the SQL.

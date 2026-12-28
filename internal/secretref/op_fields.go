@@ -29,6 +29,20 @@ type OPFields struct {
 	PasswordField string `json:"password_field"`
 }
 
+// WithDefaults fills conventional names for new profiles only. Persisted
+// mappings must still be complete and explicit, apart from the optional port.
+func (m OPFields) WithDefaults() OPFields {
+	m.HostField = cmp.Or(m.HostField, "host")
+	m.UsernameField = cmp.Or(m.UsernameField, "username")
+	m.PasswordField = cmp.Or(m.PasswordField, "password")
+	if m.Driver == "oracle" {
+		m.ServiceField = cmp.Or(m.ServiceField, "service")
+	} else {
+		m.DatabaseField = cmp.Or(m.DatabaseField, "database")
+	}
+	return m
+}
+
 var (
 	errMapping    = errors.New("invalid op_fields, check the driver, item and field names in lazydb help connections add --json")
 	errField      = errors.New("expected valid, nonempty database fields in the 1Password item")
@@ -66,7 +80,7 @@ func (m *OPFields) UnmarshalJSON(raw []byte) error {
 
 func (m OPFields) Validate() error {
 	switch m.Driver {
-	case "postgres", "mysql", "mariadb", "sqlserver":
+	case "postgres", "mysql", "mariadb", "clickhouse", "sqlserver":
 		if m.DatabaseField == "" || m.ServiceField != "" {
 			return errMapping
 		}
@@ -176,7 +190,7 @@ func (m OPFields) serverURL(host, port, database, username, password string) (st
 		if strings.HasPrefix(database, "/") {
 			return "", errField
 		}
-	case "mysql", "mariadb":
+	case "mysql", "mariadb", "clickhouse":
 		if strings.Contains(database, "/") {
 			return "", errField
 		}
