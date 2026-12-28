@@ -28,6 +28,6 @@ SELECT id, total FROM orders WHERE customer_id = 2 ORDER BY id;
 
 ## Retention and privacy
 
-Each tab keeps up to **8 results** within an estimated **16 MiB** total, including the selected result. The estimate counts SQL, column names, command text and cell bytes, with allowances for grid and row storage. Lazydb drops the oldest results first. A result larger than the budget is marked **live only**. You can still browse and export it until you switch away or replace it. A running query or a large live result can use additional memory.
+Each [SQL buffer](sql-buffers.md) keeps up to **8 results** within an estimated **16 MiB** total, including the selected result. The estimate counts SQL, column names, command text and cell bytes, with allowances for grid and row storage. Lazydb drops the oldest results first. A result larger than the budget is marked **live only**. You can still browse and export it until you switch away or replace it. A running query or a large live result can use additional memory.
 
-Results stay in memory for the current connection and disappear when the tab closes or the connection changes. Tabs have independent results even on the same database. **Ctrl+P** and **Ctrl+N** recall SQL text for editing. Optional [persistent SQL history](history.md) can save statements to disk. It never saves these result rows.
+Results stay in memory for the current connection and disappear when the buffer closes or the connection changes. Tabs have independent results even on the same database. **Ctrl+P** and **Ctrl+N** recall SQL text for editing. Optional [persistent SQL history](history.md) can save statements to disk. It never saves these result rows.

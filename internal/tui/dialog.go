@@ -35,6 +35,11 @@ const (
 	formatDialog
 	reportDialog
 	bookmarkMode
+	sqlPathDialog
+	sqlOverwriteDialog
+	closeBufferDialog
+	clearBufferDialog
+	quitBuffersDialog
 )
 
 type dialog struct {
@@ -56,6 +61,7 @@ type dialog struct {
 	session       *savedSession
 	report        *reportFlow
 	bookmark      *bookmarkDialog
+	file          *sqlFilePrompt
 }
 
 type dialogResult struct {
@@ -110,18 +116,20 @@ func (m *Model) confirmSQL(sql string) {
 	m.dialog = &dialog{mode: runDialog, title: "Run SQL on production?", sql: sql, lines: lines}
 }
 
-func (m *Model) beginSQL() context.Context {
-	m.demoResults = false
+func (m *Model) beginSQL(b *sqlBuffer) context.Context {
+	b.demoResults = false
 	m.tableview.ClearFilter()
 	ctx, cancel := context.WithCancel(m.session)
-	m.cancelQuery = cancel
+	b.cancelQuery = cancel
 	m.beginWork(sqlWork)
-	m.statusbar.SetRunning("running · ctrl+x cancel")
+	if b == m.sqlBuffer {
+		m.statusbar.SetRunning("running · ctrl+x cancel")
+	}
 	return ctx
 }
 
-func (m *Model) executeSQL(sql string) tea.Cmd {
-	ctx := m.beginSQL()
+func (m *Model) executeSQL(b *sqlBuffer, sql string) tea.Cmd {
+	ctx := m.beginSQL(b)
 	var save tea.Cmd
 	if m.cfg.History && !(m.dsn == db.DemoDSN && sql == db.DemoQuery) {
 		store := m.queries
@@ -129,7 +137,7 @@ func (m *Model) executeSQL(sql string) tea.Cmd {
 			return historyResult{err: store.Add(sql)}
 		})
 	}
-	return tea.Batch(executeUserQueryCmd(ctx, sql, m.pool.ExecuteBatches), m.queryeditor.Init(), save)
+	return tea.Batch(executeUserQueryCmd(ctx, b, sql, m.pool.ExecuteBatches), b.queryeditor.Init(), save)
 }
 
 func (m *Model) startEdit() tea.Cmd {
@@ -212,7 +220,7 @@ func (m *Model) finishDialog(result dialogResult) tea.Cmd {
 }
 
 func (d *dialog) editing() bool {
-	return d.mode == valueDialog || d.mode == bookmarkMode && d.bookmark.editing()
+	return d.mode == sqlPathDialog || d.mode == valueDialog || d.mode == bookmarkMode && d.bookmark.editing()
 }
 
 func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
@@ -262,6 +270,11 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 		m.dialog = nil
 		return nil
 	}
+	if d.mode == sqlPathDialog {
+		if cmd, handled := m.pathInput(msg, key); handled {
+			return cmd
+		}
+	}
 	if d.mode == bookmarkMode {
 		if cmd, handled := m.bookmarkInput(msg, key); handled {
 			return cmd
@@ -301,7 +314,16 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 			return m.resumeSession(d.session)
 		case runDialog:
 			m.dialog = nil
-			return m.executeSQL(d.sql)
+			return m.executeSQL(m.sqlBuffer, d.sql)
+		case closeBufferDialog:
+			m.dialog = nil
+			return m.closeBuffer(true)
+		case clearBufferDialog:
+			m.dialog = nil
+			m.queryeditor.SetQuery("")
+			return nil
+		case sqlOverwriteDialog:
+			return m.saveSQLFile(d.file.path, d.file.version)
 		case commitDialog:
 			return m.beginSave(d)
 		}
@@ -314,6 +336,13 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 			m.dialog = nil
 			return nil
 		}
+	}
+	m.scrollDialog(d, key)
+	return nil
+}
+
+func (m Model) scrollDialog(d *dialog, key string) {
+	switch key {
 	case "up", "k":
 		d.offset--
 	case "down", "j":
@@ -327,13 +356,11 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 	case "end", "G":
 		d.offset = 1 << 30
 	}
-	_, _, visible, lines := m.dialogLayout()
+	_, _, visible, lines := m.dialogLayout(d)
 	d.offset = max(0, min(d.offset, len(lines)-visible))
-	return nil
 }
 
-func (m Model) dialogLayout() (w, h, visible int, lines []string) {
-	d := m.dialog
+func (m Model) dialogLayout(d *dialog) (w, h, visible int, lines []string) {
 	w = max(30, min(m.width-2, 88))
 	for _, line := range d.lines {
 		lines = append(lines, strings.Split(ansi.Hardwrap(line, w-4, true), "\n")...)
@@ -351,11 +378,14 @@ func (m Model) dialogLayout() (w, h, visible int, lines []string) {
 }
 
 func (m Model) dialogView(background string) string {
-	d := m.dialog
+	return m.renderDialog(m.dialog, background)
+}
+
+func (m Model) renderDialog(d *dialog, background string) string {
 	if d.mode == exportDialog {
 		return m.exportView(background)
 	}
-	w, h, n, lines := m.dialogLayout()
+	w, h, n, lines := m.dialogLayout(d)
 	start := max(0, min(d.offset, len(lines)-n))
 	title := components.Title(d.title)
 	if m.production {
@@ -366,6 +396,14 @@ func (m Model) dialogView(background string) string {
 	}
 	hint, inputHint := "esc close", ""
 	switch d.mode {
+	case sqlPathDialog:
+		hint = "enter accept   esc cancel"
+	case sqlOverwriteDialog:
+		hint = "^Y overwrite   esc cancel"
+	case closeBufferDialog, clearBufferDialog:
+		hint = "ctrl+y discard  esc cancel"
+	case quitBuffersDialog:
+		hint = "ctrl+y quit    esc cancel"
 	case bookmarkMode:
 		hint = d.bookmark.hint(w)
 	case restoreDialog:

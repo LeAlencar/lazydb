@@ -231,7 +231,7 @@ Percent-encode credentials in URLs. MySQL and MariaDB accept `tls=false` for iso
 <details>
 <summary><strong>Workspaces and controls</strong> · shortcuts, filters and related rows</summary>
 
-Each tab has its own connection, SQL draft, results, history and pending operations. Tabs live for the current process. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens a command palette that searches tabs, tables, views and actions. Type `cstm` to find `main.customers` in the demo, then press **Enter**. **Esc** returns to your draft. The [tab indicators](docs/tab-activity.md) show running work (◌), unread results (◆) and failures (!).
+Each tab has its own connection and [SQL buffers](docs/sql-buffers.md). Each buffer keeps its draft, cursor and results. Tabs live for the current process. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens a command palette that searches tabs, tables, views and actions. Type `cstm` to find `main.customers` in the demo, then press **Enter**. **Esc** returns to your draft. The [tab indicators](docs/tab-activity.md) show running work (◌), unread results (◆) and failures (!).
 
 To [restore named workspaces](docs/sessions.md) after a restart, enable session snapshots. Saving SQL drafts and typed filter values requires separate opt-ins.
 
@@ -240,13 +240,16 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | After Ctrl+B | Action |
 | --- | --- |
 | `c` or click `+` in the top bar | New tab for the current target |
+| `a` / `o` / `e` | New SQL buffer, open a file or switch [SQL buffers](docs/sql-buffers.md) on this connection |
+| `[` / `]` | Previous or next SQL buffer |
+| `f` / `Shift+S` / `d` | Save, save as or close the active SQL buffer |
 | `s` | Browse [client workspaces](docs/clients.md), press `Ctrl+E` to manage them or choose a tab, profile, query or report |
 | `w` or `g` | Jump by database, host, schema or table |
 | `m` | Search [query bookmarks](docs/bookmarks.md) for this profile. Use **Ctrl+K** → **Save query bookmark** to save the SQL draft |
 | `n` / `p` / `1–9` | Next, previous or numbered tab |
 | `h j k l` or arrows | Focus Explorer, SQL or table |
 | `z` / `b` / `r` | Zoom pane, toggle Explorer or reset divider positions |
-| `x` then `y` | Close the current tab and discard its draft |
+| `x` then `y` | Close the current tab and discard all its drafts |
 
 | Focus | Keys | Action |
 | --- | --- | --- |
@@ -289,9 +292,10 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | SQL | `F5` or `Ctrl+Enter` | Execute SQL against the target named above the editor |
 | SQL | `F6` | [Run the selection or current statement](docs/statements.md). Shift+arrows select text |
 | SQL | `F10` | [Preview SQL formatting](docs/format.md). Enter applies, Esc cancels and Ctrl+Z undoes |
+| SQL | `Ctrl+S` | [Save the active SQL buffer](docs/sql-buffers.md). An asterisk marks unsaved changes |
 | SQL | `Ctrl+G` | [Edit the draft in `VISUAL` or `EDITOR`](docs/external-editor.md). Saving leaves execution to you |
 | SQL | `Ctrl+O` / `Ctrl+F` | Browse results / expand editor |
-| SQL | `F8` / `F9` | [Previous or next result](docs/result-history.md) in this tab. Press `V` while browsing to see its SQL |
+| SQL | `F8` / `F9` | [Previous or next result](docs/result-history.md) in this buffer. Press `V` while browsing to see its SQL |
 | SQL | `F11` | [Compare two retained results](docs/compare-results.md) by one or more key columns. Also available in Ctrl+K |
 | SQL | `Ctrl+P / Ctrl+N` / `Ctrl+R` | Previous or next query / clear input |
 | SQL | `Ctrl+X` / `Esc` | Cancel running query / leave results or close editor |

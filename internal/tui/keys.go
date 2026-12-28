@@ -63,6 +63,9 @@ func (m Model) shortHelp() string {
 		if len(question+choices) > m.width-2 {
 			question, choices = "Drop draft?", " y close esc cancel"
 		}
+		if len(m.buffers) > 1 {
+			question, choices = "Drop all drafts?", " y yes esc no"
+		}
 		return " " + components.Title(question) + choices
 	}
 	if g := m.activeGrid(); g != nil && g.Detail() && !m.prefix {
@@ -79,6 +82,9 @@ func (m Model) shortHelp() string {
 		keys = m.vimHints()
 	case m.prefix:
 		keys = m.workspaceHints()
+		if m.activePanel == panelQuery {
+			keys = append([]key.Binding{hint("e", "buffers"), hint("a", "new SQL"), hint("o", "open SQL"), hint("f", "save")}, keys...)
+		}
 	case m.sidebar.Filtering():
 		keys = []key.Binding{hint("↑↓", "move"), hint("enter", "open"), hint("esc", "clear")}
 	case m.activePanel == panelQuery && m.queryeditor.Browsing():
@@ -180,6 +186,12 @@ func (m Model) helpLines() []string {
 		hint("enter", "review"), hint("ctrl+y", "confirm"), hint("ctrl+x", "cancel export"),
 	})
 	right := group("Rows and columns", m.resultKeys()) + "\n\n" + group("Query Editor", append(sqlKeys(), hint("ctrl+z", "undo format"))) + "\n\n" + group("Table", m.labels(tableKeys))
+	files := []key.Binding{hint("[ / ]", "prev/next SQL buffer")}
+	for _, a := range bufferActions {
+		files = append(files, hint(a.key, a.title))
+	}
+	left += "\n\n" + group("SQL files after ctrl+b", files)
+	right += "\n\n" + group("SQL files", []key.Binding{hint("ctrl+s", "save SQL file"), hint("*", "unsaved changes")})
 	if m.vimEnabled {
 		right = group("Vim grids", m.vimKeys()) + "\n\n" + right
 	}

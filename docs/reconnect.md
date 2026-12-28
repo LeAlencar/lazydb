@@ -30,7 +30,8 @@ draft, retries a cell edit or resumes a partial result.
 
 ## What F12 changes
 
-The tab keeps your draft, caret, panel focus, layout and production guard.
+The tab keeps all [SQL buffers](sql-buffers.md), including file paths,
+drafts and carets, plus panel focus, layout and the production guard.
 Starting a reconnect clears the old table, navigation trail and result
 history. Other tabs keep working. Each attempt waits up to 15 seconds to
 connect. Repeated presses while connecting have no effect. **Ctrl+X**
@@ -40,4 +41,4 @@ offline and **F12** starts another attempt.
 On success lazydb reloads the catalog. Select a table to read its rows.
 To run SQL, review the target and draft, then press **F5** for the whole
 draft or **F6** for a [selection or statement](statements.md). Production
-tabs ask for **Ctrl+Y** again. Closing the tab discards its draft.
+tabs ask for **Ctrl+Y** again. Closing the tab discards all its drafts.
