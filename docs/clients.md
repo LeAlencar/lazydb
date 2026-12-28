@@ -8,6 +8,10 @@ direct access through the CLI, MCP or the database. Use separate credentials
 and database roles for access control. Treat names and labels as public
 metadata and keep secrets out of them.
 
+Set `"report_theme": "coast.json"` on a client to reuse a local logo,
+language and display formats across its profiles. See the
+[offline preview with two clients](report-themes.md#preview-two-clients-offline).
+
 ## Create a workspace offline
 
 Reserve a name before you have a database. These commands work with a

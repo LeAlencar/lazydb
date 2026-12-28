@@ -66,6 +66,28 @@ func ValidName(name string) bool {
 	return config.ValidReportName(name)
 }
 
+// ProfileThemePath needs a valid, unambiguous assignment only when a
+// theme applies. Unrelated workspaces cannot affect an unbranded report.
+func ProfileThemePath(cfg *config.Config, profile string) (string, error) {
+	for _, client := range cfg.Clients {
+		if client.ReportTheme != "" && slices.Contains(client.Profiles, profile) {
+			if err := cfg.ValidateClients(); err != nil {
+				return "", err
+			}
+			return ClientThemePath(client.ReportTheme)
+		}
+	}
+	return "", nil
+}
+
+func ClientThemePath(theme config.ClientReportTheme) (string, error) {
+	dir, err := directory()
+	if err != nil || dir == "" || !config.ValidThemeFile(string(theme)) {
+		return "", errors.New("expected a local client theme in the reports directory beside config.json")
+	}
+	return filepath.Join(dir, string(theme)), nil
+}
+
 func Load(name string) (*Template, error) {
 	if !ValidName(name) {
 		return nil, errors.New("invalid report name, see report list")

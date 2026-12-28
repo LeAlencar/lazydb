@@ -79,10 +79,18 @@ func reportGuide() any {
 
 func reportThemeGuide() any {
 	return map[string]any{
-		"usage": "--report-theme FILE with --html on report, report run or render",
+		"usage":         "--report-theme FILE with HTML output on report, report run, batch report or render",
+		"client":        "Set clients[].report_theme to a local NAME.json in the reports directory beside config.json.",
+		"preview":       "Pipe sample rows to render --client NAME --html NEW.html",
+		"precedence":    "--report-theme replaces the preset theme, which replaces the client theme. A nonempty --title overrides the selected title.",
+		"columns":       "Exact labels mapped to date, number or currency. Only HTML table cells change. Currency requires an ISO 4217 code.",
+		"language":      []string{"en-US", "pt-BR"},
+		"date_format":   []string{"YYYY-MM-DD", "MM/DD/YYYY", "DD/MM/YYYY"},
+		"number_format": []string{"1,234.56", "1.234,56"},
 		"example": map[string]any{
 			"version": 1, "brand": "Harbor & Field", "title": "Orders", "subtitle": "By city",
 			"primary": "#173653", "accent": "#ed7849", "footer": "Operations team",
+			"language": "en-US", "currency": "USD", "columns": map[string]string{"total": "currency", "placed": "date"},
 		},
 		"logo":      "Optional PNG filename beside the local JSON file",
 		"max_bytes": export.MaxReportThemeBytes, "max_logo_bytes": export.MaxLogoBytes,

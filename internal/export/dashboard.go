@@ -135,7 +135,7 @@ func (s DashboardSection) write(ctx context.Context, w *bufio.Writer, index int)
 <table aria-labelledby="%s" aria-describedby="%s">
 `, id, id, countID)
 	writeTableColumns(w, data.Columns)
-	writeHTMLRows(w, data)
+	writeHTMLRows(w, data, nil)
 	w.WriteString(`</tbody></table></div>
 <a href="#contents">Back to sections</a>
 </section>

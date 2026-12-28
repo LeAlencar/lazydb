@@ -14,11 +14,30 @@ import (
 // A Client holds only references. A query names a snippet and a report names
 // a saved template. Labels are local to one client and one kind of resource.
 type Client struct {
-	Name     string           `json:"name"`
-	Profiles []string         `json:"profiles"`
-	Aliases  ClientAliases    `json:"aliases,omitempty"`
-	Queries  []ClientResource `json:"queries,omitempty"`
-	Reports  []ClientResource `json:"reports,omitempty"`
+	Name        string            `json:"name"`
+	Profiles    []string          `json:"profiles"`
+	Aliases     ClientAliases     `json:"aliases,omitempty"`
+	Queries     []ClientResource  `json:"queries,omitempty"`
+	Reports     []ClientResource  `json:"reports,omitempty"`
+	ReportTheme ClientReportTheme `json:"report_theme,omitempty"`
+}
+
+// ClientReportTheme names one local definition beside the saved reports.
+// Reject repeated settings instead of silently replacing a client's identity.
+type ClientReportTheme string
+
+func (t *ClientReportTheme) UnmarshalJSON(data []byte) error {
+	var file string
+	if *t != "" || json.Unmarshal(data, &file) != nil || !ValidThemeFile(file) {
+		return errors.New("expected one local report_theme filename")
+	}
+	*t = ClientReportTheme(file)
+	return nil
+}
+
+func ValidThemeFile(file string) bool {
+	stem, ok := strings.CutSuffix(file, ".json")
+	return ok && ValidReportName(stem)
 }
 
 type ClientAliases map[string]string
@@ -67,7 +86,7 @@ func (c *Client) UnmarshalJSON(data []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if dec.Decode((*definition)(c)) != nil {
-		return errors.New("invalid client definition, use name, profiles and optional aliases, queries and reports by name")
+		return errors.New("invalid client definition, use name, profiles and optional aliases, queries, reports and report_theme (NAME.json)")
 	}
 	return nil
 }

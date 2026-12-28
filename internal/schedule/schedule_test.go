@@ -113,6 +113,26 @@ func checkRun(t *testing.T, now time.Time, status string, fail bool) Receipt {
 	return r
 }
 
+func TestScheduledClientTheme(t *testing.T) {
+	f := setup(t)
+	writeFile(t, filepath.Join(f.reports, "review.preset.toml"), strings.ReplaceAll(preset, "theme = \"team.json\"", ""))
+	writeFile(t, f.config, strings.TrimSuffix(profile, "}")+`,"clients":[{"name":"team","profiles":["reader"],"report_theme":"team.json"}]}`)
+	plan, err := Review("send", f.job, f.now, false)
+	if err != nil || !plan.HasTheme {
+		t.Fatal(plan, err)
+	}
+	f.enable(t)
+	checkRun(t, f.now.Add(time.Hour), "success", false)
+	b, err := os.ReadFile(filepath.Join(f.out, "send-2026-03-06.html"))
+	if err != nil || !bytes.Contains(b, []byte("Team bulletin")) {
+		t.Fatal("client theme missing", err)
+	}
+	writeFile(t, f.config, profile)
+	if _, err := Review("send", "", f.now, false); !errors.Is(err, errChanged) {
+		t.Fatal("theme choice was not pinned", err)
+	}
+}
+
 func TestLocalLifecycle(t *testing.T) {
 	f := setup(t)
 	plan, err := Review("send", f.job, f.now, false)

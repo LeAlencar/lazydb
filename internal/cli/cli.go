@@ -244,7 +244,7 @@ func (o *options) flags() *pflag.FlagSet {
 	o.opFlags(f)
 	f.StringVar(&o.reviewID, "review-id", "", "ID from the offline connections import-op dry run, required with --apply")
 	f.StringVar(&o.secretRef, "secret-ref", "", "Public reference to a server URL for connections add ("+strings.Join(secretref.Formats(), ", ")+")")
-	f.StringVar(&o.client, "client", "", "Assign the new profile to an existing client by exact name (connections add)")
+	f.StringVar(&o.client, "client", "", "Existing client name for connections add or an offline theme preview with render --html")
 	f.StringVar(&o.env, "env", "", "Variable name for connections add")
 	f.StringVar(&o.sshEndpoint, "ssh", "", "SSH agent jump host USER@HOST[:PORT] for connections add")
 	f.StringVar(&o.knownHosts, "ssh-known-hosts", "", "Absolute known_hosts file for --ssh (default ~/.ssh/known_hosts)")
@@ -262,7 +262,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.parquetPath, "parquet", "", "New Parquet file with nullable text and binary columns for report or render")
 	f.BoolVar(&o.requireComplete, "require-complete", false, "Reject incomplete or unknown results for file exports with report, report run, batch report or render")
 	f.StringVar(&o.title, "title", "", "Title for --pdf and --html")
-	f.StringVar(&o.reportThemePath, "report-theme", "", "Local JSON theme for --html with report or render (version 1, --title overrides its title)")
+	f.StringVar(&o.reportThemePath, "report-theme", "", "Local version 1 JSON theme for HTML from report, batch report or render. Overrides preset and client themes")
 	f.StringVar(&o.contractPath, "contract", "", "Validate masked rows with a local version 1 JSON contract on report, report run or render")
 	f.StringVar(&o.format, "format", "", "table, json, csv (query) or markdown (context with --budget)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
@@ -345,8 +345,8 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if cmd == "grants" || grantFlags(f) {
 		return o.validateGrant(f)
 	}
-	if f.Changed("client") && (cmd != "connections" || f.Arg(1) != "add" || o.client == "") {
-		return errors.New("use --client NAME with connections add and an existing client")
+	if f.Changed("client") && (o.client == "" || !(cmd == "connections" && f.Arg(1) == "add" || cmd == "render" && o.htmlPath != "")) {
+		return errors.New("use --client NAME with connections add or render --html FILE and an existing client")
 	}
 	if reportDiscovery(f) {
 		cmd += " " + f.Arg(1)
@@ -804,7 +804,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 				return fail(2, errors.New("pass --keyring without a value and enter the URL on stdin"))
 			}
 			if arg == "--client" || strings.HasPrefix(arg, "--client=") {
-				return fail(2, errors.New("invalid flag or missing value, see lazydb help connections add --json"))
+				return fail(2, errors.New("invalid --client flag, see lazydb help connections add --json or lazydb help render --json"))
 			}
 		}
 		return fail(2, err)
@@ -915,7 +915,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if f.Changed("report-theme") {
 		if (o.htmlPath == "" && !slices.Contains(o.outputFormats, "html")) || o.reportThemePath == "" || o.reportThemePath == "-" {
-			return fail(2, errors.New("use --report-theme FILE with --html on report or render"))
+			return fail(2, errors.New("use --report-theme FILE with HTML output from report, batch report or render"))
 		}
 		o.reportTheme, err = export.LoadReportTheme(o.reportThemePath)
 		if err != nil {
@@ -953,6 +953,11 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return p.workbook(ctx, o)
 	}
 	if cmd == "render" || cmd == "stats" && f.NArg() == 1 {
+		if o.client != "" {
+			if err := o.previewClientTheme(); err != nil {
+				return fail(2, err)
+			}
+		}
 		if o.chart.Kind == "" && !f.Changed("limit") && (machine || o.writesFiles() || o.interactive) {
 			o.limit = 0
 		}
@@ -993,6 +998,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(2, err)
 		}
 		if err = clients.Check(cfg); err != nil {
+			return fail(2, err)
+		}
+		if err = checkClientThemes(cfg); err != nil {
 			return fail(2, err)
 		}
 		for _, profile := range cfg.Connections {
@@ -1193,6 +1201,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		if template != nil {
 			o.mask = o.mask.WithRequired(c.RequiredReportMasks(template.Name))
+		}
+		if cmd == "report" {
+			o.reportTheme, err = o.profileTheme(cfg, c.Name)
+			if err != nil {
+				return fail(2, err)
+			}
 		}
 		if layout != nil {
 			for i := range layout.Sections {

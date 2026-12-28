@@ -263,9 +263,9 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 					}
 					plot.HTML(html)
 				}
-				writeTableHeader(html, batch.Columns)
+				writeTableHeader(html, batch.Columns, opts.Theme)
 			}
-			writeHTMLRows(html, batch)
+			writeHTMLRows(html, batch, opts.Theme)
 			if err := html.Flush(); err != nil {
 				return err
 			}

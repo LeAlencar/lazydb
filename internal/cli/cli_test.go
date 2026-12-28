@@ -2020,6 +2020,32 @@ func TestReportThemeCLI(t *testing.T) {
 	}
 }
 
+func TestRenderClientThemePreview(t *testing.T) {
+	clientThemes(t)
+	run(t, "", 0, "config", "check", "--json")
+	t.Setenv("MASK_TEST_URL", "")
+	t.Setenv("LAZYDB_DSN", "invalid")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "preview.html")
+	input := `[{"placed":"2026-12-05","total":"12345.6","email":"private"}]`
+	for _, args := range [][]string{
+		{"--client", "acme"}, {"--client", "missing", "--html", path},
+		{"--client=", "--html", path}, {"--client", "beta", "--html", path, "--conn", "reader"},
+	} {
+		_, msg := run(t, input, 2, append([]string{"render", "--json"}, args...)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") {
+			t.Fatal(msg)
+		}
+	}
+	out, _ := run(t, input, 0, "render", "--client", "acme", "--html", path, "--mask", "email", "--json")
+	checkHelpSchema(t, readCommandHelp(t, "render").Forms[0].Result, out, true)
+	page := themeOutput(t, path)
+	if strings.Contains(out+page, "private") || strings.Contains(out, "BRL") ||
+		!strings.Contains(page, "Mar &amp; Sol") || !strings.Contains(page, "R$ 12.345,60") || !strings.Contains(page, "[REDACTED]") {
+		t.Fatal("incorrect offline preview", out)
+	}
+}
+
 func TestReportThemeValidationBeforeInput(t *testing.T) {
 	isolatedCLI(t)
 	dir := t.TempDir()

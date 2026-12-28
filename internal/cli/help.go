@@ -434,14 +434,16 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		limit(0, 0)
 		form.Files = reportFormats
 		form.Outputs = append(form.Outputs, "terminal_chart")
-		rule("Use distinct new paths. --title requires PDF or HTML. --report-theme requires HTML.")
+		rule("Use distinct new paths. --title requires PDF or HTML. For HTML, --report-theme FILE overrides the preset theme, then the client's report_theme. A nonempty --title overrides the theme title.")
 		rule("Use --require-complete with file destinations to reject exports unless metadata.completeness is complete.")
 		rule(fmt.Sprintf("Charts default to %d rows, maximum %d. Line and bar require distinct --x and --y. Auto excludes both. Charts with files or JSON require HTML.", defaultLimit, chart.MaxRows))
 		form.Result = schemas.of(export.Summary{})
 		if cmd.Name == "render" {
 			offline()
 			rule("--require-complete needs positional JSON with truncated=false. Truncation fails with export_incomplete and unknown completeness with export_unverified.")
-			add("file", "interactive", "paged", "column")
+			add("file", "interactive", "paged", "column", "client")
+			flags["client"].Requires = []string{"html"}
+			rule("Preview a client theme offline with --client NAME --html FILE and supplied rows. No profile or profile masks are selected.")
 			flags["paged"].Requires = []string{"file", "interactive"}
 			flags["column"].Requires = []string{"paged"}
 			form.Outputs = append(form.Outputs, "interactive")
@@ -467,7 +469,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			add("param", "output-dir", "output-format", "preset")
 			flags["output-format"].Enum = reportFormats
 			flags["output-format"].Requires = []string{"output-dir"}
-			rule("--output-dir requires --output-format or --preset. Live presets require an explicit target and fix the formats, masks and theme. Omit --output-format, --report-theme, --title and --chart with --preset.")
+			rule("--output-dir requires --output-format or --preset. Live presets require an explicit target and fix the formats and masks. Omit --output-format and --chart with --preset. Theme and title overrides require HTML for presets.")
 			form.AtLeastOne = append(form.AtLeastOne, "output-dir")
 			rule("Supply each required parameter once. Directory output excludes explicit paths and requires distinct formats. --mask adds to required profile and preset masks.")
 			form.Example = "lazydb --demo report run sales --param month=2026-01 --csv sales.csv --json"

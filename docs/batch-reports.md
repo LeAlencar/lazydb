@@ -106,6 +106,11 @@ of `[0]` and `metadata.completeness` of `complete`. Both formats show
   `lazydb batch report --preset monthly --target north-dev --target south/sales --param month=2026-01 --output-dir exports --json`.
   Profile masks always apply to the underlying template. Extra `--mask`
   flags add columns. A missing label fails only that target.
+- HTML uses each client's [default theme](report-themes.md#set-a-client-default).
+  A preset theme replaces all client themes. An explicit `--report-theme FILE`
+  wins over both for the whole batch. Planning validates selected assets
+  before any target opens. Retries reread the themes for targets being retried.
+  Review the files and repeat any explicit override.
 
 ## Read results and retry
 
