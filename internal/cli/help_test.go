@@ -135,6 +135,8 @@ func prepareHelpExample(t *testing.T, path string) {
 		}
 	}
 	switch path {
+	case "schedule plan", "schedule enable", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
+		prepareScheduleExample(t, path)
 	case "update":
 		fakeUpdate(t)
 	case "grants create", "grants revoke":
