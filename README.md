@@ -484,6 +484,8 @@ For a pull request, see the [code map and testing guide](AGENTS.md). Keep the ch
 
 The [first-use study kit](docs/first-use/README.md) covers navigation and safe exports with a fresh demo, participant tasks and a facilitator scoring guide.
 
+Use the [offline agent evaluation kit](docs/agent-evaluation.md) to replay simulated CLI and MCP tasks for Codex and Claude without contacting a model.
+
 Use the [performance benchmarks](docs/benchmarks.md) to compare catalog search, wide grid navigation and streaming CSV exports on synthetic data.
 
 <a name="development-and-packaging"></a>
