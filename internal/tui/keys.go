@@ -174,6 +174,11 @@ func (m Model) helpLines() []string {
 		hint("←/→ or h/l", "previous/next row"), hint("↑/↓ or j/k", "scroll lines"),
 		hint("/", "find field"), hint("n/N", "next/previous match"), hint("enter", "return to grid"),
 	})
+	left += "\n\n" + group("Export SQL results", []key.Binding{
+		hint("ctrl+k", "choose export"), hint("F2", "snapshot / rerun SQL"),
+		hint("F3", "visible/all fields"), hint("F4", "mask fields"),
+		hint("enter", "review"), hint("ctrl+y", "confirm"), hint("ctrl+x", "cancel export"),
+	})
 	right := group("Rows and columns", m.resultKeys()) + "\n\n" + group("Query Editor", append(sqlKeys(), hint("ctrl+z", "undo format"))) + "\n\n" + group("Table", m.labels(tableKeys))
 	if m.vimEnabled {
 		right = group("Vim grids", m.vimKeys()) + "\n\n" + right

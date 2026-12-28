@@ -63,6 +63,7 @@ type dialogResult struct {
 	lines []string
 	edit  *db.CellEdit
 	rows  int
+	next  tea.Cmd // next export progress update
 	err   error
 }
 
@@ -169,6 +170,10 @@ func (m *Model) finishDialog(result dialogResult) tea.Cmd {
 	d := m.dialog
 	if d != result.owner || d == nil {
 		return nil
+	}
+	if result.next != nil {
+		d.lines = result.lines
+		return result.next
 	}
 	if d.cancel != nil {
 		d.cancel()
