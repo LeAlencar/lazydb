@@ -151,7 +151,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"mcp": map[string]any{
 			"activity":            activityHelp,
 			"approvals":           "Operator only. Start lazydb approvals DIR in a separate terminal and add --require-approval DIR to mcp to gate query and run_report. Required for propose_export. Each call needs a fresh decision.",
-			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and the chosen tools or export scope until expiry or revocation.",
+			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and the chosen tools or export scope. Optional --total-calls, --total-rows, --total-bytes and --total-exports are shared until expiry or revocation.",
 			"policy":              "mcp --policy FILE requires an exact saved profile name and explicit tool grants. Client aliases are not expanded.",
 			"discovery":           "mcp --discovery FILE enables offline list_connections. Pass an exact public name as connection on every other call and use only its listed tools.",
 			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report", mcpserver.SQLExportTool},
@@ -777,7 +777,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(2, errUpdateUsage)
 		}
 		if slices.Contains(args, "grants") || slices.ContainsFunc(args, func(a string) bool {
-			return a == "--grant" || strings.HasPrefix(a, "--grant=") || strings.HasPrefix(a, "--allow-sql=")
+			return a == "--grant" || strings.HasPrefix(a, "--grant=") || strings.HasPrefix(a, "--allow-sql=") || strings.HasPrefix(a, "--total-")
 		}) {
 			return fail(2, errors.New("invalid task grant flag or missing value, see lazydb --help"))
 		}
@@ -1167,6 +1167,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		o.name = policy.Profile()
 		op.Target(o.name, false)
+		if policy.HasTaskBudget() {
+			parent, closeActivity := o.startActivity(op.Context(session), stderr)
+			defer closeActivity()
+			if err := mcpserver.Serve(parent, nil, version, o.timeout, in, out, policy); err != nil && session.Err() == nil {
+				return fail(1, err)
+			}
+			return 0
+		}
 		failTarget = func(code int, err error) int {
 			if expired := policy.CheckExpiry(); expired != nil {
 				return fail(1, expired)
