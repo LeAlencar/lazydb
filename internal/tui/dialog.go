@@ -141,6 +141,10 @@ func (m *Model) executeSQL(b *sqlBuffer, sql string) tea.Cmd {
 }
 
 func (m *Model) startEdit() tea.Cmd {
+	if m.isCockroachDB() {
+		m.notify("Read-only connection", "CockroachDB connections only support reading data.")
+		return nil
+	}
 	if m.clickHouse() {
 		m.notify("Read-only table", "ClickHouse supports SELECT only.")
 		return nil

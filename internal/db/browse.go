@@ -36,6 +36,9 @@ func browserFor(b Backend) (browser, error) {
 	case *postgresBackend:
 		d.pg = b
 		d.quote = func(s string) string { return pgx.Identifier{s}.Sanitize() }
+	case *cockroachBackend:
+		d.pg = b.postgresBackend
+		d.quote = func(s string) string { return pgx.Identifier{s}.Sanitize() }
 	case *clickHouseBackend:
 		d.reader, d.quote = b, clickHouseQuote
 	case *mysqlBackend:
@@ -60,7 +63,7 @@ func BindMarker(driver string, n int) string {
 	switch driver {
 	case "clickhouse":
 		return "{p" + strconv.Itoa(n) + ":String}"
-	case "postgres":
+	case "postgres", "cockroachdb":
 		return "$" + strconv.Itoa(n)
 	case "sqlserver":
 		return "@p" + strconv.Itoa(n)

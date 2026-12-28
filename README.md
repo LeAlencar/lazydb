@@ -2,7 +2,7 @@
 
 Explore databases in the terminal with a keyboard or mouse. Keep a table open while you write SQL, follow foreign keys in either direction, or switch databases while a query runs. The same binary gives scripts and AI agents a JSON CLI and a [read-only MCP server](docs/mcp.md).
 
-**PostgreSQL · SQLite · MySQL · MariaDB · SQL Server · Oracle · ClickHouse**
+**PostgreSQL · CockroachDB · SQLite · MySQL · MariaDB · SQL Server · Oracle · ClickHouse**
 
 [Download](https://github.com/LeAlencar/lazydb/releases/latest) · [Try it](#try-it) · [CLI](#run-the-same-query-from-the-shell) · [MCP](#use-an-ai-assistant) · [Reference](#reference) · [Contributing](#contributing)
 
@@ -218,6 +218,7 @@ lazydb connections import --file profiles.json --apply --json
 | Engine | URL for `LAZYDB_DSN` or `--dsn` | Default schema and connection notes |
 | --- | --- | --- |
 | PostgreSQL | `postgres://user@host:5432/db?sslmode=verify-full` | `public`. Also accepts `postgresql://` and libpq key/value strings |
+| [CockroachDB](docs/cockroachdb.md) | `cockroachdb://user@host:26257/db?sslmode=verify-full` | `public`. Read-only, including the SQL editor |
 | SQLite | `sqlite:///absolute/path/data.db` | `main`. Use `--sqlite FILE` for an existing local file |
 | [DuckDB](docs/duckdb.md) | `duckdb:./data.duckdb` | `main`. Optional native build, read-only. Check `available` in `lazydb drivers --json` |
 | MySQL | `mysql://user:password@host:3306/db` | The named database. TLS verified by default |
@@ -486,6 +487,7 @@ Wide CLI results expand into records. Tables display SQL NULL, literal text NULL
 Use a restricted database account for automation. The `query` command is intended for one read-only statement. Driver checks and transaction modes cannot replace server permissions or prevent all side effects of functions.
 
 - PostgreSQL uses a read-only transaction and the extended protocol.
+- [CockroachDB](docs/cockroachdb.md) uses the same transport and accepts one `SELECT`, `WITH` or `VALUES` in a read-only transaction.
 - SQLite opens files read-only, enables `query_only` and accepts `SELECT`, `WITH`, `VALUES` or `EXPLAIN`.
 - [DuckDB](docs/duckdb.md) accepts bounded `SELECT`, `WITH` or `VALUES` queries on one trusted file with external access and extension downloads disabled.
 - MySQL and MariaDB use a read-only transaction, restrict statement types and reject file exports and executable comments.

@@ -13,7 +13,7 @@ var opFieldFlags = []string{
 	"op-service-field", "op-username-field", "op-password-field",
 }
 
-var opDrivers = []string{"postgres", "mysql", "mariadb", "clickhouse", "sqlserver", "oracle"}
+var opDrivers = []string{"postgres", "mysql", "mariadb", "clickhouse", "sqlserver", "oracle", "cockroachdb"}
 
 func (o *options) opFlags(f *pflag.FlagSet) {
 	m := &o.opFields

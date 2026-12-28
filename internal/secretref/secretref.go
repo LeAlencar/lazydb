@@ -147,7 +147,7 @@ func serverURL(dsn string) bool {
 		return false
 	}
 	switch u.Scheme {
-	case "postgres", "postgresql":
+	case "postgres", "postgresql", "cockroachdb":
 		return !query.Has("host") && !query.Has("hostaddr") && !query.Has("service")
 	case "mysql", "mariadb", "clickhouse", "sqlserver", "oracle":
 		return true

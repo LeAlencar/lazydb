@@ -31,10 +31,14 @@ func (m Model) resultKeys() []key.Binding {
 	return m.labels(slices.Concat([]key.Binding{columnKeyHint}, gridKeys, []key.Binding{hint("J", "inspect JSON")}))
 }
 
+func (m Model) isCockroachDB() bool {
+	return m.workspace != nil && m.pool != nil && m.pool.Driver() == "cockroachdb"
+}
+
 func (m Model) sqlKeys() []key.Binding {
 	keys := []key.Binding{hint("F5", "run all"), hint("F6", "run selection/statement"), hint("F10", "format SQL")}
 	keys = append(keys, editorKeys[1:]...)
-	if m.clickHouse() {
+	if m.clickHouse() || m.isCockroachDB() {
 		keys = slices.DeleteFunc(keys, func(k key.Binding) bool { return k.Help().Key == "F4" })
 	}
 	return append(keys, hint("F11", "compare SQL results"), hint("ctrl+g", "external editor"))
@@ -165,6 +169,9 @@ func (m Model) workspaceHints() []key.Binding {
 
 func (m Model) helpLines() []string {
 	tableKeys := append(tableKeys, hint("O", "child records"))
+	if m.isCockroachDB() {
+		tableKeys = slices.DeleteFunc(tableKeys, func(k key.Binding) bool { return k.Help().Key == "e" })
+	}
 	if m.clickHouse() {
 		tableKeys = slices.DeleteFunc(tableKeys, clickHouseUnsupportedKey)
 	}

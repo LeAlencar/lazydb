@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 const (
@@ -63,7 +65,7 @@ func NewQueryPager(b Backend, key []byte, scope ...string) (*QueryPager, error) 
 			}
 			target = append(target, path)
 		}
-	case *postgresBackend:
+	case interface{ Config() *pgxpool.Config }:
 		// A libpq DSN can omit values supplied by the environment.
 		c := pool.Config().ConnConfig
 		target = append(target, c.User, strconv.Itoa(int(c.Port)))

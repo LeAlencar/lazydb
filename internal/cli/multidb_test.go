@@ -38,7 +38,7 @@ func TestDriverDiscovery(t *testing.T) {
 			}
 			names = append(names, driver.ID)
 		}
-		for _, id := range []string{"postgres", "mysql", "mariadb", "sqlite", "sqlserver", "oracle"} {
+		for _, id := range []string{"postgres", "mysql", "mariadb", "sqlite", "sqlserver", "oracle", "cockroachdb"} {
 			if !slices.Contains(names, id) {
 				t.Errorf("%s omitted %s", cmd, id)
 			}
@@ -143,7 +143,7 @@ func TestConnectionProfilesCLI(t *testing.T) {
 
 func TestInvalidURLsAreRedacted(t *testing.T) {
 	isolatedCLI(t)
-	for _, driver := range []string{"postgres", "sqlite", "mysql", "mariadb", "sqlserver", "oracle"} {
+	for _, driver := range []string{"postgres", "sqlite", "mysql", "mariadb", "sqlserver", "oracle", "cockroachdb"} {
 		t.Run(driver, func(t *testing.T) {
 			t.Setenv("LAZYDB_DSN", driver+"://user:never_print@host:badport/db")
 			for _, format := range []string{"json", "table"} {
