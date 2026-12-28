@@ -47,6 +47,9 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.dispatch(msg)
+	if p := m.picker; p != nil && p.center != nil && !m.centerCurrent() {
+		m.closeReportCenter()
+	}
 	if p := m.picker; p != nil && p.global != nil {
 		// A queued production review can arrive after search was opened.
 		// Retire the search so no pending bookmark can replace that prompt.
@@ -148,6 +151,12 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
 			cmd := m.globalSearchInput(msg)
 			return bind(m.workspace, cmd)
+		}
+	}
+	if m.picker != nil && m.picker.center != nil && m.dialog == nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return bind(m.workspace, m.reportCenterInput(msg))
 		}
 	}
 	if !m.connmanager.Active() && !m.showHelp && m.canSwitchDuringActivity() {

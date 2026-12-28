@@ -1409,6 +1409,7 @@ func TestPalettePreviewFocusAndWidths(t *testing.T) {
 		{"東京", "東京", "Insert SQL without running"},
 		{"export table page as csv", "Page 1", "Review CSV and masks"},
 		{"saved reports", "Saved reports", "List report templates"},
+		{"report center", "Report Center", "Browse local outcomes"},
 		{"current statement", "Selection", "Review SQL before running"},
 	} {
 		idle(controlKey('u'))
