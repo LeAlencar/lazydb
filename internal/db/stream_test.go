@@ -285,6 +285,22 @@ func TestStreamReadIntegration(t *testing.T) {
 					t.Fatalf("bookmark: batches=%d tail=%v err=%v", count, tail, err)
 				}
 			})
+			// Interrupt a real cursor between batches. The next full read
+			// below must still work on this backend, even if the driver
+			// had to discard the connection.
+			t.Run("cancel", func(t *testing.T) {
+				request, stop := context.WithCancel(ctx)
+				defer stop()
+				seen := 0
+				truncated, err := StreamRead(request, b, stmt, 0, func(r *QueryResult) error {
+					seen += len(r.Rows)
+					stop()
+					return nil
+				})
+				if seen != streamBatchSize || truncated || !errors.Is(err, context.Canceled) {
+					t.Fatalf("received %d rows, truncated=%t, error=%v", seen, truncated, err)
+				}
+			})
 			for _, tc := range []struct{ limit, want int }{{0, 729}, {1, 1}, {729, 729}} {
 				count, calls := 0, 0
 				truncated, err := StreamRead(ctx, b, stmt, tc.limit, func(r *QueryResult) error {

@@ -58,6 +58,43 @@ confirms the mask for this export only. It cannot detect secrets in other
 columns, headers, titles or filenames. The metadata includes no original
 labels, selectors, SQL, parameters, row values or paths.
 
+## Interrupted reports
+
+Report paths are reserved before the query starts. A CSV can already contain
+valid rows when the connection drops. A failed stream produces no receipt,
+even if it reached the requested limit while waiting for the extra row.
+Only a successful receipt can tell you that the row limit caused truncation.
+
+- **CLI.** Require exit status 0 and a complete receipt on stdout. For a
+  streaming failure, `report --json` and `report run --json` exit with 1,
+  leave stdout empty and write an [error object](errors.md) to stderr.
+  Check `error.code` and `error.action`. Respect `cancelled` and review the
+  deadline for `timeout`. A recognized connection loss reports
+  `connection_failed`. An unclassified failure can report `operation_failed`.
+  Streaming file reports withhold driver messages and hints because they
+  can quote values from masked columns.
+- **MCP.** Require a successful `run_report` result with `structuredContent`.
+  A tool failure has `isError: true` and `_meta.error`, with no receipt.
+  A cancelled client or closed transport may receive no response. The
+  [policy](mcp-policy.md#set-an-expiry-and-execution-limits) is checked at
+  admission and before releasing the result. Expiry also cancels in-flight
+  work. Even a finished export is discarded if that final check fails.
+  A cached call receives `permission_denied`. Start a new authorized session
+  to resume. Editing the policy file does not revoke a running session.
+  Revocable [task grants](mcp-grants.md) cannot run reports.
+
+On failure during export, lazydb closes all outputs and attempts to remove
+the entire new set once the driver returns. Existing files and replacements
+are preserved. A forced process exit or a filesystem error can leave partial
+files. Check the output directory privately before retrying.
+
+**Stdout cannot be rolled back.** The CLI closes completed files before
+printing the receipt. A broken pipe can leave a receipt prefix on stdout and
+complete files on disk. Likewise, losing an MCP response after the server
+accepted the receipt can leave files behind. Treat a missing or partial
+receipt as an unknown outcome. Reconcile the files before running again
+with new destinations. A retry executes a new query.
+
 ## Automate a check
 
 This example requires a complete query result with only its second column
