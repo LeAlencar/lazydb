@@ -24,8 +24,10 @@ func checkBoundReportCompare(t *testing.T, driver string) {
 	if driver == "oracle" {
 		from, key, value = " FROM SYS.DUAL", "ITEM_ID", "AMOUNT"
 	}
-	saveReportSQL(t, "periods", "SELECT 1 AS item_id, CASE WHEN {{m:month}}='2026-01' THEN 1 ELSE 3 END AS amount"+from+
-		" UNION ALL SELECT 2, 1"+from+" WHERE {{m:month}}='2026-01' AND {{customer:int}}=7 ORDER BY item_id")
+	saveReportSQL(t, "periods", `SELECT s.item_id, CASE WHEN {{m:month}}='2026-01' THEN 1 ELSE 3 END AS amount
+		FROM (SELECT 1 AS item_id`+from+` UNION ALL SELECT 2`+from+`) s
+		WHERE s.item_id=1 OR ({{m:month}}='2026-01' AND {{customer:int}}=7)
+		ORDER BY s.item_id`)
 	args := []string{"--conn=client", "report", "compare", "periods", "--period=m", "--before=2026-01", "--after=2026-02",
 		"--param=customer=7", "--key", key, "--value", value, "--json"}
 	for _, limit := range []string{"1", "2"} {
