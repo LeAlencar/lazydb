@@ -527,6 +527,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.tableview.SetRelated(msg.result)
 	case pickerResult:
 		m.finishPicker(msg)
+	case globalNamesMsg, globalMatches, globalBookmarkMsg:
+		return m.finishGlobalSearch(msg)
 	case slowTableMsg:
 		if msg.owner.Err() == nil {
 			m.tableview.ShowSkeleton(msg.columns)
@@ -842,6 +844,8 @@ func (m Model) View() tea.View {
 		v.Content = m.connmanager.View()
 	case m.showHelp:
 		v.Content = m.helpView()
+	case m.picker != nil && m.picker.global != nil && m.dialog == nil:
+		v.Content = m.globalSearchView()
 	case m.dialog != nil && m.dialog.mode == reportDialog:
 		v.Content = m.reportView()
 	case m.comparison != nil:

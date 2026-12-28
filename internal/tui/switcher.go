@@ -21,6 +21,7 @@ import (
 )
 
 type switcher struct {
+	global           *globalSearch
 	client           string
 	clientBrowser    bool
 	relationships    *relationshipMap
@@ -129,6 +130,8 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		}
 	}
 	switch key {
+	case "/":
+		return m.openGlobalSearch(), true
 	case "[", "]":
 		delta := 1
 		if key == "[" {
@@ -268,6 +271,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.openTable(e.table)
 	case "catalog":
 		return m.openCatalog("")
+	case "global":
+		return m.openGlobalSearch()
 	case "index", "column":
 		return m.openObject(e)
 	case "new":
@@ -363,6 +368,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		entries = append(entries, paletteEntry{title: a.title, detail: "ctrl+b " + a.key, action: a.action})
 	}
 	entries = append(entries,
+		paletteEntry{title: "Global search", detail: "ctrl+b /", action: "global", keyword: "global"},
 		paletteEntry{title: "Search columns and indexes", detail: "#", action: "catalog"},
 		paletteEntry{title: "Saved reports", detail: "preview / export", action: "reports", keyword: "reports"},
 		paletteEntry{title: "Complete SQL", detail: "F2", action: "complete"},
