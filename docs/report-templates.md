@@ -13,6 +13,9 @@ required masks, output formats and an HTML theme across preview and export.
 For a report with a month or date parameter, [compare two periods by key](report-compare.md)
 on one saved profile to see counts and numeric totals without printing rows.
 
+For inserts and updates, [export one incremental window](incremental-reports.md)
+with typed bounds and a private checkpoint for each saved profile and filter set.
+
 ## Discover and run
 
 ```sh

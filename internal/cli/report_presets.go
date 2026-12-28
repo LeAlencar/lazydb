@@ -34,7 +34,7 @@ func (o *options) preparePreset(f *pflag.FlagSet) (*reporttemplate.Preset, error
 	}
 	batch := f.Arg(0) == "batch" && f.Arg(1) == "report"
 	if f.NArg() != 2 || isReportCompare(f) || !batch && !executesTemplate(f) && !(f.Arg(0) == "report" && f.Arg(1) == "describe") {
-		return nil, errors.New("use --preset NAME in place of the report name with report describe, preview, run or batch report")
+		return nil, errors.New("use --preset NAME in place of the report name with report describe, preview, run, incremental or batch report")
 	}
 	if f.Changed("output-format") || f.Changed("chart") {
 		return nil, errors.New("a report preset fixes the formats, omit --output-format and --chart")
@@ -49,7 +49,7 @@ func (o *options) preparePreset(f *pflag.FlagSet) (*reporttemplate.Preset, error
 	if f.Changed("title") && !slices.Contains(preset.Formats, "html") {
 		return nil, errors.New("overriding a preset title requires HTML output")
 	}
-	if batch || f.Arg(1) == "run" && !o.suggestions.review {
+	if batch || isIncremental(f) || f.Arg(1) == "run" && !o.suggestions.review {
 		if f.Changed("output-dir") {
 			o.outputFormats = preset.Formats
 		} else {

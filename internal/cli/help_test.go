@@ -85,7 +85,7 @@ func TestBriefHelpRegistry(t *testing.T) {
 
 func TestCommandHelpSelection(t *testing.T) {
 	for path, want := range map[string][]string{
-		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "compare", "run", "bundle"},
+		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "compare", "run", "incremental", "bundle"},
 		"connections": {"list", "add", "migrate", "remove", "import", "op-list", "import-op"}, "stats": {"query"}, "diff": {"query"},
 	} {
 		doc := readCommandHelp(t, path)
@@ -223,6 +223,9 @@ func prepareHelpExample(t *testing.T, path string) {
 			run(t, "", 0, "clients", "add", name, "--profile", name+"-dev")
 		}
 		saveReportSQL(t, "sales", "SELECT {{month:month}} AS period")
+	case "report incremental":
+		run(t, "", 0, "connections", "add", "reader", "--env", "WINDOW_TEST_ONLY")
+		saveReportSQL(t, "orders", "SELECT id FROM orders WHERE id >= {{lower:int}} AND id < {{upper:int}} ORDER BY id")
 	case "report describe", "report preview", "report run", "report list":
 		saveReportSQL(t, "sales", "SELECT id, {{month:month}} AS period FROM orders")
 	case "report compare":

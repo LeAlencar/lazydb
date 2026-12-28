@@ -401,6 +401,9 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			"mask_count": {Type: "integer", Minimum: new(1.0)}, "formats": schemas.of([]string{}), "has_theme": {Type: "boolean"},
 		})}}
 		form.Example = "lazydb report describe sales --json"
+	case "report incremental":
+		limit(0, 0)
+		describeIncremental(&form, add, schemas)
 	case "report bundle":
 		describeBundle(&form, add, schemas)
 	case "report preview":

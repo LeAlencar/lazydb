@@ -41,7 +41,7 @@ func (o suggestionOptions) validate(f *pflag.FlagSet, args []string, duplicate s
 		return nil
 	}
 	supported := f.Arg(0) == "render" || f.Arg(0) == "report" && !reportDiscovery(f)
-	if !supported || f.Changed("dry-run") {
+	if !supported || f.Changed("dry-run") && !(isIncremental(f) && o.accept) {
 		return errors.New("mask suggestions require render, report, report preview or report run without --dry-run")
 	}
 	if o.review && (o.accept || slices.ContainsFunc(reportFormats, f.Changed) ||

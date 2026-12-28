@@ -141,3 +141,60 @@ func TestRootedReportContainment(t *testing.T) {
 		t.Fatal("cancelled file remains")
 	}
 }
+
+func TestPendingReportLink(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	b := demoBackend(t)
+	for _, mode := range []string{"replace", "truncate", "existing", "success"} {
+		var pending PendingReport
+		opts := Options{Root: root, CSV: "stage", Pending: &pending, Sync: true}
+		if _, err := Report(t.Context(), b, "SELECT id FROM orders", opts); err != nil {
+			t.Fatal(err)
+		}
+		switch mode {
+		case "replace":
+			err = root.Rename("stage", "original")
+			if err == nil {
+				err = root.WriteFile("stage", make([]byte, pending.Bytes), 0600)
+			}
+		case "truncate":
+			err = root.WriteFile("stage", nil, 0600)
+		case "existing":
+			err = root.WriteFile(mode, []byte("unrelated"), 0600)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = pending.Link(mode); (err == nil) != (mode == "success") {
+			t.Fatalf("unexpected publication for %s: %v", mode, err)
+		}
+		if err = pending.Discard(); mode == "replace" {
+			if err == nil {
+				t.Fatal("discard accepted replacement")
+			}
+			err = root.Remove("stage")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := root.ReadFile(mode)
+		switch mode {
+		case "existing":
+			if string(data) != "unrelated" {
+				t.Fatal("overwrote existing file")
+			}
+		case "success":
+			if int64(len(data)) != pending.Bytes {
+				t.Fatal("incomplete published file")
+			}
+		default:
+			if !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("invalid staging file was published")
+			}
+		}
+	}
+}

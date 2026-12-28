@@ -51,10 +51,11 @@ func templateGuide() any {
 	return map[string]any{
 		"source":                "reports/NAME.sql beside config.json (see config path)",
 		"max_bytes":             reporttemplate.MaxBytes,
-		"offline":               []string{"report list", "report describe NAME", "report run NAME --dry-run"},
-		"required_report_masks": "Saved profiles can require column labels per report for preview, compare, run, dashboard and approved MCP exports. Other masks add to these.",
+		"offline":               []string{"report list", "report describe NAME", "report run NAME --dry-run", "report incremental NAME --dry-run"},
+		"required_report_masks": "Saved profiles can require column labels per report for preview, compare, run, incremental, dashboard and approved MCP exports. Other masks add to these.",
 		"compare":               reportCompareGuide(),
 		"presets":               presetGuide(),
+		"incremental":           "Use --conn PROFILE report incremental NAME [--lower VALUE] --upper VALUE --csv FILE. Matching lower and upper markers (int, date or month), [lower,upper). Use --dry-run to check local state.",
 		"preview": map[string]any{
 			"usage":           "--conn PROFILE report preview NAME [--param NAME=VALUE] [--mask COLUMN] [--limit N]",
 			"read_only":       true,
@@ -80,7 +81,7 @@ func reportDiscovery(f *pflag.FlagSet) bool {
 }
 
 func executesTemplate(f *pflag.FlagSet) bool {
-	return f.Arg(0) == "report" && (f.Arg(1) == "preview" || f.Arg(1) == "compare" || f.Arg(1) == "run")
+	return f.Arg(0) == "report" && (f.Arg(1) == "preview" || isReportCompare(f) || f.Arg(1) == "run" || f.Arg(1) == "incremental")
 }
 
 func (p printer) discoverReports(action, name string) int {

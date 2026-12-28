@@ -2951,6 +2951,37 @@ func TestPagedRenderFlags(t *testing.T) {
 	}
 }
 
+func TestIncrementalReportCLIValidation(t *testing.T) {
+	reportMaskProfiles(t)
+	t.Chdir(t.TempDir())
+	saveReportSQL(t, "orders", maskedWindowSQL)
+	base := []string{"--json", "report", "incremental", "orders", "--conn", "reader", "--param", "note=private_value", "--csv", "test.csv", "--upper", "105"}
+	for _, flags := range [][]string{
+		{"--reset"}, {"--yes"}, {"--reset", "--yes"}, {"--lower", "101", "--reset"},
+		{"--lower", "private_value"}, {"--lower", "105"}, {"--lower", "106"},
+		{"--lower", "101", "--param", "lower=102"}, {"--param", "upper=private_value"},
+		{"--lower=100", "--lower=101"}, {"--upper=106"}, {"--conn", "second"},
+		{"--demo"}, {"--dsn", "private_url"}, {"--limit", "0"}, {"--limit=private_value"},
+		{"--file", "private_path"}, {"--html", "test.html"}, {"--output-dir", "."}, {"--keep-receipts", "3"},
+		{"--format", "csv"}, {"--mask="}, {"--mask", "email", "--suggest-masks"}, {"--private_flag"},
+	} {
+		_, msg := run(t, "", 2, slices.Concat(base, flags)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private_") {
+			t.Fatal(msg)
+		}
+	}
+	for _, flags := range [][]string{
+		{"report", "incremental", "orders", "--csv", "test.csv", "--upper", "105"},
+		{"report", "run", "orders", "--csv", "test.csv", "--upper", "105"},
+		{"query", "--reset", "--demo"}, {"--lower=private_value"},
+	} {
+		run(t, "", 2, flags...)
+	}
+	if _, err := os.Stat("test.csv"); !os.IsNotExist(err) {
+		t.Fatal("validation wrote files")
+	}
+}
+
 type rejectedQuery struct {
 	db.Backend
 	calls []string
