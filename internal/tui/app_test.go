@@ -1271,6 +1271,33 @@ func TestClientIdentityAtNarrowWidths(t *testing.T) {
 	}
 }
 
+func TestSampleOverviewTable(t *testing.T) {
+	m, _ := plainApp(t, &config.Config{}, db.DemoDSN)
+	typeText(m, "ljP")
+	m.production = true
+	before := m.tableview.Bookmark()
+	overviewCommand(t, m, "overview")
+	checkCues(t, m, panelMain, "PROD", "> #2", "Table page 1", "7 rows loaded", "number", "esc close")
+	overviewPress(t, m, 'j')
+	checkCues(t, m, panelMain, "> #3", "number", "Distinct", "NULL", "Empty")
+	overviewPress(t, m, tea.KeyEnter)
+	checkCues(t, m, panelMain, "Column profile #3", "7 rows loaded", "esc back")
+	view := checkFrame(t, m, 80, 36)
+	for _, want := range []string{"Histogram", "[18.5, 35.46875)", "[137.28125, 154.25]", "Distribution", "1 #"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("missing %s\n%s", want, view)
+		}
+	}
+	overviewPress(t, m, tea.KeyEscape)
+	if frame := checkFrame(t, m, 32, 12); !strings.Contains(frame, "> #3") {
+		t.Fatal(frame)
+	}
+	overviewPress(t, m, tea.KeyEscape)
+	if m.dialog != nil || m.activePanel != panelMain || !reflect.DeepEqual(before, m.tableview.Bookmark()) || before.Column != 1 || before.Row != 1 {
+		t.Fatal("lost table focus, pin or original cell")
+	}
+}
+
 func TestColumnProfileTableFocusAndResize(t *testing.T) {
 	cfg := &config.Config{Appearance: config.Appearance{Icons: new(false), Bold: new(false)}}
 	m, _ := configuredApp(t, cfg, db.DemoDSN)

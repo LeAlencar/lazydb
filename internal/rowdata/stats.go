@@ -74,21 +74,23 @@ type columnStats struct {
 	distribution                   *Distribution
 }
 
-func (c *columnStats) add(text string, numeric bool) {
+// Return the parsed value for optional sample histograms. Treat it as
+// immutable since it may also be the current minimum or maximum.
+func (c *columnStats) add(text string, numeric bool) *big.Rat {
 	if c.distribution != nil {
 		c.distribution.add(text)
 	}
 	if text == "" {
 		c.empty++
-		return
+		return nil
 	}
 	if !numeric {
-		return
+		return nil
 	}
 	n, ok := decimal(text)
 	if !ok {
 		c.invalid++
-		return
+		return nil
 	}
 	c.numeric++
 	c.sum.Add(&c.sum, n)
@@ -98,6 +100,7 @@ func (c *columnStats) add(text string, numeric bool) {
 	if c.max == nil || n.Cmp(c.max) > 0 {
 		c.max = n
 	}
+	return n
 }
 
 func (c *columnStats) mean() string {
