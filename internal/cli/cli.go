@@ -66,6 +66,14 @@ var commands = []command{
 	{"grants revoke", "ID", "Cancel an MCP task grant including live calls"},
 	{"mcp", "[--policy FILE | --discovery FILE | --grant ID]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
+	{"schedule plan", "NAME [-f JOB.toml]", "Review a daily saved report, target, masks, directory and next runs offline"},
+	{"schedule enable", "NAME -f JOB.toml", "Save a new local schedule without installing a timer"},
+	{"schedule list", "", "List local schedule names and states"},
+	{"schedule pause", "NAME", "Stop future runs of a local schedule"},
+	{"schedule resume", "NAME", "Resume from the next scheduled time"},
+	{"schedule remove", "NAME", "Delete a schedule and its receipts, keeping exported files"},
+	{"schedule run", "NAME", "Run today's report once if due, then exit"},
+	{"schedule receipts", "NAME", "Show up to 30 recent attempts, newest first"},
 	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
 	{"report list", "", "List saved report names offline"},
 	{"report presets", "", "List saved report preset names offline"},
@@ -97,6 +105,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"version": version, "commands": commands, "flags": flags, "drivers": config.Engines,
 		"query_read_only": true, "default_limit": defaultLimit,
 		"setup":        setupGuide(),
+		"schedule":     scheduleGuide(),
 		"doctor":       doctorGuide(),
 		"clients":      clientGuide(),
 		"explain":      explainGuide(),
@@ -199,7 +208,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.keyring, "keyring", false, "Use the OS keyring for connections add or migrate")
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
 	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal or migration")
-	f.StringVarP(&o.file, "file", "f", "", "Workbook plan, SQL, render or stats input, dashboard layout or connections import manifest (stdin via - for SQL, render or import)")
+	f.StringVarP(&o.file, "file", "f", "", "Schedule or workbook plan, SQL, render or stats input, dashboard layout or connections import manifest (stdin via - for SQL, render or import)")
 	f.StringVar(&o.input, "input", "json", "Row format for render, stats or both diff inputs (json, jsonl or csv)")
 	f.StringArrayVar(&o.stats.columns, "column", nil, "Exact stats column label (repeatable, defaults to all)")
 	f.StringArrayVar(&o.stats.metrics, "metrics", nil, "Comma-separated stats metrics (default all except distribution): "+strings.Join(statsMetrics, ", "))
@@ -555,6 +564,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return f.Set(flag.Name, value)
 	})
 	cmd := f.Arg(0)
+	if err != nil && (cmd == "schedule" || cmd == "" && slices.Contains(args, "schedule")) {
+		return report(stderr, o.json || o.format == "json" || !isTerminal(out), 2, errScheduleUsage)
+	}
 	// Setup has no target or audit side effects. Reject malformed flags
 	// without quoting potentially private input from the parser.
 	if err != nil && (cmd == "setup" || cmd == "" && slices.Contains(args, "setup")) {
@@ -697,6 +709,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "update" {
 		return o.update(ctx, f, duplicate, version, printer{out: out, err: stderr, machine: machine})
+	}
+	if cmd == "schedule" {
+		return o.schedule(ctx, f, duplicate, printer{out: out, err: stderr, machine: machine, audit: op})
 	}
 	preset, err := o.preparePreset(f)
 	if err != nil {
