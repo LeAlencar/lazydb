@@ -231,7 +231,7 @@ func (p *Policy) toolCalls(parent context.Context, timeout time.Duration) mcp.Mi
 			}
 			ctx = p.trackCall(parent, op.Context(ctx), req, cancel)
 			var pending export.PendingReport
-			if p != nil && p.output != nil {
+			if p.writesFiles() {
 				ctx = context.WithValue(ctx, reportKey{}, &pending)
 			}
 			defer func() {

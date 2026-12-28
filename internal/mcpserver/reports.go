@@ -21,8 +21,12 @@ type reportService struct {
 	running   sync.Mutex
 }
 
+func (p *Policy) writesFiles() bool {
+	return p != nil && (p.tools["run_report"] || p.tools[SQLExportTool])
+}
+
 func (p *Policy) loadReports() (*reportService, error) {
-	if p == nil || !(p.tools["list_reports"] || p.tools["describe_report"] || p.tools["run_report"] || p.tools[SQLExportTool]) {
+	if p == nil || !(p.tools["list_reports"] || p.tools["describe_report"] || p.writesFiles()) {
 		return nil, nil
 	}
 	s := &reportService{templates: make(map[string]*reporttemplate.Template)}
@@ -31,7 +35,7 @@ func (p *Policy) loadReports() (*reportService, error) {
 			return nil, err
 		}
 	}
-	if p.output != nil {
+	if p.writesFiles() {
 		root, err := p.output.open()
 		if err != nil {
 			return nil, err
