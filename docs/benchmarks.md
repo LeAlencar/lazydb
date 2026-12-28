@@ -6,6 +6,8 @@ memory and checks navigation and cancellation.
 
 For process startup, first usable demo frame, keyboard latency through a
 virtual terminal and peak RSS, see [Linux latency measurements](latency.md).
+Use [`benchcmp release`](release-performance.md) to compare saved results
+from both collectors together and get a JSON report with thresholds.
 
 ## Compare two revisions locally
 
