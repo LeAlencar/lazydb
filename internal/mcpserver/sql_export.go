@@ -48,12 +48,16 @@ func (g grantFile) compileSQLExport(file policyFile) (*Policy, error) {
 }
 
 type sqlExportArgs struct {
+	exportRequest
 	SQL string `json:"sql" jsonschema:"One read-only statement starting with SELECT, WITH or VALUES, subject to driver restrictions and a fresh operator decision."`
 }
 
 func (t tools) proposeExport(ctx context.Context, in sqlExportArgs) (export.Summary, error) {
 	if t.policy.grant == nil || !t.policy.tools[SQLExportTool] || t.policy.exportMask.SelectorCount() == 0 {
 		return export.Summary{}, errcode.PermissionDenied.Wrap(errDenied)
+	}
+	if receipt := recoveredExport(ctx); receipt != nil {
+		return *receipt, nil
 	}
 	return t.writeReport(ctx, in.SQL, nil, t.policy.exportMask)
 }

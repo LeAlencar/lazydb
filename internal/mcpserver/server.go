@@ -129,6 +129,11 @@ func addTool[In, Out any](r registry, name, description string, run func(tools, 
 	if token := input.Properties["page_token"]; token != nil {
 		token.MinLength, token.MaxLength = new(1), new(128)
 	}
+	if writesFiles {
+		input.Properties["request_id"].Pattern = exportID.String()
+		input.Properties["recover_only"].Const = new(any(true))
+		input.DependentRequired = map[string][]string{"recover_only": {"request_id"}}
+	}
 	if name == "context" {
 		depth := input.Properties["depth"]
 		// The pointer distinguishes an omitted depth from a request for
@@ -185,6 +190,11 @@ func addTool[In, Out any](r registry, name, description string, run func(tools, 
 			}
 			if !w.policy.applyLimit(&args) {
 				return nil, zero, toolError("limit exceeds the connection grant")
+			}
+		}
+		if writesFiles {
+			if err := prepareExport(ctx, w, t, name, args); err != nil {
+				return nil, zero, err
 			}
 		}
 		if w != nil {
@@ -247,14 +257,21 @@ func (p *Policy) toolCalls(parent context.Context, timeout time.Duration) mcp.Mi
 			}
 			ctx = p.trackCall(parent, op.Context(ctx), req, cancel)
 			var pending export.PendingReport
+			var call exportCall
 			if p.writesFiles() {
 				ctx = context.WithValue(ctx, reportKey{}, &pending)
+				ctx = context.WithValue(ctx, exportCallKey{}, &call)
 			}
 			defer func() {
 				r, _ := response.(*mcp.CallToolResult)
 				failed := err != nil || r == nil || r.IsError
-				if failed && pending.Discard() != nil {
-					response, err = failure("could not clean up report files", errcode.Failed), nil
+				if failed && !call.keep {
+					clean := pending.Discard() == nil
+					if call.owner && call.failed(clean) != nil {
+						response, err = failure(errExportUnknown, errcode.Failed), nil
+					} else if !clean {
+						response, err = failure("could not clean up report files", errcode.Failed), nil
+					}
 				}
 				finishCall(ctx, response, failed)
 				op.Finish(ctx.Err(), failed)
@@ -291,6 +308,18 @@ func (p *Policy) toolCalls(parent context.Context, timeout time.Duration) mcp.Mi
 			}
 			if limit, tooLarge := p.resultLimit(pending.Bytes); int64(len(data)) > limit {
 				return failure(tooLarge, errcode.InvalidInput), nil
+			}
+			if call.id != "" {
+				commitErr := call.complete(ctx, data)
+				if stopped := p.interrupted(ctx); stopped != nil {
+					return stopped, nil
+				}
+				if commitErr == errDenied {
+					return failure(errDenied, errcode.PermissionDenied), nil
+				}
+				if commitErr != nil {
+					return failure(errExportUnknown, errcode.Failed), nil
+				}
 			}
 			return r, nil
 		}

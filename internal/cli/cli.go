@@ -71,6 +71,7 @@ var commands = []command{
 	{"activity", "[--approvals DIR]", "Monitor local MCP tasks with LAZYDB_ACTIVITY=1 and optionally host a private review inbox"},
 	{"approvals", "DIR", "Review individual MCP queries and exports in a private terminal inbox"},
 	{"mcp", "[--policy FILE | --discovery FILE | --grant ID] [--require-approval DIR]", "Serve read-only MCP tools and optionally export approved reports"},
+	{"mcp receipt", "REQUEST_ID", "Look up a private MCP export outcome offline without running SQL"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"receipts list", "[TERM]", "Search private report history by profile, target or template. Filter by --output-format"},
 	{"receipts paths", "ID", "Reveal the recorded local paths for one report receipt without opening any file"},
@@ -155,7 +156,8 @@ func guide(f *pflag.FlagSet, version string) any {
 			"policy":              "mcp --policy FILE requires an exact saved profile name and explicit tool grants. Client aliases are not expanded.",
 			"discovery":           "mcp --discovery FILE enables offline list_connections. Pass an exact public name as connection on every other call and use only its listed tools.",
 			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report", mcpserver.SQLExportTool},
-			"propose_export":      "Grant only --tool propose_export --allow-sql with --output-dir, --output-format and --mask. Submit only sql. Each approved export returns a receipt.",
+			"propose_export":      "Grant only --tool propose_export --allow-sql with --output-dir, --output-format and --mask. Submit sql. Each approved export returns a receipt.",
+			"export_recovery":     mcpRecoveryHelp,
 			"run_report":          "Use an approved name and params as NAME=VALUE strings. The operator sets masks, files and limits.",
 		},
 		"dashboard":    dashboardGuide(),
@@ -740,6 +742,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		machine = false
 	}
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
+	if !o.help && !o.version && cmd == "mcp" && f.Arg(1) == "receipt" {
+		return o.mcpReceipt(ctx, f, duplicate, err, printer{out: out, err: stderr, machine: machine})
+	}
 	if f.Changed("approvals") && !o.help && !o.version && (cmd != "activity" || duplicate != "") {
 		return fail(2, errActivityUsage)
 	}

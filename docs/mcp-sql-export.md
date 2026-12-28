@@ -72,7 +72,9 @@ during a call, use another terminal with the same config directory and ID.
   apply. Restrict functions and external access in the database. Protect
   credentials, the launcher, inbox, grant store and files from the agent.
   Give it only the stdio channel.
-- The only argument is `sql`. Review projections, aliases, expressions and
+- Supply `sql` and optionally a unique `request_id` to
+  [recover a lost receipt](mcp-export-recovery.md). A `recover_only`
+  lookup requires fresh approval. Review projections, aliases, expressions and
   every unmasked output. Avoid `SELECT *`. Masks match output labels, so
   another alias or derived column can reveal the same data. Even row counts
   and truncation can disclose information. Reject unsafe requests. A grant

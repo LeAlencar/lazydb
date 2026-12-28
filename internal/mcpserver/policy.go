@@ -29,6 +29,8 @@ type Policy struct {
 	output    *reportOutput
 	masks     map[string]export.Mask
 
+	source      policySource
+	targetHash  string
 	exportMask  export.Mask // Only for a reviewed SQL export, never a template.
 	annotations catalog.Annotations
 }
@@ -62,6 +64,9 @@ func LoadPolicy(path string) (*Policy, error) {
 	}
 	if err := p.CheckExpiry(); err != nil {
 		return nil, err
+	}
+	if p.writesFiles() {
+		p.source = policySource{Path: path, Digest: fingerprint(file)}
 	}
 	return p, nil
 }

@@ -10,8 +10,10 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -1426,6 +1428,49 @@ func TestInvalidRequiredReportMasks(t *testing.T) {
 		if !json.Valid([]byte(msg)) || !strings.Contains(msg, "invalid_profile") || strings.Contains(msg, "private") {
 			t.Fatal("unexpected profile error", msg)
 		}
+	}
+}
+
+func TestMCPReceiptLookup(t *testing.T) {
+	isolatedCLI(t)
+	id := strconv.FormatInt(time.Now().Unix(), 10) + "-07f67c11cfa64ae17af2d8bd681b3f94"
+	doc := readCommandHelp(t, "mcp receipt").Forms[0]
+	for _, args := range [][]string{{"--help", "--json"}, {"help", "mcp", "--json"}} {
+		out, _ := run(t, "", 0, args...)
+		if !strings.Contains(out, "request_id") || !strings.Contains(out, "recover_only") || !strings.Contains(out, "mcp receipt") {
+			t.Fatal("missing MCP export recovery guide")
+		}
+	}
+	out, _ := run(t, "", 0, "mcp", "receipt", id, "--json")
+	checkHelpSchema(t, doc.Result, out, true)
+	if !strings.Contains(out, `"status":"unknown"`) || strings.Contains(out, `"receipt"`) {
+		t.Fatal(out)
+	}
+	table, _ := run(t, "", 0, "mcp", "receipt", id, "--format", "table")
+	if !strings.Contains(table, "unknown") {
+		t.Fatal(table)
+	}
+	run(t, "", 2, "mcp", "receipt", id, "--format", "csv")
+	for _, tail := range [][]string{
+		{}, {"../private_value"}, {id, "extra"}, {id, "--demo=false"}, {id, "--conn", "private_value"},
+		{id, "--grant", "private_value"}, {id, "--json", "--json"},
+		{id, "--json", "--format", "table"}, {id, "--json=private_value"}, {id, "--before-id", "1"},
+	} {
+		_, msg := run(t, "", 2, append([]string{"mcp", "receipt"}, tail...)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private_value") {
+			t.Fatal(msg)
+		}
+	}
+	path, _ := config.Path()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(path), "mcp-exports"), []byte("private_value"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, msg := run(t, "", 1, "mcp", "receipt", id)
+	if !strings.Contains(msg, "operation_failed") || strings.Contains(msg, "private_value") || strings.Contains(msg, filepath.Dir(path)) {
+		t.Fatal(msg)
 	}
 }
 

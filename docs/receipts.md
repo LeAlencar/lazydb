@@ -120,9 +120,12 @@ from an interrupted stream.
   A cancelled client or closed transport may receive no response. The
   [policy](mcp-policy.md#set-an-expiry-and-execution-limits) is checked at
   admission and before releasing the result. Expiry also cancels in-flight
-  work. Even a finished export is discarded if that final check fails.
+  work. If authorization fails before receipt acceptance, the server
+  discards the new files. A later denial blocks delivery and leaves an
+  already committed export available for operator review.
   A cached call receives `permission_denied`. Start a new authorized session
-  to resume. Editing the policy file does not revoke a running session.
+  to resume. Editing the policy file does not revoke a running session,
+  though exports with `request_id` also check the live policy.
   Use a [report grant](mcp-report-grants.md) for revocable access to one
   reviewed export. Query grants cannot run reports.
 
@@ -136,7 +139,9 @@ printing the receipt. A broken pipe can leave a receipt prefix on stdout and
 complete files on disk. Likewise, losing an MCP response after the server
 accepted the receipt can leave files behind. Treat a missing or partial
 receipt as an unknown outcome. Reconcile the files before running again
-with new destinations. A retry executes a new query.
+with new destinations. A retry executes a new query. If the MCP request
+included `request_id`, [look up the receipt](mcp-export-recovery.md)
+with `recover_only: true` before considering a new export.
 
 ## Automate a check
 

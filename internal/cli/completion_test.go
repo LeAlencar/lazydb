@@ -135,6 +135,7 @@ _lazydb
 				{"lazydb grants create --report orders --output-dir exp", "exports"},
 				{"lazydb --conn grants report run sales --output-format p", "pdf"},
 				{"lazydb mcp --gr", "--grant"},
+				{"lazydb mcp rec", "receipt"},
 				{"lazydb mcp --grant ", ""},
 				{"lazydb clients a", "add"},
 				{"lazydb clients add acme --pro", "--profile"},

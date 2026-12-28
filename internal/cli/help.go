@@ -368,6 +368,8 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule("Operator terminal only. Use an existing private absolute directory owned by your user on Linux or macOS.")
 	case "receipts list", "receipts paths", "receipts clear":
 		describeReceipts(&form, add, schemas)
+	case "mcp receipt":
+		describeMCPReceipt(&form, schemas)
 	case "schedule plan", "schedule enable", "schedule list", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
 		describeSchedule(&form, add, schemas)
 	case "mcp":
@@ -377,7 +379,8 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.AtMostOne = append(targets, "policy", "discovery", "grant")
 		rule("Use a single target, LAZYDB_DSN, one policy file or --grant ID. --policy requires an exact saved profile name and never expands aliases.")
 		rule("--grant requires an active local task grant. Only --timeout and --require-approval may accompany it. No fallback to LAZYDB_DSN.")
-		rule("A propose_export grant requires --require-approval DIR. The caller supplies only sql and receives only a receipt.")
+		rule("A propose_export grant requires --require-approval DIR. The caller supplies sql and receives only a receipt.")
+		rule(mcpRecoveryHelp)
 		rule("--discovery enables offline list_connections. Pass an exact public name as connection on every other call. Neither policy falls back to LAZYDB_DSN.")
 		rule("--require-approval DIR works with --demo, --conn, --grant, --policy or --discovery. Run lazydb approvals DIR or lazydb activity --approvals DIR in a separate operator terminal on Linux or macOS.")
 		form.Outputs = []string{"mcp_stdio"}
