@@ -20,17 +20,17 @@ func TestWatchSQLInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{"", "-", name} {
-		got, err := readWatchSQL(path, strings.NewReader("\ufeff"+query))
+		got, err := readSnapshotSQL("watch", path, strings.NewReader("\ufeff"+query))
 		if got != query || err != nil {
 			t.Fatal(got, err)
 		}
 	}
-	for _, input := range []string{"", " \n", "private\x00", "private\xff", strings.Repeat("a", watchSQLBytes+1)} {
-		if _, err := readWatchSQL("", strings.NewReader(input)); err == nil || strings.Contains(err.Error(), "private") {
+	for _, input := range []string{"", " \n", "private\x00", "private\xff", strings.Repeat("a", snapshotSQLBytes+1)} {
+		if _, err := readSnapshotSQL("watch", "", strings.NewReader(input)); err == nil || strings.Contains(err.Error(), "private") {
 			t.Fatal(err)
 		}
 	}
-	if _, err := readWatchSQL(filepath.Join(t.TempDir(), "private"), nil); err == nil || strings.Contains(err.Error(), "private") {
+	if _, err := readSnapshotSQL("watch", filepath.Join(t.TempDir(), "private"), nil); err == nil || strings.Contains(err.Error(), "private") {
 		t.Fatal(err)
 	}
 	for _, sql := range []string{

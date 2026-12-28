@@ -47,7 +47,7 @@ func checkHelpSchema(t *testing.T, s *schema, data string, valid bool) {
 func TestCommandHelpSelection(t *testing.T) {
 	for path, want := range map[string][]string{
 		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "run"},
-		"connections": {"list", "add", "migrate", "remove", "import"}, "stats": {"query"},
+		"connections": {"list", "add", "migrate", "remove", "import"}, "stats": {"query"}, "diff": {"query"},
 	} {
 		doc := readCommandHelp(t, path)
 		if !slices.Equal(doc.Subcommands, want) || (len(doc.Forms) == 0) != (path == "config") {
@@ -159,6 +159,10 @@ func prepareHelpExample(t *testing.T, path string) {
 		write("after.json", `[{"id":1,"v":"NULL"},{"id":3,"v":null}]`)
 		schemaFile(t, "staging", "CREATE TABLE old(id INT); CREATE TABLE t(x TEXT)")
 		schemaFile(t, "production", "CREATE TABLE new(id INT); CREATE TABLE t(x INT)")
+	case "diff query":
+		write("items.sql", "SELECT id, qty FROM items ORDER BY id")
+		schemaFile(t, "staging", "CREATE TABLE items(id INT, qty INT); INSERT INTO items VALUES(1,NULL)")
+		schemaFile(t, "production", "CREATE TABLE items(id INT, qty INT); INSERT INTO items VALUES(1,3)")
 	case "dashboard":
 		write("layout.json", `{"title":"Sample","sections":[{"name":"Sales","report":"sales","limit":2}]}`)
 		saveReportSQL(t, "sales", "SELECT id FROM orders")

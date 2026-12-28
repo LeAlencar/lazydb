@@ -429,6 +429,50 @@ func TestSchemaDiffTargets(t *testing.T) {
 	}
 }
 
+func TestQueryDiffUsage(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(t.TempDir())
+	t.Setenv("LAZYDB_DSN", db.DemoDSN)
+	t.Setenv("DIFF_FIXTURE", db.DemoDSN)
+	cfg := &config.Config{Connections: []config.Connection{
+		{Name: "a", Env: "DIFF_FIXTURE"}, {Name: "b", Env: "DIFF_FIXTURE"},
+		{Name: "ambiguous", Env: "DIFF_FIXTURE"}, {Name: "ambiguous", Env: "DIFF_FIXTURE"},
+	}}
+	cfg.Clients = []config.Client{{Name: "private", Profiles: []string{"a"}, Aliases: config.ClientAliases{"alias": "a"}}}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	const query = "SELECT 1 AS id"
+	for _, flags := range [][]string{
+		{"--key=id"}, {"--from=a", "--key=id"}, {"--to=b", "--key=id"}, {"--from=a", "--to=b"},
+		{"--from=a", "--to=a", "--key=id"}, {"--from=a", "--to=ambiguous", "--key=id"},
+		{"--from=A", "--to=b", "--key=id"}, {"--from=private/alias", "--to=b", "--key=id"},
+		{"--from=postgres://private@db/", "--to=b", "--key=id"},
+	} {
+		_, msg := run(t, query, 2, append([]string{"diff", "query"}, flags...)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") {
+			t.Fatal(msg)
+		}
+	}
+	args := []string{"diff", "query", "--from=a", "--to=b", "--key=id", "--json"}
+	for _, extra := range []string{"--conn=a", "--demo", "--sqlite=private", "--dsn=private", "--from=a", "--to=b",
+		"--input=csv", "--interactive", "--format=csv", "--limit=0", "--limit=501", "--limit=private", "--timeout=0s",
+		"--key=id", "--key=", "--key= ", "--key=ID", "--mask=,", "--file=", "--file=private", "SELECT 'private'"} {
+		_, msg := run(t, query, 2, append(args, extra)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") {
+			t.Fatal(msg)
+		}
+	}
+	for _, sql := range []string{"", "SELECT 1; SELECT 'private'", "DELETE FROM private",
+		"WITH x AS (DELETE FROM private RETURNING id) SELECT id FROM x", "SELECT id INTO private FROM orders",
+		"SELECT 1 AS id -- " + strings.Repeat("a", snapshotSQLBytes)} {
+		_, msg := run(t, sql, 2, args...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") {
+			t.Fatal(msg)
+		}
+	}
+}
+
 func TestSSHProfiles(t *testing.T) {
 	isolatedKeyringCLI(t)
 	t.Setenv("SSH_AUTH_SOCK", "")
