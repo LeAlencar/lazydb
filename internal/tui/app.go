@@ -844,6 +844,11 @@ func (m Model) View() tea.View {
 		v.Content = m.helpView()
 	case m.dialog != nil && m.dialog.mode == reportDialog:
 		v.Content = m.reportView()
+	case m.dialog != nil && m.dialog.profile != nil && m.dialog.profile.overview != nil:
+		if m.mouseEnabled {
+			v.MouseMode = tea.MouseModeCellMotion
+		}
+		v.Content = m.overviewView()
 	case m.comparison != nil:
 		bar, _ := m.workspaceBar()
 		v.Content = bar + "\n" + m.comparison.view(m.width, m.height-1)

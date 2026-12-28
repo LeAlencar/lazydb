@@ -176,6 +176,7 @@ func (m Model) helpLines() []string {
 		tableKeys = slices.DeleteFunc(tableKeys, clickHouseUnsupportedKey)
 	}
 	navigation := m.labels(append(globalKeys, hint("ctrl+k", "saved reports · edit theme"), hint("stats", "column profile in palette"), hint("F12", "reconnect this tab"), hint("*", "favorites in palette"), hint("ctrl+s", "star/unstar table or view")))
+	navigation = append(navigation, hint("overview", "histograms in palette"))
 	if m.vimEnabled {
 		navigation[0] = hint("?", "help outside grids")
 		for i, binding := range tableKeys {

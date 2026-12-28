@@ -233,8 +233,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.starEntry(e)
 	case "columns":
 		m.openColumns()
-	case "column-profile":
-		m.openColumnProfile()
+	case "column-profile", "sample-overview":
+		m.openColumnProfile(e.action == "sample-overview")
 	case "sparkline":
 		m.toggleSparkline()
 	case "sparkline-order":
@@ -383,6 +383,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		entries = append(entries, paletteEntry{title: "Choose columns", detail: "F7", action: "columns"})
 		if !g.Detail() {
 			entries = append(entries, paletteEntry{title: "Column profile", detail: "stats", action: "column-profile", keyword: "stats"})
+			entries = append(entries, paletteEntry{title: "Sample overview", detail: "histograms", action: "sample-overview", keyword: "overview"})
 		}
 		if !g.Detail() && len(g.Data.Rows) > 0 {
 			title := "Show sparkline"
@@ -519,6 +520,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " ERD entity relationship"
 		case "column-profile":
 			labels[i] += " stats distribution"
+		case "sample-overview":
+			labels[i] += " histograms"
 		}
 	}
 	return entries, labels
