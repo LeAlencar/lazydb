@@ -106,6 +106,7 @@ _lazydb
 				{"lazydb --demo exp", "explain"},
 				{"lazydb --conn config con", "context"},
 				{"lazydb context --bu", "--budget"},
+				{"lazydb context --gl", "--glossary"},
 				{"lazydb context --annotations the", "theme.json"},
 				{"lazydb context --table orders --budget 1200 --format mar", "markdown"},
 				{"lazydb --conn acme/prod rep", "report"},

@@ -62,7 +62,7 @@ var commands = []command{
 	{"tables", "[schema]", "List tables and views, optionally limited to one schema"},
 	{"describe", "[schema] table", "Inspect columns, indexes and foreign keys"},
 	{"search", "[schema] TERM", "Find tables, views, columns and indexes"},
-	{"context", "[schema]", "Explore schema keys or focus --table NAME with --depth N and optional --budget N"},
+	{"context", "[schema]", "Explore schema keys, focus --table NAME with --depth N or search --glossary TERM with --budget N"},
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
 	{"grants create", "--conn NAME --task ID --ttl DURATION (--tool NAME ... | (--report NAME | --tool propose_export --allow-sql) --output-dir DIR --output-format FORMAT --mask LABEL)", "Grant read-only tools, a masked report or reviewed SQL exports on a non-production profile"},
 	{"grants list", "", "List local MCP task grants and their status"},
@@ -188,6 +188,7 @@ type options struct {
 	pageToken                            string
 	table                                string
 	budget                               int
+	glossary                             string
 	annotationsPath                      string
 	annotations                          catalog.Annotations
 	depth                                int
@@ -252,8 +253,9 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.pageToken, "page-token", "", "Continue query with next_page_token, identical SQL and connection within 15 minutes (implies --page)")
 	f.DurationVar(&o.timeout, "timeout", 15*time.Second, "CLI connection and query deadline")
 	f.StringVar(&o.table, "table", "", "Start context at this exact table name")
-	f.IntVar(&o.budget, "budget", 0, "Estimated token limit for context --table (one token per UTF-8 byte, JSON or Markdown)")
-	f.StringVar(&o.annotationsPath, "annotations", "", "Local JSON descriptions and sensitivity labels for context --budget (1 MiB maximum)")
+	f.IntVar(&o.budget, "budget", 0, "Estimated token limit for context --table or --glossary (one token per UTF-8 byte, JSON or Markdown)")
+	f.StringVar(&o.glossary, "glossary", "", fmt.Sprintf("Search visible business terms with context --annotations FILE --budget N (up to %d characters)", catalog.MaxGlossaryTerm))
+	f.StringVar(&o.annotationsPath, "annotations", "", "Local JSON descriptions, sensitivity labels and business glossary for context --budget (1 MiB maximum)")
 	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
 	f.StringArrayVar(&o.keys, "key", nil, "Exact diff or watch key column, repeat for a composite key")
 	f.DurationVar(&o.interval, "interval", 0, "Required watch delay after each refresh (1s to 1h)")

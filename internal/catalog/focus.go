@@ -19,12 +19,14 @@ type Focused struct {
 	Scope               Scope        `json:"scope"`
 	Tables              []FocusTable `json:"tables"`
 	Keys                []FocusKey   `json:"foreign_keys"`
+	Glossary            []Annotation `json:"glossary,omitempty"`
 	Total               int          `json:"total_tables"`
 	Truncated           bool         `json:"truncated"`
 	Partial             bool         `json:"partial"`
 	OmittedColumns      int          `json:"omitted_columns"`
 	OmittedKeys         int          `json:"omitted_foreign_keys"`
 	OmittedDescriptions int          `json:"omitted_descriptions"`
+	OmittedGlossary     int          `json:"omitted_glossary_entries,omitempty"`
 	Budget              int          `json:"budget"`
 	Estimated           int          `json:"estimated_tokens"`
 }
