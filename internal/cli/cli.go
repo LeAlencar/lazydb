@@ -83,6 +83,7 @@ var commands = []command{
 	{"schedule run", "NAME", "Run today's report once if due, then exit"},
 	{"schedule receipts", "NAME", "Show up to 30 recent attempts, newest first"},
 	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
+	batchReportCommand,
 	{"report list", "", "List saved report names offline"},
 	{"report presets", "", "List saved report preset names offline"},
 	{"report describe", "NAME | --preset NAME", "Show parameter types and requirements offline"},
@@ -118,6 +119,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"clients":      clientGuide(),
 		"explain":      explainGuide(),
 		"report":       reportGuide(),
+		"batch":        batchGuide(),
 		"file_receipt": receiptGuide(),
 		"render":       renderGuide(),
 		"chart":        chartGuide(),
@@ -153,6 +155,7 @@ func guide(f *pflag.FlagSet, version string) any {
 }
 
 type options struct {
+	batch                                batchOptions
 	receipts                             receiptOptions
 	grant                                grantOptions
 	chart                                chart.Spec
@@ -204,13 +207,14 @@ func (o *options) flags() *pflag.FlagSet {
 	f.SetOutput(io.Discard)
 	o.receipts.flags(f)
 	o.grant.flags(f)
+	o.batch.flags(f)
 	o.suggestions.flags(f)
 	f.StringVar(&o.approvalDir, "require-approval", "", "MCP only: require one terminal decision per query or run_report via lazydb approvals DIR")
 	f.StringVar(&o.chart.Kind, "chart", "", "Plot render or report rows in terminal or --html (line, bar or auto, 200 rows by default, 500 max)")
 	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
 	f.StringVar(&o.chart.Y, "y", "", "Exact numeric column for --chart line or bar")
 	f.StringVar(&o.chart.Unit, "unit", "", "Display unit for --chart values")
-	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in diff query, report, grants create --report, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
+	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in diff query, report, batch report, grants create --report, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name or explicit CLIENT/ALIAS from lazydb clients --json")
 	f.StringArrayVar(&o.clientProfiles, "profile", []string{}, "Exact ungrouped connection name for clients add (repeatable)")
 	f.StringVar(&o.discoveryPath, "discovery", "", "MCP only: TOML allowlist of public connection names and separate grants for each saved profile")
@@ -258,12 +262,12 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal. Enter opens a record, left/right change rows and / finds a field")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
 	f.BoolVar(&o.version, "version", false, "Show build version")
-	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, report or report run offline without connecting or writing files. Use report preview for a live sample")
+	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, batch report, report or report run offline without connecting or writing files. Use report preview for a live sample")
 	f.BoolVar(&o.apply, "apply", false, "Save a validated profile import or install a verified standalone update")
-	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report run or dashboard (repeat once per name)")
+	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report run, batch report or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
-	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for report run with --preset or --output-format. For grants create --report use a private absolute directory")
-	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run --output-dir or receipts list ("+strings.Join(reportFormats, ", ")+") or grants create --report ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
+	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for report run or batch report with --preset or --output-format. For grants create --report use a private absolute directory")
+	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run or batch report --output-dir or receipts list ("+strings.Join(reportFormats, ", ")+") or grants create --report ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
 	return f
 }
 
@@ -307,6 +311,9 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	if err := o.validateFocus(f); err != nil {
 		return err
 	}
+	if cmd == "batch" {
+		return o.validateBatch(f)
+	}
 	if cmd == "grants" || grantFlags(f) {
 		return o.validateGrant(f)
 	}
@@ -323,7 +330,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		return o.validateOPList(f)
 	}
 	if f.Changed("dry-run") && (cmd != "report" || f.Arg(1) == "preview") {
-		return errors.New("--dry-run requires connections import, connections import-op, report or report run")
+		return errors.New("--dry-run requires connections import, connections import-op, report, report run or batch report")
 	}
 	if f.Changed("discovery") && (cmd != "mcp" || o.discoveryPath == "" || o.discoveryPath == "-" ||
 		f.Changed("policy") || f.Changed("conn") || f.Changed("dsn") || f.Changed("sqlite") || f.Changed("demo")) {
@@ -481,7 +488,7 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		return errors.New("--file requires sql, query, explain, report, render, workbook, dashboard, stats or watch")
 	}
 	if f.Changed("param") && !executesTemplate(f) {
-		return errors.New("--param requires report preview or report run")
+		return errors.New("--param requires report preview, report run, dashboard or batch report")
 	}
 	switch cmd {
 	case "":
@@ -637,9 +644,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	importOP := cmd == "connections" && f.Arg(1) == "import-op"
 	listOP := cmd == "connections" && f.Arg(1) == "op-list"
 	importing := importOP || cmd == "connections" && f.Arg(1) == "import"
-	if err != nil || (cmd == "report" || importing) && !o.dryRun {
+	if err != nil || (cmd == "report" || cmd == "batch" || importing) && !o.dryRun {
 		// Fail before audit setup even if parsing stopped before --dry-run.
 		requested, format := dryRunFlags(f, args)
+		if (cmd == "batch" || cmd == "" && slices.Contains(args, "batch")) && (err != nil || requested) {
+			return report(stderr, format == "json" || format == "" && !isTerminal(out), 2, errBatchUsage)
+		}
 		if importOP && requested || err != nil && slices.Contains(args, "connections") && (slices.Contains(args, "import-op") || slices.Contains(args, "op-list")) {
 			return report(stderr, format == "json" || format == "" && !isTerminal(out), 2, errOPUsage)
 		}
@@ -748,7 +758,10 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		return fail(2, err)
 	}
-	// Reject a misplaced --profile before a missing command falls back to help.
+	// Reject misplaced selectors before a missing command falls back to help.
+	if cmd != "batch" && cmd != "help" && !o.help && !o.version && batchFlags(f) {
+		return fail(2, errBatchUsage)
+	}
 	if f.Changed("profile") && !addingClient(f) && !o.help && !o.version && cmd != "help" {
 		return fail(2, errors.New("--profile requires clients add NAME"))
 	}
@@ -786,7 +799,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (duplicate == "conn" || f.Changed("budget") || f.Changed("annotations") || o.dryRun || f.Changed("client") || f.Changed("from") || f.Changed("to") || f.Changed("policy") || f.Changed("discovery") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
+	if duplicate != "" && (duplicate == "conn" || f.Changed("budget") || f.Changed("annotations") || o.dryRun || f.Changed("client") || f.Changed("from") || f.Changed("to") || f.Changed("policy") || f.Changed("discovery") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || cmd == "batch" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	if cmd == "update" {
@@ -817,8 +830,8 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	if len(o.maskArgs) > 0 && cmd != "workbook" && cmd != "grants" {
-		if cmd != "report" && cmd != "render" && cmd != "stats" && !isQueryDiff(f) {
-			return fail(2, errors.New("--mask requires diff query, report, render, workbook or stats"))
+		if cmd != "report" && cmd != "render" && cmd != "stats" && cmd != "batch" && !isQueryDiff(f) {
+			return fail(2, errors.New("--mask requires diff query, report, batch report, render, workbook or stats"))
 		}
 		o.mask, err = export.ParseMask(o.maskArgs)
 		if err != nil {
@@ -863,6 +876,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if listOP {
 		return p.listOP(ctx, f.Args()[2:])
+	}
+	if cmd == "batch" {
+		if !f.Changed("limit") {
+			o.limit = 0
+		}
+		return p.batchReport(ctx, o, f.Arg(2), preset)
 	}
 	if cmd == "workbook" {
 		return p.workbook(ctx, o)
