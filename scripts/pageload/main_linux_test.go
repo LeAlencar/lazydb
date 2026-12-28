@@ -87,9 +87,12 @@ func TestLimits(t *testing.T) {
 			t.Fatal("accepted", args)
 		}
 	}
-	for _, source := range []string{"csv", "sqlite"} {
-		for _, rows := range []int{-1, 0, 1, csvRows + 1} {
-			if _, err := measure(t.Context(), t.TempDir(), source, rows); err == nil {
+	// A regression in size validation must never start a large write in CI.
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for source, limit := range map[string]int{"csv": csvRows, "sqlite": tableRows} {
+		for _, rows := range []int{-1, 0, 1, limit + 1} {
+			if _, err := measure(ctx, t.TempDir(), source, rows); err == nil || errors.Is(err, context.Canceled) {
 				t.Fatal("accepted", source, rows)
 			}
 		}

@@ -1,5 +1,9 @@
 # Performance benchmarks
 
+For the opt-in [10 GiB CSV and million-row SQLite paging workload](paging-load.md),
+use the separate Linux runner. It records time to first page and peak resident
+memory and checks navigation and cancellation.
+
 ## Compare two revisions locally
 
 Use Bash, Git and the Go version in [go.mod](../go.mod) or newer. All
