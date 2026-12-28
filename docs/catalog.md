@@ -31,6 +31,12 @@ The result records the root and requested depth in `scope`. Check these fields b
 - `truncated` means more tables were found than `--limit` permits. Only returned tables receive detailed lookups.
 - `partial` appears when a relationship points outside the visible schema or the table limit stops expansion before the requested depth. In this case `total_tables` is a lower bound. The last example returns only `customers` and sets both flags. Increase `--limit` or start at the omitted table to investigate further.
 
+## Refresh an existing snapshot
+
+Use `context --snapshot NEW` to save a private baseline, then repeat the
+selection with `--since FILE` for a JSON delta. See [incremental schema
+context](context-incremental.md) for MCP handles, completeness and reset.
+
 ## Fit a context budget
 
 Use `lazydb --demo context --table orders --budget 1200 --json` for compact

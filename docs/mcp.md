@@ -82,6 +82,8 @@ as the CLI. They read metadata only. They never sample rows or execute suggested
   For [compact context](context-budget.md), pass a positive `budget` with
   `table`. For example, `{"table":"orders","budget":1200}` prioritizes keys
   within an estimate of one token per UTF-8 byte.
+  For [incremental context](context-incremental.md), set `"snapshot":true`
+  and pass the returned `snapshot_id` as `since` on the next call.
 - `join` accepts `from` and `to` as table names or `schema.table`. Provide
   `schema` separately to treat both names literally, including dots.
   Inspect `ambiguous` before choosing a path. Each step pairs `columns` with
