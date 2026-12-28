@@ -30,6 +30,7 @@ var Engines = []Engine{
 	{"mariadb", "MariaDB", 3306, "mariadb://user@host/db", "SELECT, WITH, SHOW, DESCRIBE, EXPLAIN, VALUES or TABLE in a read-only transaction"},
 	{"sqlserver", "SQL Server", 1433, "sqlserver://user@host/db", "SELECT only, no leading WITH. Use a restricted login"},
 	{"oracle", "Oracle", 1521, "oracle://user:password@host/service", "SELECT only, no WITH, FOR UPDATE, NEXTVAL or SYS"},
+	{"clickhouse", "ClickHouse", 8443, "clickhouse://user@host/db", "SELECT only, HTTPS by default, readonly=1, no INTO, FORMAT, TOTALS, SETTINGS or token paging"},
 }
 
 var envKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -99,7 +100,7 @@ func (c Connection) DSN() string {
 		if c.SSLMode != "" {
 			u.RawQuery = url.Values{"sslmode": {c.SSLMode}}.Encode()
 		}
-	case "mysql", "mariadb":
+	case "mysql", "mariadb", "clickhouse":
 		u.RawQuery = "tls=" + strconv.FormatBool(c.SSLMode != "disable")
 	case "sqlserver":
 		u.RawQuery = "encrypt=" + strconv.FormatBool(c.SSLMode != "disable")

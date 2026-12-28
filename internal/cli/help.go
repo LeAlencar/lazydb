@@ -394,6 +394,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Outputs = append(form.Outputs, "csv")
 		flags["format"].Enum = form.Outputs
 		rule(fmt.Sprintf("Paging requires JSON, --limit up to %d and a single-table SELECT ordered by columns ending with the full non-null primary key. Only truncated pages include next_page_token.", db.MaxPageSize))
+		rule("ClickHouse accepts SELECT only, without INTO, FORMAT, TOTALS, SETTINGS or token paging.")
 		form.Result = rowsSchema(true)
 		form.Example = "lazydb --demo query 'SELECT id FROM orders ORDER BY id' --limit 2 --json"
 	case "explain":

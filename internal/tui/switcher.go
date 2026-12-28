@@ -460,6 +460,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			entries = append(entries, objectEntry(t))
 		}
 	}
+	if m.clickHouse() {
+		entries = slices.DeleteFunc(entries, clickHouseUnsupportedAction)
+	}
 	labels := make([]string, len(entries))
 	for i, e := range entries {
 		if k, ok := m.keyLabel[e.detail]; ok && e.action != "tab" && e.action != "record-field" {

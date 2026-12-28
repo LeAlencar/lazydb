@@ -31,9 +31,12 @@ func (m Model) resultKeys() []key.Binding {
 	return m.labels(slices.Concat([]key.Binding{columnKeyHint}, gridKeys, []key.Binding{hint("J", "inspect JSON")}))
 }
 
-func sqlKeys() []key.Binding {
+func (m Model) sqlKeys() []key.Binding {
 	keys := []key.Binding{hint("F5", "run all"), hint("F6", "run selection/statement"), hint("F10", "format SQL")}
 	keys = append(keys, editorKeys[1:]...)
+	if m.clickHouse() {
+		keys = slices.DeleteFunc(keys, func(k key.Binding) bool { return k.Help().Key == "F4" })
+	}
 	return append(keys, hint("F11", "compare SQL results"), hint("ctrl+g", "external editor"))
 }
 
@@ -89,9 +92,9 @@ func (m Model) shortHelp() string {
 		}
 		keys = append(keys, hint("ctrl+f", "expand"), hint("esc", "close"), hint("F1", "help"))
 	case m.activePanel == panelQuery && m.queryeditor.CanUndoFormat():
-		keys = append([]key.Binding{hint("ctrl+z", "undo format"), hint("F1", "help")}, sqlKeys()...)
+		keys = append([]key.Binding{hint("ctrl+z", "undo format"), hint("F1", "help")}, m.sqlKeys()...)
 	case m.activePanel == panelQuery:
-		keys = append([]key.Binding{hint("F1", "help")}, sqlKeys()...)
+		keys = append([]key.Binding{hint("F1", "help")}, m.sqlKeys()...)
 	case m.activePanel == panelMain && m.tableview.TableName() != "" && m.tableview.Blocked():
 		if m.tableview.ShowingSkeleton() && m.cancelQuery == nil {
 			keys = append(keys, hint("ctrl+x", "cancel load"))
@@ -129,6 +132,9 @@ func (m Model) shortHelp() string {
 		if m.activePanel == panelMain && m.tableview.DataActive() {
 			keys = append(keys, hint("V", "SQL preview"))
 		}
+		if m.clickHouse() && m.activePanel == panelMain {
+			keys = slices.DeleteFunc(keys, clickHouseUnsupportedKey)
+		}
 		keys = m.labels(keys)
 	}
 	if !m.prefix {
@@ -153,6 +159,9 @@ func (m Model) workspaceHints() []key.Binding {
 
 func (m Model) helpLines() []string {
 	tableKeys := append(tableKeys, hint("O", "child records"))
+	if m.clickHouse() {
+		tableKeys = slices.DeleteFunc(tableKeys, clickHouseUnsupportedKey)
+	}
 	navigation := m.labels(append(globalKeys, hint("ctrl+k", "palette · saved reports"), hint("stats", "column profile in palette"), hint("F12", "reconnect this tab"), hint("*", "favorites in palette"), hint("ctrl+s", "star/unstar table or view")))
 	if m.vimEnabled {
 		navigation[0] = hint("?", "help outside grids")
@@ -174,7 +183,7 @@ func (m Model) helpLines() []string {
 		hint("←/→ or h/l", "previous/next row"), hint("↑/↓ or j/k", "scroll lines"),
 		hint("/", "find field"), hint("n/N", "next/previous match"), hint("enter", "return to grid"),
 	})
-	right := group("Rows and columns", m.resultKeys()) + "\n\n" + group("Query Editor", append(sqlKeys(), hint("ctrl+z", "undo format"))) + "\n\n" + group("Table", m.labels(tableKeys))
+	right := group("Rows and columns", m.resultKeys()) + "\n\n" + group("Query Editor", append(m.sqlKeys(), hint("ctrl+z", "undo format"))) + "\n\n" + group("Table", m.labels(tableKeys))
 	if m.vimEnabled {
 		right = group("Vim grids", m.vimKeys()) + "\n\n" + right
 	}

@@ -29,7 +29,7 @@ lazydb connections add orders --op-item 'op://Team 1/Orders' --op-driver oracle 
 | CLI flag | Key in `op_fields` | CLI behavior when omitted |
 | --- | --- | --- |
 | `--op-item` | `item` | Required, use `op://vault/item` |
-| `--op-driver` | `driver` | Required, use `postgres`, `mysql`, `mariadb`, `sqlserver` or `oracle` |
+| `--op-driver` | `driver` | Required, use `postgres`, `mysql`, `mariadb`, `clickhouse`, `sqlserver` or `oracle` |
 | `--op-host-field` | `host_field` | Read `host` |
 | `--op-port-field` | `port_field` | Use the driver port without reading a port field |
 | `--op-database-field` | `database_field` | Read `database` for all drivers except Oracle |
@@ -95,9 +95,10 @@ The encoded URL must fit within 64 KiB.
 - Use one DNS name, IPv4 address or IPv6 address such as `2001:db8::42`
   or `[2001:db8::42]`. Keep the port separate. A mapped port must contain
   an integer from 1 through 65535. The defaults are 5432 for PostgreSQL,
-  3306 for MySQL and MariaDB, 1433 for SQL Server and 1521 for Oracle.
+  3306 for MySQL and MariaDB, 1433 for SQL Server, 1521 for Oracle and
+  8443 for ClickHouse.
 - Enter the database name or Oracle service, such as `orders.example`.
-  MySQL and MariaDB names cannot contain slashes. PostgreSQL names cannot
+  MySQL, MariaDB and ClickHouse names cannot contain slashes. PostgreSQL names cannot
   start with one. Oracle services start with an ASCII letter, digit or
   underscore and may also contain dots, hyphens, `$` and `#`.
 - Enter credentials literally. Lazydb encodes reserved characters and

@@ -66,7 +66,7 @@ func (m *OPFields) UnmarshalJSON(raw []byte) error {
 
 func (m OPFields) Validate() error {
 	switch m.Driver {
-	case "postgres", "mysql", "mariadb", "sqlserver":
+	case "postgres", "mysql", "mariadb", "clickhouse", "sqlserver":
 		if m.DatabaseField == "" || m.ServiceField != "" {
 			return errMapping
 		}
@@ -176,7 +176,7 @@ func (m OPFields) serverURL(host, port, database, username, password string) (st
 		if strings.HasPrefix(database, "/") {
 			return "", errField
 		}
-	case "mysql", "mariadb":
+	case "mysql", "mariadb", "clickhouse":
 		if strings.Contains(database, "/") {
 			return "", errField
 		}

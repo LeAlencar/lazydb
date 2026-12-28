@@ -15,6 +15,9 @@ import (
 )
 
 func (p printer) queryPage(ctx context.Context, pool db.Backend, sql string, o options, ssh *sshtunnel.Config) error {
+	if pool.Driver() == "clickhouse" {
+		return db.ErrClickHousePaging
+	}
 	key, err := pageKey()
 	if err != nil {
 		return errors.New("cannot access private query-page.key in the lazydb config directory")

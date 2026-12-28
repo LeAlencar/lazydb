@@ -2,7 +2,7 @@
 
 Explore databases in the terminal with a keyboard or mouse. Keep a table open while you write SQL, follow foreign keys in either direction, or switch databases while a query runs. The same binary gives scripts and AI agents a JSON CLI and a [read-only MCP server](docs/mcp.md).
 
-**PostgreSQL · SQLite · MySQL · MariaDB · SQL Server · Oracle**
+**PostgreSQL · SQLite · MySQL · MariaDB · SQL Server · Oracle · ClickHouse**
 
 [Download](https://github.com/LeAlencar/lazydb/releases/latest) · [Try it](#try-it) · [CLI](#run-the-same-query-from-the-shell) · [MCP](#use-an-ai-assistant) · [Reference](#reference) · [Contributing](#contributing)
 
@@ -219,6 +219,7 @@ lazydb connections import --file profiles.json --apply --json
 | MariaDB | `mariadb://user:password@host:3306/db` | The named database. TLS verified by default |
 | SQL Server | `sqlserver://user:password@host:1433/db` | Login's default schema, usually `dbo`. Encryption on by default |
 | Oracle | `oracle://user:password@host:1521/service` | Current user schema. Service name required. No extra URL options or wallet support |
+| [ClickHouse](docs/clickhouse.md) | `clickhouse://reader@host:8443/analytics` | The named database. HTTPS with certificate verification by default. SELECT only |
 
 Percent-encode credentials in URLs. MySQL and MariaDB accept `tls=false` for isolated local testing. SQL Server also accepts the database in the `database` parameter. Oracle's `databases` command reports the connected service. Use `schemas` for visible owners. Preserve the exact case reported by the catalog.
 
@@ -473,6 +474,7 @@ Use a restricted database account for automation. The `query` command is intende
 - MySQL and MariaDB use a read-only transaction, restrict statement types and reject file exports and executable comments.
 - SQL Server runs a single `SELECT` as a derived table and rolls the transaction back. Paging generates a catalog-checked `SELECT` with an outermost `ORDER BY` in the same rollback mode. Leading CTEs, `INTO`, remote rowsets and sequence calls are unsupported. Use a login limited to the required reads.
 - Oracle requires a `SELECT` in a read-only transaction. The CLI rejects `SYS`, leading `WITH`, locking reads, `INTO` and `NEXTVAL`.
+- [ClickHouse](docs/clickhouse.md) accepts one `SELECT` with `readonly=1` across the CLI, TUI and MCP. Restrict table access, external sources and resource usage on the server. Token paging and cell editing are unavailable.
 
 </details>
 
