@@ -665,6 +665,13 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 		m.cancelTable()
 		return nil
 	}
+	if isKey && m.activePanel == panelQuery && m.queryeditor.MultiCursor() && !m.queryeditor.Browsing() {
+		switch k {
+		case "esc", "f2", "ctrl+space", "ctrl+@", "f6", "ctrl+g":
+			m.queryeditor, cmd = m.queryeditor.Update(msg)
+			return cmd
+		}
+	}
 	if cmd, handled := m.completionInput(msg); handled {
 		return cmd
 	}
