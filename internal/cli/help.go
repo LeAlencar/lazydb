@@ -106,10 +106,20 @@ func scopedHelp(f *pflag.FlagSet, version, duplicate string, out, stderr io.Writ
 	return output(out, stderr, doc)
 }
 
+func (cmd command) formID() string {
+	if cmd == schemaDiffCommand {
+		return "schema"
+	}
+	if cmd.Name == "diff" {
+		return "rows"
+	}
+	return ""
+}
+
 // Keep the flag selection, effective defaults, output alternatives and schema
 // for each operation together. Only read registered metadata, never flag values.
 func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpForm {
-	form := helpForm{command: cmd, Flags: map[string]*helpFlag{}}
+	form := helpForm{command: cmd, ID: cmd.formID(), Flags: map[string]*helpFlag{}}
 	flags := form.Flags
 	add := func(names ...string) {
 		for _, name := range names {
@@ -169,8 +179,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 
 	switch cmd.Name {
 	case "diff":
-		if cmd == schemaDiffCommand {
-			form.ID = "schema"
+		if form.ID == "schema" {
 			add("from", "to", "timeout")
 			flags["from"].Required, flags["to"].Required = true, true
 			form.Result = schemas.schemaDiff()
@@ -178,7 +187,6 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			form.Example = "lazydb diff --from staging --to production --json"
 			break
 		}
-		form.ID = "rows"
 		offline()
 		add("key", "interactive")
 		flags["key"].Required = true

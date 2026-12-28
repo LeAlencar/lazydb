@@ -84,7 +84,8 @@ func TestBatchReportCLI(t *testing.T) {
 	}
 }
 
-func TestScopedHelpCLI(t *testing.T) {
+func isolatedHelpCLI(t *testing.T) {
+	t.Helper()
 	isolatedCLI(t)
 	path, err := config.Path()
 	if err != nil {
@@ -97,6 +98,47 @@ func TestScopedHelpCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("LAZYDB_AUDIT_DIR", path) // An audit attempt would write a warning.
+}
+
+func TestBriefHelpCLI(t *testing.T) {
+	isolatedHelpCLI(t)
+	t.Setenv("LAZYDB_DSN", "private-invalid-dsn")
+	var out, stderr bytes.Buffer
+	args := []string{"help", "--brief", "--json"}
+	if code := Run(t.Context(), "test", args, nil, &out, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("brief help without stdin: %d, %s", code, stderr.String())
+	}
+	again, _ := run(t, "unread input", 0, "--format=json", "help", "--brief")
+	if out.String() != again || strings.Contains(again, "private-invalid-dsn") {
+		t.Fatal("expected stable offline command discovery")
+	}
+	full, _ := run(t, "", 0, "--help", "--json")
+	t.Logf("brief guide: %d bytes, full guide: %d bytes", out.Len(), len(full))
+	if out.Len() >= 8*1024 || out.Len() >= len(full) || strings.Contains(full, `"brief"`) {
+		t.Fatal("oversized index or brief flag exposed in the global guide")
+	}
+
+	s := readCommandHelp(t, "query").ErrorSchema
+	for _, args := range [][]string{
+		{"help", "--brief"}, {"help", "--brief", "--format=table"}, {"help", "--brief", "--json=false"},
+		{"help", "--brief=false", "--json"}, {"help", "--brief", "--brief", "--json"},
+		{"help", "--brief", "--json", "--json"}, {"help", "--brief", "--json", "--format=csv"},
+		{"help", "--brief", "--json", "--dsn=private"}, {"help", "--brief", "--json", "--limit=private"},
+		{"--brief=private", "help", "--json"}, {"--private=value", "help", "--brief", "--json"},
+		{"help", "query", "--brief", "--json"}, {"help", "report", "preview", "--brief", "--json"},
+		{"--brief", "--json"}, {"--help", "--brief", "--json"}, {"--version", "--brief", "--json"},
+		{"query", "--brief", "--json"}, {"setup", "--brief", "--json"}, {"update", "--brief", "--json"},
+	} {
+		_, msg := run(t, "", 2, args...)
+		if strings.Contains(msg, "private") || !strings.Contains(msg, `"code":"invalid_input"`) {
+			t.Fatalf("%v: %s", args, msg)
+		}
+		checkHelpSchema(t, s, msg, true)
+	}
+}
+
+func TestScopedHelpCLI(t *testing.T) {
+	isolatedHelpCLI(t)
 	global, _ := run(t, "", 0, "--help", "--json")
 	for _, args := range [][]string{{"help", "--json"}, {"diff", "--help", "--json"}, {"report", "preview", "-h", "--json"}} {
 		if out, _ := run(t, "", 0, args...); out != global {

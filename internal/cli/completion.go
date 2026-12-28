@@ -29,6 +29,8 @@ func completion(shell string) (string, error) {
 			subs[name] = strings.Split(cmd.Args, "|")
 		}
 	}
+	subs["help"] = names
+	names = append(names, "help")
 
 	var fishFlags strings.Builder
 	new(options).flags().VisitAll(func(f *pflag.Flag) {
@@ -167,6 +169,7 @@ const completionBody = `    local word cmd='' pending='' first=''
         return 0
     elif [[ $cur == -* ]]; then
         candidates=(%s)
+        if [[ $cmd == help ]]; then candidates+=(--brief); fi
     else
         case "$cmd" in
             '') candidates=(%s) ;;
@@ -193,7 +196,7 @@ const fishCompletion = `function __lazydb_commands
             case '-*'
                 continue
             case '*'
-                if test (count $argv) -gt 0
+                if test (count $argv) -eq 1
                     test "$word" = "$argv[1]"
                     return $status
                 end
@@ -201,13 +204,18 @@ const fishCompletion = `function __lazydb_commands
                 set cmd "$word"
         end
     end
-    test (count $argv) -eq 0; or return 1
     test $pending = 0; or return
+    if test "$argv[1]" = --exact
+        test "$cmd" = "$argv[2]"
+        return $status
+    end
+    test (count $argv) -eq 0; or return 1
     switch "$cmd"
         case ''
             printf '%%s\n' %s
 %s    end
 end
 complete -c lazydb -f -a '(__lazydb_commands)'
+complete -c lazydb -n '__lazydb_commands --exact help' -l brief
 complete -c lazydb -n '__fish_seen_subcommand_from approvals' -a '(__fish_complete_directories)'
 %s`
