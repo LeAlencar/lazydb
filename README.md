@@ -511,6 +511,8 @@ make -j2 verify-dist VERSION=vX.Y.Z
 
 The build creates archives for Linux, macOS and Windows on amd64 and arm64 in `dist/`. Hosted workflows only run on manual dispatch. To opt in to a hosted draft, dispatch the release workflow against a version tag. Review the uploaded packages before publishing. See the [release checklist](TODO.md) and [MIT license](LICENSE).
 
+Maintainers can [prepare Homebrew, AUR, Scoop and WinGet manifests offline](docs/packages.md) from the six stable release archives and their checksums. Channel submission is manual.
+
 </details>
 
 ## License
