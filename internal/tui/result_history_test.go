@@ -110,7 +110,7 @@ func TestResultHistoryAfterInterruptedRun(t *testing.T) {
 			t.Fatal("stepped into history or offered a partial result as complete")
 		}
 		reply := next()
-		want := "integer overflow"
+		want := "Error: Query failed"
 		if cancel {
 			step(m, controlKey('x'))
 			want = "Query cancelled"

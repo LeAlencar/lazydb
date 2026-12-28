@@ -144,6 +144,7 @@ func (job batchJob) export(ctx context.Context, root *os.Root, index int, t *bou
 	}
 	o.setReportNames(directoryPrefix(dir), t.Name)
 	opts := o.reportOptions()
+	opts.Theme = job.theme
 	opts.Root, opts.Mask, opts.Args = root, job.mask, t.args
 	summary, err := export.Report(ctx, pool, t.SQL(pool.Driver()), opts)
 	if err != nil {
@@ -166,6 +167,9 @@ func (p printer) printBatch(r *batchResult) error {
 	fmt.Fprintf(w, "%s · %s · concurrency %d · timeout %s per target", r.Report, strings.Join(r.Formats, ", "), r.Concurrency, r.Timeout)
 	if r.Limit > 0 {
 		fmt.Fprintf(w, " · limit %d rows per target", r.Limit)
+	}
+	if r.RequireComplete {
+		fmt.Fprint(w, " · complete results required")
 	}
 	fmt.Fprintln(w)
 	for _, item := range r.Targets {

@@ -56,7 +56,7 @@ func TestReportGrantDenials(t *testing.T) {
 	_, dir := reportFixtures(t, "SELECT customer_id, {{label:text}} AS secret FROM orders WHERE id >= {{n:int}}")
 	g := reportGrant(t, dir, 65536, "csv")
 	s := reportSession(t, g)
-	for _, name := range []string{"ping", "query", "tables", "list_reports", "describe_report", "list_connections", "grants", "revoke"} {
+	for _, name := range []string{"ping", "query", "tables", "list_reports", "describe_report", "list_connections", "grants", "revoke", "propose_export"} {
 		deniedTool(t, s, name)
 	}
 	params := []string{"label=private_value", "n=101"}

@@ -77,7 +77,7 @@ func describeIncremental(form *helpForm, add func(...string), schemas *schemaBui
 	form.Example = "lazydb --conn reader report incremental orders --lower 100 --upper 104 --csv orders.csv --dry-run --json"
 }
 
-func (p printer) incremental(ctx context.Context, o options, name string, preset *reporttemplate.Preset) int {
+func (p printer) incrementalReport(ctx context.Context, o options, name string, preset *reporttemplate.Preset) int {
 	fail := func(code int, err error) int { return report(p.err, p.machine, code, err) }
 	var t *reporttemplate.Template
 	var err error

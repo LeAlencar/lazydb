@@ -33,11 +33,11 @@ func (o *options) preparePreset(f *pflag.FlagSet) (*reporttemplate.Preset, error
 		return nil, nil
 	}
 	batch := f.Arg(0) == "batch" && f.Arg(1) == "report"
-	if f.NArg() != 2 || !batch && !executesTemplate(f) && !(f.Arg(0) == "report" && f.Arg(1) == "describe") {
+	if f.NArg() != 2 || isReportCompare(f) || !batch && !executesTemplate(f) && !(f.Arg(0) == "report" && f.Arg(1) == "describe") {
 		return nil, errors.New("use --preset NAME in place of the report name with report describe, preview, run, incremental or batch report")
 	}
-	if f.Changed("output-format") || f.Changed("report-theme") || f.Changed("title") || f.Changed("chart") {
-		return nil, errors.New("a report preset fixes the formats and theme, omit --output-format, --report-theme, --title and --chart")
+	if f.Changed("output-format") || f.Changed("chart") {
+		return nil, errors.New("a report preset fixes the formats, omit --output-format and --chart")
 	}
 	preset, err := reporttemplate.LoadPreset(o.presetName)
 	if err != nil {
@@ -45,6 +45,9 @@ func (o *options) preparePreset(f *pflag.FlagSet) (*reporttemplate.Preset, error
 	}
 	if !validReportFormats(preset.Formats) {
 		return nil, errors.New("choose each preset format once from " + strings.Join(reportFormats, ", "))
+	}
+	if f.Changed("title") && !slices.Contains(preset.Formats, "html") {
+		return nil, errors.New("overriding a preset title requires HTML output")
 	}
 	if batch || isIncremental(f) || f.Arg(1) == "run" && !o.suggestions.review {
 		if f.Changed("output-dir") {

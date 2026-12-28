@@ -53,6 +53,9 @@ func TestFirstUseNavigation(t *testing.T) {
 	checkRow("customers", 1, "2", "João", "Belém")
 	press(tea.KeyBackspace)
 	checkRow("orders", 7, "102", "2", "154.25", "paid")
+	if cmd := step(m, controlKey('c')); cmd == nil || cmd() != (tea.QuitMsg{}) {
+		t.Fatal("Ctrl+C should quit the unmodified navigation demo")
+	}
 }
 
 func TestFirstUseExports(t *testing.T) {
@@ -97,7 +100,6 @@ func TestFirstUseExports(t *testing.T) {
 			}
 		}
 		dispatch(step(m, controlKey('y')))
-		press(tea.KeyEscape)
 		want, err := os.ReadFile(filepath.Join(key, file))
 		if err != nil {
 			t.Fatal(err)
@@ -109,9 +111,22 @@ func TestFirstUseExports(t *testing.T) {
 	}
 	// Only the automated rehearsal writes the hypothetical table page.
 	save("Export table page as CSV", "page.csv", "main.orders", "page 1", "4 rows", "Visible · 1 hidden")
+	press(tea.KeyEscape)
 	press(':')
 	step(m, controlKey('r'))
 	step(m, tea.PasteMsg{Content: "SELECT id, total FROM orders WHERE status = 'shipped' ORDER BY id;"})
 	press(tea.KeyF5)
 	save("Export SQL results as CSV", "shipped.csv", "SQL results", "2 rows", "Loaded snapshot only")
+
+	// Saving CSV leaves the SQL draft unsaved. Quit from the export receipt.
+	if step(m, controlKey('c')) != nil {
+		t.Fatal("expected a confirmation before quitting with the export query")
+	}
+	prompt := checkFrame(t, m, 144, 44)
+	if !strings.Contains(prompt, "Quit with unsaved SQL?") || !strings.Contains(prompt, "ctrl+y quit") {
+		t.Fatalf("missing quit instructions\n%s", prompt)
+	}
+	if cmd := step(m, controlKey('y')); cmd == nil || cmd() != (tea.QuitMsg{}) {
+		t.Fatal("Ctrl+Y should confirm quitting the export demo")
+	}
 }

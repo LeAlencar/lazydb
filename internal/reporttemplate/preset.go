@@ -6,9 +6,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"strings"
 
 	"github.com/BurntSushi/toml"
+	"github.com/lealencar/lazydb/internal/config"
 )
 
 const (
@@ -72,8 +72,7 @@ func LoadPreset(name string) (*Preset, error) {
 	}
 	p := &Preset{Mask: file.Mask, Formats: file.Formats}
 	if meta.IsDefined("theme") {
-		stem, ok := strings.CutSuffix(file.Theme, ".json")
-		if !ok || !ValidName(stem) || !slices.Contains(file.Formats, "html") {
+		if !config.ValidThemeFile(file.Theme) || !slices.Contains(file.Formats, "html") {
 			return nil, errors.New("preset theme requires a local NAME.json beside the preset and HTML output")
 		}
 		p.ThemePath = filepath.Join(dir, file.Theme)

@@ -126,6 +126,24 @@ func fit(ctx context.Context, s Snapshot, opts FocusOptions) (Focused, error) {
 		steps = append(steps, add)
 		cuts = append(cuts, len(steps))
 	}
+	// Glossary entries follow all catalog columns, so a documented
+	// relationship can never point at an omitted table or column.
+	entries, err := opts.Annotations.visible(ctx, s, positions)
+	if err != nil {
+		return Focused{}, err
+	}
+	for _, a := range entries {
+		if len(a.Terms)+len(a.Relationships) == 0 {
+			continue
+		}
+		a.Description, a.Sensitivity = "", "" // already on the subject
+		base.OmittedGlossary++
+		steps = append(steps, func(r *Focused) {
+			r.Glossary = append(r.Glossary, a)
+			r.OmittedGlossary--
+		})
+		cuts = append(cuts, len(steps))
+	}
 	return fitPrefix(ctx, base, steps, cuts, opts.Markdown)
 }
 
@@ -141,7 +159,7 @@ func fitPrefix(ctx context.Context, base Focused, steps []focusStep, cuts []int,
 			}
 			add(&r)
 		}
-		r.Truncated = base.Truncated || len(r.Tables) < r.Total || r.OmittedColumns+r.OmittedKeys+r.OmittedDescriptions > 0
+		r.Truncated = base.Truncated || len(r.Tables) < r.Total || r.OmittedColumns+r.OmittedKeys+r.OmittedDescriptions+r.OmittedGlossary > 0
 		r.measure(markdown)
 		if r.Estimated <= r.Budget {
 			best, low = r, probe
@@ -167,6 +185,10 @@ func fitPrefix(ctx context.Context, base Focused, steps []focusStep, cuts []int,
 // itself and a final newline. Only the number of decimal digits can change.
 func (r *Focused) measure(markdown bool) {
 	r.Estimated = 0
+	r.Estimated = measuredSize(r, markdown)
+}
+
+func measuredSize(r interface{ Markdown() string }, markdown bool) int {
 	var size int
 	if markdown {
 		size = len(r.Markdown())
@@ -179,5 +201,5 @@ func (r *Focused) measure(markdown bool) {
 	for digits := 1; digits < len(strconv.Itoa(size)); digits++ {
 		size++
 	}
-	r.Estimated = size
+	return size
 }

@@ -97,7 +97,12 @@ func nextToken(s string) (string, lipgloss.Style) {
 // SQL wraps at grapheme boundaries and returns the visual row of the cursor.
 // Pass -1 as cursorLine for a read-only listing.
 func SQL(src string, width int, colors bool, cursorLine, cursorCol int) ([]string, int) {
-	return drawSQL(src, width, colors, cursorLine, cursorCol, nil, false, SQLSelection{})
+	return drawSQL(src, width, colors, sqlCursor{line: cursorLine, col: cursorCol}, nil, false, SQLSelection{})
+}
+
+type sqlCursor struct {
+	line, col int
+	hidden    bool
 }
 
 type sqlHit struct {
@@ -110,7 +115,7 @@ type sqlHit struct {
 // matters because an end-of-line caret can occupy a continuation row.
 func SQLPosition(src string, width, cursorLine, cursorCol, x, y int) (int, int) {
 	hit := sqlHit{x: x, y: y}
-	drawSQL(src, width, false, cursorLine, cursorCol, &hit, true, SQLSelection{})
+	drawSQL(src, width, false, sqlCursor{line: cursorLine, col: cursorCol}, &hit, true, SQLSelection{})
 	return hit.line, hit.col
 }
 
@@ -133,10 +138,16 @@ func (s SQLSelection) covers(row, col, size int) bool {
 
 // EditorSQLSelection keeps wrapping and cursor hit testing identical to EditorSQL.
 func EditorSQLSelection(src string, width, cursorLine, cursorCol int, selection SQLSelection) ([]string, int) {
-	return drawSQL(src, width, true, cursorLine, cursorCol, nil, true, selection)
+	return drawSQL(src, width, true, sqlCursor{line: cursorLine, col: cursorCol}, nil, true, selection)
 }
 
-func drawSQL(src string, width int, colors bool, cursorLine, cursorCol int, hit *sqlHit, flat bool, selection SQLSelection) ([]string, int) {
+// PassiveEditorSQL keeps the focused editor's wrapping and scroll anchor,
+// including a caret wrapped onto an empty row, without drawing a second cursor.
+func PassiveEditorSQL(src string, width, cursorLine, cursorCol int) ([]string, int) {
+	return drawSQL(src, width, true, sqlCursor{line: cursorLine, col: cursorCol, hidden: true}, nil, true, SQLSelection{})
+}
+
+func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, flat bool, selection SQLSelection) ([]string, int) {
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	digits := len(strconv.Itoa(strings.Count(src, "\n") + 1))
 	gutterWidth := digits + 3
@@ -157,7 +168,7 @@ func drawSQL(src string, width int, colors bool, cursorLine, cursorCol int, hit 
 			label = " " + number + "  "
 		}
 		fg := theme.Active.Muted
-		if row == cursorLine {
+		if row == cursor.line && !cursor.hidden {
 			fg = theme.Active.Primary
 		}
 		line.WriteString(paint(label, fg, false, colors))
@@ -198,7 +209,7 @@ func drawSQL(src string, width int, colors bool, cursorLine, cursorCol int, hit 
 		for gr.Next() {
 			s, w := gr.Str(), gr.Width()
 			n := utf8.RuneCountInString(s)
-			active := row == cursorLine && col <= cursorCol && cursorCol < col+n
+			active := row == cursor.line && col <= cursor.col && cursor.col < col+n
 			if s == "\t" {
 				s, w = "    ", 4
 			}
@@ -219,8 +230,10 @@ func drawSQL(src string, width int, colors bool, cursorLine, cursorCol int, hit 
 				hit.col = col + n
 			}
 			if active {
-				write()
 				caret = len(lines)
+			}
+			if active && !cursor.hidden {
+				write()
 				ch := s
 				if ch == "\n" {
 					ch = " "
@@ -245,13 +258,15 @@ func drawSQL(src string, width int, colors bool, cursorLine, cursorCol int, hit 
 		}
 		write()
 	}
-	if row == cursorLine && col == cursorCol {
+	if row == cursor.line && col == cursor.col {
 		if used >= available {
 			flush()
 			gutter(true)
 		}
 		caret = len(lines)
-		line.WriteString(lipgloss.NewStyle().Reverse(true).Render(" "))
+		if !cursor.hidden {
+			line.WriteString(lipgloss.NewStyle().Reverse(true).Render(" "))
+		}
 	}
 	flush()
 	return lines, caret

@@ -126,6 +126,7 @@ func TestInitializeAndListTools(t *testing.T) {
 	if !slices.Equal(names, []string{"context", "describe", "join", "ping", "query", "schemas", "tables"}) {
 		t.Fatalf("tools: %v", names)
 	}
+	deniedTool(t, s, "propose_export")
 }
 
 func TestToolCalls(t *testing.T) {
@@ -254,8 +255,9 @@ func testCancellation(t *testing.T, name string, in args) {
 				if mode == "timeout" {
 					if err != nil || !r.IsError || !strings.Contains(r.Content[0].(*mcp.TextContent).Text, "timed out") {
 						t.Errorf("timeout: %+v, %v", r, err)
-					} else if fields, ok := r.Meta["error"].(map[string]any); !ok || fields["code"] != "timeout" {
-						t.Error("missing timeout code")
+					} else if fields, ok := r.Meta["error"].(map[string]any); !ok || fields["code"] != "timeout" ||
+						fields["category"] != "timeout" || fields["hint"] == nil || fields["retryable"] != nil {
+						t.Error("missing timeout diagnostic or unexpected retry advice")
 					}
 				}
 			}()

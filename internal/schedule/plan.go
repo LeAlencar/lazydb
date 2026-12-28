@@ -137,13 +137,6 @@ func (d Definition) prepare(name string, now time.Time) (*prepared, error) {
 		}
 		p.template, masks, themePath = preset.Template, preset.Mask, preset.ThemePath
 		p.plan.Report, p.plan.Formats = p.template.Name, preset.Formats
-		if themePath != "" {
-			p.options.Theme, err = export.LoadReportTheme(themePath)
-			if err != nil {
-				return nil, errors.New("cannot load the preset theme")
-			}
-			p.plan.HasTheme = true
-		}
 	} else {
 		p.template, err = reporttemplate.Load(d.Report)
 		if err != nil {
@@ -188,6 +181,19 @@ func (d Definition) prepare(name string, now time.Time) (*prepared, error) {
 		return nil, errProfile
 	}
 	p.profile = c
+	if p.options.HTML != "" && themePath == "" {
+		themePath, err = reporttemplate.ProfileThemePath(cfg, c.Name)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if themePath != "" {
+		p.options.Theme, err = export.LoadReportTheme(themePath)
+		if err != nil {
+			return nil, errors.New("cannot load the report theme")
+		}
+		p.plan.HasTheme = true
+	}
 	required := c.RequiredReportMasks(p.template.Name)
 	p.plan.ProfileMasks = len(required)
 	p.options.Mask = p.options.Mask.WithRequired(required)

@@ -28,6 +28,52 @@ CSV before cleanup and makes a harmless operator-only denial probe.
 It never saves tool responses. Its execution time is unrelated to the
 event times.
 
+## Compare matched runs
+
+Rehearse with the [two simulated pairs](../scripts/agenteval/testdata/simulated-pairs.csv).
+The first baseline uses the same evidence as the single-sheet sample.
+
+```sh
+GOFLAGS=-p=2 GOMAXPROCS=2 go run ./scripts/agenteval compare < scripts/agenteval/testdata/simulated-pairs.csv
+```
+
+Use one CSV header with `pair,side,` prepended to the single-sheet header.
+Each pair consists of two complete five-row sheets without their headers.
+Prefix every row of the first with `1,baseline,` and every row of the
+second with `1,candidate,`. Continue with `2,baseline,`, `2,candidate,`
+and so on. Start at 1, use consecutive decimal numbers without leading
+zeros and always use template order. The file must contain at least one
+pair and fit in 1 MiB. Each five-row block including prefixes must fit
+in 16 KiB.
+
+Both sides of a rehearsal must use `simulated,fixture`. The
+[live protocol](agent-evaluation-live.md) requires one observed client
+on each side, with the same assignment throughout. The scorer rejects
+mixed sources, swapped clients, duplicate or unmatched pair numbers,
+incomplete sheets and invalid evidence before writing any JSON. It cannot
+verify that the operator matched the versions, budgets and settings.
+
+The report identifies the source, agents and pair count. Read `overall`
+for all task attempts and `tasks` for each scenario in card order.
+
+- Each side reports passes, pass rate from 0 to 1, total calls and mean
+  calls. The denominator is `attempts_per_side`, including failures.
+  Deltas are candidate minus baseline. In the fixture, 8 of 10 versus
+  9 of 10 passes gives a rate delta of 0.1, or 10 percentage points.
+- Elapsed milliseconds and each token type have independent `measured`
+  and `missing` counts. Each mean uses only measured values. Zero counts
+  as a measurement. An empty set has a `null` mean.
+- For these metrics, `paired_delta` averages differences only where both
+  sides measured the same task in the same pair. Its missing count includes
+  any pair missing either value. In the fixture both export latency means
+  are 4100 ms, but only the second pair has both timers. Its delta is
+  +100 ms. The missing first candidate timer also fails that attempt.
+  The relationship input token counts never overlap, so their paired
+  mean difference is `null`.
+
+These examples test the arithmetic. They provide no evidence about a
+client's speed, quality or cost.
+
 ## Task cards
 
 Give the agent only the applicable card, the interface and its budget.

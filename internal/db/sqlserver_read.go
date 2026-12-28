@@ -207,7 +207,8 @@ func (s *sqlServer) readQuery(ctx context.Context, statement string, out readOpt
 			return nil, err
 		}
 		if message != "" {
-			return nil, errcode.Redact(mssql.Error{Number: number}, message)
+			// The metadata message can contain SQL and bound values.
+			return nil, errcode.Diagnose(mssql.Error{Number: number}, "")
 		}
 		labels = append(labels, label)
 		aliases = append(aliases, fmt.Sprintf("c%d", len(labels)))

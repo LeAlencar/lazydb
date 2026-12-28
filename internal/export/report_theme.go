@@ -29,6 +29,7 @@ type ReportTheme struct {
 	brand, title, subtitle, footer string
 	primary, accent, onPrimary     string
 	logoPNG                        string
+	locale                         reportLocale
 }
 
 // LoadReportTheme validates the complete theme before opening any output.
@@ -48,10 +49,15 @@ func LoadReportTheme(path string) (*ReportTheme, error) {
 
 	t := &ReportTheme{primary: "#183943", accent: "#0d8273"}
 	var logo string
-	if err := decodeTheme(raw, map[string]*string{
+	if err := t.decodeTheme(raw, map[string]*string{
 		"brand": &t.brand, "title": &t.title, "subtitle": &t.subtitle, "footer": &t.footer,
 		"primary": &t.primary, "accent": &t.accent, "logo": &logo,
+		"language": &t.locale.language, "date_format": &t.locale.dateFormat,
+		"number_format": &t.locale.numberFormat, "currency": &t.locale.currency,
 	}); err != nil {
+		return nil, err
+	}
+	if err := t.locale.prepare(); err != nil {
 		return nil, err
 	}
 	primary, err := themeRGB(t.primary)
@@ -95,9 +101,9 @@ func readThemeFile(root *os.Root, name string, limit int) ([]byte, error) {
 	return raw, nil
 }
 
-// Decode a flat object token by token to reject duplicate keys, case
+// Decode the object token by token to reject duplicate keys, case
 // variations and nulls. Never quote theme values in diagnostics.
-func decodeTheme(raw []byte, fields map[string]*string) error {
+func (t *ReportTheme) decodeTheme(raw []byte, fields map[string]*string) error {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
 	start, err := d.Token()
@@ -108,6 +114,24 @@ func decodeTheme(raw []byte, fields map[string]*string) error {
 	for d.More() {
 		key, _ := d.Token()
 		value, _ := d.Token()
+		if key == "columns" {
+			if value != json.Delim('{') || t.locale.columns != nil {
+				return errors.New("expected one report theme columns object")
+			}
+			t.locale.columns = make(map[string]string)
+			for d.More() {
+				k, _ := d.Token()
+				label, _ := k.(string)
+				var hint string
+				if strings.TrimSpace(label) == "" || strings.IndexFunc(label, unicode.IsControl) >= 0 ||
+					t.locale.columns[label] != "" || d.Decode(&hint) != nil || (hint != "date" && hint != "number" && hint != "currency") {
+					return errors.New("report theme columns require unique labels mapped to date, number or currency")
+				}
+				t.locale.columns[label] = hint
+			}
+			d.Token() // closing brace of the validated JSON object
+			continue
+		}
 		if key == "version" {
 			if version || value != json.Number("1") {
 				return errors.New("expected a single report theme version of 1")

@@ -7,17 +7,19 @@ import (
 	"sync"
 
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 )
 
 type tools struct {
-	reports *reportService
-	pool    db.Backend
-	policy  *Policy
-	pages   func() (*db.QueryPager, error)
+	baseline *snapshotSlot
+	reports  *reportService
+	pool     db.Backend
+	policy   *Policy
+	pages    func() (*db.QueryPager, error)
 }
 
 func newTools(pool db.Backend, p *Policy, reports *reportService) tools {
-	t := tools{pool: pool, policy: p, reports: reports}
+	t := tools{pool: pool, policy: p, reports: reports, baseline: new(snapshotSlot)}
 	if p == nil || p.tools["query"] {
 		t.pages = sync.OnceValues(func() (*db.QueryPager, error) { return db.NewQueryPager(pool, nil) })
 	}
@@ -139,9 +141,16 @@ type queryResult struct {
 // legal in read-only transactions. ReadQuery enforces the driver's SQL rules.
 var queryStart = regexp.MustCompile(`(?i)^\s*(select|with|values)\b`)
 
+func validateQuery(sql string) error {
+	if !queryStart.MatchString(sql) || strings.ContainsRune(sql, 0) {
+		return toolError("start the query with SELECT, WITH or VALUES")
+	}
+	return nil
+}
+
 func (t tools) query(ctx context.Context, args queryArgs) (queryResult, error) {
-	if !queryStart.MatchString(args.SQL) || strings.ContainsRune(args.SQL, 0) {
-		return queryResult{}, toolError("start the query with SELECT, WITH or VALUES")
+	if err := validateQuery(args.SQL); err != nil {
+		return queryResult{}, err
 	}
 	var r *db.QueryResult
 	var next string
@@ -156,11 +165,14 @@ func (t tools) query(ctx context.Context, args queryArgs) (queryResult, error) {
 		case db.ErrClickHousePaging, db.ErrPageShape, db.ErrPageSchema, db.ErrPageOrder, db.ErrPageToken:
 			return queryResult{}, toolError(err.Error())
 		}
+		if err != nil {
+			return queryResult{}, toolError("read-only query failed, check syntax, names and permissions").causedBy(err)
+		}
 	} else {
 		r, err = t.pool.ReadQuery(ctx, args.SQL, args.Limit)
-	}
-	if err != nil {
-		return queryResult{}, toolError("read-only query failed, check syntax, names and permissions").causedBy(err)
+		if err != nil {
+			return queryResult{}, errcode.Diagnose(err, args.SQL)
+		}
 	}
 	// Reject large cells before the SDK copies and validates the JSON.
 	remaining, tooLarge := t.policy.resultLimit(0)

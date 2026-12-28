@@ -251,6 +251,10 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 			key = "down"
 		}
 	}
+	if d.profile != nil && d.profile.overview != nil {
+		m.overviewKey(key)
+		return nil
+	}
 	if d.export != nil {
 		return m.exportInput(msg, key)
 	}
@@ -266,6 +270,9 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 		if d.mode == restoreDialog {
 			m.dialog = nil
 			m.connmanager.SetActive(true)
+			if m.cfg.Home {
+				m.showHome()
+			}
 			return m.connmanager.Init()
 		}
 		if d.cancel != nil {
@@ -417,7 +424,12 @@ func (m Model) renderDialog(d *dialog, background string) string {
 	case restoreDialog:
 		hint = "ctrl+y restore   esc skip"
 	case messageDialog:
-		if d.profile != nil && d.profile.partial {
+		if d.profile != nil && d.profile.overview != nil {
+			hint = "esc back  q close"
+			if d.profile.partial {
+				hint = "esc back  ^X cancel"
+			}
+		} else if d.profile != nil && d.profile.partial {
 			hint = "ctrl+x cancel   esc close"
 			if w < 48 {
 				hint = "^X cancel  esc"

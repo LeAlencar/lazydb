@@ -143,11 +143,11 @@ For a real database, use a restricted database role. Save an environment profile
 
 Use [`mcp --policy FILE`](docs/mcp-policy.md) to fix a saved profile and grant only selected tools and catalog objects to one assistant. A [reports-only policy](docs/mcp-reports.md) can export masked files from approved templates and return just a receipt.
 
-For a short task, [create a revocable grant](docs/mcp-grants.md) on one non-production profile and start `lazydb mcp --grant ID`. Choose read-only tools or [one masked report](docs/mcp-report-grants.md) for up to one hour.
+For a short task, [create a revocable grant](docs/mcp-grants.md) on one non-production profile and start `lazydb mcp --grant ID`. Choose read-only tools or [one masked report](docs/mcp-report-grants.md) for up to one hour. For [ad hoc SQL exports](docs/mcp-sql-export.md), grant only `propose_export` with `--allow-sql` and add `--require-approval DIR` at launch. The operator reviews every statement and the agent receives only a receipt.
 
 For several approved profiles, [`mcp --discovery FILE`](docs/mcp-discovery.md) exposes public names and their granted tools through `list_connections`. Pass the exact `connection` name on every other call.
 
-Set `LAZYDB_ACTIVITY=1` on each MCP server and run [`lazydb activity`](docs/activity.md) in another terminal to monitor requests, cancel a call or revoke a task grant.
+Set `LAZYDB_ACTIVITY=1` on each MCP server and run [`lazydb activity`](docs/activity.md) in another terminal to follow tasks, inspect export summaries, cancel a call or revoke a grant. Use [`lazydb activity --approvals DIR`](docs/activity.md#review-in-the-panel) to host the private review inbox there.
 
 Set `LAZYDB_AUDIT_DIR` to a private absolute directory to [log CLI and MCP operations](docs/audit.md), including counts, truncation and outcomes. Auditing is off by default and excludes SQL, connection details and rows.
 
@@ -161,6 +161,8 @@ Set `LAZYDB_AUDIT_DIR` to a private absolute directory to [log CLI and MCP opera
 <summary><strong>Connect</strong> · profiles, production safeguards and database URLs</summary>
 
 Run `lazydb` and press **a** to add a profile or **s** to try the demo. For scripts, supply a single explicit target or set `LAZYDB_DSN`. A flag overrides the environment. Only the interactive browser can reopen the last active ungrouped profile automatically.
+
+To choose a client or task before connecting, set `"home": true` in your config. Press **H** in Connections or **Ctrl+B** then **0** in a workspace to try [Home](docs/home.md) without changing the startup setting.
 
 Use [client workspaces](docs/clients.md) to group profiles, snippets and saved reports. Create an empty workspace with `lazydb clients add acme` or group existing profiles with `lazydb clients add north --profile staging --profile live`.
 
@@ -238,7 +240,7 @@ Percent-encode credentials in URLs. MySQL and MariaDB accept `tls=false` for iso
 <details>
 <summary><strong>Workspaces and controls</strong> · shortcuts, filters and related rows</summary>
 
-Each tab has its own connection and [SQL buffers](docs/sql-buffers.md). Each buffer keeps its draft, cursor and results. Tabs live for the current process. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens a command palette that searches tabs, tables, views and actions. Type `cstm` to find `main.customers` in the demo, then press **Enter**. **Esc** returns to your draft. The [tab indicators](docs/tab-activity.md) show running work (◌), unread results (◆) and failures (!).
+Each tab has its own connection and [SQL buffers](docs/sql-buffers.md). Each buffer keeps its draft, cursor and results. Tabs live for the current process. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens the [command palette](docs/command-palette.md). Search tabs, tables, views and actions. In the demo, type `main.customers`, check the target and effect in **Preview**, then press **Enter**. **Esc** returns to your draft. The [tab indicators](docs/tab-activity.md) show running work (◌), unread results (◆) and failures (!).
 
 To [restore named workspaces](docs/sessions.md) after a restart, enable session snapshots. Saving SQL drafts and typed filter values requires separate opt-ins.
 
@@ -249,9 +251,12 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | `c` or click `+` in the top bar | New tab for the current target |
 | `a` / `o` / `e` | New SQL buffer, open a file or switch [SQL buffers](docs/sql-buffers.md) on this connection |
 | `[` / `]` | Previous or next SQL buffer |
+| `v` / `Tab` | [Split two SQL buffers](docs/sql-buffers.md#view-two-buffers), collapse or restore the split / switch SQL panes |
+| `<` / `>` / `q` | Move the SQL divider left or right / close the active pane and keep its buffer |
 | `f` / `Shift+S` / `d` | Save, save as or close the active SQL buffer |
 | `s` | Browse [client workspaces](docs/clients.md), press `Ctrl+E` to manage them or choose a tab, profile, query or report |
 | `w` or `g` | Jump by database, host, schema or table |
+| `/` | [Global search](docs/search.md#global-search) across clients, profiles, the active catalog, saved queries, SQL buffers and reports |
 | `m` | Search [query bookmarks](docs/bookmarks.md) for this profile. Use **Ctrl+K** → **Save query bookmark** to save the SQL draft |
 | `n` / `p` / `1–9` | Next, previous or numbered tab |
 | `h j k l` or arrows | Focus Explorer, SQL or table |
@@ -285,6 +290,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Table | `=` / `Esc` | Match the selected cell / clear filters and sorting |
 | Table and results | `F7` | [Find, hide, reorder or resize columns](docs/columns.md). Use Shift+Left or Shift+Right to adjust width |
 | Table and results | `Ctrl+K` → Column profile | Type `stats` to [check counts, distribution and exact numeric summaries](docs/stats.md#profile-a-grid-column) for the loaded rows |
+| Table and results | `Ctrl+K` → Sample overview | Type `overview` to [compare visible columns and numeric histograms](docs/stats.md#compare-columns-in-a-grid) for the loaded rows |
 | Table and results | `Ctrl+K` → Show sparkline | [Plot a numeric column](docs/sparklines.md) against a visible, ordered number or date |
 | Table and results | `h j k l` or arrows | Select a cell, including columns outside the viewport |
 | Table and results | `Ctrl+K` → Enable Vim navigation | [Optional Vim motions](docs/vim-navigation.md) for counts, column boundaries and text search |
@@ -404,7 +410,7 @@ Set `"remember_layouts": true` to [remember column widths, order, visibility and
 <details>
 <summary><strong>CLI for scripts and AI agents</strong> · commands, formats, exit codes and query limits</summary>
 
-Discover installed commands and engine restrictions with `lazydb --help --json`. For one operation, use [scoped JSON help](docs/command-help.md) such as `lazydb help query --json` or `lazydb help report preview --json`. These offline guides include accepted flags, examples and JSON schemas for results and errors.
+Start with the [compact command index](docs/command-help.md) from `lazydb help --brief --json`. Then run `lazydb help query --json` or `lazydb help report preview --json` for that operation's flags, examples and JSON schemas. Use `lazydb --help --json` for the full offline guide, including engine restrictions.
 
 Inspect the target before proposing SQL. The following walkthrough runs entirely on the sample database.
 
@@ -436,7 +442,7 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 - `row_count` counts returned rows. The default `query` limit is 200, adjustable with `--limit` from 1 to 10,000. The default `--timeout 15s` covers connection and database work.
 - For a single table, [`query --page --limit 20`](docs/query-paging.md) returns JSON and a `next_page_token` when truncated. End `ORDER BY` with the complete primary key and repeat the SQL with `--page-token` to continue.
 - Database commands default to JSON on redirected stdout and a table on a terminal. Use `--json` or `--format table` to pin the format. JSON contains no terminal styling. Use `NO_COLOR=1` for plain CLI text.
-- Exit codes are **0** for success, **1** for runtime errors and **2** for invalid usage. In JSON mode stderr carries one error object with `message`, `code` and `action`. PostgreSQL errors include `sqlstate` and optional `position` and `hint`. See [CLI and MCP error codes](docs/errors.md) for retry guidance and a Python example.
+- Exit codes are **0** for success, **1** for runtime errors and **2** for invalid usage. In JSON mode stderr carries one error object with `message`, `code` and `action`. Direct query failures include a [diagnostic category and hint](docs/errors.md#query-diagnostics). PostgreSQL can also provide `sqlstate`, `position`, `line` and `column`. See [CLI and MCP error codes](docs/errors.md) for retry guidance and a Python example.
 
 ### Reports for a client
 
@@ -445,6 +451,8 @@ Add [`--dry-run`](docs/report-dry-run.md) to `report` or `report run` to check i
 Review a [daily saved report schedule](docs/report-schedules.md) offline with `lazydb schedule plan dispatch -f daily.toml`. After explicit enablement, `lazydb schedule run dispatch` checks once and exits. No timer is installed.
 
 For a [saved report](docs/report-templates.md), inspect parameters offline with `lazydb report describe NAME`. Then [preview a masked sample](docs/report-preview.md) with `lazydb --conn acme report preview NAME --mask email --limit 5`. Preview runs a read-only query and creates no files.
+
+To [compare two periods](docs/report-compare.md) without printing rows, use `lazydb --conn shop report compare sales --period month --before 2026-01 --after 2026-02 --param customer=7 --key sku --value amount`. Check `truncated` before interpreting the counts and totals.
 
 Set [required report masks](docs/masking.md#require-masks-on-a-saved-profile) on a client profile to hide selected columns in named previews, exports, dashboards and approved MCP runs even when you omit `--mask`. Direct SQL, including `report -f`, stays outside these rules.
 
@@ -463,13 +471,17 @@ Combine saved reports with shared parameters in a [printable offline dashboard](
 
 The [report](docs/reports.md) streams all rows by default. Check the [JSON receipt](docs/receipts.md) for `row_count`, `truncated`, `files` and `metadata` describing completeness, limits and masked columns. The HTML works offline and contains no automatic query or connection details. The CSV preserves raw fields. Import them as text in spreadsheets. Both files contain the data you selected. Review them before sharing.
 
+Use [`--require-complete`](docs/receipts.md#require-a-complete-export) with `report`, `report run`, `batch report` or `render` to discard file exports when rows are missing or completeness is unknown.
+
 Add `--keep-receipts 100` to a file export with `report` or `report run` to save a [private report history](docs/report-history.md). Search offline with `lazydb receipts list`. Only `lazydb receipts paths ID` reveals stored paths.
+
+Save the export's JSON stdout as `orders.json`. After reviewing the files, [create an offline ZIP](docs/report-bundle.md) with `lazydb report bundle --receipt orders.json --include orders.csv --include orders.html --zip delivery.zip`. It includes a readable summary and a SHA-256 inventory.
 
 For repeated [saved reports](docs/report-templates.md), use `report run NAME --output-dir DIR --output-format csv` to [generate fresh filenames](docs/report-output-directory.md). Repeat `--output-format` for each additional file.
 
 To [run one report for several clients](docs/batch-reports.md), start with `lazydb batch report sales --clients north,south --param month=2026-01 --output-dir exports --output-format csv --output-format html --dry-run --json`. Each target gets separate files and a receipt. Add `--retry-failed MANIFEST` to retry only unsuccessful targets.
 
-Add `--report-theme client.json` to [reuse a logo, colors, headings and footer](docs/report-themes.md) across HTML files from `report`, `report run` and `render`.
+Set [a client theme](docs/report-themes.md#set-a-client-default) once to reuse a logo, colors, language, dates and currency in HTML reports. Preview it offline with `render --client NAME --html NEW.html` or override it with `--report-theme FILE`.
 
 For columnar analysis, use [`--parquet FILE`](docs/parquet.md) alone or alongside the other report formats. It preserves exact decimal text, binary values and NULLs.
 
