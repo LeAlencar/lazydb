@@ -408,7 +408,7 @@ Set `"remember_layouts": true` to [remember column widths, order, visibility and
 <details>
 <summary><strong>CLI for scripts and AI agents</strong> · commands, formats, exit codes and query limits</summary>
 
-Discover installed commands and engine restrictions with `lazydb --help --json`. For one operation, use [scoped JSON help](docs/command-help.md) such as `lazydb help query --json` or `lazydb help report preview --json`. These offline guides include accepted flags, examples and JSON schemas for results and errors.
+Start with the [compact command index](docs/command-help.md) from `lazydb help --brief --json`. Then run `lazydb help query --json` or `lazydb help report preview --json` for that operation's flags, examples and JSON schemas. Use `lazydb --help --json` for the full offline guide, including engine restrictions.
 
 Inspect the target before proposing SQL. The following walkthrough runs entirely on the sample database.
 

@@ -102,6 +102,11 @@ _lazydb
 				args = []string{"--no-config", "-c", script + `complete -C "$argv[1]"`}
 			}
 			for _, tc := range []struct{ line, want string }{
+				{"lazydb he", "help"},
+				{"lazydb help --br", "--brief"},
+				{"lazydb help qu", "query"},
+				{"lazydb help query --brie", ""},
+				{"lazydb query --brie", ""},
 				{"lazydb --demo qu", "query"},
 				{"lazydb --demo exp", "explain"},
 				{"lazydb --conn config con", "context"},

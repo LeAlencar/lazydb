@@ -109,6 +109,9 @@ const maxQueryLimit = 10000
 func guide(f *pflag.FlagSet, version string) any {
 	flags := map[string]any{}
 	f.VisitAll(func(flag *pflag.Flag) {
+		if flag.Hidden {
+			return
+		}
 		flags[flag.Name] = map[string]string{"type": flag.Value.Type(), "default": flag.DefValue, "description": flag.Usage}
 	})
 	return map[string]any{
@@ -199,7 +202,7 @@ type options struct {
 	from, to                             string
 	interactive, paged                   bool
 	interval, timeout                    time.Duration
-	json, help, version                  bool
+	json, help, brief, version           bool
 	dryRun, apply                        bool
 	params                               []string
 	presetName                           string
@@ -269,6 +272,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.paged, "paged", false, "Browse a large local file on demand with render --interactive --file PATH")
 	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal. Enter opens a record, left/right change rows and / finds a field")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
+	f.BoolVar(&o.brief, "brief", false, "Index commands with lazydb help --brief --json")
+	f.Lookup("brief").Hidden = true // Keep this help-only switch out of both global guides.
 	f.BoolVar(&o.version, "version", false, "Show build version")
 	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, batch report, report or report run offline without connecting or writing files. Use report preview for a live sample")
 	f.BoolVar(&o.apply, "apply", false, "Save a validated profile import or install a verified standalone update")
@@ -630,6 +635,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return f.Set(flag.Name, value)
 	})
 	cmd := f.Arg(0)
+	if f.Changed("brief") || err != nil && slices.ContainsFunc(args, isBriefFlag) {
+		// Allow only --brief and one explicit JSON selector.
+		if err != nil || duplicate != "" || cmd != "help" || f.NArg() != 1 ||
+			!o.brief || f.NFlag() != 2 || !o.json && o.format != "json" {
+			return report(stderr, true, 2, errors.New("expected lazydb help --brief --json"))
+		}
+		return output(out, stderr, briefGuide(version))
+	}
 	if err != nil && (cmd == "schedule" || cmd == "" && slices.Contains(args, "schedule")) {
 		return report(stderr, o.json || o.format == "json" || !isTerminal(out), 2, errScheduleUsage)
 	}
