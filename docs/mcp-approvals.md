@@ -21,6 +21,11 @@ printf '%s\n' "$reviews"
 lazydb approvals "$reviews"
 ```
 
+To follow reviews and export outcomes in one terminal, use
+[`lazydb activity --approvals "$reviews"`](activity.md#review-in-the-panel)
+as the listener. Only one inbox can own a directory at a time. The keys
+below describe the standalone inbox.
+
 Use the printed absolute directory in the **operator-controlled** launch
 configuration. For example, replace `/private/reviews` in this argument
 array with the directory you created.

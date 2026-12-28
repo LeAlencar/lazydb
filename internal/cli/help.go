@@ -355,7 +355,8 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		limit(0, 0)
 		describeBatch(&form, add, schemas)
 	case "activity":
-		rule("Requires terminal input and output. Takes no arguments or flags.")
+		add("approvals")
+		rule("Requires terminal input and output. No inbox by default. Use --approvals DIR with mcp --require-approval DIR instead of running a standalone inbox there.")
 		rule(activityHelp)
 		form.Outputs = []string{"terminal"}
 		form.Example = "lazydb activity"
@@ -376,7 +377,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule("--grant requires an active local task grant. Only --timeout and --require-approval may accompany it. No fallback to LAZYDB_DSN.")
 		rule("A propose_export grant requires --require-approval DIR. The caller supplies only sql and receives only a receipt.")
 		rule("--discovery enables offline list_connections. Pass an exact public name as connection on every other call. Neither policy falls back to LAZYDB_DSN.")
-		rule("--require-approval DIR works with --demo, --conn, --grant, --policy or --discovery. Run lazydb approvals DIR in a separate operator terminal on Linux or macOS.")
+		rule("--require-approval DIR works with --demo, --conn, --grant, --policy or --discovery. Run lazydb approvals DIR or lazydb activity --approvals DIR in a separate operator terminal on Linux or macOS.")
 		form.Outputs = []string{"mcp_stdio"}
 		form.Example = "lazydb --demo mcp"
 	case "completion":

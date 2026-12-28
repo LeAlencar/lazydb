@@ -35,6 +35,7 @@ type session struct {
 type call struct {
 	session   *session
 	record    Record
+	receipt   Receipt
 	cancel    context.CancelFunc
 	published string
 }
@@ -125,6 +126,27 @@ func Begin(parent, ctx context.Context, cancel context.CancelFunc, tool string, 
 	return context.WithValue(ctx, callKey{}, c)
 }
 
+// CallID lets a private inbox match a public row without publishing the
+// review nonce, protocol request ID or any part of the operation.
+func CallID(ctx context.Context) string {
+	if c, _ := ctx.Value(callKey{}).(*call); c != nil {
+		return c.record.ID
+	}
+	return ""
+}
+
+// StageReceipt takes counts only. The middleware may still reject the
+// encoded result and remove the files after the exporter returns.
+func StageReceipt(ctx context.Context, receipt Receipt) {
+	c, _ := ctx.Value(callKey{}).(*call)
+	if c == nil || (c.record.Tool != "run_report" && c.record.Tool != "propose_export") {
+		return
+	}
+	c.session.mu.Lock()
+	defer c.session.mu.Unlock()
+	c.receipt = receipt
+}
+
 // PendingReview is the optional handoff for a local approval gate. A call
 // stays running unless a gate explicitly reports that it is waiting.
 func PendingReview(ctx context.Context, waiting bool) {
@@ -156,6 +178,7 @@ func Finish(ctx context.Context, code errcode.Code) {
 	switch code {
 	case "":
 		c.record.Status = "ok"
+		c.record.Receipt = c.receipt
 	case errcode.Cancelled, errcode.Timeout:
 		c.record.Status = string(code)
 	case errcode.PermissionDenied:

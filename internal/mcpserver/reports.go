@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync"
 
+	"github.com/lealencar/lazydb/internal/activity"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/reporttemplate"
 )
@@ -153,6 +154,11 @@ func (t tools) writeReport(ctx context.Context, sql string, args []any, mask exp
 	}
 	if err != nil {
 		return export.Summary{}, toolError("report failed, check permissions, output limits and required masks").causedBy(err)
+	}
+	if result.Metadata != nil {
+		activity.StageReceipt(ctx, activity.Receipt{
+			Rows: result.RowCount, Files: len(result.Files), Masked: len(result.Metadata.MaskedColumns), Truncated: result.Truncated,
+		})
 	}
 	return result, nil
 }

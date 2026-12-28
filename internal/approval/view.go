@@ -23,9 +23,26 @@ type View struct {
 	width, height, offset int
 	lines                 []string
 	armed                 bool
+	single                bool
+}
+
+// Detail embeds the same read-to-end and confirmation controls for one
+// request. The parent owns the event stream, withdrawal and return focus.
+func Detail(r *Request, colors bool) *View {
+	return &View{pending: []*Request{r}, Colors: colors, single: true}
+}
+
+func (m *View) Current() *Request {
+	if len(m.pending) == 0 {
+		return nil
+	}
+	return m.pending[0]
 }
 
 func (m *View) Init() tea.Cmd {
+	if m.single {
+		return nil
+	}
 	return func() tea.Msg {
 		event, ok := <-m.Inbox.Events
 		if !ok {
@@ -72,6 +89,10 @@ func (m *View) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		key := msg.String()
 		if key == "q" || key == "ctrl+c" {
 			return m, tea.Quit
+		}
+		if m.single && key == "esc" && !m.armed {
+			m.remove(m.Current())
+			break
 		}
 		if !m.ready() || len(m.pending) == 0 {
 			break
@@ -121,6 +142,11 @@ func (m *View) View() tea.View {
 	r := m.pending[0]
 	last := min(len(m.lines), m.offset+m.height-3)
 	title := fmt.Sprintf("MCP  %s  %d pending", r.Tool, len(m.pending))
+	navigation := "j/k scroll   Tab next   q quit"
+	if m.single {
+		title = "Private review  /  " + r.Tool
+		navigation = "j/k scroll   Esc back   q quit"
+	}
 	footer := "a approve once   r reject"
 	if m.armed {
 		footer = "Enter approve once   Esc cancel"
@@ -135,7 +161,7 @@ func (m *View) View() tea.View {
 	}
 	v.Content = strings.Join([]string{
 		title, strings.Join(m.lines[m.offset:last], "\n"),
-		"j/k scroll   Tab next   q quit", footer,
+		navigation, footer,
 	}, "\n")
 	return v
 }
@@ -187,6 +213,9 @@ func listing(r *Request, width int, colors bool) []string {
 		}
 	}
 	add("Session", r.Session)
+	if r.ActivityID != "" {
+		add("Activity", r.ActivityID)
+	}
 	add("Request", r.Nonce)
 	if r.ExpiresAt != nil {
 		add("Grant expires", r.ExpiresAt.Format(time.RFC3339Nano))

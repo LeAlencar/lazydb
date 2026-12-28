@@ -24,7 +24,13 @@ CREATE TABLE IF NOT EXISTS calls(
  target TEXT NOT NULL, tool TEXT NOT NULL, grant_id TEXT NOT NULL,
  started INTEGER NOT NULL, expires INTEGER NOT NULL, ended INTEGER,
  status TEXT NOT NULL, requested INTEGER NOT NULL DEFAULT 0
-);`
+);
+CREATE TABLE IF NOT EXISTS exports(
+ call_id TEXT PRIMARY KEY, row_count INTEGER NOT NULL, file_count INTEGER NOT NULL,
+ masked INTEGER NOT NULL, truncated INTEGER NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS prune_export AFTER DELETE ON calls
+ BEGIN DELETE FROM exports WHERE call_id = OLD.id; END;`
 )
 
 var errStore = errors.New("private activity store unavailable")
@@ -73,6 +79,13 @@ func prune(tx *sql.Tx, now time.Time) error {
 type Record struct {
 	ID, Session, Task, Target, Tool, GrantID, Status string
 	Started, Expires, Ended                          time.Time
+	Receipt                                          Receipt
+}
+
+// Receipt is absent when Files is zero. Never store names or paths.
+type Receipt struct {
+	Rows, Files, Masked int
+	Truncated           bool
 }
 
 type Snapshot struct {
@@ -95,8 +108,9 @@ func Read() (Snapshot, error) {
 	if prune(tx, time.Now()) != nil || tx.QueryRow("SELECT count(*) FROM sessions").Scan(&s.Sessions) != nil {
 		return Snapshot{}, errStore
 	}
-	rows, err := tx.Query(`SELECT id,session,task,target,tool,grant_id,started,expires,ended,status,requested
- FROM calls ORDER BY ended DESC, started, id`)
+	rows, err := tx.Query(`SELECT id,session,task,target,tool,grant_id,started,expires,ended,status,requested,
+ COALESCE(row_count,0),COALESCE(file_count,0),COALESCE(masked,0),COALESCE(truncated,0)
+ FROM calls LEFT JOIN exports ON call_id=id ORDER BY ended DESC, started, id`)
 	if err != nil {
 		return Snapshot{}, errStore
 	}
@@ -106,7 +120,8 @@ func Read() (Snapshot, error) {
 		var started, expires int64
 		var ended sql.NullInt64
 		var requested bool
-		if rows.Scan(&r.ID, &r.Session, &r.Task, &r.Target, &r.Tool, &r.GrantID, &started, &expires, &ended, &r.Status, &requested) != nil {
+		if rows.Scan(&r.ID, &r.Session, &r.Task, &r.Target, &r.Tool, &r.GrantID, &started, &expires, &ended, &r.Status, &requested,
+			&r.Receipt.Rows, &r.Receipt.Files, &r.Receipt.Masked, &r.Receipt.Truncated) != nil {
 			return Snapshot{}, errStore
 		}
 		r.Started = time.UnixMilli(started)
@@ -188,6 +203,13 @@ func syncRecords(owner string, changes []Record, beat, closing bool) ([]string, 
 			r.ID, owner, r.Task, r.Target, r.Tool, r.GrantID, r.Started.UnixMilli(), expires, end, r.Status)
 		if err != nil {
 			return nil, err
+		}
+		if receipt := r.Receipt; receipt.Files > 0 {
+			_, err = tx.Exec("INSERT OR REPLACE INTO exports VALUES (?,?,?,?,?)",
+				r.ID, receipt.Rows, receipt.Files, receipt.Masked, receipt.Truncated)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 	if beat || closing || len(changes) > 0 {
