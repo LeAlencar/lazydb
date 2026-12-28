@@ -61,7 +61,8 @@ choose a directory with appropriate permissions. Wait for the command to
 succeed before using either file. If the query or a write fails, or you
 cancel with **Ctrl+C**, lazydb closes the outputs and attempts to remove
 the files it created for that run. See [interrupted reports](receipts.md#interrupted-reports)
-for exit status, cleanup and lost receipts.
+for exit status, cleanup and lost receipts. For verified deliveries, follow
+the [manifest and ZIP recovery steps](export-recovery.md#manifest-verification-and-zip).
 
 Reports contain the selected data in plain text. Choose columns and a
 title suitable for the people who will receive the files.
