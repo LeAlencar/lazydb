@@ -45,8 +45,10 @@ func completion(shell string) (string, error) {
 		if f.NoOptDefVal == "" {
 			values = append(values, opts...)
 			switch f.Name {
-			case "file", "policy", "discovery", "sqlite", "pdf", "html", "csv", "xlsx", "parquet", "report-theme", "annotations", "retry-failed":
+			case "file", "policy", "discovery", "sqlite", "pdf", "html", "csv", "xlsx", "parquet", "report-theme", "annotations", "retry-failed", "receipt", "include", "zip":
 				fishFlags.WriteString(" -r -F")
+			case "reviewed-status":
+				fishFlags.WriteString(" -x -a 'incomplete unknown'")
 			case "op-driver":
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(opDrivers, " "))
 			case "chart":
@@ -134,7 +136,7 @@ const completionBody = `    local word cmd='' pending='' first=''
         fi
         case "$word" in
             --) return 0 ;;
-            --ssh-known-hosts|--policy|--discovery|--report-theme|--annotations|--retry-failed) pending=--file ;;
+            --ssh-known-hosts|--policy|--discovery|--report-theme|--annotations|--retry-failed|--receipt|--include|--zip) pending=--file ;;
             %s) pending=$word ;;
             -*) ;;
             *) if [[ -z $cmd ]]; then cmd=$word; first=$word; elif [[ $cmd != context ]]; then cmd=done; fi ;;
@@ -145,6 +147,8 @@ const completionBody = `    local word cmd='' pending='' first=''
         if [[ $cmd == render || -z $cmd ]]; then candidates+=(parquet); fi
     elif [[ $pending == --chart ]]; then
         candidates=(line bar auto)
+    elif [[ $pending == --reviewed-status ]]; then
+        candidates=(incomplete unknown)
     elif [[ $pending == --op-driver ]]; then
         candidates=(%s)
     elif [[ $pending == --metrics ]]; then
