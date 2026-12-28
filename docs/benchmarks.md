@@ -1,5 +1,9 @@
 # Performance benchmarks
 
+For the opt-in [10 GiB CSV and million-row SQLite paging workload](paging-load.md),
+use the separate Linux runner. It records time to first page and peak resident
+memory and checks navigation and cancellation.
+
 For process startup, first usable demo frame, keyboard latency through a
 virtual terminal and peak RSS, see [Linux latency measurements](latency.md).
 
