@@ -129,6 +129,11 @@ func (w *workspace) finishConnect(msg connectionMsg) {
 // Close can wait for checked-out connections. Cancel all requests immediately
 // and never wait for a driver on the event loop.
 func (w *workspace) close() <-chan struct{} {
+	// The session's Done channel can wake a writer before cancellation
+	// reaches its child context. Stop the report before announcing shutdown.
+	if d := w.dialog; d != nil && d.report != nil && d.cancel != nil {
+		d.cancel()
+	}
 	w.cancelSession()
 	w.discardCatalog()
 	w.closeComparison()
