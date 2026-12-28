@@ -43,6 +43,7 @@ var commands = []command{
 	schemaDiffCommand,
 	{"diff query", "--from NAME --to NAME --key COLUMN [-f PATH]", "Compare one bounded read-only query from a file or stdin on two saved connections"},
 	{"drivers", "", "List database engines and URL examples"},
+	{"capabilities", "[--conn NAME | --demo | --policy FILE | --discovery FILE | --grant ID] [--require-approval DIR] [--timeout DURATION] [--json]", "Inspect built-in CLI support and MCP tools, limits and approvals offline"},
 	{"setup", "[--json]", "Guide connection setup in a terminal, or list sources and local provider CLIs offline with --json"},
 	{"update", "[--apply]", "Check GitHub for a stable standalone release. Only --apply installs it"},
 	{"config path", "", "Locate config.json without opening it"},
@@ -121,6 +122,7 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": driverInfo(),
 		"query_read_only": true, "default_limit": defaultLimit, "mask_suggestions": maskSuggestionGuide(),
+		"capabilities": "Use capabilities --json offline. Pass --conn NAME for driver support or match the MCP launch flags for tool grants. Database privileges remain unknown.",
 		"setup":        setupGuide(),
 		"schedule":     scheduleGuide(),
 		"doctor":       doctorGuide(),
@@ -232,7 +234,7 @@ func (o *options) flags() *pflag.FlagSet {
 	o.batch.flags(f)
 	o.compare.flags(f)
 	o.suggestions.flags(f)
-	f.StringVar(&o.approvalDir, "require-approval", "", "MCP only: require one terminal decision per query, run_report or propose_export via the operator inbox")
+	f.StringVar(&o.approvalDir, "require-approval", "", "Require a terminal decision per query, run_report or propose_export in mcp, or inspect that requirement with capabilities")
 	f.StringVar(&o.inboxDir, "approvals", "", "Activity only: host the approval inbox in an existing private absolute directory on Linux or macOS")
 	f.StringVar(&o.chart.Kind, "chart", "", "Plot render or report rows in terminal or --html (line, bar or auto, 200 rows by default, 500 max)")
 	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
@@ -241,8 +243,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in diff query, report, batch report, grants create, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name or explicit CLIENT/ALIAS from lazydb clients --json")
 	f.StringArrayVar(&o.clientProfiles, "profile", []string{}, "Exact ungrouped connection name for clients add (repeatable)")
-	f.StringVar(&o.discoveryPath, "discovery", "", "MCP only: TOML allowlist of public connection names and separate grants for each saved profile")
-	f.StringVar(&o.policyPath, "policy", "", "MCP only: TOML policy fixing the saved profile, tools, catalog and report names")
+	f.StringVar(&o.discoveryPath, "discovery", "", "TOML allowlist of public connection names and separate grants for each saved profile in mcp or capabilities")
+	f.StringVar(&o.policyPath, "policy", "", "TOML policy fixing the saved profile, tools, catalog and report names for mcp or capabilities")
 	f.StringVar(&o.dsn, "dsn", "", "Database URL (or set LAZYDB_DSN)")
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
@@ -668,6 +670,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return report(stderr, true, 2, errors.New("expected lazydb help --brief --json"))
 		}
 		return output(out, stderr, briefGuide(version))
+	}
+	// Keep inspection outside audit and target setup, even when flag parsing
+	// stops on a value containing a path or credential before the command.
+	if err != nil && (cmd == "capabilities" || cmd == "" && slices.Contains(args, "capabilities")) {
+		return report(stderr, true, 2, errCapabilitiesUsage)
+	}
+	if cmd == "capabilities" && !o.help && !o.version {
+		return o.capabilities(ctx, f, duplicate, version, out, stderr)
 	}
 	contextSnapshot := f.Changed("snapshot") || f.Changed("since")
 	if contextSnapshot && !o.help && !o.version && cmd != "help" && (err != nil || o.invalidContextSnapshot(f, duplicate)) {

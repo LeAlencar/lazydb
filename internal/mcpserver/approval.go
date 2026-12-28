@@ -75,9 +75,7 @@ func (r reviewInput) Read(p []byte) (int, error) {
 	return n, err
 }
 
-// ServeReviewed defers even the first provider lookup and database open until
-// admission. Metadata tools retain their normal grants and need no decision.
-func ServeReviewed(parent context.Context, version string, timeout time.Duration, in io.Reader, out io.Writer, o ReviewOptions) error {
+func (o ReviewOptions) newSession(ctx context.Context) (*reviewSession, error) {
 	selectors := 0
 	for _, selected := range []bool{o.Demo, o.Connection != "", o.PolicyPath != "", o.DiscoveryPath != "", o.GrantID != ""} {
 		if selected {
@@ -85,15 +83,24 @@ func ServeReviewed(parent context.Context, version string, timeout time.Duration
 		}
 	}
 	if selectors != 1 {
-		return errPolicy
+		return nil, errPolicy
 	}
 	client, err := approval.NewClient(o.Directory)
 	if err != nil {
+		return nil, err
+	}
+	return &reviewSession{client, ctx, o.PolicyPath, o.DiscoveryPath, o.Demo}, nil
+}
+
+// ServeReviewed defers even the first provider lookup and database open until
+// admission. Metadata tools retain their normal grants and need no decision.
+func ServeReviewed(parent context.Context, version string, timeout time.Duration, in io.Reader, out io.Writer, o ReviewOptions) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	reviews, err := o.newSession(ctx)
+	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithCancel(parent)
-	reviews := &reviewSession{client, ctx, o.PolicyPath, o.DiscoveryPath, o.Demo}
-	defer cancel()
 	input, ok := in.(io.ReadCloser)
 	if !ok {
 		input = io.NopCloser(in)
@@ -129,7 +136,7 @@ func ServeReviewed(parent context.Context, version string, timeout time.Duration
 			}
 			name = cfg.Connections[index].Name
 		}
-		p, err = (policyFile{Profile: name, Mode: "database-role", Tools: []string{"ping", "schemas", "tables", "describe", "context", "join", "query"}}).compile()
+		p, err = (policyFile{Profile: name, Mode: "database-role", Tools: defaultTools()}).compile()
 	}
 	if err != nil {
 		return err
@@ -166,6 +173,10 @@ func ServeReviewed(parent context.Context, version string, timeout time.Duration
 
 const errApproval = toolError("operator approval unavailable or denied")
 
+func needsReview(name string) bool {
+	return name == "query" || name == "run_report" || name == SQLExportTool
+}
+
 // Both routing paths call this after SDK validation and connection-specific
 // limits. Keep review outside the open gate so independent calls can queue.
 func (w *workspace) forCall(ctx context.Context, name string, args any) (tools, error) {
@@ -179,7 +190,7 @@ func (w *workspace) forCall(ctx context.Context, name string, args any) (tools, 
 	if !w.current(ctx, name) {
 		return tools{}, denied
 	}
-	if name != "query" && name != "run_report" && name != SQLExportTool {
+	if !needsReview(name) {
 		return w.open(ctx)
 	}
 	op, err := w.operation(name, args)

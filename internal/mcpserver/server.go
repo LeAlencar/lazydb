@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"strconv"
 	"time"
 
@@ -19,6 +20,10 @@ import (
 )
 
 const maxBytes = 1 << 20
+
+func defaultTools() []string {
+	return []string{"ping", "schemas", "tables", "describe", "context", "join", "query"}
+}
 
 // Serve uses the caller's read-only backend for the entire session. It closes
 // closable input on shutdown to unblock reads. The caller owns pool and out.
@@ -99,7 +104,7 @@ func addTool[In, Out any](r registry, name, description string, run func(tools, 
 		if !r.discovery.grants(name) {
 			return
 		}
-	} else if p := r.fixed.policy; (p != nil && !p.tools[name]) || (p == nil && report) {
+	} else if p := r.fixed.policy; (p != nil && !p.tools[name]) || (p == nil && !slices.Contains(defaultTools(), name)) {
 		return
 	}
 	// Let the SDK publish and enforce the same limits before any database work.
@@ -118,7 +123,7 @@ func addTool[In, Out any](r registry, name, description string, run func(tools, 
 		maximum := r.fixed.policy.rowLimit(db.MaxPageSize)
 		limit.Minimum, limit.Maximum = new(1.0), new(float64(maximum))
 		if r.discovery == nil {
-			limit.Default = json.RawMessage(strconv.Itoa(min(20, maximum)))
+			limit.Default = json.RawMessage(strconv.Itoa(min(defaultToolLimit, maximum)))
 		} else {
 			limit.Description += " The connection can impose a smaller maximum. Omit for a bounded default."
 		}

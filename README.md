@@ -412,6 +412,8 @@ Set `"remember_layouts": true` to [remember column widths, order, visibility and
 
 Start with the [compact command index](docs/command-help.md) from `lazydb help --brief --json`. Then run `lazydb help query --json` or `lazydb help report preview --json` for that operation's flags, examples and JSON schemas. Use `lazydb --help --json` for the full offline guide, including engine restrictions.
 
+Run [`lazydb capabilities --json`](docs/capabilities.md) to inspect CLI support and default MCP tools offline. Use `--conn NAME` for driver features or match the server's `--policy`, `--discovery` or `--grant` flags to see MCP permissions, approvals and limits. Database privileges remain unknown.
+
 Inspect the target before proposing SQL. The following walkthrough runs entirely on the sample database.
 
 ```sh

@@ -111,7 +111,7 @@ func (p *Policy) applyLimit(args any) bool {
 		return true
 	}
 	if *limit == 0 {
-		*limit = p.rowLimit(20)
+		*limit = p.rowLimit(defaultToolLimit)
 	}
 	return *limit <= p.rowLimit(db.MaxPageSize)
 }
