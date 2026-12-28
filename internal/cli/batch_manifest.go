@@ -72,6 +72,9 @@ func (r *batchResult) filterRetry(path string, masks []string) error {
 	if err != nil {
 		return err
 	}
+	if r.RequireComplete != m.RequireComplete {
+		return errors.New("repeat the original --require-complete setting for --retry-failed")
+	}
 	if r.Report != m.Report || r.Preset != m.Preset || r.Limit != m.Limit ||
 		!slices.Equal(r.Formats, m.Formats) || m.MaskDigest != batchMaskDigest(masks) {
 		return errors.New("repeat the original report, preset, formats, limit and masks for --retry-failed")

@@ -20,6 +20,7 @@ func TestIncrementalContextSession(t *testing.T) {
 		t.Fatal(data)
 	}
 	for _, a := range []args{
+		{"snapshot": true, "glossary": "sales", "budget": 500}, {"since": first.ID, "glossary": "sales", "budget": 500},
 		{"snapshot": "private_value"}, {"since": ""}, {"since": "private_value"}, {"since": nil}, {"since": strings.Repeat("x", 129)},
 		{"snapshot": true, "table": "orders", "budget": 500}, {"since": first.ID, "table": "orders", "budget": 500},
 		{"since": first.ID}, {"since": first.ID, "table": "orders", "depth": 0}, {"since": first.ID, "table": "orders", "limit": 1},

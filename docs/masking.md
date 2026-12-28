@@ -77,6 +77,8 @@ also hides `status`. All formats and charts use the combined masks.
 tab's profile for preview and export. A blank **Masks** field keeps all
 required masks. Restart the browser after changing the rules.
 [Dashboard](dashboards.md) section masks also add to the profile rules.
+[Report comparisons](report-compare.md) exclude masked fields before counting
+changes or computing totals and reject masked keys and numeric selections.
 [MCP](mcp-reports.md) still requires explicit grants and its own masks for
 each approved report. The server combines both sets at startup. Restart
 it after changing either file.

@@ -1,0 +1,8 @@
+SELECT  `x\`;y`,row_number() OVER (PARTITION BY name ORDER BY k) FROM t WHERE k={where:UInt64};
+---
+SELECT `x\`;y`, row_number() OVER (
+  PARTITION BY name
+  ORDER BY k
+)
+FROM t
+WHERE k={where:UInt64};

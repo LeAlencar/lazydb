@@ -167,6 +167,9 @@ func (p printer) printBatch(r *batchResult) error {
 	if r.Limit > 0 {
 		fmt.Fprintf(w, " · limit %d rows per target", r.Limit)
 	}
+	if r.RequireComplete {
+		fmt.Fprint(w, " · complete results required")
+	}
 	fmt.Fprintln(w)
 	for _, item := range r.Targets {
 		label := render.Cell(item.Profile)

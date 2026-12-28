@@ -1,0 +1,9 @@
+WITH [a]];] AS (SELECT N'東京;  x',@select FROM #from /* outer /* ; */  */ WHERE id=@p1) SELECT count(*) OVER () FROM [a]];];
+---
+WITH [a]];] AS (
+  SELECT N'東京;  x', @select
+  FROM #from /* outer /* ; */  */
+  WHERE id=@p1
+)
+SELECT count(*) OVER ()
+FROM [a]];];

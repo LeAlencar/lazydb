@@ -24,7 +24,54 @@ An asterisk means the text has changed since opening or saving. The switcher
 marks the current buffer with `>`. **Ctrl+B** then **n** or **p** still
 changes connection tabs.
 
+## View two buffers
+
+Press **Ctrl+B** then **v** to keep the current buffer on the left. Choose
+another buffer and press **Enter** to focus it on the right. If the tab
+has only one buffer, the right pane starts with an empty draft. The headers
+show **SQL L** and **SQL R** with each buffer's name. The arrow beside
+**SQL** or **Results** marks where keyboard input goes.
+
+| Key after Ctrl+B | Palette action | Effect |
+| --- | --- | --- |
+| **v** | Split SQL buffers / Collapse SQL split / Restore SQL split | Show both, show only the active pane or return to both |
+| **Tab** | Switch SQL pane | Focus the other buffer, even when only one fits |
+| **<** / **>** | Move SQL divider left / right | Move the divider four columns |
+| **r** | Reset splits | Center the SQL divider and reset the explorer and SQL area sizes |
+| **q** | Close SQL pane | Leave the other pane open. Keep both buffers and any running queries |
+
+**Tab** and **Shift+Tab** without a prefix move through all visible panels.
+Click a header to focus its pane, click SQL to place the caret or click a
+result cell to select it. The wheel scrolls results under the pointer while
+keyboard focus stays put. Drag the divider between the SQL panes to resize.
+In the demo, press **f** on a city result to filter orders while split.
+
+Each pane needs 32 columns, plus one column between them. With less than
+65 columns available for SQL, only the active buffer appears. Press
+**Ctrl+F** in SQL to use the full terminal. Widening the area brings both
+panes back at the previous ratio. A split you collapsed yourself stays
+collapsed until you restore it.
+
+**Ctrl+B** then **e** selects a buffer for the active pane. Choosing the
+other visible buffer moves focus to it. Opening a file or a new buffer
+also uses the active pane. Closing a buffer with **Ctrl+B** then **d**
+ends the split and focuses its partner after the usual checks.
+
+The split belongs to this connection tab for the current session. Moving
+focus, resizing and switching tabs never run SQL. **F5**, **F6**, **Ctrl+X**
+and production confirmations apply only to the selected buffer. **F11**
+still [compares retained results](compare-results.md) within that buffer.
+
 ## Try it in the demo
+
+To try a split, start `lazydb --demo` in a terminal at least 100 columns
+wide. Press **Ctrl+B** then **v** and enter
+`SELECT name, city FROM customers ORDER BY name;` on the right.
+Press **F5**, then **Ctrl+O** to browse. Use **Ctrl+B** then **Tab** to
+switch to the revenue query on the left and back. Resize with **Ctrl+B**
+then **<**. Press **Ctrl+B** then **v** twice to collapse and restore.
+
+To try the file commands in a fresh demo, follow these steps.
 
 1. Run `lazydb --demo`. Press **Ctrl+B** then **a** and type
    `SELECT name, city FROM customers ORDER BY name;`.

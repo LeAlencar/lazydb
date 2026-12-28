@@ -19,16 +19,16 @@ const maxContextBytes = 1 << 20
 
 var errContextUsage = errors.New("use context [schema] with --snapshot NEW or --since FILE once each, distinct local paths, JSON output and no --budget or --annotations")
 
-func (o options) invalidIncremental(f *pflag.FlagSet, duplicate string) bool {
+func (o options) invalidContextSnapshot(f *pflag.FlagSet, duplicate string) bool {
 	return f.Arg(0) != "context" || duplicate != "" || o.format != "" && o.format != "json" ||
-		f.Changed("budget") || f.Changed("annotations") || o.snapshotPath == o.sincePath ||
+		f.Changed("glossary") || f.Changed("budget") || f.Changed("annotations") || o.snapshotPath == o.sincePath ||
 		f.Changed("snapshot") && (o.snapshotPath == "" || o.snapshotPath == "-") ||
 		f.Changed("since") && (o.sincePath == "" || o.sincePath == "-")
 }
 
 // The authenticated payload is the same revision returned on a cold start.
 // Neither the resolved target nor a credential-derived digest goes on disk.
-func (p printer) incremental(ctx context.Context, pool db.Backend, schema string, o options, ssh *sshtunnel.Config) error {
+func (p printer) incrementalContext(ctx context.Context, pool db.Backend, schema string, o options, ssh *sshtunnel.Config) error {
 	invalid := errcode.InvalidInput.Wrap(catalog.ErrBaseline)
 	key, err := privateKey("context.key", o.sincePath == "")
 	if err != nil {

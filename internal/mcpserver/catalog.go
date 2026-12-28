@@ -14,8 +14,9 @@ type contextArgs struct {
 	Schema   string `json:"schema,omitempty" jsonschema:"Exact schema name, or omit for the default schema."`
 	Table    string `json:"table,omitempty" jsonschema:"Exact root table or view name, or omit for the entire schema."`
 	Depth    *int   `json:"depth,omitempty" jsonschema:"Number of foreign key hops within the schema. Requires table. Defaults to 1. Use 0 for the root alone."`
-	Limit    int    `json:"limit,omitempty" jsonschema:"Maximum tables and views to return."`
-	Budget   int    `json:"budget,omitempty" jsonschema:"Estimated token budget for compact JSON. Requires table. Counts one token per UTF-8 byte and respects the connection byte limit."`
+	Limit    int    `json:"limit,omitempty" jsonschema:"Maximum tables and views to inspect and maximum glossary matches to return."`
+	Budget   int    `json:"budget,omitempty" jsonschema:"Estimated token budget for compact JSON. Requires table or glossary. Counts one token per UTF-8 byte and respects the connection byte limit."`
+	Glossary string `json:"glossary,omitempty" jsonschema:"Search operator-approved business terms, synonyms and descriptions within the schema or table neighborhood. Requires budget. Check ambiguous, partial and truncated."`
 }
 
 func contextSchema() *jsonschema.Schema {
@@ -35,7 +36,11 @@ func contextSchema() *jsonschema.Schema {
 	if err != nil {
 		panic(err)
 	}
-	return &jsonschema.Schema{Type: "object", OneOf: []*jsonschema.Schema{full, compact, revision, delta}}
+	glossary, err := jsonschema.For[catalog.GlossaryResult](nil)
+	if err != nil {
+		panic(err)
+	}
+	return &jsonschema.Schema{Type: "object", OneOf: []*jsonschema.Schema{full, compact, glossary, revision, delta}}
 }
 
 func (t tools) snapshot(ctx context.Context, args contextArgs) (any, error) {
@@ -52,10 +57,19 @@ func (t tools) snapshot(ctx context.Context, args contextArgs) (any, error) {
 		if t.policy != nil {
 			opts.Annotations = t.policy.annotations
 		}
-		result, err := catalog.Focus(ctx, t.pool, args.Schema, args.Table, depth, args.Limit, opts)
-		if errors.Is(err, catalog.ErrBudget) {
+		var result any
+		var err error
+		if args.Glossary != "" {
+			result, err = catalog.SearchGlossary(ctx, t.pool, args.Schema, args.Table, depth, args.Limit, args.Glossary, opts)
+		} else {
+			result, err = catalog.Focus(ctx, t.pool, args.Schema, args.Table, depth, args.Limit, opts)
+		}
+		if errors.Is(err, catalog.ErrBudget) || errors.Is(err, catalog.ErrGlossaryBudget) {
 			if int(ceiling) <= args.Budget {
 				return nil, tooLarge
+			}
+			if errors.Is(err, catalog.ErrGlossaryBudget) {
+				return nil, toolError(catalog.ErrGlossaryBudget.Error())
 			}
 			return nil, toolError("context budget too small for focus table and primary key, increase budget")
 		}

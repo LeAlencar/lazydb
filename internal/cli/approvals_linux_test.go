@@ -16,9 +16,19 @@ import (
 // exchanges data with the server. No terminal escapes may enter stdio.
 func TestApprovalTerminal(t *testing.T) {
 	if dir := os.Getenv("LAZYDB_TEST_APPROVAL_PTY"); dir != "" {
-		os.Exit(Run(t.Context(), "test", []string{"approvals", dir}, os.Stdin, os.Stdout, os.Stderr))
+		args := []string{"approvals", dir}
+		if os.Getenv("LAZYDB_TEST_INTEGRATED") == "1" {
+			args = []string{"activity", "--approvals", dir}
+		}
+		os.Exit(Run(t.Context(), "test", args, os.Stdin, os.Stdout, os.Stderr))
 	}
+	t.Run("standalone", func(t *testing.T) { approvalTerminal(t, false) })
+	t.Run("activity", func(t *testing.T) { approvalTerminal(t, true) })
+}
+
+func approvalTerminal(t *testing.T, integrated bool) {
 	isolatedCLI(t)
+	t.Setenv("LAZYDB_ACTIVITY", "") // The inbox also works without a publisher.
 	dir, err := os.MkdirTemp("", "ldb-")
 	if err != nil {
 		t.Fatal(err)
@@ -28,7 +38,10 @@ func TestApprovalTerminal(t *testing.T) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestApprovalTerminal$")
 	cmd.Dir = dir
-	cmd.Env = []string{"HOME=" + dir, "XDG_CONFIG_HOME=" + dir, "LAZYDB_TEST_APPROVAL_PTY=" + dir, "TERM=xterm-256color", "NO_COLOR=1", "GORACE=atexit_sleep_ms=0"}
+	cmd.Env = []string{"HOME=" + dir, "XDG_CONFIG_HOME=" + os.Getenv("XDG_CONFIG_HOME"), "LAZYDB_TEST_APPROVAL_PTY=" + dir, "TERM=xterm-256color", "NO_COLOR=1", "GORACE=atexit_sleep_ms=0"}
+	if integrated {
+		cmd.Env = append(cmd.Env, "LAZYDB_TEST_INTEGRATED=1", "LAZYDB_REDUCE_MOTION=1")
+	}
 	master, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 24, Cols: 80})
 	if err != nil {
 		t.Fatal(err)
@@ -46,9 +59,26 @@ func TestApprovalTerminal(t *testing.T) {
 			}
 		}
 	}
-	readUntil("Waiting for requests")
+	if integrated {
+		readUntil("4 Review")
+		if _, err := master.Write([]byte("4")); err != nil {
+			t.Fatal(err)
+		}
+		readUntil("Private inbox listening")
+	} else {
+		readUntil("Waiting for requests")
+	}
 	s, _ := approvalSession(t, dir, "--demo")
 	done := beginReview(ctx, s, "query", map[string]any{"sql": "SELECT 7253"})
+	if integrated {
+		readUntil("v review")
+		if strings.Contains(screen.String(), "7253") {
+			t.Fatal("displayed SQL before opening a private review")
+		}
+		if _, err := master.Write([]byte("v")); err != nil {
+			t.Fatal(err)
+		}
+	}
 	readUntil("7253")
 	if _, err := master.Write([]byte("a\r")); err != nil {
 		t.Fatal(err)

@@ -158,7 +158,7 @@ func (m *Model) resizeColumn(delta int) {
 		// Measure the draft, including any earlier reset or width changes.
 		preview := m.columnGrid().Grid
 		preview.Arrange(p.order)
-		c.Width = preview.ColumnWidth(m.width-m.leftWidth()-1, c.Index)
+		c.Width = preview.ColumnWidth(m.activeGridWidth(), c.Index)
 	}
 	c.Width = render.BoundColumnWidth(c.Width + delta)
 }
