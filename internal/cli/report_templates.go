@@ -18,7 +18,8 @@ import (
 // placeholder syntax. Binding must finish before any profile is opened.
 type boundReport struct {
 	*reporttemplate.Template
-	args []any
+	args      []any
+	afterArgs []any // Only report compare binds a second period.
 }
 
 func (o options) bindReport(name string, preset *reporttemplate.Preset) (*boundReport, error) {
@@ -31,6 +32,9 @@ func (o options) bindReport(name string, preset *reporttemplate.Preset) (*boundR
 		if err != nil {
 			return nil, err
 		}
+	}
+	if o.compare.period != "" {
+		return o.compare.bind(t, o.params)
 	}
 	args, err := t.Args(o.params)
 	if err != nil {
@@ -48,7 +52,8 @@ func templateGuide() any {
 		"source":                "reports/NAME.sql beside config.json (see config path)",
 		"max_bytes":             reporttemplate.MaxBytes,
 		"offline":               []string{"report list", "report describe NAME", "report run NAME --dry-run"},
-		"required_report_masks": "Saved profiles can require column labels per report for preview, run, dashboard and approved MCP exports. Other masks add to these.",
+		"required_report_masks": "Saved profiles can require column labels per report for preview, compare, run, dashboard and approved MCP exports. Other masks add to these.",
+		"compare":               reportCompareGuide(),
 		"presets":               presetGuide(),
 		"preview": map[string]any{
 			"usage":           "--conn PROFILE report preview NAME [--param NAME=VALUE] [--mask COLUMN] [--limit N]",
@@ -75,7 +80,7 @@ func reportDiscovery(f *pflag.FlagSet) bool {
 }
 
 func executesTemplate(f *pflag.FlagSet) bool {
-	return f.Arg(0) == "report" && (f.Arg(1) == "preview" || f.Arg(1) == "run")
+	return f.Arg(0) == "report" && (f.Arg(1) == "preview" || f.Arg(1) == "compare" || f.Arg(1) == "run")
 }
 
 func (p printer) discoverReports(action, name string) int {

@@ -38,6 +38,7 @@ stdin or runs the example. `--format json` also works.
 lazydb help query --json
 lazydb help report --json
 lazydb help report preview --json
+lazydb help report compare --json
 lazydb help report run --json
 lazydb help stats query --json
 lazydb help connections list --json
@@ -53,7 +54,7 @@ It omits the supplied path from the diagnostic.
 `version` identifies the installed build and `path` is the selected command.
 `subcommands`, when present, lists the next words you can inspect. For example,
 `help report` describes direct SQL export and lists `list`, `presets`, `describe`,
-`preview`, `run` and [`bundle`](report-bundle.md). A group like `config` has an empty `forms` array.
+`preview`, [`compare`](report-compare.md), `run` and [`bundle`](report-bundle.md). A group like `config` has an empty `forms` array.
 
 Each entry in `forms` describes a way to invoke the operation.
 
