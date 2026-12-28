@@ -145,7 +145,7 @@ func TestRetentionAndStaleSession(t *testing.T) {
 	s := &session{id: "TESTSESSION", target: "demo", calls: map[string]*call{}}
 	parent := context.WithValue(t.Context(), sessionKey{}, s)
 	for range recentLimit + 5 {
-		ctx := Begin(parent, t.Context(), nil, tool, Scope{})
+		ctx := Begin(parent, t.Context(), nil, "run_report", Scope{})
 		StageReceipt(ctx, Receipt{Files: 1})
 		Finish(ctx, "")
 	}
