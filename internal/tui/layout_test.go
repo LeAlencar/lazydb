@@ -79,7 +79,7 @@ func TestTerminalLayout(t *testing.T) {
 	}
 }
 
-func checkLayoutSnapshot(t *testing.T, path string, size tea.WindowSizeMsg, frame string) {
+func layoutRows(t *testing.T, size tea.WindowSizeMsg, frame string) []string {
 	t.Helper()
 	if !utf8.ValidString(frame) {
 		t.Fatal("frame contains invalid UTF-8")
@@ -94,6 +94,12 @@ func checkLayoutSnapshot(t *testing.T, path string, size tea.WindowSizeMsg, fram
 		}
 		lines[i] = strings.TrimRight(line, " ")
 	}
+	return lines
+}
+
+func checkLayoutSnapshot(t *testing.T, path string, size tea.WindowSizeMsg, frame string) {
+	t.Helper()
+	lines := layoutRows(t, size, frame)
 	if *updateLayout {
 		got := strings.Join(lines, "\n") + "\n"
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
