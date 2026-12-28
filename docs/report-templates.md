@@ -10,6 +10,9 @@ to enter parameters, preview a sample and confirm a full export.
 Use a separate [report preset](report-presets.md) to reuse typed defaults,
 required masks, output formats and an HTML theme across preview and export.
 
+For a report with a month or date parameter, [compare two periods by key](report-compare.md)
+on one saved profile to see counts and numeric totals without printing rows.
+
 ## Discover and run
 
 ```sh

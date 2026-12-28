@@ -24,7 +24,7 @@ func (m *Model) toggleSparkline() {
 		title: "Sparkline order", note: "Choose a unique number or date in grid order",
 		sparklineSource: g.Data,
 	}
-	for _, i := range g.WindowColumns(m.width-m.leftWidth()-1, col) {
+	for _, i := range g.WindowColumns(m.activeGridWidth(), col) {
 		if i != col {
 			p.add(paletteEntry{title: render.Cell(g.Data.Columns[i]), detail: fmt.Sprintf("#%d", i+1), action: "sparkline-order", tab: i})
 		}

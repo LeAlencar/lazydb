@@ -183,8 +183,13 @@ func TestTerminalCells(t *testing.T) {
 			title := uv.Style{Fg: p.Primary, Bg: p.Sidebar, Attrs: bold}
 			hint := uv.Style{Fg: p.Muted, Bg: p.Sidebar}
 			check("palette", panelQuery, func(f cellFrame, l cellLayout) {
-				w := min(68, l.width-2)
-				x, y := (l.width-w)/2, (l.height-8)/2
+				// The wide palette has a preview beside the list. Below its
+				// breakpoint the preview uses three rows above the hint.
+				w, h := min(68, l.width-2), min(17, l.height-2)
+				if l.width == 144 {
+					w, h = 116, 14
+				}
+				x, y := (l.width-w)/2, (l.height-h)/2
 				label := command
 				if l.width == 32 {
 					label = "Export SQL CSV"
@@ -197,8 +202,15 @@ func TestTerminalCells(t *testing.T) {
 				f.span(x, y, strings.Repeat(edge, w), uv.Style{Fg: p.Primary})
 				f.span(x+2, y+1, "Command palette", title)
 				f.span(x+4, y+3, marker+" "+label, uv.Style{Fg: p.Fg, Bg: p.Selected, Attrs: bold})
-				f.span(x, y+4, strings.Repeat(" ", w), uv.Style{Fg: p.Fg, Bg: p.Sidebar})
-				f.span(x+2, y+6, help, hint)
+				if l.width == 144 {
+					f.span(x+71, y+1, "Preview", title)
+					f.span(x+71, y+3, "Target", hint)
+					f.span(x+71, y+4, "Loaded SQL results", uv.Style{Fg: p.Fg, Bg: p.Sidebar})
+				} else {
+					f.span(x, y+4, strings.Repeat(" ", w), uv.Style{Fg: p.Fg, Bg: p.Sidebar})
+					f.span(x+2, y+h-5, "Preview", title)
+				}
+				f.span(x+2, y+h-2, help, hint)
 			})
 
 			press(tea.KeyEnter)
@@ -214,7 +226,7 @@ func TestTerminalCells(t *testing.T) {
 				f.span(x+4, y+3, "[ ] #1 city", uv.Style{Fg: p.Fg, Bg: p.Sidebar})
 				f.span(x+2, y+4, "> [x] #2 orders", title)
 				f.span(x+4, y+5, "[ ] #3 revenue", uv.Style{Fg: p.Fg, Bg: p.Sidebar})
-				f.span(x+2, y+7, "enter done     esc cancel", hint)
+				f.span(x+2, y+7, "enter OK  p profile  esc", hint)
 				f.blankOutside(uv.Rect(x, y, w, 9))
 			})
 			press(tea.KeyEscape)

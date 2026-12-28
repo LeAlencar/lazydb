@@ -1,12 +1,12 @@
  ▞ lazydb  ●  main.custome…  +
-[1 Data]  2   3   4       1 row
  ──────────────────────────────
    Jump back
    / ▏Filter choices
    · › main.orders
 
-
+   Preview          READ ONLY
+   main.orders · demo
+   Reload page 1 · row 2
    enter select   esc close
  ──────────────────────────────
- customer_id = "2"    esc clear
  ? help  F7 columns  ^K palette

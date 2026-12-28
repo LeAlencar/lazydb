@@ -39,6 +39,7 @@ type GrantScope struct {
 	Profile   string   `json:"profile"`
 	Task      string   `json:"task"`
 	Tools     []string `json:"tools"`
+	AllowSQL  bool     `json:"allow_sql,omitempty"`
 	TimeoutMS int64    `json:"timeout_ms"`
 	MaxRows   int      `json:"max_rows"`
 	MaxBytes  int64    `json:"max_bytes"`
@@ -66,6 +67,9 @@ func (g grantFile) compile() (*Policy, error) {
 		Profile: g.Profile, Mode: "database-role", Tools: g.Tools,
 		ExpiresAt: new(g.ExpiresAt.Format(time.RFC3339Nano)),
 		Limits:    executionLimits{TimeoutMS: &g.TimeoutMS, MaxRows: &g.MaxRows, MaxBytes: &g.MaxBytes},
+	}
+	if g.AllowSQL {
+		return g.compileSQLExport(file)
 	}
 	if g.Output != nil {
 		if err := g.configureReport(&file); err != nil {
@@ -112,6 +116,9 @@ func (g grantFile) create() (Grant, error) {
 	}
 	if g.Output != nil {
 		if err := g.pinReport(p, c); err != nil {
+			if g.AllowSQL {
+				return Grant{}, errGrantSQLExport
+			}
 			return Grant{}, err
 		}
 	}
@@ -177,6 +184,10 @@ type grantBinding struct {
 // LoadGrant starts a monitor tied to the caller's session context. The
 // caller must cancel the context when the stdio server exits.
 func LoadGrant(session context.Context, id string) (*Policy, error) {
+	return loadGrant(session, id, nil)
+}
+
+func loadGrant(session context.Context, id string, reviews *reviewSession) (*Policy, error) {
 	root, err := grantRoot(false)
 	if err != nil {
 		return nil, errGrant
@@ -185,6 +196,9 @@ func LoadGrant(session context.Context, id string) (*Policy, error) {
 	g, err := readGrant(root, id)
 	if err != nil || g.Status != "active" || g.CreatedAt.After(time.Now()) {
 		return nil, errGrant
+	}
+	if g.AllowSQL && reviews == nil {
+		return nil, errcode.PermissionDenied.New("SQL export grants require mcp --grant ID --require-approval DIR")
 	}
 	p := g.policy
 	if err := p.CheckExpiry(); err != nil {

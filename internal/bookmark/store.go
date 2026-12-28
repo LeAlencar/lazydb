@@ -172,6 +172,53 @@ func (s Store) List(ctx context.Context) ([]Entry, error) {
 	return entries, nil
 }
 
+// Names omits SQL and descriptions. The opaque ID ties a later review to
+// the selected bookmark even if another process reuses its display name.
+func (s Store) Names(ctx context.Context) ([]Entry, error) {
+	conn, err := privatedb.ReadOnly(s.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errPrivate
+	}
+	defer conn.Close()
+	rows, err := conn.QueryContext(ctx, `SELECT id, name, folder FROM bookmarks
+		WHERE target = ? ORDER BY folder, name_key LIMIT ?`, s.target, maxEntries+1)
+	if err != nil {
+		return nil, errPrivate
+	}
+	defer rows.Close()
+	var names []Entry
+	for rows.Next() {
+		var e Entry
+		if rows.Scan(&e.id, &e.Name, &e.Folder) != nil || ValidateName(e.Name) != nil || ValidateFolder(e.Folder) != nil || len(names) == maxEntries {
+			return nil, errPrivate
+		}
+		names = append(names, e)
+	}
+	if rows.Err() != nil {
+		return nil, errPrivate
+	}
+	return names, nil
+}
+
+func (s Store) Load(ctx context.Context, name Entry) (Entry, error) {
+	conn, err := privatedb.ReadOnly(s.path)
+	if err != nil {
+		return Entry{}, errPrivate
+	}
+	defer conn.Close()
+	e := name
+	err = conn.QueryRowContext(ctx, `SELECT description, query FROM bookmarks
+		WHERE target = ? AND id = ? AND name = ? AND folder = ?`,
+		s.target, name.id, name.Name, name.Folder).Scan(&e.Description, &e.SQL)
+	if err != nil || e.Validate() != nil {
+		return Entry{}, errPrivate
+	}
+	return e, nil
+}
+
 // Delete only the row reviewed, even if a second window reused the name.
 func (s Store) Delete(ctx context.Context, e Entry) error {
 	conn, err := s.open()

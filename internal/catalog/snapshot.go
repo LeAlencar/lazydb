@@ -78,6 +78,13 @@ func inspect(ctx context.Context, pool db.Backend, schema, table string, depth, 
 			return Snapshot{}, err
 		}
 	} else {
+		if ranked {
+			// Incremental context needs a stable prefix even at the table cap.
+			tables = slices.Clone(tables)
+			slices.SortFunc(tables, func(a, b db.TableInfo) int {
+				return cmp.Compare(a.Name, b.Name)
+			})
+		}
 		s.Total = len(tables)
 		for _, t := range tables[:min(limit, len(tables))] {
 			if err := s.describe(ctx, pool, t); err != nil {
