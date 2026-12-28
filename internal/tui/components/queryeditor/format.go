@@ -163,7 +163,7 @@ func (s *formatStatement) advance(word string) error {
 // This checks lexical boundaries and statement shape, not SQL validity.
 func formatSQL(sql, driver string) (string, error) {
 	switch driver {
-	case "postgres", "sqlite", "mysql", "mariadb", "sqlserver", "oracle":
+	case "postgres", "sqlite", "mysql", "mariadb", "sqlserver", "oracle", "clickhouse":
 	default:
 		return "", errors.New("Connect to a supported database before formatting.")
 	}

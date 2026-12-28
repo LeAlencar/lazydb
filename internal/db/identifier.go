@@ -6,6 +6,8 @@ import mssql "github.com/microsoft/go-mssqldb"
 // identifier separately, since dots may also be part of a name.
 func QuoteIdentifier(driver, name string) string {
 	switch driver {
+	case "clickhouse":
+		return clickHouseQuote(name)
 	case "mysql", "mariadb":
 		return mysqlQuote(name)
 	case "sqlserver":

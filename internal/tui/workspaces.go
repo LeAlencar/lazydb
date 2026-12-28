@@ -81,6 +81,32 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		owner.workspace = event.tab
 		return bind(event.tab, owner.process(event.msg))
 	}
+	if m.quitPrompt != nil {
+		switch v := msg.(type) {
+		case tea.KeyPressMsg:
+			switch v.String() {
+			case "esc":
+				m.quitPrompt = nil
+			case "ctrl+y":
+				return tea.Quit
+			default:
+				m.scrollDialog(m.quitPrompt, v.String())
+			}
+			return nil
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return nil
+		}
+	}
+	if k, ok := msg.(tea.KeyPressMsg); ok && (k.String() == "ctrl+c" ||
+		k.String() == "q" && m.clients == nil && m.connmanager.CanManageClients()) {
+		return m.requestQuit()
+	}
+	if m.themeEditor != nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return m.themeEditorInput(msg)
+		}
+	}
 	if m.clients != nil {
 		switch msg.(type) {
 		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
@@ -169,9 +195,6 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		return nil
 	}
 	if key, ok := msg.(tea.KeyPressMsg); ok && !m.connmanager.Active() && !m.showHelp {
-		if key.String() == "ctrl+c" {
-			return tea.Quit
-		}
 		if cmd, handled := m.workspaceKey(key); handled {
 			return bind(m.workspace, cmd)
 		}
@@ -195,7 +218,8 @@ func newWorkspace(dsn string, ssh *sshtunnel.Config) *workspace {
 
 func (m *Model) addWorkspaceFor(dsn string, ssh *sshtunnel.Config, profile *config.Connection) {
 	w := newWorkspace(dsn, ssh)
-	w.queryeditor = queryeditor.New()
+	w.sqlTarget = "offline"
+	w.sqlBuffer = w.addBuffer("")
 	w.skipCount = m.cfg.SkipCount
 	if dsn != "" || profile != nil && profile.HasSecretRef() {
 		// Establish ownership before initializing the editor and history.

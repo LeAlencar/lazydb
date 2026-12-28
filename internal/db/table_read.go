@@ -14,6 +14,9 @@ type TableRead struct {
 }
 
 func (v TableQuery) FullRead(b Backend, schema, table string, cols []ColumnInfo) (*TableRead, error) {
+	if _, ok := b.(*duckdbBackend); ok {
+		return nil, errors.New("DuckDB requires a row limit")
+	}
 	if oracle, ok := b.(*oracleBackend); ok && oracle.schema == "SYS" {
 		return nil, errors.New("Oracle SYS cannot enforce read-only transactions")
 	}

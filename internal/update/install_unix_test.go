@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lealencar/lazydb/internal/releasefile"
 	"golang.org/x/sys/unix"
 )
 
@@ -170,7 +171,7 @@ func TestRejectUnsafeArchives(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			content := []byte("invalid")
 			if name == "oversize" {
-				content = make([]byte, maxDocument+1)
+				content = make([]byte, releasefile.MaxDocument+1)
 			}
 			archive := pack(t, content, func(h *tar.Header) {
 				if h.Name == "lazydb" {
@@ -198,7 +199,7 @@ func TestRejectUnsafeArchives(t *testing.T) {
 				}
 			})
 			f := upstream(linux, archive)
-			want := errArchive
+			want := releasefile.ErrArchive
 			if name == "invalid binary" {
 				want = errBinary
 			}

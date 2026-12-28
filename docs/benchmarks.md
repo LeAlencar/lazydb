@@ -1,26 +1,67 @@
 # Performance benchmarks
 
-Run these commands in order from the repository root with the Go version
-in [go.mod](../go.mod) or newer. Use the same machine and build settings
-on both revisions. Keep other tests and benchmarks idle. Each command
-targets one package, and the subcases run serially. All inputs are synthetic.
-No terminal, saved profile, external database or container is needed.
+## Compare two revisions locally
+
+Use Bash, Git and the Go version in [go.mod](../go.mod) or newer. All
+inputs are synthetic. No terminal, saved profile, external database or
+container is needed. Start in the candidate checkout with a clean baseline
+checkout at `../lazydb-base`. Use the same collector for both revisions,
+even if the baseline predates the script. Keep the captures outside the repo.
 
 ```sh
-export GOGC=100
-GOFLAGS=-p=2 GOMAXPROCS=2 go test ./internal/objectsearch -run '^$' \
-  -bench '^BenchmarkFind10000Tables$' -benchmem -benchtime=100x -count=3
-GOFLAGS=-p=2 GOMAXPROCS=2 go test ./internal/tui -run '^$' \
-  -bench '^BenchmarkCatalog10000$' -benchmem -benchtime=100x -count=3
-GOFLAGS=-p=2 GOMAXPROCS=2 go test ./internal/tui -run '^$' \
-  -bench '^BenchmarkGrid500$' -benchmem -benchtime=998x -count=3
-GOFLAGS=-p=2 GOMAXPROCS=2 LAZYDB_BENCH_EXPORT=1 go test ./internal/export \
-  -run '^TestStreamCSVScale$' -timeout=3m -count=1 -v
+export GOFLAGS=-p=2 GOMAXPROCS=2
+results=$(mktemp -d)
+runner="$PWD/scripts/bench.sh"
+(cd ../lazydb-base && bash "$runner") > "$results/base.txt"
+bash "$runner" > "$results/candidate.txt"
+go run ./scripts/benchcmp -time 15 -alloc 5 -heap 25 \
+  "$results/base.txt" "$results/candidate.txt"
 ```
 
-The ordinary test suite checks the same interactions with 100 tables,
-24 columns and a 513-row CSV. The million-row run requires explicit opt-in.
-Use the timings for comparison across runs. There are no latency thresholds.
+For **streaming CSV**, add `--stream` after `"$runner"` in **both** commands.
+This adds the paired 10,000-row and million-row fixture. The ordinary test
+suite uses 100 tables, 24 columns and a 513-row CSV. It tests the comparator
+with synthetic numbers. No elapsed-time comparison runs in CI.
+
+[The collector](../scripts/bench.sh) runs one Go test command at a time,
+with a three-minute timeout per command, two logical processors, at most
+two parallel builds and `GOGC=100`. It records three samples per case.
+Each sample runs 100 searches or catalog edits, 998 grid moves, or one
+whole export per size. Keep the complete output, including the commit,
+toolchain, settings, Go benchmark headers and raw measurements. Commit
+your changes before collecting so the recorded SHA identifies the code.
+
+Keep other workloads idle and use the same machine, build options, power
+mode and temporary storage for both runs. Collect a fresh baseline after
+changing machines, Go versions or fixtures. The comparator rejects different
+Go versions, OS, architecture, CPU labels (when available), runtime settings
+or stream options. Even matching labels cannot account for thermal throttling,
+disk speed or background load.
+
+### Read the comparison
+
+[benchcmp](../scripts/benchcmp/main.go) compares the median of each metric
+separately. The percentages above are the defaults. Choose tolerances
+before measuring, based on repeated runs of the same revision on your machine.
+
+| Flag | Default | Metrics |
+| --- | ---: | --- |
+| `-time` | 15% | ns/op and elapsed milliseconds per CSV |
+| `-alloc` | 5% | B/op, allocs/op and total bytes allocated per CSV |
+| `-heap` | 25% | Sampled peak heap per CSV |
+
+A change within the tolerance, including the boundary, is **noise**.
+Larger increases are **regressions** and larger decreases are **improvements**.
+For example, a move from 100 to 115 ns/op is noise at 15%, while 116 ns/op
+is a regression. A positive value after a zero baseline is marked `new` and
+counts as a regression. CSV throughput, starting heap and batch counts remain
+in the raw logs for context.
+
+The command exits nonzero for a regression or an unusable comparison.
+It identifies missing cases or samples, incomplete captures and incompatible
+runs. Fix the capture first. For a suspected regression, repeat both runs in
+reverse order and inspect individual samples. The labels indicate the size
+of the change. They do not establish statistical significance.
 
 ## Catalog and grid
 
@@ -63,11 +104,11 @@ Elapsed time includes generation, CSV writes and batch sampling. Afterward
 the test checks the report summary, progress and batch sizes, then reads the
 CSV one record at a time to verify the header, every ID and value, and EOF.
 
-## Measured results
+## Example measurements
 
-One local run used Go 1.27.5 on Linux 7.3.6-17-omarchy, amd64, AMD Ryzen 7
-8745HS, `GOMAXPROCS=2` and `GOGC=100`, without the race detector. The
-search and TUI values are medians of the three runs above for each metric.
+An earlier local run used Go 1.27.5 on Linux 7.3.6-17-omarchy, amd64,
+AMD Ryzen 7 8745HS, `GOMAXPROCS=2` and `GOGC=100`, without the race
+detector. The search and TUI values are medians of three runs for each metric.
 
 | Operation | ns/op | B/op | allocs/op |
 | --- | ---: | ---: | ---: |

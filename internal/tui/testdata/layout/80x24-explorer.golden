@@ -9,7 +9,7 @@
  RECORD         2/7        106                  1         118.5   paid
                            107                  2          18.5   shipped
  id             102
- customer_id    2 ↗  SQL                                            demo / main
+ customer_id    2 ↗  SQL Draft 1                                    demo / main
  total       154.25  1  SELECT city, COUNT(*) AS orders, SUM(total) AS revenue
  status        paid  2  FROM orders JOIN customers USING (customer_id)
                      3  GROUP BY city ORDER BY revenue DESC;

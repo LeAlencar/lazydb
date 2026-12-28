@@ -37,3 +37,22 @@ func TestDuckDBReadOnlyBrowser(t *testing.T) {
 		t.Fatal("opened edit flow")
 	}
 }
+
+func TestDuckDBOnlyExportsLoadedRows(t *testing.T) {
+	dsn, _ := duckdbtest.File(t)
+	m, dispatch := plainApp(t, &config.Config{}, dsn)
+	m.focus(panelMain)
+	dispatch(m.loadTable("main", "items", 0, true))
+	for _, source := range []string{"page", "results"} {
+		if source == "results" {
+			typeText(m, ":")
+			dispatch(startSQL(t, m, "SELECT id FROM items ORDER BY id"))
+		}
+		m.startExport(source, "csv")
+		if m.dialog == nil || m.dialog.export == nil || m.dialog.export.canRead() ||
+			!strings.Contains(m.dialog.export.unavailable, "row limit") {
+			t.Fatalf("expected only a snapshot for %s", source)
+		}
+		m.dialog = nil
+	}
+}

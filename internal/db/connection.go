@@ -57,6 +57,8 @@ func open(ctx context.Context, dsn string, readOnly bool, tunnel *sshtunnel.Tunn
 	}
 	scheme, _, found := strings.Cut(dsn, ":")
 	switch strings.ToLower(scheme) {
+	case "clickhouse":
+		return openClickHouse(ctx, dsn, tunnel)
 	case "oracle":
 		return openOracle(ctx, dsn, readOnly, tunnel)
 	case "sqlite":

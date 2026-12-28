@@ -68,7 +68,8 @@ ending in the complete non-null primary key, use [query paging](query-paging.md)
 
 The driver materializes the native result. lazydb applies the row limit and
 one lookahead row inside DuckDB. Use an explicit positive `--limit` for reports
-and statistics. Unbounded reads, including full-table exports, are disabled.
+and statistics. In the terminal, export the current page or SQL result snapshot.
+Full-table exports and unbounded SQL reruns are disabled.
 An aggregate or sort may still process the entire table. A query that needs
 to spill to disk can fail. Cast complex values to `VARCHAR` in SQL when you
 need DuckDB's own textual representation.
