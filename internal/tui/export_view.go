@@ -244,9 +244,9 @@ func (m Model) exportView(background string) string {
 			}
 			body = append(body, label)
 		}
-		done := "enter done     esc cancel"
+		done := "enter OK  p profile  esc"
 		if suggested > 0 {
-			done = "a mask suggested  enter OK"
+			done = components.Across(width, "a mask suggested  enter OK", "p profile")
 		}
 		body = append(body, components.Muted(theme.Symbol("↑↓ select   space toggle", "up/down move  space toggle")), components.Muted(done))
 	case exportReview:

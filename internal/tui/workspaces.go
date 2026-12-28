@@ -47,6 +47,15 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	cmd := m.dispatch(msg)
+	if p := m.picker; p != nil && p.global != nil {
+		// A queued production review can arrive after search was opened.
+		// Retire the search so no pending bookmark can replace that prompt.
+		if m.dialog != nil {
+			m.closePicker()
+		} else if p.global.waitingForSchemas && m.running&schemaWork == 0 {
+			cmd = tea.Batch(cmd, bind(m.workspace, m.filterGlobal(p.filter, p.global.loadColumns)))
+		}
+	}
 	if m.dialog != nil && m.dialog.profile != nil {
 		m.syncColumnProfile()
 	}
@@ -69,6 +78,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseReleaseMsg:
+		m.drag = noDivider
+	}
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.WindowSizeMsg:
 		m.recordMove = nil
@@ -116,6 +129,13 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "ctrl+e" && m.connmanager.CanManageClients() {
 		m.manageClients()
 		return nil
+	}
+	if m.picker != nil && m.picker.global != nil && m.dialog == nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			cmd := m.globalSearchInput(msg)
+			return bind(m.workspace, cmd)
+		}
 	}
 	if !m.connmanager.Active() && !m.showHelp && m.canSwitchDuringActivity() {
 		if cmd, handled := m.activityNavigation(msg); handled {
@@ -421,5 +441,11 @@ func (m *Model) toggleZoom() tea.Cmd {
 			return nil
 		}
 	}
+	return m.transition()
+}
+
+func (m *Model) resetSplits() tea.Cmd {
+	m.customWidth, m.customHeight = 0, 0
+	m.split.fraction = 0.5
 	return m.transition()
 }

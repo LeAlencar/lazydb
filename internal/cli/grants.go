@@ -17,24 +17,30 @@ import (
 type grantOptions struct {
 	id, task, report string
 	tools            []string
+	allowSQL         bool
 	ttl              time.Duration
 	maxBytes         int64
+}
+
+func grantToolNames() []string {
+	return append(mcpserver.GrantTools(), mcpserver.SQLExportTool)
 }
 
 func (g *grantOptions) flags(f *pflag.FlagSet) {
 	f.StringVar(&g.id, "grant", "", "MCP only: bind this session to an active local task grant ID")
 	f.StringVar(&g.task, "task", "", "Public task ID for grants create (1–64 letters, digits, _, . or -)")
 	f.StringVar(&g.report, "report", "", "Exact reviewed template for grants create. Grants only run_report and requires --output-dir, --output-format and --mask")
-	f.StringArrayVar(&g.tools, "tool", nil, "Read-only tool for grants create (repeatable): "+strings.Join(mcpserver.GrantTools(), ", "))
+	f.StringArrayVar(&g.tools, "tool", nil, "Tool for grants create (repeatable for read-only tools): "+strings.Join(grantToolNames(), ", "))
+	f.BoolVar(&g.allowSQL, "allow-sql", false, "Allow arbitrary read-only SQL only with grants create --tool propose_export. Requires operator approval for each export")
 	f.DurationVar(&g.ttl, "ttl", 0, "Lifetime for grants create (1s to 1h)")
 	f.Int64Var(&g.maxBytes, "max-bytes", mcpserver.MaxGrantBytes, "Maximum bytes per call for grants create, including both files and structured result")
 }
 
 func grantFlags(f *pflag.FlagSet) bool {
-	return f.Changed("grant") || f.Changed("task") || f.Changed("ttl") || f.Changed("tool") || f.Changed("report") || f.Changed("max-bytes")
+	return f.Changed("grant") || f.Changed("task") || f.Changed("ttl") || f.Changed("tool") || f.Changed("report") || f.Changed("allow-sql") || f.Changed("max-bytes")
 }
 
-var errGrantsUsage = errors.New("use grants create --conn NAME --task ID --ttl DURATION with either --tool NAME or --report NAME --output-dir DIR --output-format FORMAT --mask LABEL, grants list or grants revoke ID")
+var errGrantsUsage = errors.New("use grants create --conn NAME --task ID --ttl DURATION with read-only --tool NAME, --report NAME or --tool propose_export --allow-sql. Exports require --output-dir DIR --output-format FORMAT --mask LABEL. Manage with grants list or grants revoke ID")
 
 func (o options) validateGrant(f *pflag.FlagSet) error {
 	only := func(names ...string) bool {
@@ -64,13 +70,20 @@ func (o options) validateGrant(f *pflag.FlagSet) error {
 		if o.timeout <= 0 || o.timeout%time.Millisecond != 0 {
 			return errors.New("grants create requires a positive whole-millisecond --timeout")
 		}
-		if f.Changed("report") {
-			if !only(append(common, "report", "output-dir", "output-format", "mask")...) ||
-				o.grant.report == "" || o.outputDir == "" || len(o.outputFormats) == 0 || len(o.maskArgs) == 0 {
+		if f.Changed("report") || f.Changed("allow-sql") || slices.Contains(o.grant.tools, mcpserver.SQLExportTool) {
+			exportFlags := append(common, "output-dir", "output-format", "mask")
+			if o.outputDir == "" || len(o.outputFormats) == 0 || len(o.maskArgs) == 0 {
+				return errGrantsUsage
+			}
+			if f.Changed("report") {
+				if o.grant.report == "" || !only(append(exportFlags, "report")...) {
+					return errGrantsUsage
+				}
+			} else if !o.grant.allowSQL || !slices.Equal(o.grant.tools, []string{mcpserver.SQLExportTool}) || !only(append(exportFlags, "tool", "allow-sql")...) {
 				return errGrantsUsage
 			}
 			if o.limit < 1 || o.limit > mcpserver.MaxGrantReportRows || o.grant.maxBytes < 1 || o.grant.maxBytes > mcpserver.MaxGrantReportBytes {
-				return errors.New("report grants require --limit 1–1000000 and --max-bytes 1–268435456")
+				return errors.New("export grants require --limit 1–1000000 and --max-bytes 1–268435456")
 			}
 			break
 		}
@@ -99,10 +112,12 @@ func (p printer) grants(f *pflag.FlagSet, o options) int {
 	switch action {
 	case "create":
 		scope := mcpserver.GrantScope{
-			Profile: o.name, Task: o.grant.task, Tools: o.grant.tools,
+			Profile: o.name, Task: o.grant.task, Tools: o.grant.tools, AllowSQL: o.grant.allowSQL,
 			TimeoutMS: o.timeout.Milliseconds(), MaxRows: o.limit, MaxBytes: o.grant.maxBytes,
 		}
-		if o.grant.report != "" {
+		if o.grant.allowSQL {
+			g, err = mcpserver.CreateSQLExportGrant(scope, o.grant.ttl, o.outputDir, o.outputFormats, o.maskArgs)
+		} else if o.grant.report != "" {
 			g, err = mcpserver.CreateReportGrant(scope, o.grant.ttl, mcpserver.ReportGrantOptions{
 				Name: o.grant.report, Directory: o.outputDir, Formats: o.outputFormats, Columns: o.maskArgs,
 			})
@@ -139,7 +154,13 @@ func (p printer) grants(f *pflag.FlagSet, o options) int {
 	for _, g := range grants {
 		tools := strings.Join(g.Tools, ",")
 		if g.Report != "" {
-			tools += " " + g.Report + " (" + strings.Join(g.Formats, ",") + ")"
+			tools += " " + g.Report
+		}
+		if g.AllowSQL {
+			tools += " (arbitrary read-only SQL, approval required)"
+		}
+		if len(g.Formats) > 0 {
+			tools += " (" + strings.Join(g.Formats, ",") + ")"
 		}
 		fmt.Fprintf(p.out, "%s  %s  task %s  profile %s  %s  expires %s\n", g.ID, g.Status,
 			g.Task, render.Cell(g.Profile), tools, g.ExpiresAt.Format(time.RFC3339Nano))
@@ -154,29 +175,28 @@ func describeGrant(form *helpForm, add func(...string), schemas *schemaBuilder) 
 		form.Result = object(properties{"grants": schemas.of([]mcpserver.Grant{})})
 		return
 	case "create":
-		add("conn", "task", "tool", "report", "output-dir", "output-format", "mask", "ttl", "limit", "max-bytes", "timeout")
+		add("conn", "task", "tool", "report", "allow-sql", "output-dir", "output-format", "mask", "ttl", "limit", "max-bytes", "timeout")
 		flags := form.Flags
 		for _, name := range []string{"conn", "task", "ttl"} {
 			flags[name].Required = true
 		}
 		flags["conn"].Description = "Exact saved non-production profile name. Client aliases are never expanded."
 		form.ExactlyOne = []string{"tool", "report"}
-		flags["tool"].Enum = mcpserver.GrantTools()
+		flags["tool"].Enum = grantToolNames()
 		flags["report"].Requires = []string{"output-dir", "output-format", "mask"}
-		for _, name := range flags["report"].Requires {
-			flags[name].Requires = []string{"report"}
-		}
+		flags["allow-sql"].Requires = []string{"tool", "output-dir", "output-format", "mask"}
 		flags["output-format"].Enum = mcpserver.ReportFormats()
 		flags["output-format"].Description = "Approved report format, repeat once per format"
 		flags["output-dir"].Description = "Existing private directory with a clean absolute path"
-		flags["mask"].Description = "Required output labels, comma-separated. Adds to the saved profile masks."
+		flags["mask"].Description = "Required output labels, comma-separated. For saved reports these add to the profile masks."
 		flags["limit"].Description = "Maximum rows or catalog items per call"
 		flags["limit"].Minimum, flags["limit"].Maximum = new(1), new(mcpserver.MaxGrantReportRows)
 		flags["max-bytes"].Minimum, flags["max-bytes"].Maximum = new(1), new(mcpserver.MaxGrantReportBytes)
 		form.Constraints = []string{
 			"Use a public task ID starting with an ASCII letter, digit or underscore, a lifetime of 1s to 1h and a whole-millisecond timeout.",
-			"With --tool use distinct tools, --limit up to 200 and --max-bytes up to 1048576. query exposes the database role's read access.",
-			"With --report only run_report is available. The row limit applies per file. All files and the receipt share one byte limit per call.",
+			"For read-only tools use distinct --tool values, --limit up to 200 and --max-bytes up to 1048576. query exposes the database role's read access.",
+			"With --report only run_report is available. With --tool propose_export use --allow-sql and no other tool. Each proposal needs mcp --grant ID --require-approval DIR.",
+			"Only these two export scopes accept and require --output-dir, --output-format and --mask. The row limit applies per file. All files and the receipt share one byte limit per call.",
 		}
 		form.Example = "lazydb grants create --conn reader --task review-42 --ttl 10m --tool tables --tool describe --json"
 	case "revoke":

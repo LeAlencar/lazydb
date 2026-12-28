@@ -64,6 +64,10 @@ func (w *workspace) setSQLTarget(target string) {
 func (m *Model) selectBuffer(b *sqlBuffer) tea.Cmd {
 	m.demoStartup = false
 	m.queryeditor.SetFocused(false)
+	if b == m.split.other {
+		m.split.other = m.sqlBuffer
+		m.split.activeRight = !m.split.activeRight
+	}
 	m.sqlBuffer = b
 	cmd := m.move("j")
 	switch {
@@ -79,24 +83,36 @@ func (m *Model) selectBuffer(b *sqlBuffer) tea.Cmd {
 	if b.review != "" {
 		query := b.review
 		b.review = ""
-		return tea.Batch(cmd, m.submitSQL(b, query))
+		return tea.Batch(cmd, m.reviewSQL(query))
 	}
 	return cmd
 }
 
-func (m *Model) listBuffers() {
+func (m *Model) listBuffers(split bool) {
 	p := &switcher{title: "SQL buffers · " + m.bookmarkProfile(), row: slices.Index(m.buffers, m.sqlBuffer)}
+	action := "buffer-select"
+	if split {
+		p.title, p.row = "Split with · "+m.label(), 0
+		action = "buffer-pair"
+	}
 	for i, b := range m.buffers {
 		title, detail := b.label(), render.Cell(b.path)
 		if b == m.sqlBuffer {
+			if split {
+				continue
+			}
 			title = "> " + title
+		} else if b == m.split.other {
+			title = "Other pane · " + title
 		}
-		p.add(paletteEntry{title: title, detail: detail, action: "buffer-select", tab: i})
+		p.add(paletteEntry{title: title, detail: detail, action: action, tab: i})
 	}
 	m.picker = p
 }
 
-var bufferActions = []struct{ key, title, action string }{
+type bufferShortcut struct{ key, title, action string }
+
+var bufferActions = []bufferShortcut{
 	{"a", "New SQL buffer", "buffer-new"},
 	{"o", "Open SQL file", "buffer-open"},
 	{"e", "Switch SQL buffer", "buffer-switch"},
@@ -110,7 +126,17 @@ func (m *Model) bufferAction(action string) tea.Cmd {
 	case "buffer-new":
 		return m.selectBuffer(m.addBuffer(""))
 	case "buffer-switch":
-		m.listBuffers()
+		m.listBuffers(false)
+	case "buffer-split":
+		return m.toggleSQLSplit()
+	case "buffer-other":
+		return m.selectBuffer(m.split.other)
+	case "buffer-left":
+		m.resizeSQLSplit(m.sqlDivider() - 4)
+	case "buffer-right":
+		m.resizeSQLSplit(m.sqlDivider() + 4)
+	case "buffer-unpin":
+		return m.closeSQLPane()
 	case "buffer-open", "buffer-save-as":
 		return m.promptPath(action == "buffer-open")
 	case "buffer-save":
@@ -136,6 +162,9 @@ func (m *Model) closeBuffer(discard bool) tea.Cmd {
 	}
 	index := slices.Index(m.buffers, m.sqlBuffer)
 	m.buffers = slices.Delete(m.buffers, index, index+1)
+	if m.split.other != nil {
+		return m.closeSQLPane()
+	}
 	if len(m.buffers) == 0 {
 		return m.selectBuffer(m.addBuffer(""))
 	}

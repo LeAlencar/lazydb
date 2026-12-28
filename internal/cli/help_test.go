@@ -44,9 +44,48 @@ func checkHelpSchema(t *testing.T, s *schema, data string, valid bool) {
 	}
 }
 
+func TestBriefHelpRegistry(t *testing.T) {
+	out, _ := run(t, "", 0, "help", "--brief", "--json")
+	var index struct {
+		SchemaVersion int    `json:"schema_version"`
+		Version       string `json:"version"`
+		ScopedHelp    string `json:"scoped_help"`
+		Commands      []struct {
+			Name        string   `json:"name"`
+			ID          string   `json:"id"`
+			Description string   `json:"description"`
+			Aliases     []string `json:"aliases"`
+		} `json:"commands"`
+	}
+	decoder := json.NewDecoder(strings.NewReader(out))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&index); err != nil {
+		t.Fatal(err)
+	}
+	if index.SchemaVersion != 1 || index.Version != "test" || index.ScopedHelp != "lazydb help COMMAND [SUBCOMMAND] --json" ||
+		len(index.Commands) != len(commands) {
+		t.Fatal("invalid index version, scoped help syntax or command count")
+	}
+	for i, cmd := range commands {
+		entry := index.Commands[i]
+		if entry.Name != cmd.Name || entry.Description == "" || entry.Description != cmd.Description {
+			t.Fatalf("index entry %d does not describe %s", i, cmd.Name)
+		}
+		doc := readCommandHelp(t, entry.Name)
+		if !slices.ContainsFunc(doc.Forms, func(form helpForm) bool {
+			return form.ID == entry.ID && form.command == cmd
+		}) {
+			t.Fatalf("no matching scoped form for %s, id %q", entry.Name, entry.ID)
+		}
+		if cmd.Name == "connections" && !slices.Equal(entry.Aliases, []string{"connections list"}) {
+			t.Fatal("missing connections list alias")
+		}
+	}
+}
+
 func TestCommandHelpSelection(t *testing.T) {
 	for path, want := range map[string][]string{
-		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "compare", "run"},
+		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "compare", "run", "bundle"},
 		"connections": {"list", "add", "migrate", "remove", "import", "op-list", "import-op"}, "stats": {"query"}, "diff": {"query"},
 	} {
 		doc := readCommandHelp(t, path)
@@ -138,6 +177,9 @@ func prepareHelpExample(t *testing.T, path string) {
 		}
 	}
 	switch path {
+	case "report bundle":
+		receipt, _ := run(t, "SELECT id FROM orders", 0, "--demo", "report", "--csv", "orders.csv", "--html", "orders.html", "--json")
+		write("orders.json", receipt)
 	case "receipts paths":
 		run(t, "SELECT 1", 0, "--demo", "report", "--csv", "sample.csv", "--keep-receipts", "1")
 	case "schedule plan", "schedule enable", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":

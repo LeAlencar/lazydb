@@ -1,0 +1,23 @@
+with recursive seq(n) as (select 1 union all select n+1 from seq where n<:limit),pairs as (select n,$v::key(a,b) from seq) select [;],?12 from (select n as [;] from pairs where n in (select n from seq where n<>@from)) as p;
+---
+with recursive seq(n) as (
+  select 1
+  union all
+  select n+1
+  from seq
+  where n<:limit
+),
+pairs as (
+  select n, $v::key(a,b)
+  from seq
+)
+select [;], ?12
+from (
+  select n as [;]
+  from pairs
+  where n in (
+    select n
+    from seq
+    where n<>@from
+  )
+) as p;

@@ -8,6 +8,7 @@ import (
 
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/errcode"
+	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/reporttemplate"
 	"github.com/spf13/pflag"
 )
@@ -124,6 +125,8 @@ func templateRunError(ctx context.Context, err error) error {
 		return ctx.Err()
 	case errors.Is(err, os.ErrExist):
 		return errcode.ExportConflict.New("report destination already exists")
+	case errors.Is(err, export.ErrIncomplete):
+		return export.ErrIncomplete
 	default:
 		return errcode.Redact(err, "report failed, check the read-only SQL, column masks and output paths")
 	}

@@ -1,0 +1,8 @@
+SELECT  @where,extract(year from ts) FROM (SELECT ts FROM `tab` WHERE msg='João, ;' /* keep  , */) t;
+---
+SELECT @where, extract(year from ts)
+FROM (
+  SELECT ts
+  FROM `tab`
+  WHERE msg='João, ;' /* keep  , */
+) t;

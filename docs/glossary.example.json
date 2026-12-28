@@ -1,0 +1,53 @@
+[
+  {
+    "schema": "main",
+    "table": "orders",
+    "description": "One order per checkout",
+    "business_relationships": [
+      {
+        "description": "Pending checkout in the work queue",
+        "columns": ["id", "customer_id"],
+        "target_table": "pending_orders",
+        "target_columns": ["id", "customer_id"]
+      }
+    ]
+  },
+  {
+    "schema": "main",
+    "table": "orders",
+    "column": "total",
+    "sensitivity": "internal",
+    "terms": [
+      {
+        "name": "Gross merchandise value",
+        "definition": "Order value before refunds",
+        "synonyms": ["GMV", "Valor bruto"],
+        "metric": "Sum order totals once per order, including pending orders."
+      }
+    ]
+  },
+  {
+    "schema": "main",
+    "table": "orders",
+    "column": "customer_id",
+    "terms": [
+      {
+        "name": "Purchaser",
+        "definition": "Customer associated with this order",
+        "synonyms": ["Buyer", "Comprador"]
+      }
+    ]
+  },
+  {
+    "schema": "main",
+    "table": "customers",
+    "column": "customer_id",
+    "terms": [
+      {
+        "name": "Customer account",
+        "definition": "Identifier for one registered customer",
+        "synonyms": ["Buyer", "Compte client"]
+      }
+    ]
+  }
+]

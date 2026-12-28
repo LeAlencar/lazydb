@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -291,55 +292,137 @@ func TestBatchScheduling(t *testing.T) {
 
 func TestBatchCancellationCleansActiveExport(t *testing.T) {
 	isolatedCLI(t)
-	schemaFile(t, "small", "CREATE TABLE sizes(n INT); INSERT INTO sizes VALUES (1)")
-	schemaFile(t, "large", "CREATE TABLE sizes(n INT); INSERT INTO sizes VALUES (100000000)")
-	run(t, "", 0, "connections", "add", "queued", "--env", "UNUSED_BATCH_URL")
-	t.Setenv("UNUSED_BATCH_URL", "")
-	saveReportSQL(t, "series", `WITH RECURSIVE rows(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM rows WHERE n < (SELECT n FROM sizes)) SELECT n FROM rows`)
+	t.Setenv(audit.Environment, "")
+	clients := []string{"north", "east", "south", "west"}
+	for _, name := range clients {
+		schemaFile(t, name+"-dev", fmt.Sprintf("CREATE TABLE fixture(marker TEXT); INSERT INTO fixture VALUES ('%s-only')", name))
+	}
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range clients {
+		cfg.Clients = append(cfg.Clients, config.Client{Name: name, Profiles: []string{name + "-dev"}})
+	}
+	if err := config.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	saveReportSQL(t, "series", `WITH RECURSIVE seq(n) AS (
+		VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < 300
+	) SELECT n, marker, CASE WHEN n=257 THEN lazydb_report_fault(marker)
+		ELSE 'private_value' END AS secret FROM seq CROSS JOIN fixture`)
 	dir := t.TempDir()
-	args := []string{"batch", "report", "series", "--target", "small", "--target", "large", "--target", "queued",
-		"--output-dir", dir, "--output-format", "csv", "--output-format", "html", "--json"}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	args := []string{"batch", "report", "series", "--clients", strings.Join(clients, ","), "--concurrency", "1",
+		"--output-dir", dir, "--output-format", "csv", "--output-format", "html", "--mask", "secret", "--json"}
+	checkRows := func(path, client string, count int) []byte {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil || bytes.Count(data, []byte(client+"-only")) != count ||
+			bytes.Count(data, []byte("[REDACTED]")) != count || bytes.Contains(data, []byte("private_")) {
+			t.Errorf("wrong client, mask or row count in %s: %v", path, err)
+		}
+		return data
+	}
+	filesFor := func(i int) []string {
+		t.Helper()
+		files, err := filepath.Glob(filepath.Join(dir, "batch-*", fmt.Sprintf("target-%03d", i+1), "*"))
+		if err != nil || len(files) != 2 {
+			t.Errorf("expected CSV and HTML for %s: %v", clients[i], err)
+		}
+		return files
+	}
+
+	// A single worker visits clients in order. SQLite asks for row 257
+	// only after both writers have flushed the first batch for this client.
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	var out, stderr bytes.Buffer
-	done := make(chan int, 1)
-	go func() { done <- Run(ctx, "test", args, nil, &out, &stderr) }()
-	// Interrupt only after a real batch has reached disk.
-	ticker := time.NewTicker(5 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case code := <-done:
-			t.Fatalf("exited before cancellation: %d %s %s", code, out.String(), stderr.String())
-		case <-ticker.C:
-			files, err := filepath.Glob(filepath.Join(dir, "batch-*", "target-002", "*.csv"))
-			if err != nil || len(files) == 0 {
-				continue
+	var calls [4]int
+	saved := make(map[string][]byte)
+	for i, client := range clients {
+		key := client + "-only"
+		reportFaults.Store(key, func() error {
+			calls[i]++
+			if calls[i] != 1 || client != "east" && client != "south" {
+				return nil
 			}
-			if info, err := os.Stat(files[0]); err != nil || info.Size() == 0 {
-				continue
+			for _, path := range filesFor(i) {
+				checkRows(path, client, 256)
+			}
+			if client == "east" {
+				// Snapshot the first success before either interruption.
+				for _, path := range filesFor(0) {
+					saved[path] = checkRows(path, clients[0], 300)
+				}
+				return errors.New("private_value password=private_password")
 			}
 			cancel()
-			if code := <-done; code != 1 || !strings.Contains(stderr.String(), `"code":"cancelled"`) {
-				t.Fatal(code, stderr.String())
-			}
-			got := batchReceipt(t, out.String())
-			if got.Succeeded != 1 || got.Failed != 2 || got.Targets[0].Receipt.RowCount != 1 ||
-				got.Targets[1].Status != "cancelled" || got.Targets[1].Stage != "export" || got.Targets[2].Stage != "queued" {
-				t.Fatal(out.String())
-			}
-			entries, err := os.ReadDir(filepath.Dir(got.Manifest))
-			if err != nil || len(entries) != 2 || entries[0].Name() != "manifest.json" || entries[1].Name() != "target-001" {
-				t.Fatal("left incomplete export", entries, err)
-			}
-			for _, file := range got.Targets[0].Receipt.Files {
-				if info, err := os.Stat(file); err != nil || info.Size() == 0 {
-					t.Fatal(file, err)
-				}
-			}
-			return
+			return nil
+		})
+		defer reportFaults.Delete(key)
+	}
+
+	var out, stderr bytes.Buffer
+	if code := Run(ctx, "test", args, nil, &out, &stderr); code != 1 || calls != [4]int{1, 1, 1, 0} {
+		t.Fatal("unexpected interrupted batch status or executions", code, calls)
+	}
+	checkErrorCode(t, stderr.String(), "cancelled", "stop")
+	got := batchReceipt(t, out.String())
+	if got.Succeeded != 1 || got.Failed != 3 || len(got.Targets) != 4 {
+		t.Fatal("wrong interrupted batch counts")
+	}
+	for i, want := range []struct{ status, stage, code string }{
+		{"succeeded", "", ""}, {"failed", "export", "operation_failed"},
+		{"cancelled", "export", "cancelled"}, {"cancelled", "queued", "cancelled"},
+	} {
+		item := got.Targets[i]
+		if item.Client != clients[i] || item.Profile != clients[i]+"-dev" || item.Status != want.status ||
+			item.Stage != want.stage || string(item.ErrorCode) != want.code || (item.Receipt != nil) != (i == 0) {
+			t.Fatalf("wrong receipt for %s: %+v", clients[i], item)
 		}
 	}
+	entries, err := os.ReadDir(filepath.Dir(got.Manifest))
+	if err != nil || len(entries) != 2 || entries[0].Name() != "manifest.json" || entries[1].Name() != "target-001" {
+		t.Fatal("left incomplete export", entries, err)
+	}
+	checkReportFilesClosed(t, dir)
+	original, err := os.ReadFile(got.Manifest)
+	if err != nil || strings.Contains(out.String()+stderr.String()+string(original), "private_") {
+		t.Fatal("missing manifest or sensitive data in batch diagnostics", err)
+	}
+	saved[got.Manifest] = original
+	checkComplete := func(result batchResult, i int) {
+		t.Helper()
+		item, client := result.Targets[i], clients[i]
+		s := item.Receipt
+		if item.Client != client || item.Profile != client+"-dev" || item.Status != "succeeded" || item.ErrorCode != "" || item.Stage != "" || s == nil ||
+			s.RowCount != 300 || s.Truncated || s.Metadata.Completeness != "complete" ||
+			!slices.Equal(s.Metadata.MaskedColumns, []int{2}) || len(s.Files) != 2 {
+			t.Fatal("wrong completion receipt for", client)
+		}
+		wantDir := filepath.Join(filepath.Dir(result.Manifest), fmt.Sprintf("target-%03d", i+1))
+		for _, path := range s.Files {
+			if filepath.Dir(path) != wantDir {
+				t.Fatal("receipt points outside the target directory", path)
+			}
+			checkRows(path, client, 300)
+		}
+	}
+	checkComplete(got, 0)
+	retry, _ := run(t, "", 0, append(args, "--retry-failed", got.Manifest)...)
+	next := batchReceipt(t, retry)
+	if calls != [4]int{1, 2, 2, 1} || filepath.Dir(next.Manifest) == filepath.Dir(got.Manifest) || next.Succeeded != 3 || next.Failed != 0 ||
+		len(next.Targets) != 4 || next.Targets[0].Status != "skipped" || next.Targets[0].Receipt != nil || strings.Contains(retry, "private_") {
+		t.Fatal("retry did not isolate failed and cancelled targets", calls)
+	}
+	for path, before := range saved {
+		if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+			t.Fatal("interruption or retry changed a completed file or manifest", path, err)
+		}
+	}
+	for i := 1; i < len(clients); i++ {
+		checkComplete(next, i)
+	}
+	checkReportFilesClosed(t, dir)
 }
 
 func TestBatchReadOnlyAndTimeout(t *testing.T) {

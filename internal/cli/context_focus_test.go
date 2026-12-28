@@ -21,7 +21,8 @@ func TestFocusCLIHelp(t *testing.T) {
 		}
 	}
 	form := readCommandHelp(t, "context").Forms[0]
-	if !slices.Equal(form.Flags["budget"].Requires, []string{"table"}) || *form.Flags["budget"].Minimum != 1 ||
+	if len(form.Flags["budget"].Requires) != 0 || *form.Flags["budget"].Minimum != 1 ||
+		!slices.Equal(form.Flags["glossary"].Requires, []string{"annotations", "budget"}) ||
 		!slices.Equal(form.Flags["annotations"].Requires, []string{"budget"}) ||
 		!slices.Contains(form.Flags["format"].Enum, "markdown") {
 		t.Fatal("missing context options in help")

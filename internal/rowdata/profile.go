@@ -1,6 +1,7 @@
 package rowdata
 
 import (
+	"math/big"
 	"slices"
 
 	"github.com/lealencar/lazydb/internal/db"
@@ -17,6 +18,8 @@ type ColumnProfiler struct {
 	stats        columnStats
 	seen         map[string]struct{}
 	rows, binary int
+	points       []*big.Rat // only for the multi-column overview
+	hashed       int
 }
 
 func NewColumnProfiler(data *db.QueryResult, col int) *ColumnProfiler {
@@ -27,10 +30,21 @@ func NewColumnProfiler(data *db.QueryResult, col int) *ColumnProfiler {
 	}
 }
 
+// NewSampleProfiler adds a histogram and caps the text hashed for exact
+// cardinality at 1 MiB per column. A wide grid can contain very large cells.
+// Keep counting all rows even when the distinct count becomes unavailable.
+func NewSampleProfiler(data *db.QueryResult, col int) *ColumnProfiler {
+	p := NewColumnProfiler(data, col)
+	p.points = []*big.Rat{}
+	return p
+}
+
 type ColumnProfile struct {
 	Rows, Nulls, Empty, Binary, Distinct, Numeric, Invalid int
 	Min, Max, Sum, Mean                                    string
 	Distribution                                           Distribution
+	DistinctLimited                                        bool
+	Histogram                                              []Bin
 }
 
 // Summary consumes only new rows. Binary display strings may look like
@@ -47,18 +61,30 @@ func (p *ColumnProfiler) Summary() ColumnProfile {
 			p.binary++
 		default:
 			text := p.data.Rows[i][c.index]
-			p.seen[text] = struct{}{}
-			c.add(text, true)
+			if p.points != nil && len(text) > (1<<20)-p.hashed {
+				p.seen = nil
+			}
+			if p.seen != nil {
+				p.seen[text] = struct{}{}
+				p.hashed += len(text)
+			}
+			if n := c.add(text, true); n != nil && p.points != nil {
+				p.points = append(p.points, n)
+			}
 		}
 	}
 	s := ColumnProfile{
 		Rows: p.rows, Nulls: c.nulls, Empty: c.empty, Binary: p.binary,
 		Distinct: len(p.seen), Numeric: c.numeric, Invalid: c.invalid,
-		Distribution: Distribution{Values: slices.Clone(c.distribution.Values), OtherCount: c.distribution.OtherCount},
+		DistinctLimited: p.seen == nil,
+		Distribution:    Distribution{Values: slices.Clone(c.distribution.Values), OtherCount: c.distribution.OtherCount},
 	}
 	if c.numeric > 0 {
 		s.Min, s.Max = exactString(c.min), exactString(c.max)
 		s.Sum, s.Mean = exactString(&c.sum), c.mean()
+		if p.points != nil {
+			s.Histogram = histogram(p.points, c.min, c.max)
+		}
 	}
 	return s
 }

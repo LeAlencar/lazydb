@@ -1,7 +1,8 @@
 # Give an MCP agent access for one task
 
-Use a local task grant when an agent needs a few read-only [MCP tools](mcp.md)
-or [one masked report export](mcp-report-grants.md) on a saved, non-production
+Use a local task grant when an agent needs a few read-only [MCP tools](mcp.md),
+[one masked report template](mcp-report-grants.md) or
+[reviewed SQL exports](mcp-sql-export.md) on a saved, non-production
 profile. The operator creates the grant and controls the process that starts
 the server. Give the agent only the stdio connection. A grant ID selects a
 local record. It contains no credentials and has no authority on a different
@@ -69,14 +70,16 @@ or revoke grants over MCP.
 - Supply a lifetime from `1s` to `1h`. For read access, repeat `--tool` once
   per allowed tool. Choose from `ping`, `schemas`, `tables`, `describe`, `context`,
   `join` and `query`. For [report-only access](mcp-report-grants.md), use
-  `--report NAME` with a private directory, formats and masks. The two scopes
-  are mutually exclusive.
-- `--tool` grants use [database-role mode](mcp-policy.md#choose-a-mode). The selected
+  `--report NAME` with a private directory, formats and masks. For
+  [ad hoc exports](mcp-sql-export.md), use `--tool propose_export --allow-sql`
+  with the same output controls and a mandatory approval inbox. Its receipt
+  includes `allow_sql: true` and `formats`. These three scopes are mutually exclusive.
+- Read-only tool grants use [database-role mode](mcp-policy.md#choose-a-mode). The selected
   tools can see the role's metadata. Grant `query` only if the role can
   safely read everything it exposes, including other schemas and functions.
   For object allowlists use a catalog policy instead.
 - [Policy limits](mcp-policy.md#set-an-expiry-and-execution-limits) apply.
-  For `--tool`, `--limit` caps page size from 1 to 200 (default cap 200, default request
+  For read-only tools, `--limit` caps page size from 1 to 200 (default cap 200, default request
   20 or the smaller cap). `--max-bytes` caps structured JSON from 1 to
   1048576 bytes (default 1048576). `--timeout` is a positive duration in
   whole milliseconds (default 15s) for setup and separately for each call.

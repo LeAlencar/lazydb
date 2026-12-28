@@ -1,5 +1,8 @@
 # Performance benchmarks
 
+For process startup, first usable demo frame, keyboard latency through a
+virtual terminal and peak RSS, see [Linux latency measurements](latency.md).
+
 ## Compare two revisions locally
 
 Use Bash, Git and the Go version in [go.mod](../go.mod) or newer. All
