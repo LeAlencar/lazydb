@@ -48,6 +48,10 @@ func (d *dialog) exportMaskReceipt(fields []export.Field) {
 // A failed stream can quote an unmasked cell or a bound filter value.
 func exportFailure(err error) string {
 	switch {
+	case errors.Is(err, export.ErrGridColumnsChanged):
+		return export.ErrGridColumnsChanged.Error()
+	case errors.Is(err, errSQLRerun):
+		return errSQLRerun.Error()
 	case errors.Is(err, os.ErrExist):
 		return "Destination file exists. Choose a new path."
 	case errors.Is(err, context.DeadlineExceeded):

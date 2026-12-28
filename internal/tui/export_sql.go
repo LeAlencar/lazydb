@@ -13,6 +13,8 @@ import (
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
 )
 
+var errSQLRerun = errors.New("read-only rerun failed, check the original query and permissions")
+
 // A result belongs to one connection and tab, even when several tabs have
 // the same label. Result history retains submitted SQL, never bind values.
 type sqlRerun struct {
@@ -73,7 +75,7 @@ func (r sqlRerun) Stream(ctx context.Context, consume func(*db.QueryResult) erro
 	case ctx.Err() != nil:
 		return ctx.Err()
 	case err != nil || truncated:
-		return errors.New("read-only rerun failed, check the original query and permissions")
+		return errSQLRerun
 	}
 	return nil
 }

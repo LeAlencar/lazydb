@@ -10,10 +10,16 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/render"
 )
 
 func TestMaskSuggestionExportFailure(t *testing.T) {
+	for _, known := range []error{errSQLRerun, export.ErrGridColumnsChanged} {
+		if exportFailure(errors.Join(known, errors.New("private-cell"))) != known.Error() {
+			t.Fatal("lost safe export diagnostic or exposed driver detail")
+		}
+	}
 	m, _ := demoApp(t)
 	m.startExport("page", "csv")
 	m.finishExport(dialogResult{owner: m.dialog, err: errors.New("unmasked private-cell")})

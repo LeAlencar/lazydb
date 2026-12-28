@@ -12,6 +12,9 @@ import (
 	"github.com/lealencar/lazydb/internal/db"
 )
 
+// ErrGridColumnsChanged means a full read no longer matches the reviewed headers.
+var ErrGridColumnsChanged = errors.New("source columns changed, reload the result and review the fields again")
+
 // Field addresses an original column, even when labels repeat.
 type Field struct {
 	Index int
@@ -92,7 +95,7 @@ func (g Grid) Write(ctx context.Context, path, format string) (int, error) {
 // never reach a writer, and even a NULL cell can have backing text.
 func (g Grid) project(batch *db.QueryResult) (*db.QueryResult, error) {
 	if !slices.Equal(g.Source.Columns, batch.Columns) {
-		return nil, errors.New("source columns changed, reload the result and review the fields again")
+		return nil, ErrGridColumnsChanged
 	}
 	n := len(g.Fields)
 	out := &db.QueryResult{
