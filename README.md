@@ -238,7 +238,7 @@ Percent-encode credentials in URLs. MySQL and MariaDB accept `tls=false` for iso
 <details>
 <summary><strong>Workspaces and controls</strong> · shortcuts, filters and related rows</summary>
 
-Each tab has its own connection and [SQL buffers](docs/sql-buffers.md). Each buffer keeps its draft, cursor and results. Tabs live for the current process. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens a command palette that searches tabs, tables, views and actions. Type `cstm` to find `main.customers` in the demo, then press **Enter**. **Esc** returns to your draft. The [tab indicators](docs/tab-activity.md) show running work (◌), unread results (◆) and failures (!).
+Each tab has its own connection and [SQL buffers](docs/sql-buffers.md). Each buffer keeps its draft, cursor and results. Tabs live for the current process. Click a tab or pane, select a cell, scroll results or drag the vertical and horizontal dividers. **Ctrl+K** opens the [command palette](docs/command-palette.md). Search tabs, tables, views and actions. In the demo, type `main.customers`, check the target and effect in **Preview**, then press **Enter**. **Esc** returns to your draft. The [tab indicators](docs/tab-activity.md) show running work (◌), unread results (◆) and failures (!).
 
 To [restore named workspaces](docs/sessions.md) after a restart, enable session snapshots. Saving SQL drafts and typed filter values requires separate opt-ins.
 

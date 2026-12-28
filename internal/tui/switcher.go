@@ -560,19 +560,38 @@ func (p *switcher) filtered() []paletteEntry {
 	return p.entries
 }
 
-func (m Model) switcherSize() (w, h, first int, entries []paletteEntry) {
-	entries = m.matches()
-	w = min(68, m.width-2)
-	h = min(m.height-2, min(9, max(3, len(entries)))+5)
-	first = max(0, min(m.picker.row-(h-5)/2, len(entries)-(h-5)))
-	return
+type switcherLayout struct {
+	width, height, listWidth int
+	first, rows              int
+}
+
+// Use the same list bounds for drawing and hit testing. Neither preview
+// layout is a focusable or clickable part of the results.
+func (m Model) switcherSize(count int) switcherLayout {
+	l := switcherLayout{listWidth: min(68, m.width-2)}
+	if m.width >= 108 && m.height >= 16 {
+		l.width, l.height, l.rows = min(116, m.width-2), 14, 9
+	} else {
+		l.width = l.listWidth
+		// Keep the query and preview in place as filtering narrows the list.
+		l.rows = max(1, min(9, max(3, len(m.picker.source)), m.height-10))
+		l.height = l.rows + 8 // borders, heading, query, three preview lines and hint
+	}
+	l.first = max(0, min(m.picker.row-l.rows/2, count-l.rows))
+	return l
 }
 
 func (m Model) switcherView(background string) string {
 	if m.picker.relationships != nil {
 		return m.relationshipView(background)
 	}
-	w, h, start, entries := m.switcherSize()
+	entries := m.matches()
+	layout := m.switcherSize(len(entries))
+	w, start := layout.listWidth, layout.first
+	var preview actionPreview
+	if !m.picker.loading && m.picker.row < len(entries) {
+		preview = m.palettePreview(entries[m.picker.row])
+	}
 	t := theme.Active
 	title, placeholder := "Command palette", "Search tabs, tables and commands"
 	compact := "enter select   esc close"
@@ -631,7 +650,7 @@ func (m Model) switcherView(background string) string {
 		hint = m.picker.note
 	}
 	lines := []string{components.Title(ansi.Truncate(title, w-4, "…")), components.Title("/ ") + ansi.Truncate(query, w-6, "…")}
-	for j := start; j < min(start+h-5, len(entries)); j++ {
+	for j := start; j < min(start+layout.rows, len(entries)); j++ {
 		e := entries[j]
 		title, detail := e.title, e.detail
 		icon := components.Muted(theme.Symbol("·", "."))
@@ -682,6 +701,12 @@ func (m Model) switcherView(background string) string {
 		if m.picker.favorites || e.action == "table" && m.favorites.stars[e.object()] {
 			icon = theme.Symbol("★", "*")
 		}
+		if j == m.picker.row && layout.width == w && preview.shortcut != "" &&
+			ansi.StringWidth(preview.effect+preview.shortcut)+2 > w-4 {
+			// Keep the key in the selected row if it won't fit beside the effect.
+			detail = preview.shortcut
+			title = ansi.Truncate(title, w-11-ansi.StringWidth(detail), "…")
+		}
 		line := components.Across(w-9, title, detail)
 		style := lipgloss.NewStyle().Width(w - 7).Foreground(t.Fg)
 		if j == m.picker.row {
@@ -699,12 +724,25 @@ func (m Model) switcherView(background string) string {
 	} else if len(entries) == 0 && m.picker.note == "" {
 		lines = append(lines, components.Muted("No matches"))
 	}
-	for len(lines) < h-3 {
+	for len(lines) < layout.rows+2 {
+		lines = append(lines, "")
+	}
+	if layout.width == w && preview.effect != "" {
+		lines = append(lines, preview.compact(w-4)...)
+	}
+	for len(lines) < layout.height-3 {
 		lines = append(lines, "")
 	}
 	lines = append(lines, components.Muted(ansi.Truncate(hint, w-4, "…")))
-	dialog := components.Panel(w, h, true, strings.Join(lines, "\n"))
-	return overlay(background, dialog, m.width, m.height, w, h)
+	if layout.width > w && preview.effect != "" {
+		side := preview.side(layout.width-w-5, layout.height-2)
+		divider := components.Muted(theme.Symbol("  │  ", "  |  "))
+		for i, line := range lines {
+			lines[i] = line + strings.Repeat(" ", max(0, w-4-ansi.StringWidth(line))) + divider + side[i]
+		}
+	}
+	dialog := components.Panel(layout.width, layout.height, true, strings.Join(lines, "\n"))
+	return overlay(background, dialog, m.width, m.height, layout.width, layout.height)
 }
 
 func overlay(background, dialog string, width, height, w, h int) string {

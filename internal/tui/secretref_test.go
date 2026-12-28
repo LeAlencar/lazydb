@@ -44,6 +44,25 @@ func secretFixture(t *testing.T) (*config.Config, string, string) {
 	return cfg, log, path
 }
 
+func TestPalettePreviewDoesNotResolveProfile(t *testing.T) {
+	cfg, log, _ := secretFixture(t)
+	cfg.Clients = []config.Client{{Name: "North", Profiles: []string{"reader"}}}
+	m, _ := plainApp(t, cfg, db.DemoDSN)
+	origin := m.workspace
+	m.showClients("North")
+	if step(m, tea.KeyPressMsg{Code: tea.KeyEnter}) != nil {
+		t.Fatal("browsing the client scheduled work")
+	}
+	checkCues(t, m, panelMain, "Preview", "PROD", "reader", "North", "Connect in a new tab")
+	if view := checkFrame(t, m, 120, 24); strings.Contains(view, "op://") || strings.Contains(view, "do_not_emit") {
+		t.Fatal("preview exposed a provider reference or URL")
+	}
+	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if _, err := os.Stat(log); !os.IsNotExist(err) || m.workspace != origin || len(m.tabs) != 1 {
+		t.Fatal("preview read a secret or opened a tab")
+	}
+}
+
 func TestSecretRefBrowser(t *testing.T) {
 	cfg, log, path := secretFixture(t)
 	checkSecretBrowser(t, cfg, log, path, firstURL, nextURL, func() { t.Setenv("LAZYDB_FAKE_VALUE", nextURL) })

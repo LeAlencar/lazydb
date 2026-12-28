@@ -13,20 +13,20 @@
 
 
 
-
-
-
-                                      ────────────────────────────────────────────────────────────────────
-                                     c  Jump back                                                                row 1/1  ·  col 1/3  esc clear
-                                     S  / ▏Filter choices                                                                           demo / main
-                                     1  · › main.orders                                  page 1 · row 2
-                                     2
- RECORD                         1/1  3
-                                        ↑↓ move   enter select   esc close
- customer_id                      2   ────────────────────────────────────────────────────────────────────
- name                          João
- city                         Belém
-
+              ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+                Jump back                                                         │  Preview                           READ ONLY
+                / ▏Filter choices                                                 │
+                · › main.orders                                  page 1 · row 2   │  Target
+                                                                                  │  main.orders                                  /3  esc clear
+                                                                                  │                                                 demo / main
+                                                                                  │  Scope
+                                                                                  │  demo
+ RECORD                                                                           │
+                                                                                  │  On Enter
+ customer_id                                                                      │  Reload page 1 · row 2
+ name                                                                             │
+ city           ↑↓ move   enter select   esc close                                │
+              ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
                                      Results  ·  5 rows                                                                           ctrl+o browse
                                       city                                orders               revenue
                                       São Paulo                                2                211.25
