@@ -465,6 +465,8 @@ The [report](docs/reports.md) streams all rows by default. Check the [JSON recei
 
 Add `--keep-receipts 100` to a file export with `report` or `report run` to save a [private report history](docs/report-history.md). Search offline with `lazydb receipts list`. Only `lazydb receipts paths ID` reveals stored paths.
 
+Save the export's JSON stdout as `orders.json`. After reviewing the files, [create an offline ZIP](docs/report-bundle.md) with `lazydb report bundle --receipt orders.json --include orders.csv --include orders.html --zip delivery.zip`. It includes a readable summary and a SHA-256 inventory.
+
 For repeated [saved reports](docs/report-templates.md), use `report run NAME --output-dir DIR --output-format csv` to [generate fresh filenames](docs/report-output-directory.md). Repeat `--output-format` for each additional file.
 
 To [run one report for several clients](docs/batch-reports.md), start with `lazydb batch report sales --clients north,south --param month=2026-01 --output-dir exports --output-format csv --output-format html --dry-run --json`. Each target gets separate files and a receipt. Add `--retry-failed MANIFEST` to retry only unsuccessful targets.

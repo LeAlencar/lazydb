@@ -693,6 +693,45 @@ func (w *brokenReceipt) Write(b []byte) (int, error) {
 	return n, io.ErrClosedPipe
 }
 
+func TestReportBundleOffline(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(t.TempDir())
+	dir := filepath.Join(t.TempDir(), "audit")
+	t.Setenv("LAZYDB_AUDIT_DIR", dir)
+	receipt, _ := run(t, "SELECT id, 'private' AS email FROM orders", 0, "--demo", "report", "--mask", "email", "--csv", "private.csv", "--json")
+	if err := os.WriteFile("private.json", []byte(receipt), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"report", "bundle", "--receipt", "private.json", "--include", "private.csv", "--zip", "private.zip", "--json"}
+	run(t, "", 2, append(args, "--reviewed-status", "unknown")...)
+	var out, stderr bytes.Buffer
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if code := Run(ctx, "test", args, nil, &out, &stderr); code != 1 || out.Len() != 0 {
+		t.Fatal("expected cancellation")
+	}
+	checkErrorCode(t, stderr.String(), "cancelled", "stop")
+	result, _ := run(t, "private", 0, args...)
+	doc := readCommandHelp(t, "report bundle")
+	form := doc.Forms[0]
+	if !form.Flags["include"].Repeatable || !form.Flags["include"].Required || form.Flags["conn"] != nil || form.Flags["mask"] != nil {
+		t.Fatal("invalid bundle discovery")
+	}
+	checkHelpSchema(t, form.Result, result, true)
+	var got export.BundleInventory
+	if json.Unmarshal([]byte(result), &got) != nil || got.RowCount != 7 || got.Metadata.Completeness != "complete" ||
+		!slices.Equal(got.Metadata.MaskedColumns, []int{1}) || strings.Contains(result, "private") {
+		t.Fatal("unexpected bundle result", result)
+	}
+	_, msg := run(t, "", 1, args...)
+	checkErrorCode(t, msg, "export_conflict", "choose_new_file")
+	checkHelpSchema(t, doc.ErrorSchema, msg, true)
+	log, err := os.ReadFile(filepath.Join(dir, "audit.jsonl"))
+	if err != nil || strings.Contains(string(log)+msg, "private") || !bytes.Contains(log, []byte(`"action":"report bundle","profile":"none"`)) {
+		t.Fatal("unexpected bundle diagnostics or audit metadata", err)
+	}
+}
+
 func TestReportBrokenStdout(t *testing.T) {
 	isolatedCLI(t)
 	path := filepath.Join(t.TempDir(), "rows.csv")

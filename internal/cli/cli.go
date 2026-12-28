@@ -89,6 +89,7 @@ var commands = []command{
 	{"report describe", "NAME | --preset NAME", "Show parameter types and requirements offline"},
 	{"report preview", "NAME | --preset NAME", fmt.Sprintf("Show a read-only sample on an explicit target, no files (--limit 1–%d, default %d)", maxPreviewLimit, defaultPreviewLimit)},
 	{"report run", "NAME | --preset NAME", "Run a saved report with --param NAME=VALUE. Choose new files or --output-dir DIR with preset formats or --output-format"},
+	bundleCommand,
 	{"watch", "--interval DURATION --key COLUMN [-f PATH]", "Review and watch a read-only query from a file or stdin in a terminal"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"explain", "[SQL]", "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)"},
@@ -155,6 +156,7 @@ func guide(f *pflag.FlagSet, version string) any {
 }
 
 type options struct {
+	bundle                               bundleOptions
 	batch                                batchOptions
 	receipts                             receiptOptions
 	grant                                grantOptions
@@ -206,6 +208,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f := pflag.NewFlagSet("lazydb", pflag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	o.receipts.flags(f)
+	o.bundle.flags(f)
 	o.grant.flags(f)
 	o.batch.flags(f)
 	o.suggestions.flags(f)
@@ -773,6 +776,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return 0
 	}
 	if !o.help && cmd != "help" {
+		if cmd == "report" && f.Arg(1) == "bundle" {
+			return o.reportBundle(ctx, f, duplicate, printer{out: out, err: stderr, machine: machine, audit: op})
+		}
+		if slices.ContainsFunc(bundleFlags, f.Changed) {
+			return fail(2, errBundleUsage)
+		}
 		if cmd == "receipts" {
 			return o.browseReceipts(ctx, f, duplicate, printer{out: out, err: stderr, machine: machine, audit: op})
 		}

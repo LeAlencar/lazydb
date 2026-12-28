@@ -35,6 +35,11 @@ func reportGuide() any {
 		"outputs": []string{"--csv", "--pdf", "--html", "--xlsx", "--parquet", "--chart"},
 		"result":  receiptFields,
 		"history": receiptHistoryGuide(),
+		"bundle": map[string]any{
+			"offline": true, "usage": bundleCommand.Args, "formats": reportFormats,
+			"review": bundleReview, "max_receipt_bytes": export.MaxBundleReceiptBytes,
+			"result": "Version 1 inventory with report metadata, selected files, summary, sizes and SHA-256 checksums",
+		},
 		"dry_run": map[string]any{
 			"commands": []string{"report --dry-run", "report run NAME --dry-run"},
 			"offline":  true,
