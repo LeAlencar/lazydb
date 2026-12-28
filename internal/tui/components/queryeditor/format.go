@@ -2,6 +2,7 @@ package queryeditor
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"unicode/utf8"
@@ -9,21 +10,36 @@ import (
 
 var (
 	errFormatSyntax = errors.New("Cannot safely format this syntax. The draft is unchanged.")
-	errFormatDraft  = errors.New("Enter one SELECT, INSERT, UPDATE or DELETE statement to format.")
+	errFormatDraft  = errors.New("Enter one complete SELECT, INSERT, UPDATE or DELETE statement to format.")
 	// Keep words in bind names and SQL Server temp tables out of the
 	// clause checks, even when their spelling matches a keyword.
 	namedBind = regexp.MustCompile(`^(?::|@@?|##?)[\pL\pN_$]+`)
 	// SQLite treats a Tcl-style parameter's parenthesized suffix as part
 	// of its name, even when the suffix contains commas or punctuation.
-	sqliteBind = regexp.MustCompile(`^[:@$](?:[a-zA-Z0-9_$]|[^\x00-\x7f]|::)+(?:\([^\s)]*\))?`)
+	sqliteBind     = regexp.MustCompile(`^[:@$](?:[a-zA-Z0-9_$]|[^\x00-\x7f]|::)+(?:\([^\s)]*\))?`)
+	duckBind       = regexp.MustCompile(`^\$[\pL_][\pL\pN_]*`)
+	clickHouseBind = regexp.MustCompile(`^\{[a-zA-Z_][a-zA-Z0-9_]*:[a-zA-Z][a-zA-Z0-9_]*\}`)
 )
 
 // formatToken shares F6's dialect boundaries, including comments and quoted
 // blocks. Only an unquoted word can start a clause. Punctuation and opaque
 // spans are copied from the source, never from the uppercased keyword.
 func formatToken(s, driver string) (raw, word string, err error) {
-	if driver == "cockroachdb" {
-		driver = "postgres" // Same quoting and parameter syntax.
+	if driver == "clickhouse" {
+		if bind := clickHouseBind.FindString(s); bind != "" {
+			return bind, "*", nil
+		}
+		if s[0] == '#' || s[0] == '$' {
+			return "", "", errFormatSyntax
+		}
+	}
+	if driver == "duckdb" && s[0] == '$' && !dollarTag.MatchString(s) {
+		if bind := duckBind.FindString(s); bind != "" {
+			return bind, "*", nil
+		}
+	}
+	if driver == "cockroachdb" || driver == "duckdb" {
+		driver = "postgres" // Share dollar quotes and escape strings.
 	}
 	mysql := driver == "mysql" || driver == "mariadb"
 	if s[0] == '$' && driver != "postgres" && dollarTag.MatchString(s) {
@@ -77,7 +93,8 @@ func formatToken(s, driver string) (raw, word string, err error) {
 		// Escape strings with an explicit E prefix are unambiguous.
 		return "", "", errFormatSyntax
 	}
-	if raw == "," || raw == "(" || raw == ")" || raw == ";" {
+	switch raw {
+	case ",", "(", ")", ";", "=", "+", "-", "/", "<", ">":
 		word = raw
 	}
 	return raw, word, nil
@@ -86,9 +103,9 @@ func formatToken(s, driver string) (raw, word string, err error) {
 func clauseStart(word, prev, rest string) bool {
 	switch word {
 	case "FROM":
-		return prev != "DELETE"
+		return prev != "DELETE" && prev != "DISTINCT"
 	case "WHERE", "HAVING", "GROUP", "ORDER", "LIMIT", "OFFSET", "FETCH",
-		"UNION", "INTERSECT", "EXCEPT", "RETURNING", "VALUES", "SET", "SELECT":
+		"UNION", "INTERSECT", "EXCEPT", "RETURNING", "VALUES", "SET", "SELECT", "WINDOW", "QUALIFY":
 		return true
 	case "LEFT", "RIGHT", "INNER", "CROSS", "FULL", "NATURAL", "JOIN":
 		if strings.HasPrefix(rest, "(") { // LEFT() and RIGHT() functions
@@ -103,117 +120,215 @@ func clauseStart(word, prev, rest string) bool {
 	return false
 }
 
-// Recognize a single top-level statement, including a CTE prefix, INSERT
-// ... SELECT, set operations and FOR UPDATE. In particular, T-SQL batches
-// don't always have semicolons between statements.
-type formatStatement struct {
-	verb, prev string
-	depth      int
-	ended      bool
+// A parenthesized query or window owns its clauses. Ordinary expressions
+// (including EXTRACT(... FROM ...) and function argument lists) stay inline.
+type formatFrame struct {
+	open, last           int
+	verb, prev           string
+	window, namedWindows bool
+	cte                  bool
 }
 
-func (s *formatStatement) advance(word string) error {
-	if word == "" {
-		return nil // comment
+func (f formatFrame) block() bool { return f.verb != "" || f.window && f.prev != "" }
+
+func (f formatFrame) complete() bool {
+	switch f.prev {
+	case ",", "=", "+", "-", "/", "<", ">":
+		return false
 	}
-	if s.ended {
-		return errFormatDraft
+	if f.verb == "WITH" || f.cte && f.verb == "" {
+		return false
 	}
-	if s.verb == "" {
-		switch word {
-		case "SELECT", "INSERT", "UPDATE", "DELETE", "WITH":
-			s.verb, s.prev = word, word
-			return nil
-		default:
-			return errFormatDraft
-		}
+	if f.verb == "" && !f.window {
+		return true
+	}
+	switch f.prev {
+	case "SELECT", "INSERT", "DELETE", "FROM", "WHERE", "JOIN", "SET", "BY",
+		"HAVING", "UNION", "INTERSECT", "EXCEPT", "ORDER", "GROUP", "PARTITION",
+		"WINDOW", "OVER", "AS", "AND", "OR", "ON", "RETURNING", "LIMIT", "QUALIFY", "VALUES", "INTO":
+		return false
+	}
+	return f.prev != "UPDATE" || f.verb == "SELECT" // FOR UPDATE
+}
+
+// advance classifies a token within its own parentheses. Only recognize a
+// second verb for CTEs, INSERT ... SELECT, set operations and update clauses.
+func (f *formatFrame) advance(word string, pos int, root bool) error {
+	if f.namedWindows && (word == "ORDER" || word == "LIMIT" || word == "QUALIFY") {
+		f.namedWindows = false
 	}
 	switch word {
-	case "(":
-		s.depth++
-	case ")":
-		s.depth--
-		if s.depth < 0 {
-			return errFormatSyntax
-		}
-	case ";":
-		if s.depth != 0 {
-			return errFormatSyntax
-		}
-		s.ended = true
-		return nil
 	case "GO", "DELIMITER", "BEGIN", "DECLARE", "PROCEDURE", "FUNCTION", "CREATE", "DROP", "ALTER", "EXEC", "EXECUTE":
 		return errFormatSyntax
 	case "SELECT", "INSERT", "UPDATE", "DELETE":
-		if s.depth == 0 {
-			switch {
-			case s.verb == "WITH", word == "SELECT" && s.verb == "INSERT":
-				s.verb = word
-			case word == "SELECT" && (s.prev == "UNION" || s.prev == "ALL" || s.prev == "INTERSECT" || s.prev == "EXCEPT"):
-			case word == "UPDATE" && (s.prev == "FOR" || s.prev == "DO" || s.prev == "KEY"):
-			default:
-				return errFormatDraft
-			}
+		switch {
+		case f.prev == "" && !f.window, f.verb == "WITH" && f.prev == ")", word == "SELECT" && f.verb == "INSERT":
+			f.verb = word
+		case word == "SELECT" && (f.prev == "UNION" || f.prev == "ALL" || f.prev == "INTERSECT" || f.prev == "EXCEPT"):
+		case word == "UPDATE" && (f.prev == "FOR" || f.prev == "DO" || f.prev == "KEY"):
+		default:
+			return errFormatDraft
+		}
+	case "WITH":
+		if f.prev == "" {
+			f.verb = word
+		}
+	case "VALUES":
+		if !root && f.prev == "" {
+			f.verb = word
+		}
+	case "WINDOW":
+		f.namedWindows = true
+	case "FROM", "WHERE", "HAVING", "GROUP", "ORDER", "UNION", "INTERSECT", "EXCEPT", ",":
+		switch f.prev {
+		case "SELECT", ",", "BY", "WHERE", "FROM", "HAVING", "AS", "ON", "=":
+			return errFormatDraft
+		}
+		if word == "," && f.prev == "" {
+			return errFormatDraft
 		}
 	}
-	s.prev = word
+	if root && f.verb == "" {
+		return errFormatDraft
+	}
+	if f.window && (f.prev == "PARTITION" || f.prev == "ORDER") && word != "BY" {
+		return errFormatDraft
+	}
+	f.prev, f.last = word, pos
 	return nil
 }
 
-// formatSQL changes gaps only. Never separate adjacent lexemes (prefixes,
-// operators, binds, numeric exponents, etc.) except after a list comma.
-// Keep existing line breaks, including PostgreSQL string continuations.
-// This checks lexical boundaries and statement shape, not SQL validity.
+func (f formatFrame) newline(word, rest string) bool {
+	if f.window {
+		switch word {
+		case "PARTITION", "ORDER", "ROWS", "RANGE", "GROUPS":
+			return true
+		}
+	}
+	if f.verb == "" {
+		return false
+	}
+	if f.prev == "," && (f.verb == "WITH" || f.namedWindows) {
+		return true
+	}
+	return clauseStart(word, f.prev, rest)
+}
+
+func formatError(sql string, pos int, err error) error {
+	prefix := sql[:pos]
+	return fmt.Errorf("Line %d, column %d. %w", 1+strings.Count(prefix, "\n"),
+		1+utf8.RuneCountInString(prefix[strings.LastIndexByte(prefix, '\n')+1:]), err)
+}
+
 func formatSQL(sql, driver string) (string, error) {
+	out, _, err := formatRange(sql, driver, 0, len(sql), 0)
+	return out, err
+}
+
+// Change only gaps. In addition to list commas, parentheses around complete
+// queries and windows are safe places to insert a break even without a gap.
+// Offsets refer to the original draft, including text outside the edit.
+func formatRange(sql, driver string, start, end, caret int) (string, int, error) {
 	switch driver {
-	case "postgres", "cockroachdb", "sqlite", "mysql", "mariadb", "sqlserver", "oracle", "clickhouse":
+	case "postgres", "cockroachdb", "sqlite", "mysql", "mariadb", "sqlserver", "oracle", "clickhouse", "duckdb":
 	default:
-		return "", errors.New("Connect to a supported database before formatting.")
+		return "", 0, errors.New("Connect to a supported database before formatting.")
 	}
-	if !utf8.ValidString(sql) || strings.ContainsAny(sql, "\x00\x1b") || strings.Contains(strings.ReplaceAll(sql, "\r\n", ""), "\r") {
-		return "", errFormatSyntax
+	src := sql[start:end]
+	if !utf8.ValidString(src) || strings.ContainsAny(src, "\x00\x1b") || strings.Contains(strings.ReplaceAll(src, "\r\n", ""), "\r") {
+		return "", 0, errFormatSyntax
 	}
+
 	var out strings.Builder
-	var stmt formatStatement
-	var lineStart, comma bool
-	for sql != "" {
-		rest := strings.TrimLeft(sql, " \t\r\n")
-		gap := sql[:len(sql)-len(rest)]
+	frames := []formatFrame{{last: start}}
+	indent, mapped := 0, caret
+	var lineStart, comma, ended bool
+	for i := start; i < end; {
+		rest := strings.TrimLeft(sql[i:end], " \t\r\n")
 		if rest == "" {
 			break
 		}
+		pos := end - len(rest)
+		gap := sql[i:pos]
 		raw, word, err := formatToken(rest, driver)
 		if err != nil {
-			return "", err
+			return "", 0, formatError(sql, pos, err)
 		}
-		sql = rest[len(raw):]
-		prev := stmt.prev
-		if err := stmt.advance(word); err != nil {
-			return "", err
+		i = pos + len(raw)
+		f := &frames[len(frames)-1]
+		root := len(frames) == 1
+		lineBreak := false
+		switch {
+		case word == "":
+			// Keep comments in place without changing clause state.
+		case ended:
+			return "", 0, formatError(sql, pos, errFormatDraft)
+		case word == ";":
+			if !root {
+				return "", 0, formatError(sql, f.open, errFormatSyntax)
+			}
+			ended = true
+		case word == ")":
+			if root || !f.complete() {
+				return "", 0, formatError(sql, pos, errFormatSyntax)
+			}
+			if f.block() {
+				indent--
+				lineBreak = true
+			}
+			frames = frames[:len(frames)-1]
+			parent := &frames[len(frames)-1]
+			parent.prev, parent.last = ")", pos
+		default:
+			prev := f.prev
+			lineBreak = f.newline(word, sql[i:end]) && (gap != "" || comma || lineStart)
+			if err := f.advance(word, pos, root); err != nil {
+				return "", 0, formatError(sql, pos, err)
+			}
+			if !root && prev == "" && f.block() {
+				indent++
+				lineBreak = true
+			}
+			if word == "(" {
+				if len(frames) > 64 {
+					return "", 0, formatError(sql, pos, errFormatSyntax)
+				}
+				window := prev == "OVER" || f.namedWindows && prev == "AS"
+				cte := f.verb == "WITH" && (prev == "AS" || prev == "MATERIALIZED")
+				frames = append(frames, formatFrame{open: pos, window: window, cte: cte})
+			}
 		}
+
 		switch {
 		case out.Len() == 0:
+		case lineBreak:
+			if n := strings.LastIndexByte(gap, '\n'); n >= 0 {
+				out.WriteString(gap[:n+1])
+			} else if !lineStart {
+				out.WriteByte('\n')
+			}
+			out.WriteString(strings.Repeat("  ", indent))
 		case lineStart || strings.Contains(gap, "\n"):
 			out.WriteString(gap)
-		case gap == "" && !comma:
-		case stmt.depth == 0 && clauseStart(word, prev, sql):
-			out.WriteByte('\n')
-		default:
+		case gap != "" || comma:
 			out.WriteByte(' ')
+		}
+		// Keep the caret at its offset in the same raw token. In a
+		// shortened whitespace gap, stop at the next token's start.
+		if caret >= pos {
+			mapped = start + out.Len() + caret - pos
+		} else if caret >= start {
+			mapped = min(mapped, start+out.Len())
 		}
 		out.WriteString(raw)
 		lineStart = strings.HasSuffix(raw, "\n")
 		comma = word == ","
 	}
-	if stmt.depth != 0 {
-		return "", errFormatSyntax
+	if len(frames) != 1 {
+		return "", 0, formatError(sql, frames[len(frames)-1].open, errFormatSyntax)
 	}
-	if stmt.verb == "" || stmt.verb == "WITH" || stmt.prev == stmt.verb {
-		return "", errFormatDraft
+	if frames[0].verb == "" || !frames[0].complete() {
+		return "", 0, formatError(sql, frames[0].last, errFormatDraft)
 	}
-	switch stmt.prev {
-	case ",", "FROM", "WHERE", "JOIN", "SET", "BY", "HAVING", "UNION", "INTERSECT", "EXCEPT":
-		return "", errFormatDraft
-	}
-	return out.String(), nil
+	return out.String(), mapped, nil
 }

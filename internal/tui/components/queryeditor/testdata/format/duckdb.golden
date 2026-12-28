@@ -1,0 +1,8 @@
+SELECT  "a; b",sum(n) OVER (ORDER BY id) AS r FROM t WHERE name=$where QUALIFY r>$1;
+---
+SELECT "a; b", sum(n) OVER (
+  ORDER BY id
+) AS r
+FROM t
+WHERE name=$where
+QUALIFY r>$1;

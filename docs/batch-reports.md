@@ -131,7 +131,8 @@ even on status 1. Inspect `succeeded`, `failed` and each target's `status`,
 `stage` and `error_code`. A failing target discards its unfinished files.
 **Ctrl+C** cancels active and queued work and preserves completed files.
 The manifest is finalized after workers stop. A forced process kill or
-storage failure can prevent finalization. Invalid selections and options
+storage failure can prevent finalization. See [batch recovery](export-recovery.md#multi-client-batch)
+before using files from an interrupted run. Invalid selections and options
 return status 2.
 
 Repeat the original command with `--retry-failed FILE` using the latest

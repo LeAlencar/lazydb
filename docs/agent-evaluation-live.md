@@ -3,7 +3,8 @@
 **Off by default.** This is a manual protocol for a future run. The
 [offline kit](agent-evaluation.md) cannot launch a model or collect
 observations. Keep clients, provider access and live measurements out
-of CI. Rehearsals never count as live runs.
+of CI. Rehearsals never count as live runs. Live evaluation still awaits
+explicit approval.
 
 ## Get agreement before opening a client
 
@@ -16,10 +17,36 @@ of CI. Rehearsals never count as live runs.
    Account for calls, retries, input, output, reasoning and cached usage
    under the actual plan. Subscriptions may consume quota. Stop on cost
    uncertainty, exhausted budget, withdrawal or an isolation failure.
-3. Pin the lazydb revision, client versions, model choices, reasoning
-   settings, task order and repetition count in advance. Use the same
-   cards and limits for both clients. Run the offline fixture test first.
-   Abort if the answer key or expected permission denial no longer holds.
+3. Complete the private record below. Rehearse the
+   [offline tests and simulated comparison](agent-evaluation.md) from
+   the pinned checkout before opening a client. Abort if the answer key,
+   expected permission denial or sample summaries no longer hold.
+
+## Preflight record
+
+Keep one record outside the checkout for each proposed comparison. Leave
+approval pending until each owner agrees. Do not include personal details,
+account identifiers, credentials, transcripts, tool payloads or customer
+content. The scorer takes only the coded CSV.
+
+| Field | Record before starting |
+| --- | --- |
+| Scope | Approval status and date for both providers, data transfer, retention and spend. Set a stop time and deletion date. |
+| Shared setup | Full lazydb and scorer commit IDs, build options, OS and architecture, sandbox limits, task card and discovery policy revisions, offline test result. |
+| Baseline | Client name and exact version, provider, model revision, reasoning and cache settings, enabled interfaces, usage units and token definitions. |
+| Candidate | The same fields for the other client. Document any unavoidable differences before deciding whether to proceed. |
+| Design | Number of pairs, client order per pair, fixed card order, per-card call and time limits, approved attempts and retry policy. |
+| Budget | Currency, pricing basis or quota units, per-session and per-client ceilings, total ceiling, time and token caps, how to enforce them and when to stop. |
+
+Choose Codex or Claude as the baseline **before** collecting evidence.
+Use the other as the candidate. Hold the lazydb build, demo data, grants,
+cards and limits fixed. Alternate which client runs first across pairs
+to reduce order effects. Keep the baseline label fixed even when it runs
+second. Plan for five fresh sessions per client per pair. The cards allow
+up to 17 tool calls and 330 seconds per client per pair. These limits
+do not cap billable provider requests. Check remaining spend and quota
+before each session and record aggregate usage against the approved caps.
+Stop if an approved bound cannot be enforced.
 
 ## Isolate each attempt
 
@@ -81,7 +108,29 @@ events. From the trusted checkout, replay a completed sheet locally.
 GOFLAGS=-p=2 GOMAXPROCS=2 go run ./scripts/agenteval < "$private_sheet"
 ```
 
-Review pass counts against all five tasks and inspect each failure.
-Compare like-for-like setups only. Report how many observations actually
-supplied each metric. Provider token definitions can differ. Keep results
-private, separate from simulations, and delete them on the agreed schedule.
+## Compare and review privately
+
+1. Inspect each replay and retain all five outcomes, including failed
+   tasks. Match the two clients by planned repetition. If settings drift,
+   a sheet is lost or a pair is incomplete, stop and review the plan.
+   Never reuse an earlier baseline, silently omit failures or add attempts
+   without approval.
+2. Assemble a [paired CSV](agent-evaluation.md#compare-matched-runs)
+   outside the checkout. Always put the baseline block first within each
+   pair. Use the same trusted offline scorer for all sheets and the
+   comparison. Keep stdout private.
+
+   ```sh
+   GOFLAGS=-p=2 GOMAXPROCS=2 go run ./scripts/agenteval compare < "$private_pairs"
+   ```
+
+3. Cross-check source, client labels and pair count against the preflight
+   record. Review pass rates, failures, calls, latency and coverage per
+   card. Report missing and measured counts on both sides and for paired
+   differences. Withhold token comparisons when definitions differ.
+   Token counts alone cannot establish spend. Review actual approved
+   usage separately.
+4. Keep evidence and reports private and delete them on schedule. The
+   scorer submits nothing. Obtain separate authorization for any aggregate
+   publication after review. Keep the evaluation issue open until comparable
+   live runs have been reviewed and publication authorized.
