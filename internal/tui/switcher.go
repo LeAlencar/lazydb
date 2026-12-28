@@ -258,6 +258,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		m.openJSON()
 	case "statement":
 		return m.runStatement()
+	case "expand-selection", "shrink-selection":
+		m.selectSQLScope(e.action == "expand-selection")
 	case "format":
 		return m.previewFormat()
 	case "external-editor":
@@ -384,6 +386,11 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Save query bookmark", action: "save-bookmark"})
 	if !m.isCockroachDB() {
 		entries = append(entries, paletteEntry{title: "Explain query plan", detail: "F4", action: "plan"})
+	}
+	if m.activePanel == panelQuery && !m.queryeditor.Browsing() {
+		entries = append(entries,
+			paletteEntry{title: "Expand SQL selection", detail: "alt+up", action: "expand-selection"},
+			paletteEntry{title: "Shrink SQL selection", detail: "alt+down", action: "shrink-selection"})
 	}
 	if !m.queryeditor.Browsing() && m.pool != nil && strings.TrimSpace(m.queryeditor.SQL()) != "" {
 		entries = append(entries, paletteEntry{title: "Run selection or current statement", detail: "F6", action: "statement"})

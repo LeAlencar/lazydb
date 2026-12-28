@@ -38,6 +38,7 @@ func (m Model) isCockroachDB() bool {
 func (m Model) sqlKeys() []key.Binding {
 	keys := []key.Binding{hint("F5", "run all"), hint("F6", "run selection/statement"), hint("F10", "format SQL")}
 	keys = append(keys, editorKeys[1:]...)
+	keys = append(keys, hint("alt+up", "expand selection"), hint("alt+down", "shrink selection"))
 	if m.clickHouse() || m.isCockroachDB() {
 		keys = slices.DeleteFunc(keys, func(k key.Binding) bool { return k.Help().Key == "F4" })
 	}

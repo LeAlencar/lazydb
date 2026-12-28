@@ -59,6 +59,7 @@ type Model struct {
 	listing                    *listing
 	menu                       *completionMenu
 	undoFormat                 *FormatEdit
+	scopes                     *selectionPath
 	textarea                   textarea.Model
 	spinner                    spinner.Model
 	focused, loading, browsing bool
@@ -124,6 +125,7 @@ func (m *Model) SetFocused(focused bool) {
 
 func (m *Model) SetTarget(target string) {
 	m.ClearResults()
+	m.scopes = nil
 	m.target = render.Cell(target)
 }
 
@@ -184,6 +186,7 @@ func (m *Model) SetQuery(sql string) {
 
 func (m *Model) resetDraft() {
 	m.DismissCompletion()
+	m.scopes = nil
 	m.undoFormat = nil
 	m.notice = ""
 	m.edit()
@@ -317,6 +320,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			m.restoreFormat()
 			return m, nil
 		case "ctrl+r":
+			m.scopes = nil
 			m.undoFormat = nil
 			m.textarea.Reset()
 			m.historyIdx, m.draft = -1, ""
@@ -325,6 +329,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			if len(m.history) == 0 {
 				return m, nil
 			}
+			m.scopes = nil
 			m.undoFormat = nil
 			if m.historyIdx == -1 {
 				m.draft = m.textarea.Value()
@@ -338,6 +343,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			if m.historyIdx == -1 {
 				return m, nil
 			}
+			m.scopes = nil
 			m.undoFormat = nil
 			if m.historyIdx < len(m.history)-1 {
 				m.historyIdx++
@@ -354,6 +360,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.textarea, cmd = m.textarea.Update(msg)
+	if _, key := msg.(tea.KeyPressMsg); key || !m.textarea.HasSelection() {
+		m.scopes = nil
+	}
 	if m.undoFormat != nil && m.SQL() != m.undoFormat.after {
 		m.undoFormat = nil
 	}
@@ -434,6 +443,7 @@ func (m Model) SelectedCell() (*db.QueryResult, int, int) {
 
 func (m *Model) clickSQL(x, y int) {
 	lines, start := m.sqlWindow()
+	m.scopes = nil
 	m.textarea.ClearSelection()
 	if y >= len(lines) {
 		m.textarea.MoveToEnd()

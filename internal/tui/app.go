@@ -685,6 +685,11 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	}
 	if isKey && m.activePanel == panelQuery {
 		switch k {
+		case "alt+up", "alt+down":
+			if !m.queryeditor.Browsing() {
+				m.selectSQLScope(k == "alt+up")
+				return nil
+			}
 		case "ctrl+s":
 			return m.bufferAction("buffer-save")
 		case "ctrl+r":

@@ -1,12 +1,6 @@
 package queryeditor
 
-import (
-	"errors"
-	"strings"
-	"unicode/utf8"
-
-	tea "charm.land/bubbletea/v2"
-)
+import "errors"
 
 // The edit and cursor offsets are in bytes of the original draft. The
 // wrapped, terminal-safe review never becomes editor content.
@@ -31,11 +25,7 @@ func (m *Model) PreviewFormat(driver string) (*FormatEdit, error) {
 		return nil, errors.New("Return to an idle SQL editor before formatting.")
 	}
 	before := m.SQL()
-	caret := m.caretByte(before)
-	lo, hi := caret, caret
-	if a, b, ok := m.textarea.Selection(); ok {
-		lo, hi = positionByte(before, a.Row, a.Col), positionByte(before, b.Row, b.Col)
-	}
+	caret, lo, hi := m.selectionOffsets(before)
 	start, end, err := formatScope(before, driver, lo, hi)
 	if err != nil {
 		return nil, err
@@ -82,36 +72,10 @@ func (m *Model) restoreFormat() {
 
 func (m *Model) replaceFormat(sql string, caret, lo, hi int) bool {
 	next := *m
-	if !next.setExactText(sql) {
+	if !next.setExactText(sql) || !next.setSelection(sql, caret, lo, hi) {
 		return false
 	}
-	move := func(offset int) {
-		prefix := sql[:offset]
-		next.setCursor(strings.Count(prefix, "\n"), utf8.RuneCountInString(prefix[strings.LastIndexByte(prefix, '\n')+1:]))
-	}
-	if lo != hi {
-		// Bubbles exposes keyboard selection but no logical range setter.
-		// Set the anchor, jump to the head, then step away and back to
-		// extend it without replaying every grapheme of a long selection.
-		anchor, head := lo, hi
-		forward, backward := tea.KeyRight, tea.KeyLeft
-		if caret == lo {
-			anchor, head = hi, lo
-			forward, backward = backward, forward
-		}
-		shift := func(key rune) {
-			next.textarea, _ = next.textarea.Update(tea.KeyPressMsg{Code: key, Mod: tea.ModShift})
-		}
-		move(anchor)
-		shift(forward)
-		move(head)
-		shift(backward)
-		shift(forward)
-		if next.textarea.SelectedText() != sql[lo:hi] {
-			return false
-		}
-	}
-	move(caret)
 	m.textarea = next.textarea
+	m.scopes = nil
 	return true
 }
