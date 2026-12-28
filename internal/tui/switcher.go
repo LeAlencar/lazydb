@@ -179,6 +179,9 @@ type paletteEntry struct {
 }
 
 func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
+	if e.action == "report-template" {
+		return m.editReportTemplate(e.value)
+	}
 	if strings.HasPrefix(e.action, "client-") {
 		return m.chooseClientEntry(e)
 	}
@@ -234,6 +237,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.openHistory()
 	case "reports":
 		return m.openReports()
+	case "report-editor":
+		return m.openTemplatePicker()
 	case "report":
 		return m.openReport(e.value)
 	case "favorites":
@@ -377,6 +382,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Global search", detail: "ctrl+b /", action: "global", keyword: "global"},
 		paletteEntry{title: "Search columns and indexes", detail: "#", action: "catalog"},
 		paletteEntry{title: "Saved reports", detail: "preview / export", action: "reports", keyword: "reports"},
+		paletteEntry{title: "Report template editor", detail: "create / edit", action: "report-editor", keyword: "template"},
 		paletteEntry{title: "Complete SQL", detail: "F2", action: "complete"},
 		paletteEntry{title: "Edit SQL in external editor", detail: "ctrl+g", action: "external-editor"},
 		paletteEntry{title: "Search SQL history", detail: "F3", action: "history"},
@@ -522,6 +528,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " production guard"
 		case "edit-theme":
 			labels[i] += " editor preview appearance"
+		case "report-editor":
+			labels[i] += " create report template edit report from SQL draft"
 		case "preset":
 			labels[i] += " " + e.detail + " " + e.value
 		case "relationships":

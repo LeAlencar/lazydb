@@ -22,6 +22,14 @@ type actionPreview struct {
 
 func (m Model) palettePreview(e paletteEntry) actionPreview {
 	switch e.action {
+	case "report-editor":
+		return actionPreview{target: "Report template editor", scope: "Local files", effect: "Create or edit offline"}
+	case "report-template":
+		effect := "Edit without running"
+		if e.value == "" {
+			effect = "Copy draft without running"
+		}
+		return actionPreview{target: e.title, scope: "Local files", effect: effect}
 	case "connect":
 		return actionPreview{target: "Connections", scope: "Saved profiles", effect: "Choose a connection", shortcut: e.detail}
 	case "client-list":

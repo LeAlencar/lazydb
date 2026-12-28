@@ -19,6 +19,7 @@ import (
 	"github.com/lealencar/lazydb/internal/tui/components"
 	"github.com/lealencar/lazydb/internal/tui/components/grid"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
+	"github.com/lealencar/lazydb/internal/tui/components/reporteditor"
 )
 
 type dialogMode int
@@ -34,6 +35,8 @@ const (
 	savingDialog
 	formatDialog
 	reportDialog
+	templateDialog
+	templateReviewDialog
 	bookmarkMode
 	sqlPathDialog
 	sqlOverwriteDialog
@@ -60,6 +63,7 @@ type dialog struct {
 	value         *string
 	session       *savedSession
 	report        *reportFlow
+	template      *reporteditor.Model
 	bookmark      *bookmarkDialog
 	file          *sqlFilePrompt
 }
@@ -257,6 +261,9 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 	}
 	if d.export != nil {
 		return m.exportInput(msg, key)
+	}
+	if d.editingTemplate() {
+		return m.templateInput(msg, key)
 	}
 	if d.mode == reportDialog {
 		if cmd, handled := m.reportInput(msg, key); handled {
@@ -457,6 +464,13 @@ func (m Model) renderDialog(d *dialog, background string) string {
 		}
 	case reportDialog:
 		hint = d.report.hint()
+	case templateDialog:
+		hint = "esc cancel"
+	case templateReviewDialog:
+		hint = "^Y create  tab edit  esc"
+		if d.template.Draft().Replacing() {
+			hint = "^Y replace  tab edit  esc"
+		}
 	}
 	scroll := ""
 	if len(lines) > n {

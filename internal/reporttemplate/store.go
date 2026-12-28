@@ -101,14 +101,22 @@ func Load(name string) (*Template, error) {
 		return nil, err
 	}
 	defer f.Close()
+	raw, err := readSource(f)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(name, raw)
+}
+
+func readSource(f *os.File) (string, error) {
 	raw, err := io.ReadAll(io.LimitReader(f, MaxBytes+1))
 	if err != nil {
-		return nil, errRead
+		return "", errRead
 	}
 	if len(raw) > MaxBytes {
-		return nil, errors.New("report template exceeds 1 MiB")
+		return "", errors.New("report template exceeds 1 MiB")
 	}
-	return Parse(name, string(raw))
+	return string(raw), nil
 }
 
 func openDefinition(dir, file string, missing, unreadable error) (*os.File, error) {
@@ -120,6 +128,10 @@ func openDefinition(dir, file string, missing, unreadable error) (*os.File, erro
 		return nil, errDirectory
 	}
 	defer root.Close()
+	return openRegular(root, file, missing, unreadable)
+}
+
+func openRegular(root *os.Root, file string, missing, unreadable error) (*os.File, error) {
 	info, err := root.Lstat(file)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, missing

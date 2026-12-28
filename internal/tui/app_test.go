@@ -116,6 +116,42 @@ func TestEditorOwnsPrintableKeys(t *testing.T) {
 	}
 }
 
+func TestReportTemplateEditorFocusAndLayout(t *testing.T) {
+	m, drive, _ := reportApp(t, "SELECT '東京', {{n:int}}")
+	key := bookmarkKeys(m, drive)
+	key(":")
+	const sql = "SELECT 'private draft'"
+	m.queryeditor.SetQuery(sql)
+	results := m.queryeditor.Results()
+	chooseTemplateEdit(t, m, drive, "orders")
+	key(", 'Cafe\u0301'")
+	for _, w := range []int{32, 43, 68, 120} {
+		view := checkFrame(t, m, w, 12)
+		if !strings.Contains(view, "review") || !strings.Contains(view, "東京") || strings.Contains(view, "private draft") {
+			t.Fatal(view)
+		}
+	}
+	key(controlKey('p'))
+	for _, w := range []int{32, 43, 68, 120} {
+		view := checkFrame(t, m, w, 12)
+		if !strings.Contains(view, "^Y replace") || strings.Contains(view, "private draft") {
+			t.Fatal(view)
+		}
+	}
+	key(tea.KeyEnd)
+	if m.dialog.offset == 0 || !strings.Contains(ansi.Strip(m.View().Content), "東京") {
+		t.Fatal("cannot scroll to SQL")
+	}
+	key(tea.WindowSizeMsg{Width: 31, Height: 11}, controlKey('y'))
+	if m.dialog == nil || m.dialog.mode != templateReviewDialog {
+		t.Fatal("invisible confirmation accepted")
+	}
+	key(tea.WindowSizeMsg{Width: 80, Height: 24}, tea.KeyEscape, "!")
+	if m.dialog != nil || m.activePanel != panelQuery || m.queryeditor.SQL() != sql+"!" || m.queryeditor.Results() != results {
+		t.Fatal("cancel lost focus, draft or results")
+	}
+}
+
 func TestSavedReportEditorFocus(t *testing.T) {
 	m, dispatch, _ := reportApp(t, "SELECT {{label:text}} AS label")
 	typeText(m, ":")
