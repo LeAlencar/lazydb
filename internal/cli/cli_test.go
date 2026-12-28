@@ -1224,6 +1224,14 @@ func TestAgentEntrypoints(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &view); err != nil || len(view.Tables) != 1 || view.Total != 3 || !view.Truncated || strings.Contains(out, "Marina") {
 		t.Fatal(out, err)
 	}
+	out, _ = run(t, "", 0, "--demo", "context", "--table", "orders", "--budget", "800", "--format", "markdown")
+	if len(out) > 800 || !strings.Contains(out, "→") || !strings.Contains(out, "customers") || strings.Contains(out, "Marina") {
+		t.Fatal(out)
+	}
+	_, stderr := run(t, "", 1, "--demo", "context", "--table", "orders", "--budget", "1", "--format", "markdown")
+	if !strings.Contains(stderr, "increase the budget") {
+		t.Fatal(stderr)
+	}
 	out, _ = run(t, "", 0, "join", "orders", "customers", "--demo", "--json")
 	var joins struct{ Paths []struct{ SQL string } }
 	if err := json.Unmarshal([]byte(out), &joins); err != nil || len(joins.Paths) != 1 {

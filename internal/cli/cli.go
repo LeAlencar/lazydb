@@ -59,7 +59,7 @@ var commands = []command{
 	{"tables", "[schema]", "List tables and views, optionally limited to one schema"},
 	{"describe", "[schema] table", "Inspect columns, indexes and foreign keys"},
 	{"search", "[schema] TERM", "Find tables, views, columns and indexes"},
-	{"context", "[schema]", "List tables and keys or explore --table NAME --depth N"},
+	{"context", "[schema]", "Explore schema keys or focus --table NAME with --depth N and optional --budget N"},
 	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
 	{"grants create", "--conn NAME --task ID --ttl DURATION --tool NAME ...", "Allow selected read-only MCP tools on one non-production profile"},
 	{"grants list", "", "List local MCP task grants and their status"},
@@ -160,6 +160,9 @@ type options struct {
 	page                                 bool
 	pageToken                            string
 	table                                string
+	budget                               int
+	annotationsPath                      string
+	annotations                          catalog.Annotations
 	depth                                int
 	keys                                 []string
 	from, to                             string
@@ -210,13 +213,15 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.parquetPath, "parquet", "", "New Parquet file with nullable text and binary columns for report or render")
 	f.StringVar(&o.title, "title", "", "Title for --pdf and --html")
 	f.StringVar(&o.reportThemePath, "report-theme", "", "Local JSON theme for --html with report or render (version 1, --title overrides its title)")
-	f.StringVar(&o.format, "format", "", "table, json or csv (query only for csv)")
+	f.StringVar(&o.format, "format", "", "table, json, csv (query) or markdown (context with --budget)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
 	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows or catalog results (1–10000 unless otherwise specified)")
 	f.BoolVar(&o.page, "page", false, "Page a single-table SELECT in JSON with ORDER BY ending in the full primary key (--limit 1–200)")
 	f.StringVar(&o.pageToken, "page-token", "", "Continue query with next_page_token, identical SQL and connection within 15 minutes (implies --page)")
 	f.DurationVar(&o.timeout, "timeout", 15*time.Second, "CLI connection and query deadline")
 	f.StringVar(&o.table, "table", "", "Start context at this exact table name")
+	f.IntVar(&o.budget, "budget", 0, "Estimated token limit for context --table (one token per UTF-8 byte, JSON or Markdown)")
+	f.StringVar(&o.annotationsPath, "annotations", "", "Local JSON descriptions and sensitivity labels for context --budget (1 MiB maximum)")
 	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
 	f.StringArrayVar(&o.keys, "key", nil, "Exact diff or watch key column, repeat for a composite key")
 	f.DurationVar(&o.interval, "interval", 0, "Required watch delay after each refresh (1s to 1h)")
@@ -253,6 +258,9 @@ func isTerminal(f any) bool {
 
 func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 	cmd := f.Arg(0)
+	if err := o.validateFocus(f); err != nil {
+		return err
+	}
 	if cmd == "grants" || grantFlags(f) {
 		return o.validateGrant(f)
 	}
@@ -355,13 +363,13 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		}
 	}
 	switch o.format {
-	case "", "table", "json":
+	case "", "table", "json", "markdown":
 	case "csv":
 		if cmd != "query" {
 			return errors.New("CSV is available for query only")
 		}
 	default:
-		return errors.New("expected --format table, json or csv")
+		return errors.New("expected --format table, json, csv or markdown")
 	}
 	if o.timeout <= 0 || o.limit < 1 {
 		return errors.New("--timeout and --limit must be positive")
@@ -692,7 +700,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (duplicate == "conn" || o.dryRun || f.Changed("client") || f.Changed("from") || f.Changed("to") || f.Changed("policy") || f.Changed("discovery") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
+	if duplicate != "" && (duplicate == "conn" || f.Changed("budget") || f.Changed("annotations") || o.dryRun || f.Changed("client") || f.Changed("from") || f.Changed("to") || f.Changed("policy") || f.Changed("discovery") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || reportDiscovery(f) || executesTemplate(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	if cmd == "update" {
@@ -724,6 +732,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(2, errors.New("--mask requires report, render, workbook or stats"))
 		}
 		o.mask, err = export.ParseMask(o.maskArgs)
+		if err != nil {
+			return fail(2, err)
+		}
+	}
+	if o.annotationsPath != "" {
+		o.annotations, err = loadAnnotations(o.annotationsPath)
 		if err != nil {
 			return fail(2, err)
 		}

@@ -45,7 +45,7 @@ func completion(shell string) (string, error) {
 		if f.NoOptDefVal == "" {
 			values = append(values, opts...)
 			switch f.Name {
-			case "file", "policy", "discovery", "sqlite", "pdf", "html", "csv", "xlsx", "parquet", "report-theme":
+			case "file", "policy", "discovery", "sqlite", "pdf", "html", "csv", "xlsx", "parquet", "report-theme", "annotations":
 				fishFlags.WriteString(" -r -F")
 			case "op-driver":
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(opDrivers, " "))
@@ -58,7 +58,7 @@ func completion(shell string) (string, error) {
 			case "tool":
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(mcpserver.GrantTools(), " "))
 			case "format":
-				fishFlags.WriteString(" -x -a 'table json csv'")
+				fishFlags.WriteString(" -x -a 'table json csv'\ncomplete -c lazydb -l format -n 'contains -- context (commandline -opc)' -x -a markdown")
 			case "output-dir":
 				fishFlags.WriteString(" -x -a '(__fish_complete_directories)'")
 			case "output-format":
@@ -133,10 +133,10 @@ const completionBody = `    local word cmd='' pending=''
         fi
         case "$word" in
             --) return 0 ;;
-            --ssh-known-hosts|--policy|--discovery|--report-theme) pending=--file ;;
+            --ssh-known-hosts|--policy|--discovery|--report-theme|--annotations) pending=--file ;;
             %s) pending=$word ;;
             -*) ;;
-            *) if [[ -z $cmd ]]; then cmd=$word; else cmd=done; fi ;;
+            *) if [[ -z $cmd ]]; then cmd=$word; elif [[ $cmd != context ]]; then cmd=done; fi ;;
         esac
     done
     if [[ $pending == --input ]]; then
@@ -152,6 +152,7 @@ const completionBody = `    local word cmd='' pending=''
     elif [[ $pending == --format ]]; then
         candidates=(table json)
         if [[ $cmd == query || -z $cmd ]]; then candidates+=(csv); fi
+        if [[ $cmd == context || -z $cmd ]]; then candidates+=(markdown); fi
     elif [[ $pending == --output-format ]]; then
         candidates=(%s)
     elif [[ $pending == --output-dir ]]; then

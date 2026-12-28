@@ -400,6 +400,7 @@ lazydb --demo schemas --json
 lazydb --demo search customer_id --json
 lazydb --demo context main --limit 10 --json
 lazydb --demo context main --table customers --depth 1 --json
+lazydb --demo context --table orders --budget 1200 --format markdown
 lazydb --demo join orders customers --json
 lazydb --demo tables main --json
 lazydb --demo describe main orders --json
@@ -411,7 +412,7 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 ```
 
 - [`lazydb diff --from staging --to production`](docs/schema-diff.md) compares the two saved connections’ default schemas read-only. Check `partial`, both issue lists and `different_dialects` before interpreting differences. For files, use [offline diff](docs/diff.md).
-- [`context` and `join`](docs/catalog.md) inspect catalog metadata. Use `context` for a schema snapshot and `join` for shortest paths over declared foreign keys. Inspect `ambiguous` and `truncated` before choosing a path. Generated SQL is returned for review.
+- [`context` and `join`](docs/catalog.md) inspect catalog metadata. Use `context` for a schema snapshot or [budgeted context](docs/context-budget.md) and `join` for shortest paths over declared foreign keys. Inspect `ambiguous` and `truncated` before choosing a path. Generated SQL is returned for review.
 - [`lazydb mcp --demo`](docs/mcp.md) starts a single-target MCP server over stdio. The default tools are `ping`, `schemas`, `tables`, `describe`, `context`, `join` and `query`.
 - [`lazydb completion bash|zsh|fish`](docs/completion.md) generates a completion script offline. Choose one shell.
 - `tables` lists visible tables and views. Pass schema and table as separate arguments for names containing dots. `describe` includes types, nullability, defaults, primary keys, indexes and outgoing foreign keys. Pair `columns` and `target_columns` by index within each foreign key.
