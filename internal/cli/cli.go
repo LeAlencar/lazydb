@@ -269,7 +269,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.requireComplete, "require-complete", false, "Reject incomplete or unknown results for file exports with report, report run, batch report or render")
 	f.StringVar(&o.title, "title", "", "Title for --pdf and --html")
 	f.StringVar(&o.reportThemePath, "report-theme", "", "Local version 1 JSON theme for HTML from report, batch report or render. Overrides preset and client themes")
-	f.StringVar(&o.contractPath, "contract", "", "Validate masked rows with a local version 1 JSON contract on report, report run or render")
+	f.StringVar(&o.contractPath, "contract", "", "Validate masked rows with a local version 1 or 2 JSON contract on report, report run or render")
 	f.StringVar(&o.manifestPath, "manifest", "", "New delivery manifest beside all report or report run files for offline verification")
 	f.StringArrayVar(&o.requiredMasks, "require-mask", nil, "Require a declared zero-based masked column index in report verify (repeatable)")
 	f.StringVar(&o.format, "format", "", "table, json, csv (query) or markdown (context with --budget)")
