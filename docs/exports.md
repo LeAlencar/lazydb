@@ -79,6 +79,8 @@ A change to the reviewed target or result invalidates the rerun. If the
 column names or their order change, review a fresh result. A failed or
 cancelled write removes the incomplete file. Your grid, selection and SQL
 draft stay unchanged. Masks apply to this file only.
+See [SQL rerun recovery](export-recovery.md#terminal-sql-rerun) for how to
+reconnect and review a fresh export after a disconnect.
 
 Relative paths start in the directory where you launched lazydb. The
 directory must exist. The action selects the format regardless of the file
