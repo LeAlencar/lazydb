@@ -12,6 +12,7 @@ import (
 // A workspace is private to one grant in one session. The gate serializes
 // first use only. Independent calls can run and be cancelled concurrently.
 type workspace struct {
+	review  *reviewBinding
 	policy  *Policy
 	reports *reportService
 	exports sync.RWMutex
@@ -33,16 +34,15 @@ func (w *workspace) open(ctx context.Context) (tools, error) {
 	if w.target.pool != nil {
 		return w.target, nil
 	}
-	cfg, err := config.Load()
-	if err != nil {
-		return tools{}, errcode.PermissionDenied.Wrap(errDenied)
+	if w.review != nil && w.review.demo {
+		pool, err := db.Open(ctx, db.DemoDSN, true)
+		if err != nil {
+			return tools{}, errcode.ConnectionFailed.Wrap(toolError("cannot open MCP database target"))
+		}
+		w.target = newTools(pool, w.policy, w.reports)
+		return w.target, nil
 	}
-	index, err := cfg.Find(w.policy.profile)
-	if err != nil {
-		return tools{}, errcode.PermissionDenied.Wrap(errDenied)
-	}
-	c := cfg.Connections[index]
-	bound, err := w.policy.WithProfile(c)
+	c, bound, err := w.profile()
 	if err != nil || ctx.Err() != nil || bound.CheckExpiry() != nil {
 		return tools{}, errcode.PermissionDenied.Wrap(errDenied)
 	}
@@ -60,6 +60,23 @@ func (w *workspace) open(ctx context.Context) (tools, error) {
 	}
 	w.target = newTools(pool, bound, w.reports)
 	return w.target, nil
+}
+
+func (w *workspace) profile() (config.Connection, *Policy, error) {
+	cfg, err := config.Load()
+	if err != nil {
+		return config.Connection{}, nil, errDenied
+	}
+	index, err := cfg.Find(w.policy.profile)
+	if err != nil {
+		return config.Connection{}, nil, errDenied
+	}
+	c := cfg.Connections[index]
+	bound, err := w.policy.WithProfile(c)
+	if err != nil || w.review != nil && !w.review.matches(c) {
+		return config.Connection{}, nil, errDenied
+	}
+	return c, bound, nil
 }
 
 func (w *workspace) close() {

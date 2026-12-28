@@ -30,8 +30,9 @@ lazydb mcp --grant GRANT_ID
 For a client with an argument array, use `["mcp", "--grant", "GRANT_ID"]`.
 Replace `GRANT_ID` with the returned ID. Keep database URLs, passwords and
 secret provider credentials out of chat and command arguments. The server
-waits on stdio. The only optional session flag is `--timeout`, which can
-shorten the grant's timeout. Other targets, `--policy` and `--discovery`
+waits on stdio. Use `--timeout` to shorten the grant's timeout or add
+[`--require-approval DIR`](mcp-approvals.md) for individual reviews.
+Other targets, `--policy` and `--discovery`
 are rejected. Missing or invalid grants never fall back to `LAZYDB_DSN`.
 
 Revoke access as soon as the task ends. Use a second operator terminal with

@@ -154,7 +154,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule(fmt.Sprintf("Each input allows %d bytes, %d rows, %d columns and %d cells.", rowdata.MaxBytes, rowdata.MaxRows, rowdata.MaxColumns, rowdata.MaxCells))
 	}
 	switch cmd.Name {
-	case "watch", "mcp", "completion":
+	case "watch", "mcp", "completion", "approvals":
 		// These commands have no CLI JSON success mode.
 	default:
 		add("format", "json")
@@ -301,13 +301,18 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb --demo join orders customers --json"
 	case "grants create", "grants list", "grants revoke":
 		describeGrant(&form, add, schemas)
+	case "approvals":
+		form.Outputs = []string{"interactive"}
+		form.Example = "lazydb approvals /private/reviews"
+		rule("Operator terminal only. Use an existing private absolute directory owned by your user on Linux or macOS.")
 	case "mcp":
 		add(targets...)
-		add("timeout", "policy", "discovery", "grant")
+		add("timeout", "policy", "discovery", "grant", "require-approval")
 		form.AtMostOne = append(targets, "policy", "discovery", "grant")
 		rule("Use a single target, LAZYDB_DSN, one policy file or --grant ID. --policy requires an exact saved profile name and never expands aliases.")
-		rule("--grant requires an active local task grant. Only --timeout may accompany it. No fallback to LAZYDB_DSN.")
+		rule("--grant requires an active local task grant. Only --timeout and --require-approval may accompany it. No fallback to LAZYDB_DSN.")
 		rule("--discovery enables offline list_connections. Pass an exact public name as connection on every other call. Neither policy falls back to LAZYDB_DSN.")
+		rule("--require-approval DIR works with --demo, --conn, --grant, --policy or --discovery. Run lazydb approvals DIR in a separate operator terminal on Linux or macOS.")
 		form.Outputs = []string{"mcp_stdio"}
 		form.Example = "lazydb --demo mcp"
 	case "completion":

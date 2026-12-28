@@ -19,6 +19,7 @@ import (
 // legacy tool set. Empty allowlists never mean "all".
 type Policy struct {
 	profile   string
+	mode      string
 	grant     *grantBinding
 	expiresAt *time.Time
 	limits    executionLimits
@@ -92,7 +93,7 @@ func (file policyFile) compile() (*Policy, error) {
 	if config.ValidateConnectionName(file.Profile) != nil || file.Tools == nil {
 		return nil, errPolicy
 	}
-	p := &Policy{profile: file.Profile, tools: make(map[string]bool), reports: make(map[string]bool)}
+	p := &Policy{profile: file.Profile, mode: file.Mode, tools: make(map[string]bool), reports: make(map[string]bool)}
 	if err := p.configureLimits(file); err != nil {
 		return nil, err
 	}

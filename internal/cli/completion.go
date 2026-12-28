@@ -59,7 +59,7 @@ func completion(shell string) (string, error) {
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(mcpserver.GrantTools(), " "))
 			case "format":
 				fishFlags.WriteString(" -x -a 'table json csv'")
-			case "output-dir":
+			case "output-dir", "require-approval":
 				fishFlags.WriteString(" -x -a '(__fish_complete_directories)'")
 			case "output-format":
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(reportFormats, " "))
@@ -154,7 +154,7 @@ const completionBody = `    local word cmd='' pending=''
         if [[ $cmd == query || -z $cmd ]]; then candidates+=(csv); fi
     elif [[ $pending == --output-format ]]; then
         candidates=(%s)
-    elif [[ $pending == --output-dir ]]; then
+    elif [[ $pending == --output-dir || $pending == --require-approval || ( -z $pending && $cmd == approvals && $cur != -* ) ]]; then
         %s
         return 0
     elif [[ $pending == --file || $pending == -f || $pending == --sqlite || $pending == --pdf || $pending == --html || $pending == --csv || $pending == --xlsx || $pending == --parquet ]]; then
@@ -201,4 +201,5 @@ const fishCompletion = `function __lazydb_commands
 %s    end
 end
 complete -c lazydb -f -a '(__lazydb_commands)'
+complete -c lazydb -n '__fish_seen_subcommand_from approvals' -a '(__fish_complete_directories)'
 %s`

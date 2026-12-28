@@ -46,8 +46,8 @@ func (o options) validateGrant(f *pflag.FlagSet) error {
 		return ok
 	}
 	if f.Arg(0) != "grants" {
-		if f.Arg(0) != "mcp" || f.NArg() != 1 || o.grant.id == "" || !only("grant", "timeout") || o.timeout <= 0 {
-			return errors.New("use mcp --grant ID with only an optional positive --timeout. Task settings require grants create")
+		if f.Arg(0) != "mcp" || f.NArg() != 1 || o.grant.id == "" || !only("grant", "timeout", "require-approval") || o.timeout <= 0 {
+			return errors.New("use mcp --grant ID with optional --require-approval DIR and positive --timeout. Task settings require grants create")
 		}
 		return nil
 	}
