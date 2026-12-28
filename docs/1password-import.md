@@ -66,7 +66,8 @@ for an ungrouped profile.
 Choose one source per profile.
 
 - `fields` takes a [driver and optional field overrides](1password-fields.md#register-a-profile-offline).
-  Choose `postgres`, `mysql`, `mariadb`, `sqlserver` or `oracle`. The defaults
+  Choose `postgres`, `mysql`, `mariadb`, `clickhouse`, `sqlserver` or `oracle`.
+  The defaults
   are `host`, `username`, `password` and `database` (`service` for Oracle).
   To use a port from the item, set `port_field`. Otherwise the driver
   supplies its default port. Use a distinct field name, ID or

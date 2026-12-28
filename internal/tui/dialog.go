@@ -141,6 +141,10 @@ func (m *Model) executeSQL(b *sqlBuffer, sql string) tea.Cmd {
 }
 
 func (m *Model) startEdit() tea.Cmd {
+	if m.clickHouse() {
+		m.notify("Read-only table", "ClickHouse supports SELECT only.")
+		return nil
+	}
 	g, _ := m.tableview.Record()
 	if m.pool == nil || m.dsn == db.DemoDSN || !m.tableview.DataActive() || g.Data == nil || len(g.Data.Rows) == 0 {
 		m.notify("Edit cell", "Select a row on a writable table first.")
