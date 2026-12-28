@@ -144,6 +144,7 @@ func (job batchJob) export(ctx context.Context, root *os.Root, index int, t *bou
 	}
 	o.setReportNames(directoryPrefix(dir), t.Name)
 	opts := o.reportOptions()
+	opts.Theme = job.theme
 	opts.Root, opts.Mask, opts.Args = root, job.mask, t.args
 	summary, err := export.Report(ctx, pool, t.SQL(pool.Driver()), opts)
 	if err != nil {

@@ -49,7 +49,7 @@ func (o options) validateBatch(f *pflag.FlagSet) error {
 	f.Visit(func(flag *pflag.Flag) {
 		switch flag.Name {
 		case "clients", "target", "concurrency", "allow-production", "retry-failed", "output-dir", "output-format",
-			"mask", "param", "preset", "limit", "timeout", "dry-run", "format", "json":
+			"mask", "param", "preset", "report-theme", "limit", "timeout", "dry-run", "format", "json":
 		default:
 			extra = true
 		}
@@ -83,7 +83,7 @@ func batchGuide() any {
 
 func describeBatch(form *helpForm, add func(...string), schemas *schemaBuilder) {
 	add("clients", "target", "concurrency", "allow-production", "retry-failed", "output-dir", "output-format",
-		"param", "preset", "mask", "timeout", "dry-run")
+		"param", "preset", "report-theme", "mask", "timeout", "dry-run")
 	form.Flags["output-dir"].Required = true
 	form.Flags["output-format"].Enum = reportFormats
 	form.Flags["concurrency"].Minimum, form.Flags["concurrency"].Maximum = new(1), new(maxBatchConcurrency)
@@ -93,6 +93,7 @@ func describeBatch(form *helpForm, add func(...string), schemas *schemaBuilder) 
 	form.Constraints = []string{
 		fmt.Sprintf("Select up to %d distinct profiles. --clients requires a single non-production profile per client. Production requires --target and --allow-production.", maxBatchTargets),
 		"Supply a template name and distinct --output-format values or --preset NAME. Repeat --param once per required value. --mask adds to preset and profile masks.",
+		"For HTML, --report-theme FILE overrides the preset theme. Either replaces individual client themes for every target.",
 		"--dry-run checks local settings only. Live failures return exit 1 and keep successful receipts on stdout.",
 		"Add --retry-failed MANIFEST to the original command to retry failed and cancelled targets only. No parameter values are saved.",
 	}
@@ -136,6 +137,7 @@ type batchItem struct {
 type batchJob struct {
 	profile config.Connection
 	mask    export.Mask
+	theme   *export.ReportTheme
 }
 
 // Finish resolving all identities and guards before opening any profile or
@@ -215,6 +217,20 @@ func (p printer) batchReport(ctx context.Context, o options, name string, preset
 	result, jobs, err := o.planBatch(cfg, t)
 	if err != nil {
 		return fail(2, err)
+	}
+	// Validate each selected theme before opening any database or creating
+	// a directory. A retry has no dependency on skipped clients' assets.
+	for i, item := range result.Targets {
+		if item.Status == "skipped" {
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return fail(1, err)
+		}
+		jobs[i].theme, err = o.profileTheme(cfg, item.Profile)
+		if err != nil {
+			return fail(2, fmt.Errorf("batch target %d: %w", i+1, err))
+		}
 	}
 	if !o.dryRun {
 		err = p.executeBatch(ctx, o, t, result, jobs)

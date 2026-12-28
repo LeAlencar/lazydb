@@ -40,8 +40,8 @@ func renderGuide() any {
 	}
 }
 
-// Handle data before any config, keyring or database access. Only the explicit
-// paged viewer can start displaying rows before validation finishes.
+// Only a client theme preview needs config. No keyring or database access.
+// Only the paged viewer can display rows before validation finishes.
 func (p printer) offlineRows(ctx context.Context, cmd string, o options, in io.Reader) int {
 	fail := func(code int, err error) int { return report(p.err, p.machine, code, err) }
 	if o.paged {

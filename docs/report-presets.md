@@ -97,8 +97,12 @@ definitions and invalid defaults fail even if a command overrides a default.
   or discards every new export file. No command can remove a preset mask.
 - Choose an [existing directory](report-output-directory.md) for fresh
   filenames or pass distinct new paths for exactly the preset formats.
-  Preset runs reject `--output-format`, `--report-theme`, `--title` and
-  `--chart`. Use `--limit` to cap an export or omit it to stream all rows.
+  Preset runs reject `--output-format` and `--chart`. Use `--limit` to cap
+  an export or omit it to stream all rows.
+- For HTML, `theme` replaces the [client default](report-themes.md#set-a-client-default).
+  Use `--report-theme FILE` to replace either for one invocation. The preset
+  theme must still be valid. On `report run` with HTML, `--title` overrides
+  the heading and also sets the PDF title if both formats are included.
 
 Each command rereads the files. Repeat any extra masks and overrides you
 need on both commands. There is no shared snapshot or remembered selection.
