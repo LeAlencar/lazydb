@@ -266,6 +266,9 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 		if d.mode == restoreDialog {
 			m.dialog = nil
 			m.connmanager.SetActive(true)
+			if m.cfg.Home {
+				m.showHome()
+			}
 			return m.connmanager.Init()
 		}
 		if d.cancel != nil {

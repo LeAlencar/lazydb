@@ -51,6 +51,7 @@ type Model struct {
 	tabs                        []*workspace
 	current                     int
 	connmanager                 connmanager.Model
+	home                        *homeScreen
 	clients                     *clientManager
 	themeEditor                 *themeEditor
 	appearanceProfile           string
@@ -122,7 +123,7 @@ func New(cfg *config.Config) Model {
 	// A remembered index (including an omitted index decoding to zero)
 	// is not an explicit choice of client. --conn uses NewWithDSN.
 	active := cfg.ActiveConnection()
-	if !cfg.Session.Enabled && (active == nil || cfg.ClientForProfile(active.Name) == "") {
+	if !cfg.Home && !cfg.Session.Enabled && (active == nil || cfg.ClientForProfile(active.Name) == "") {
 		return NewWithDSN(cfg, "")
 	}
 	m := newModel(cfg)
@@ -131,6 +132,9 @@ func New(cfg *config.Config) Model {
 		m.offerSession()
 	} else {
 		m.connmanager.SetActive(true)
+	}
+	if cfg.Home && m.dialog == nil {
+		m.showHome()
 	}
 	return m
 }
@@ -592,6 +596,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		return m.finishHistory(msg)
 	case favoritesResult:
 		m.finishFavorites(msg)
+	case homeResult:
+		m.finishHome(msg)
 	case favoriteChange:
 		return m.finishFavoriteChange(msg)
 	case checkedFavorite:
@@ -834,6 +840,11 @@ func (m Model) View() tea.View {
 		return v
 	case m.width < 32 || m.height < 12:
 		v.Content = ansi.Truncate("Resize to at least 32 × 12", m.width, "…")
+	case m.home != nil:
+		if m.mouseEnabled {
+			v.MouseMode = tea.MouseModeCellMotion
+		}
+		v.Content = m.homeView()
 	case m.themeEditor != nil:
 		v.Content = m.themeEditorView()
 	case m.clients != nil:
@@ -901,6 +912,9 @@ func (m Model) View() tea.View {
 	}
 	if m.quitPrompt != nil && m.width >= 32 && m.height >= 12 {
 		v.Content = m.renderDialog(m.quitPrompt, v.Content)
+	}
+	if m.home != nil && (os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb") {
+		v.Content = ansi.Strip(v.Content)
 	}
 	return v
 }

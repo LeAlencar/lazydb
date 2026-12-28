@@ -97,6 +97,13 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 	}
+	if m.home != nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			cmd := m.homeInput(msg)
+			return bind(m.workspace, cmd)
+		}
+	}
 	if k, ok := msg.(tea.KeyPressMsg); ok && (k.String() == "ctrl+c" ||
 		k.String() == "q" && m.clients == nil && m.connmanager.CanManageClients()) {
 		return m.requestQuit()
@@ -113,9 +120,15 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 			return m.clientInput(msg)
 		}
 	}
-	if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "ctrl+e" && m.connmanager.CanManageClients() {
-		m.manageClients()
-		return nil
+	if k, ok := msg.(tea.KeyPressMsg); ok && m.connmanager.CanManageClients() {
+		switch k.String() {
+		case "ctrl+e":
+			m.manageClients()
+			return nil
+		case "H":
+			m.showHome()
+			return nil
+		}
 	}
 	if !m.connmanager.Active() && !m.showHelp && m.canSwitchDuringActivity() {
 		if cmd, handled := m.activityNavigation(msg); handled {
