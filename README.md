@@ -487,6 +487,8 @@ For columnar analysis, use [`--parquet FILE`](docs/parquet.md) alone or alongsid
 
 ### Read and run SQL
 
+To [review an agent's proposal](docs/draft.md), run `lazydb draft --demo -f report.sql` or pipe SQL to `lazydb draft --conn staging`. The editor connects to the chosen target and opens an unsaved copy without running the SQL.
+
 ```sh
 lazydb sql --file report.sql                         # inspect offline
 lazydb --conn staging explain --file report.sql --json

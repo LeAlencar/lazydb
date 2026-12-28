@@ -116,6 +116,88 @@ func TestEditorOwnsPrintableKeys(t *testing.T) {
 	}
 }
 
+func TestDraftEditorFocusAndGuard(t *testing.T) {
+	cfg, _ := sessionFixture(t)
+	cfg.History, cfg.Home = true, true
+	cfg.Appearance.ReducedMotion = true
+	cfg.Connections[0].Production = true
+	const selection = "SELECT '東京'"
+	const proposal = "-- --demo\nDELETE FROM Inventory;\n" + selection
+	path := filepath.Join(t.TempDir(), "proposal.sql")
+	writeFixtureSQL(t, path, "\ufeff"+strings.ReplaceAll(proposal, "\n", "\r\n"))
+	m, err := NewWithDraft(cfg, "", path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	step(&m, m.connectCmd()())
+	if m.pool == nil || m.sessionPath != "" || m.home != nil || m.dialog != nil || m.demoStartup ||
+		!m.production || m.profileName != "warehouse" || m.path != "" || !m.dirty() || m.queryeditor.SQL() != proposal {
+		t.Fatal("expected a fresh, unbound draft with the selected profile and production guard")
+	}
+	if cmd := step(&m, schemasMsg{}); cmd != nil || m.queryeditor.Running() || m.queryeditor.Results() != nil {
+		t.Fatal("catalog completion submitted a draft")
+	}
+	for _, size := range [][2]int{{32, 12}, {68, 21}, {80, 24}, {144, 44}} {
+		frame := checkFrame(t, &m, size[0], size[1])
+		if m.activePanel != panelQuery || m.animating || !utf8.ValidString(frame) ||
+			!strings.Contains(frame, "PROD") || !strings.Contains(frame, "warehouse") || !strings.Contains(frame, "*Draft 1") {
+			t.Fatal(frame)
+		}
+	}
+	typeText(&m, "!")
+	step(&m, controlKey('p'))
+	if m.queryeditor.SQL() != proposal+"!" {
+		t.Fatal("draft was recorded in editor history")
+	}
+	step(&m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	for range []rune(selection) {
+		step(&m, tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModShift})
+	}
+	original := m.sqlBuffer
+	step(&m, controlKey('b'))
+	typeText(&m, "aSELECT 2")
+	if original == m.sqlBuffer || m.queryeditor.SQL() != "SELECT 2" {
+		t.Fatal("draft leaked into a second buffer")
+	}
+	step(&m, controlKey('b'))
+	typeText(&m, "[")
+	for _, test := range []struct {
+		key rune
+		sql string
+	}{{tea.KeyF6, selection}, {tea.KeyF5, proposal}} {
+		submit := step(&m, tea.KeyPressMsg{Code: test.key})
+		if submit == nil {
+			t.Fatal("missing run request")
+		}
+		step(&m, submit())
+		if m.dialog == nil || m.dialog.mode != runDialog || m.dialog.sql != test.sql || m.cancelQuery != nil {
+			t.Fatal("wrong SQL or missing production review")
+		}
+		if test.key == tea.KeyF6 {
+			step(&m, tea.KeyPressMsg{Code: tea.KeyEscape})
+			if entries, err := m.queries.Recent(t.Context()); err != nil || len(entries) != 0 {
+				t.Fatal("loading or cancelling a draft added to SQL history", err)
+			}
+			continue
+		}
+		step(&m, controlKey('y')) // Cancel before dispatching the database command.
+		if m.cancelQuery == nil {
+			t.Fatal("approval did not start a cancellable run")
+		}
+		step(&m, controlKey('x'))
+	}
+	if m.sqlBuffer != original || m.cancelQuery != nil || m.queryeditor.Running() || m.queryeditor.SQL() != proposal ||
+		!strings.Contains(checkFrame(t, &m, 80, 24), "F6 selection") {
+		t.Fatal("cancellation changed the draft or selection")
+	}
+	step(&m, controlKey('s'))
+	if m.dialog == nil || m.dialog.mode != sqlPathDialog {
+		t.Fatal("saving a proposal should prompt for a destination")
+	}
+	checkFixtureSQL(t, path, "\ufeff"+strings.ReplaceAll(proposal, "\n", "\r\n"))
+}
+
 func TestSavedReportEditorFocus(t *testing.T) {
 	m, dispatch, _ := reportApp(t, "SELECT {{label:text}} AS label")
 	typeText(m, ":")
