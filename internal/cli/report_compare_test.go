@@ -16,6 +16,36 @@ import (
 	"github.com/lealencar/lazydb/internal/export"
 )
 
+// Exercise both driver bindings on the same pool. A truncated first cursor
+// must still allow the second period to run to completion.
+func checkBoundReportCompare(t *testing.T, driver string) {
+	t.Helper()
+	from, key, value := "", "item_id", "amount"
+	if driver == "oracle" {
+		from, key, value = " FROM SYS.DUAL", "ITEM_ID", "AMOUNT"
+	}
+	saveReportSQL(t, "periods", "SELECT 1 AS item_id, CASE WHEN {{m:month}}='2026-01' THEN 1 ELSE 3 END AS amount"+from+
+		" UNION ALL SELECT 2, 1"+from+" WHERE {{m:month}}='2026-01' AND {{customer:int}}=7 ORDER BY item_id")
+	args := []string{"--conn=client", "report", "compare", "periods", "--period=m", "--before=2026-01", "--after=2026-02",
+		"--param=customer=7", "--key", key, "--value", value, "--json"}
+	for _, limit := range []string{"1", "2"} {
+		out, _ := run(t, "", 0, append(args, "--limit="+limit)...)
+		var got reportCompareResult
+		if err := json.Unmarshal([]byte(out), &got); err != nil || got.Driver != driver || got.AfterTruncated ||
+			got.AfterRowCount != 1 || len(got.Totals) != 1 || got.Totals[0].After == nil || *got.Totals[0].After != "3" {
+			t.Fatal(err, out)
+		}
+		total := got.Totals[0]
+		if limit == "1" {
+			if !got.BeforeTruncated || total.Before != nil || total.UndefinedReason != "truncated" {
+				t.Fatal(out)
+			}
+		} else if got.Truncated || got.ChangedCount != 1 || got.RemovedCount != 1 || total.PercentageChange == nil || *total.PercentageChange != "50" {
+			t.Fatal(out)
+		}
+	}
+}
+
 func TestReportComparePartial(t *testing.T) {
 	isolatedCLI(t)
 	schemaFile(t, "shop", `CREATE TABLE sales(day TEXT, sku TEXT, amount TEXT);
