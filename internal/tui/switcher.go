@@ -124,7 +124,7 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		return nil, false
 	}
 	m.prefix = false
-	for _, a := range bufferActions {
+	for _, a := range m.bufferShortcuts() {
 		if key == a.key {
 			return m.bufferAction(a.action), true
 		}
@@ -159,8 +159,7 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "h", "j", "k", "l", "up", "down", "left", "right":
 		return m.move(key), true
 	case "r":
-		m.customHeight, m.customWidth = 0, 0
-		return m.transition(), true
+		return m.resetSplits(), true
 	default:
 		return m.tabKey(key), true
 	}
@@ -187,6 +186,9 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 	m.closePicker()
 	if e.action == "buffer-select" {
 		return m.selectBuffer(m.buffers[e.tab])
+	}
+	if e.action == "buffer-pair" {
+		return m.splitWith(m.buffers[e.tab])
 	}
 	if strings.HasPrefix(e.action, "buffer-") {
 		return m.bufferAction(e.action)
@@ -326,8 +328,7 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 	case "zoom":
 		return m.toggleZoom()
 	case "reset":
-		m.customWidth, m.customHeight = 0, 0
-		return m.transition()
+		return m.resetSplits()
 	case "help":
 		m.showHelp, m.helpOffset = true, 0
 	case "view":
@@ -364,7 +365,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Edit theme", detail: "live preview", action: "edit-theme", keyword: "theme"},
 		paletteEntry{title: "Keyboard shortcuts", detail: "F1", action: "help"},
 	)
-	for _, a := range bufferActions {
+	for _, a := range m.bufferShortcuts() {
 		entries = append(entries, paletteEntry{title: a.title, detail: "ctrl+b " + a.key, action: a.action})
 	}
 	entries = append(entries,
@@ -642,7 +643,7 @@ func (m Model) switcherView(background string) string {
 		title, detail := e.title, e.detail
 		icon := components.Muted(theme.Symbol("·", "."))
 		switch e.action {
-		case "buffer-select":
+		case "buffer-select", "buffer-pair":
 			// A query can finish while the switcher is open.
 			b := m.buffers[e.tab]
 			switch {
