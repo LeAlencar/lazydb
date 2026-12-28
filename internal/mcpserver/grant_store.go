@@ -74,14 +74,20 @@ func grantBytes(root *os.Root, id string) ([]byte, error) {
 	return data, nil
 }
 
-type grantRecord struct {
+// The embedded receipt keeps existing tool-only records byte-for-byte stable.
+type grantFile struct {
 	Grant
+	Output *grantOutput `json:"output,omitempty"`
+}
+
+type grantRecord struct {
+	grantFile
 	data   []byte
 	policy *Policy
 }
 
 func readGrant(root *os.Root, id string) (grantRecord, error) {
-	var g Grant
+	var g grantFile
 	data, err := grantBytes(root, id)
 	if err != nil || json.Unmarshal(data, &g) != nil || g.ID != id {
 		return grantRecord{}, errGrant
@@ -89,7 +95,7 @@ func readGrant(root *os.Root, id string) (grantRecord, error) {
 	// Only accept the writer's exact encoding. This also rejects aliases,
 	// duplicate keys, missing fields and unknown settings.
 	encoded, err := json.Marshal(g)
-	if err != nil || !bytes.Equal(data, encoded) {
+	if err != nil || !bytes.Equal(data, encoded) || g.Output != nil && g.Output.ScopeHash != g.scopeHash() {
 		return grantRecord{}, errGrant
 	}
 	p, err := g.compile()
@@ -99,7 +105,7 @@ func readGrant(root *os.Root, id string) (grantRecord, error) {
 	return grantRecord{g, data, p}, nil
 }
 
-func saveGrant(root *os.Root, g Grant) (Grant, error) {
+func saveGrant(root *os.Root, g grantFile) (Grant, error) {
 	data, err := json.Marshal(g)
 	if err != nil || len(data) > maxGrantSize {
 		return Grant{}, errGrantStore
@@ -116,7 +122,7 @@ func saveGrant(root *os.Root, g Grant) (Grant, error) {
 	if closeErr := f.Close(); err != nil || closeErr != nil || root.Rename(temp, g.ID+".json") != nil {
 		return Grant{}, errGrantStore
 	}
-	return g, nil
+	return g.Grant, nil
 }
 
 func ListGrants() ([]Grant, error) {

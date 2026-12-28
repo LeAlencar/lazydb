@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/export"
@@ -19,6 +20,14 @@ func (p *Policy) WithProfile(c config.Connection) (*Policy, error) {
 	if c.Name != p.profile || c.Validate() != nil {
 		return nil, errPolicy
 	}
+	if b := p.grant; b != nil && b.output != nil {
+		// LoadGrant already applied these required masks. Recheck the
+		// profile actually selected by the launcher before resolving it.
+		if reportProfileHash(c, b.report) != b.output.ProfileHash {
+			return nil, errGrantProfile
+		}
+		return p, nil
+	}
 	bound := *p
 	bound.masks = maps.Clone(p.masks)
 	for name, mask := range p.masks {
@@ -28,15 +37,20 @@ func (p *Policy) WithProfile(c config.Connection) (*Policy, error) {
 }
 
 type reportOutput struct {
-	Directory string   `toml:"directory"`
-	Formats   []string `toml:"formats"`
-	MaxRows   int      `toml:"max_rows"`
-	MaxBytes  int64    `toml:"max_bytes"`
-	Masks     []struct {
-		Report  string   `toml:"report"`
-		Columns []string `toml:"columns"`
-	} `toml:"masks"`
+	Directory string       `toml:"directory"`
+	Formats   []string     `toml:"formats"`
+	MaxRows   int          `toml:"max_rows"`
+	MaxBytes  int64        `toml:"max_bytes"`
+	Masks     []reportMask `toml:"masks"`
 }
+
+type reportMask struct {
+	Report  string   `toml:"report"`
+	Columns []string `toml:"columns"`
+}
+
+// ReportFormats lists the export formats supported by MCP policies and grants.
+func ReportFormats() []string { return []string{"csv", "html", "xlsx"} }
 
 func (p *Policy) configureReports(output *reportOutput) error {
 	if p.tools["list_reports"] || p.tools["describe_report"] || p.tools["run_report"] {
@@ -57,7 +71,7 @@ func (p *Policy) configureReports(output *reportOutput) error {
 	}
 	formats := make(map[string]bool)
 	for _, format := range output.Formats {
-		if formats[format] || (format != "csv" && format != "html" && format != "xlsx") {
+		if formats[format] || !slices.Contains(ReportFormats(), format) {
 			return errPolicy
 		}
 		formats[format] = true

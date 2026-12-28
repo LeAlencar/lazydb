@@ -247,7 +247,7 @@ func TestFilterAndHelpOwnInput(t *testing.T) {
 	}
 	typeText(&m, "?c")
 	screen := ansi.Strip(m.View().Content)
-	for _, want := range []string{"Keyboard shortcuts", "ctrl+enter", "filter", "columns", "copy", "saved reports"} {
+	for _, want := range []string{"Keyboard shortcuts", "ctrl+enter", "filter", "columns", "copy", "saved reports", "edit theme"} {
 		if !strings.Contains(screen, want) {
 			t.Errorf("help missing %s", want)
 		}
@@ -1258,7 +1258,7 @@ func TestCockroachBrowserActions(t *testing.T) {
 	for _, width := range []int{48, 80, 120} {
 		step(m, tea.WindowSizeMsg{Width: width, Height: 24})
 		help := ansi.Strip(strings.Join(m.helpLines(), "\n"))
-		if strings.Contains(help, "edit cell") || strings.Contains(help, "F4") {
+		if strings.Contains(help, "edit cell") {
 			t.Fatal("unsupported CockroachDB action in help")
 		}
 		entries, _ := m.paletteSource()
@@ -1266,6 +1266,14 @@ func TestCockroachBrowserActions(t *testing.T) {
 			if e.action == "plan" {
 				t.Fatal("unsupported CockroachDB plan in palette")
 			}
+		}
+		for _, binding := range m.sqlKeys() {
+			if binding.Help().Key == "F4" || binding.Help().Desc == "plan" {
+				t.Fatal("advertised a CockroachDB query plan")
+			}
+		}
+		if !strings.Contains(help, "mask fields") {
+			t.Fatal("missing export mask shortcut")
 		}
 		before := m.activePanel
 		m.startEdit()
@@ -1281,5 +1289,70 @@ func TestCockroachBrowserActions(t *testing.T) {
 		if m.activePanel != before || m.dialog != nil {
 			t.Fatal("lost table focus")
 		}
+	}
+}
+
+func TestSQLBufferPaletteFocusAndHelp(t *testing.T) {
+	m, drive := plainApp(t, &config.Config{}, db.DemoDSN)
+	key := bookmarkKeys(m, drive)
+	for _, a := range bufferActions {
+		key(controlKey('k'), a.title)
+		if rows := m.matches(); len(rows) == 0 || rows[0].action != a.action || rows[0].detail != "ctrl+b "+a.key {
+			t.Fatalf("missing palette action %q", a.title)
+		}
+		checkFrame(t, m, 32, 12)
+		key(tea.KeyEnter)
+		switch a.action {
+		case "buffer-new":
+			if m.activePanel != panelQuery || !m.showQuery || len(m.buffers) != 2 {
+				t.Fatal("new buffer did not focus the editor")
+			}
+			key("SELECT '東京'")
+		case "buffer-switch":
+			if m.picker == nil || m.picker.row != 1 || !strings.Contains(checkFrame(t, m, 32, 12), "*Draft 2") {
+				t.Fatal("switcher did not identify current draft")
+			}
+			key(tea.KeyEscape)
+		default:
+			if m.dialog == nil {
+				t.Fatalf("missing dialog for %q", a.title)
+			}
+			for _, w := range []int{32, 48, 68, 120} {
+				checkFrame(t, m, w, 12)
+			}
+			key(tea.KeyEscape)
+		}
+	}
+	if m.activePanel != panelQuery || m.queryeditor.SQL() != "SELECT '東京'" || m.queryeditor.Running() {
+		t.Fatal("palette stole focus, changed the draft or executed it")
+	}
+	key(tea.KeyF1)
+	help := ansi.Strip(strings.Join(m.helpLines(), "\n"))
+	for _, a := range bufferActions {
+		if !strings.Contains(help, a.title) {
+			t.Fatalf("missing help for %q", a.title)
+		}
+	}
+}
+
+func TestThemeEditorFocusAndWidths(t *testing.T) {
+	const name = "東京北部事務所 👩‍💻"
+	m := themeFixture(t, &config.Config{AppearanceProfile: name, AppearanceProfiles: map[string]config.Appearance{name: {Theme: "terminal"}}})
+	m.focus(panelMain)
+	editTheme(t, m)
+	for _, size := range [][2]int{{32, 12}, {33, 13}, {49, 18}, {67, 24}, {68, 12}, {80, 18}, {80, 20}, {144, 44}} {
+		step(m, tea.KeyPressMsg{Code: tea.KeyHome})
+		for _, setting := range themeSettings {
+			view := checkFrame(t, m, size[0], size[1])
+			if !utf8.ValidString(view) || !strings.Contains(view, "東京") || !strings.Contains(view, "› "+setting) ||
+				!strings.Contains(view, "ctrl+s save") || !strings.Contains(view, "esc cancel") || m.activePanel != panelMain {
+				t.Fatalf("%dx%d lost target, focus or controls for %s\n%s", size[0], size[1], setting, view)
+			}
+			step(m, tea.KeyPressMsg{Code: tea.KeyDown})
+		}
+	}
+	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
+	if m.activePanel != panelMain || m.themeEditor != nil {
+		t.Fatal("did not return to the grid")
 	}
 }

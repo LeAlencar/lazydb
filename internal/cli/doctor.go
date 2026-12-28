@@ -188,7 +188,7 @@ func doctorProfile(c config.Connection, duplicate bool) (code, message string) {
 }
 
 // The regular CLI accepts libpq settings that may rely on an implicit host.
-// Doctor requires a server URL with a host, an existing SQLite file or the demo.
+// Doctor requires a server URL with a host, an existing local file or the demo.
 func doctorDriver(dsn string) string {
 	if dsn == db.DemoDSN {
 		return "sqlite"
@@ -197,11 +197,11 @@ func doctorDriver(dsn string) string {
 	if err != nil || u.Scheme == "" || u.Fragment != "" {
 		return ""
 	}
-	if u.Scheme == "sqlite" {
+	if u.Scheme == "sqlite" || u.Scheme == "duckdb" {
 		if u.User != nil || u.RawQuery != "" || (u.Path == "" && u.Opaque == "") {
 			return ""
 		}
-		return "sqlite"
+		return u.Scheme
 	}
 	if u.Hostname() == "" {
 		return ""
@@ -260,7 +260,7 @@ func (r *doctorReport) ping(ctx context.Context, cfg *config.Config, o options, 
 	}
 	r.Driver = doctorDriver(dsn)
 	if r.Driver == "" {
-		r.fail("driver", "driver_url", "Use a supported URL with a single explicit host or a SQLite file. See lazydb drivers.")
+		r.fail("driver", "driver_url", "Use a supported URL with a single explicit host or a local database file. See lazydb drivers.")
 		return
 	}
 	r.add("driver", "ok", "Selected "+r.Driver+".")
@@ -281,6 +281,10 @@ func (r *doctorReport) ping(ctx context.Context, cfg *config.Config, o options, 
 		r.fail("ping", "ssh_failed", "Check known_hosts, the SSH agent, forwarding permissions and database login.")
 	case r.Driver == "sqlite":
 		r.fail("ping", "sqlite_file", "Check that the SQLite file exists, is readable and contains a valid database.")
+	case r.Driver == "duckdb" && !db.DuckDBAvailable:
+		r.fail("ping", "duckdb_unavailable", db.DuckDBSetup)
+	case r.Driver == "duckdb":
+		r.fail("ping", "duckdb_file", "Check that the DuckDB file exists, is readable and has no active writer.")
 	case errors.Is(err, os.ErrPermission) || loginDenied(err):
 		r.fail("ping", "access_denied", "Verify credentials, database access and file permissions.")
 	default:

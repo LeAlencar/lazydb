@@ -21,6 +21,7 @@ const maxEditorBytes = 1 << 20
 type externalEditor struct {
 	*exec.Cmd
 	tab           *workspace
+	buffer        *sqlBuffer
 	before, after string
 }
 
@@ -52,7 +53,7 @@ func (m *Model) editExternally() tea.Cmd {
 		name, _, _ := strings.Cut(kv, "=")
 		return strings.EqualFold(name, ansi.ProgramResumeTokenEnv) || strings.EqualFold(name, "LAZYDB_DSN")
 	})
-	e := &externalEditor{Cmd: cmd, tab: m.workspace, before: m.queryeditor.SQL()}
+	e := &externalEditor{Cmd: cmd, tab: m.workspace, buffer: m.sqlBuffer, before: m.queryeditor.SQL()}
 	if len(e.before) > maxEditorBytes {
 		m.notify("External editor", "The draft exceeds 1 MiB.")
 		return nil
@@ -125,7 +126,7 @@ func (m *Model) finishEditor(msg editorDone) tea.Cmd {
 		return nil
 	}
 	m.editor = nil
-	if e.tab != m.workspace || e.tab.session.Err() != nil || m.dialog != nil {
+	if e.tab != m.workspace || e.buffer != m.sqlBuffer || e.tab.session.Err() != nil || m.dialog != nil {
 		return nil
 	}
 	switch {

@@ -32,13 +32,13 @@ func (m Model) resultKeys() []key.Binding {
 }
 
 func (m Model) isCockroachDB() bool {
-	return m.pool != nil && m.pool.Driver() == "cockroachdb"
+	return m.workspace != nil && m.pool != nil && m.pool.Driver() == "cockroachdb"
 }
 
 func (m Model) sqlKeys() []key.Binding {
 	keys := []key.Binding{hint("F5", "run all"), hint("F6", "run selection/statement"), hint("F10", "format SQL")}
 	keys = append(keys, editorKeys[1:]...)
-	if m.isCockroachDB() {
+	if m.clickHouse() || m.isCockroachDB() {
 		keys = slices.DeleteFunc(keys, func(k key.Binding) bool { return k.Help().Key == "F4" })
 	}
 	return append(keys, hint("F11", "compare SQL results"), hint("ctrl+g", "external editor"))
@@ -70,6 +70,9 @@ func (m Model) shortHelp() string {
 		if len(question+choices) > m.width-2 {
 			question, choices = "Drop draft?", " y close esc cancel"
 		}
+		if len(m.buffers) > 1 {
+			question, choices = "Drop all drafts?", " y yes esc no"
+		}
 		return " " + components.Title(question) + choices
 	}
 	if g := m.activeGrid(); g != nil && g.Detail() && !m.prefix {
@@ -86,6 +89,9 @@ func (m Model) shortHelp() string {
 		keys = m.vimHints()
 	case m.prefix:
 		keys = m.workspaceHints()
+		if m.activePanel == panelQuery {
+			keys = append([]key.Binding{hint("e", "buffers"), hint("a", "new SQL"), hint("o", "open SQL"), hint("f", "save")}, keys...)
+		}
 	case m.sidebar.Filtering():
 		keys = []key.Binding{hint("↑↓", "move"), hint("enter", "open"), hint("esc", "clear")}
 	case m.activePanel == panelQuery && m.queryeditor.Browsing():
@@ -136,6 +142,9 @@ func (m Model) shortHelp() string {
 		if m.activePanel == panelMain && m.tableview.DataActive() {
 			keys = append(keys, hint("V", "SQL preview"))
 		}
+		if m.clickHouse() && m.activePanel == panelMain {
+			keys = slices.DeleteFunc(keys, clickHouseUnsupportedKey)
+		}
 		keys = m.labels(keys)
 	}
 	if !m.prefix {
@@ -163,7 +172,10 @@ func (m Model) helpLines() []string {
 	if m.isCockroachDB() {
 		tableKeys = slices.DeleteFunc(tableKeys, func(k key.Binding) bool { return k.Help().Key == "e" })
 	}
-	navigation := m.labels(append(globalKeys, hint("ctrl+k", "palette · saved reports"), hint("stats", "column profile in palette"), hint("F12", "reconnect this tab"), hint("*", "favorites in palette"), hint("ctrl+s", "star/unstar table or view")))
+	if m.clickHouse() {
+		tableKeys = slices.DeleteFunc(tableKeys, clickHouseUnsupportedKey)
+	}
+	navigation := m.labels(append(globalKeys, hint("ctrl+k", "saved reports · edit theme"), hint("stats", "column profile in palette"), hint("F12", "reconnect this tab"), hint("*", "favorites in palette"), hint("ctrl+s", "star/unstar table or view")))
 	if m.vimEnabled {
 		navigation[0] = hint("?", "help outside grids")
 		for i, binding := range tableKeys {
@@ -184,7 +196,18 @@ func (m Model) helpLines() []string {
 		hint("←/→ or h/l", "previous/next row"), hint("↑/↓ or j/k", "scroll lines"),
 		hint("/", "find field"), hint("n/N", "next/previous match"), hint("enter", "return to grid"),
 	})
+	left += "\n\n" + group("Export SQL results", []key.Binding{
+		hint("ctrl+k", "choose export"), hint("F2", "snapshot / rerun SQL"),
+		hint("F3", "visible/all fields"), hint("F4", "mask fields"),
+		hint("enter", "review"), hint("ctrl+y", "confirm"), hint("ctrl+x", "cancel export"),
+	})
 	right := group("Rows and columns", m.resultKeys()) + "\n\n" + group("Query Editor", append(m.sqlKeys(), hint("ctrl+z", "undo format"))) + "\n\n" + group("Table", m.labels(tableKeys))
+	files := []key.Binding{hint("[ / ]", "prev/next SQL buffer")}
+	for _, a := range bufferActions {
+		files = append(files, hint(a.key, a.title))
+	}
+	left += "\n\n" + group("SQL files after ctrl+b", files)
+	right += "\n\n" + group("SQL files", []key.Binding{hint("ctrl+s", "save SQL file"), hint("*", "unsaved changes")})
 	if m.vimEnabled {
 		right = group("Vim grids", m.vimKeys()) + "\n\n" + right
 	}

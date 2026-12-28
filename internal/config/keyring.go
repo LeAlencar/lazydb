@@ -86,7 +86,7 @@ func validDSN(dsn string) bool {
 		return u.User == nil && u.RawQuery == "" && (u.Path != "" || u.Opaque != "")
 	case "postgres", "postgresql":
 		return u.Hostname() != "" || u.Path != "" || u.RawQuery != ""
-	case "mysql", "mariadb", "sqlserver", "oracle", "cockroachdb":
+	case "mysql", "mariadb", "clickhouse", "sqlserver", "oracle", "cockroachdb":
 		return u.Hostname() != ""
 	}
 	return false

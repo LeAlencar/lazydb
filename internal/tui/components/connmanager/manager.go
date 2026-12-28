@@ -335,7 +335,7 @@ func (m Model) landing(width int) string {
 	} else if width >= 46 && (m.height == 0 || m.height >= 16) {
 		lines = append(lines,
 			components.Muted("PostgreSQL · SQLite · MySQL · CockroachDB"),
-			components.Muted("MariaDB · SQL Server · Oracle"), "")
+			components.Muted("MariaDB · SQL Server · Oracle · ClickHouse"), "")
 	}
 	lines = append(lines, row("a", "Add a connection"), row("^E", "Manage clients"), row("s", "Explore sample data"))
 	if m.canCancel {

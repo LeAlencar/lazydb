@@ -123,7 +123,19 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		return nil, false
 	}
 	m.prefix = false
+	for _, a := range bufferActions {
+		if key == a.key {
+			return m.bufferAction(a.action), true
+		}
+	}
 	switch key {
+	case "[", "]":
+		delta := 1
+		if key == "[" {
+			delta = -1
+		}
+		i := slices.Index(m.buffers, m.sqlBuffer)
+		return m.selectBuffer(m.buffers[(i+len(m.buffers)+delta)%len(m.buffers)]), true
 	case "?":
 		m.showHelp = true
 		m.helpOffset = 0
@@ -170,8 +182,22 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.checkFavorite(e.object())
 	}
 	m.closePicker()
+	if e.action == "buffer-select" {
+		return m.selectBuffer(m.buffers[e.tab])
+	}
+	if strings.HasPrefix(e.action, "buffer-") {
+		return m.bufferAction(e.action)
+	}
 	switch e.action {
 	case "snippet", "restore":
+		if e.action == "restore" && (m.dirty() || m.path != "") {
+			b := m.addBuffer(e.value)
+			if b == nil {
+				m.notify("SQL history", errSQLText.Error())
+				return nil
+			}
+			return m.selectBuffer(b)
+		}
 		cmd := m.move("j")
 		if e.action == "snippet" {
 			m.queryeditor.InsertSQL(e.value)
@@ -181,13 +207,14 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return cmd
 	case "preset":
 		m.manualTheme = true
-		theme.Set(theme.Name(e.value))
+		m.sessionPalette = theme.Name(e.value)
+		theme.Set(m.sessionPalette)
 		m.restyle()
+	case "edit-theme":
+		m.openThemeEditor()
 	case "appearance":
-		if e.value == "" {
-			return m.useAppearance(m.cfg.Appearance)
-		}
-		return m.useAppearance(m.cfg.AppearanceProfiles[e.value])
+		m.appearanceProfile = e.value
+		return m.useAppearance(m.cfg.AppearanceFor(e.value))
 	case "bookmarks":
 		return m.openBookmarks()
 	case "save-bookmark":
@@ -329,8 +356,12 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Zoom pane", detail: "ctrl+b z", action: "zoom"},
 		paletteEntry{title: "Reset splits", detail: "ctrl+b r", action: "reset"},
 		paletteEntry{title: "Toggle color theme", detail: "t", action: "theme"},
+		paletteEntry{title: "Edit theme", detail: "live preview", action: "edit-theme", keyword: "theme"},
 		paletteEntry{title: "Keyboard shortcuts", detail: "F1", action: "help"},
 	)
+	for _, a := range bufferActions {
+		entries = append(entries, paletteEntry{title: a.title, detail: "ctrl+b " + a.key, action: a.action})
+	}
 	entries = append(entries,
 		paletteEntry{title: "Search columns and indexes", detail: "#", action: "catalog"},
 		paletteEntry{title: "Saved reports", detail: "preview / export", action: "reports", keyword: "reports"},
@@ -407,7 +438,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		}
 	}
 	if m.tableview.DataActive() {
-		if g, _ := m.tableview.Record(); m.dsn != db.DemoDSN && g.Data != nil && len(g.Data.Rows) > 0 {
+		if g, _ := m.tableview.Record(); !m.readOnly() && g.Data != nil && len(g.Data.Rows) > 0 {
 			entries = append(entries, paletteEntry{title: "Edit selected cell", detail: "e", action: "edit"})
 		}
 		entries = append(entries,
@@ -462,6 +493,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			entries = append(entries, objectEntry(t))
 		}
 	}
+	if m.clickHouse() {
+		entries = slices.DeleteFunc(entries, clickHouseUnsupportedAction)
+	}
 	labels := make([]string, len(entries))
 	for i, e := range entries {
 		if k, ok := m.keyLabel[e.detail]; ok && e.action != "tab" && e.action != "record-field" {
@@ -473,6 +507,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " " + e.detail
 		case "client-manage":
 			labels[i] += " production guard"
+		case "edit-theme":
+			labels[i] += " editor preview appearance"
 		case "preset":
 			labels[i] += " " + e.detail + " " + e.value
 		case "relationships":
@@ -600,6 +636,15 @@ func (m Model) switcherView(background string) string {
 		title, detail := e.title, e.detail
 		icon := components.Muted(theme.Symbol("·", "."))
 		switch e.action {
+		case "buffer-select":
+			// A query can finish while the switcher is open.
+			b := m.buffers[e.tab]
+			switch {
+			case b.review != "":
+				title = "Review " + title
+			case b.queryeditor.Running():
+				title = "Running " + title
+			}
 		case "client-manage":
 			if ansi.StringWidth(title) > w-9 {
 				title = "Manage clients"

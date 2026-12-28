@@ -63,7 +63,8 @@ func (out readOptions) sqlResult(ctx context.Context, q SQLQuerier, sqlite bool,
 		name := strings.TrimPrefix(strings.ToUpper(t.DatabaseTypeName()), "UNSIGNED ")
 		name, _, _ = strings.Cut(name, "(")
 		switch name {
-		case "INT", "INTEGER", "INT2", "INT4", "INT8", "BIGINT", "MEDIUMINT", "SMALLINT", "TINYINT", "NUMBER", "NUMERIC", "DECIMAL", "REAL", "DOUBLE", "DOUBLE PRECISION", "FLOAT", "MONEY", "SMALLMONEY":
+		case "INT", "INTEGER", "INT2", "INT4", "INT8", "BIGINT", "MEDIUMINT", "SMALLINT", "TINYINT", "NUMBER", "NUMERIC", "DECIMAL", "REAL", "DOUBLE", "DOUBLE PRECISION", "FLOAT", "MONEY", "SMALLMONEY",
+			"UTINYINT", "USMALLINT", "UINTEGER", "UBIGINT", "HUGEINT", "UHUGEINT", "BIGNUM":
 			r.Numeric[i] = true
 		case "ROWVERSION", "BINARY", "VARBINARY", "IMAGE", "RAW", "LONG RAW", "LONGRAW", "OCIBLOBLOCATOR", "BLOB", "TINYBLOB", "MEDIUMBLOB", "LONGBLOB":
 			binary[i] = true
@@ -83,7 +84,7 @@ func (out readOptions) sqlResult(ctx context.Context, q SQLQuerier, sqlite bool,
 			case string:
 				row[i] = v
 			case []byte:
-				if !sqlite && len(v) == 16 && types[i].DatabaseTypeName() == "UNIQUEIDENTIFIER" {
+				if !sqlite && len(v) == 16 && (types[i].DatabaseTypeName() == "UNIQUEIDENTIFIER" || types[i].DatabaseTypeName() == "UUID") {
 					row[i] = fmt.Sprintf("%x-%x-%x-%x-%x", v[:4], v[4:6], v[6:8], v[8:10], v[10:])
 					continue
 				}

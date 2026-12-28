@@ -82,7 +82,13 @@ printf '%s\n' "${COMPREPLY[@]}"
 `, "bash"}
 			case "zsh":
 				// Mimic autoload and capture the candidates sent to the line editor.
-				args = []string{"-f", "-c", `compadd() { shift; print -rl -- "$@"; }
+				args = []string{"-f", "-c", `compadd() {
+    shift
+    local item
+    for item in "$@"; do
+        if [[ $item == "$PREFIX"* ]]; then print -r -- "$item"; fi
+    done
+}
 _files() { print -rl -- "$PREFIX"*(N); }
 _lazydb() {
 ` + script + `
@@ -99,6 +105,9 @@ _lazydb
 				{"lazydb --demo qu", "query"},
 				{"lazydb --demo exp", "explain"},
 				{"lazydb --conn config con", "context"},
+				{"lazydb context --bu", "--budget"},
+				{"lazydb context --annotations the", "theme.json"},
+				{"lazydb context --table orders --budget 1200 --format mar", "markdown"},
 				{"lazydb --conn acme/prod rep", "report"},
 				{"lazydb --conn acme/prod report pre", "preview"},
 				{"lazydb --conn acme/", ""},
@@ -107,6 +116,12 @@ _lazydb
 				{"lazydb config ", "check"},
 				{"lazydb grants r", "revoke"},
 				{"lazydb grants create --tool des", "describe"},
+				{"lazydb grants create --rep", "--report"},
+				{"lazydb grants create --report ", ""},
+				{"lazydb grants create --report orders --output-format h", "html"},
+				{"lazydb grants create --report orders --output-format p", ""},
+				{"lazydb grants create --report orders --output-dir exp", "exports"},
+				{"lazydb --conn grants report run sales --output-format p", "pdf"},
 				{"lazydb mcp --gr", "--grant"},
 				{"lazydb mcp --grant ", ""},
 				{"lazydb clients a", "add"},
@@ -115,6 +130,10 @@ _lazydb
 				{"lazydb connections ", "list"},
 				{"lazydb connections im", "import"},
 				{"lazydb connections import --ap", "--apply"},
+				{"lazydb connections op-l", "op-list"},
+				{"lazydb connections import-o", "import-op"},
+				{"lazydb connections import-op --rev", "--review-id"},
+				{"lazydb connections import-op --review-id ", ""},
 				{"lazydb connections r", "remove"},
 				{"lazydb connections add demo --cl", "--client"},
 				{"lazydb connections add demo --client ", ""},
@@ -125,12 +144,17 @@ _lazydb
 				{"lazydb render --report-theme the", "theme.json"},
 				{"lazydb completion ", "fish"},
 				{"lazydb --demo report pre", "preview"},
+				{"lazydb receipts pa", "paths"},
+				{"lazydb receipts list --output-format p", "pdf"},
+				{"lazydb --demo report --keep", "--keep-receipts"},
 				{"lazydb query --li", "--limit"},
 				{"lazydb dash", "dashboard"},
 				{"lazydb query --format ", "csv"},
 				{"lazydb report run orders --output-dir exp", "exports"},
 				{"lazydb report run orders --output-format x", "xlsx"},
 				{"lazydb render --chart ", "line"},
+				{"lazydb render --paged --input pa", "parquet"},
+				{"lazydb stats --input ", "jsonl"},
 				{"lazydb stats ", "query"},
 				{"lazydb stats --metrics ", "distribution"},
 				{"lazydb --dsn ", ""},
@@ -145,6 +169,9 @@ _lazydb
 				out, err := cmd.CombinedOutput()
 				matches := strings.Fields(string(out))
 				found := slices.Contains(matches, tc.want) || slices.Contains(matches, tc.want+"/")
+				if tc.line == "lazydb stats --input " && slices.Contains(matches, "parquet") {
+					t.Fatal("Parquet requires paged render")
+				}
 				if tc.want == "" {
 					found = len(matches) == 0
 				}

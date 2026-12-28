@@ -18,6 +18,10 @@ case "$*" in
         printf '%s' '[{"id":"v1","name":"Home"},{"id":"v2","name":"Work 東京"},{"id":"v3","name":"do_not_emit\u001b[2J"},{"id":"v4","name":"Other"},{"id":"v5","name":"Archive"}]' ;;
     'item list --vault v2 --format=json')
         printf '%s' '[{"id":"i1","title":"Warehouse"},{"id":"i2","title":"Warehouse","vault":{"id":"v2"},"additional_information":"do_not_emit"}]' ;;
+    'item list --vault v2 --categories Database --format=json')
+        printf '%s' '[{"id":"i1","title":"Warehouse","vault":{"id":"v2"}},{"id":"i2","title":"Warehouse","vault":{"id":"v2"},"additional_information":"do_not_emit"},{"id":"i3","title":"do_not_emit\u001b[2J","vault":{"id":"v2"}}]' ;;
+    'item get i1 --vault v2 --format=json')
+        printf '%s' '{"vault":{"id":"v2"},"id":"i1","notesPlain":"do_not_emit","fields":[{"id":"h1","label":"Server","value":"do_not_emit"},{"id":"h2","label":"Server","value":"do_not_emit"},{"id":"p1","label":"do_not_emit=secret","value":"do_not_emit"}]}' ;;
     'item get i2 --vault v2 --format=json')
         printf '%s' '{"vault":{"id":"v2"},"id":"i2","fields":[{"id":"username","label":"User","value":"do_not_emit"},{"id":"f2","label":"database_url","value":"postgres://do_not_emit@invalid/db","reference":"op://wrong/wrong/wrong","section":{"id":"s1"}}]}' ;;
     *) exit 1 ;;

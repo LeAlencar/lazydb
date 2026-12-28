@@ -128,6 +128,8 @@ func keyColumns(ctx context.Context, driver string, pg querier, pool SQLQuerier,
 		stmt = cockroachPageCatalog
 	case "sqlite":
 		stmt = sqliteEditCatalog
+	case "duckdb":
+		stmt = duckPageColumns
 	case "mysql", "mariadb":
 		stmt = mysqlEditCatalog
 	case "sqlserver":

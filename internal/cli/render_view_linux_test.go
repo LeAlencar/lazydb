@@ -18,15 +18,20 @@ import (
 func TestRenderInteractiveTerminal(t *testing.T) {
 	if mode := os.Getenv("LAZYDB_TEST_RENDER_PTY"); mode != "" {
 		args := []string{"render", "--interactive", "--input", "csv", "--mask", "name"}
-		if mode == "file" {
+		if mode == "paged" {
+			args = append(args, "-f", "rows.csv", "--paged", "--column", "city", "--column", "name")
+		} else if mode == "file" {
 			args = append(args, "-f", "rows.csv", "--limit", "1")
 		}
 		os.Exit(Run(t.Context(), "test", args, os.Stdin, os.Stdout, os.Stderr))
 	}
-	for _, mode := range []string{"pipe", "file"} {
+	for _, mode := range []string{"pipe", "file", "paged"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			input := "name,city\nprivate,Belém\n" + strings.Repeat("private,Tokyo\n", 200)
+			if mode == "paged" {
+				input += strings.Repeat("private,Tokyo\n", 110000) + "private,LastPage\n"
+			}
 			ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRenderInteractiveTerminal$")
@@ -40,6 +45,9 @@ func TestRenderInteractiveTerminal(t *testing.T) {
 			} else if err := os.WriteFile(dir+"/rows.csv", []byte(input), 0600); err != nil {
 				t.Fatal(err)
 			}
+			if mode == "paged" {
+				want = "partial"
+			}
 			master, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 12, Cols: 80})
 			if err != nil {
 				t.Fatal(err)
@@ -47,11 +55,17 @@ func TestRenderInteractiveTerminal(t *testing.T) {
 			defer master.Close()
 			var screen bytes.Buffer
 			buf := make([]byte, 4096)
-			sent := false
+			sent, jumped := false, false
 			for {
 				n, err := master.Read(buf)
 				screen.Write(buf[:n])
-				if !sent && bytes.Contains(screen.Bytes(), []byte("[REDACTED]")) {
+				if mode == "paged" && !jumped && bytes.Contains(screen.Bytes(), []byte("[REDACTED]")) {
+					if _, err := master.Write([]byte("G")); err != nil {
+						t.Fatal(err)
+					}
+					jumped = true
+				}
+				if !sent && bytes.Contains(screen.Bytes(), []byte("[REDACTED]")) && (mode != "paged" || bytes.Contains(screen.Bytes(), []byte("LastPage"))) {
 					_, err = master.Write([]byte("q"))
 					if err != nil {
 						t.Fatal(err)
