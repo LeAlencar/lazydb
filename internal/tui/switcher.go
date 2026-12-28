@@ -207,13 +207,14 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return cmd
 	case "preset":
 		m.manualTheme = true
-		theme.Set(theme.Name(e.value))
+		m.sessionPalette = theme.Name(e.value)
+		theme.Set(m.sessionPalette)
 		m.restyle()
+	case "edit-theme":
+		m.openThemeEditor()
 	case "appearance":
-		if e.value == "" {
-			return m.useAppearance(m.cfg.Appearance)
-		}
-		return m.useAppearance(m.cfg.AppearanceProfiles[e.value])
+		m.appearanceProfile = e.value
+		return m.useAppearance(m.cfg.AppearanceFor(e.value))
 	case "bookmarks":
 		return m.openBookmarks()
 	case "save-bookmark":
@@ -355,6 +356,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Zoom pane", detail: "ctrl+b z", action: "zoom"},
 		paletteEntry{title: "Reset splits", detail: "ctrl+b r", action: "reset"},
 		paletteEntry{title: "Toggle color theme", detail: "t", action: "theme"},
+		paletteEntry{title: "Edit theme", detail: "live preview", action: "edit-theme", keyword: "theme"},
 		paletteEntry{title: "Keyboard shortcuts", detail: "F1", action: "help"},
 	)
 	for _, a := range bufferActions {
@@ -500,6 +502,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " " + e.detail
 		case "client-manage":
 			labels[i] += " production guard"
+		case "edit-theme":
+			labels[i] += " editor preview appearance"
 		case "preset":
 			labels[i] += " " + e.detail + " " + e.value
 		case "relationships":

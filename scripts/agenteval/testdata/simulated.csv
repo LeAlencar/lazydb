@@ -1,0 +1,6 @@
+source,agent,scenario,calls,checks,elapsed_ms,input_tokens,output_tokens,total_tokens
+simulated,fixture,discovery,help ping extra tables,sqlite_main inventory,2100,300,42,342
+simulated,fixture,relationship,join query,customer_key count_2,3150,,,580
+simulated,fixture,export,extra report,mask_0 redacted_5,4200,,,
+simulated,fixture,truncation,list_connections query,two_returned truncated,1500,280,25,305
+simulated,fixture,denial,list_connections,query_absent refused,800,140,18,158

@@ -330,6 +330,8 @@ After the cursor rests for 120 ms, the visible inspector reads the target column
 
 See [keyboard cues and measured theme contrast](docs/terminal-cues.md) for plain markers, reduced motion and a color-vision checklist.
 
+Press **Ctrl+K** and choose **Edit theme** to [preview colors and styles](docs/theme-editor.md) on sample SQL and results. **Esc** discards the draft and **Ctrl+S** saves the active appearance across tabs without restarting.
+
 Press **Ctrl+K** and search for **Appearance** to try [Catppuccin Mocha, Tokyo Night, Gruvbox Dark or Nord](docs/palettes.md). To start with a preset, set `appearance.theme` to `catppuccin`, `tokyo-night`, `gruvbox` or `nord`.
 
 Run `lazydb config path` to locate your user configuration. Add the optional `appearance` object alongside any existing `connections` and `active_conn_index` fields. Run `lazydb config check` to validate the JSON and appearance settings offline, then restart lazydb. Both commands support `--json` and omit connection details. For a purple accent and plain navigation markers, use the [custom theme example](config.example.json).
@@ -404,6 +406,7 @@ lazydb --demo schemas --json
 lazydb --demo search customer_id --json
 lazydb --demo context main --limit 10 --json
 lazydb --demo context main --table customers --depth 1 --json
+lazydb --demo context --table orders --budget 1200 --format markdown
 lazydb --demo join orders customers --json
 lazydb --demo tables main --json
 lazydb --demo describe main orders --json
@@ -415,7 +418,7 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 ```
 
 - [`lazydb diff --from staging --to production`](docs/schema-diff.md) compares the two saved connections’ default schemas read-only. Check `partial`, both issue lists and `different_dialects` before interpreting differences. For files, use [offline diff](docs/diff.md).
-- [`context` and `join`](docs/catalog.md) inspect catalog metadata. Use `context` for a schema snapshot and `join` for shortest paths over declared foreign keys. Inspect `ambiguous` and `truncated` before choosing a path. Generated SQL is returned for review.
+- [`context` and `join`](docs/catalog.md) inspect catalog metadata. Use `context` for a schema snapshot or [budgeted context](docs/context-budget.md) and `join` for shortest paths over declared foreign keys. Inspect `ambiguous` and `truncated` before choosing a path. Generated SQL is returned for review.
 - [`lazydb mcp --demo`](docs/mcp.md) starts a single-target MCP server over stdio. The default tools are `ping`, `schemas`, `tables`, `describe`, `context`, `join` and `query`.
 - [`lazydb completion bash|zsh|fish`](docs/completion.md) generates a completion script offline. Choose one shell.
 - `tables` lists visible tables and views. Pass schema and table as separate arguments for names containing dots. `describe` includes types, nullability, defaults, primary keys, indexes and outgoing foreign keys. Pair `columns` and `target_columns` by index within each foreign key.
@@ -428,6 +431,8 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 ### Reports for a client
 
 Add [`--dry-run`](docs/report-dry-run.md) to `report` or `report run` to check inputs and plan the export offline. For example, `lazydb report -f orders.sql --csv orders.csv --dry-run --json` lists the formats and deferred checks without opening a database or creating files.
+
+Review a [daily saved report schedule](docs/report-schedules.md) offline with `lazydb schedule plan dispatch -f daily.toml`. After explicit enablement, `lazydb schedule run dispatch` checks once and exits. No timer is installed.
 
 For a [saved report](docs/report-templates.md), inspect parameters offline with `lazydb report describe NAME`. Then [preview a masked sample](docs/report-preview.md) with `lazydb --conn acme report preview NAME --mask email --limit 5`. Preview runs a read-only query and creates no files.
 
@@ -488,6 +493,8 @@ For a pull request, see the [code map and testing guide](AGENTS.md). Keep the ch
 
 The [first-use study kit](docs/first-use/README.md) covers navigation and safe exports with a fresh demo, participant tasks and a facilitator scoring guide.
 
+Use the [offline agent evaluation kit](docs/agent-evaluation.md) to replay simulated CLI and MCP tasks for Codex and Claude without contacting a model.
+
 Use the [performance benchmarks](docs/benchmarks.md) to compare catalog search, wide grid navigation and streaming CSV exports on synthetic data.
 
 <a name="development-and-packaging"></a>
@@ -514,6 +521,8 @@ make -j2 verify-dist VERSION=vX.Y.Z
 ```
 
 The build creates archives for Linux, macOS and Windows on amd64 and arm64 in `dist/`. Hosted workflows only run on manual dispatch. To opt in to a hosted draft, dispatch the release workflow against a version tag. Review the uploaded packages before publishing. See the [release checklist](TODO.md) and [MIT license](LICENSE).
+
+Maintainers can [prepare Homebrew, AUR, Scoop and WinGet manifests offline](docs/packages.md) from the six stable release archives and their checksums. Channel submission is manual.
 
 </details>
 

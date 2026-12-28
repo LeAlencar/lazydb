@@ -159,7 +159,7 @@ func (m Model) workspaceHints() []key.Binding {
 
 func (m Model) helpLines() []string {
 	tableKeys := append(tableKeys, hint("O", "child records"))
-	navigation := m.labels(append(globalKeys, hint("ctrl+k", "palette · saved reports"), hint("stats", "column profile in palette"), hint("F12", "reconnect this tab"), hint("*", "favorites in palette"), hint("ctrl+s", "star/unstar table or view")))
+	navigation := m.labels(append(globalKeys, hint("ctrl+k", "saved reports · edit theme"), hint("stats", "column profile in palette"), hint("F12", "reconnect this tab"), hint("*", "favorites in palette"), hint("ctrl+s", "star/unstar table or view")))
 	if m.vimEnabled {
 		navigation[0] = hint("?", "help outside grids")
 		for i, binding := range tableKeys {
@@ -179,6 +179,11 @@ func (m Model) helpLines() []string {
 	left += "\n\n" + group("Open record", []key.Binding{
 		hint("←/→ or h/l", "previous/next row"), hint("↑/↓ or j/k", "scroll lines"),
 		hint("/", "find field"), hint("n/N", "next/previous match"), hint("enter", "return to grid"),
+	})
+	left += "\n\n" + group("Export SQL results", []key.Binding{
+		hint("ctrl+k", "choose export"), hint("F2", "snapshot / rerun SQL"),
+		hint("F3", "visible/all fields"), hint("F4", "mask fields"),
+		hint("enter", "review"), hint("ctrl+y", "confirm"), hint("ctrl+x", "cancel export"),
 	})
 	right := group("Rows and columns", m.resultKeys()) + "\n\n" + group("Query Editor", append(sqlKeys(), hint("ctrl+z", "undo format"))) + "\n\n" + group("Table", m.labels(tableKeys))
 	files := []key.Binding{hint("[ / ]", "prev/next SQL buffer")}

@@ -31,6 +31,7 @@ type exportDraft struct {
 	page           int // one-based, zero for SQL results
 	partial        bool
 	read           *db.TableRead
+	rerun          *sqlRerun
 	unavailable    string
 	criteria       db.TableQuery
 	full, all      bool
@@ -45,8 +46,9 @@ func (m *Model) startExport(source, format string) tea.Cmd {
 	var order []render.Column
 	switch source {
 	case "results":
-		e.source, e.unavailable = "SQL results", "SQL is never replayed"
+		e.source = "SQL results"
 		data, order = m.queryeditor.Results(), m.queryeditor.ResultColumns()
+		e.rerun, e.unavailable = m.resultRerun(data)
 	case "page":
 		grid, _ := m.tableview.Record()
 		data, order = grid.Data, grid.ColumnOrder()
@@ -78,6 +80,10 @@ func (m *Model) startExport(source, format string) tea.Cmd {
 	return m.dialog.input.Focus()
 }
 
+func (e *exportDraft) canRead() bool { return e.read != nil || e.rerun != nil }
+
+func (e *exportDraft) rerunning() bool { return e.full && e.rerun != nil }
+
 func (e *exportDraft) fields() []export.Field {
 	n := len(e.visible)
 	if e.all {
@@ -108,10 +114,13 @@ func (m *Model) exportInput(msg tea.Msg, key string) tea.Cmd {
 		m.dialog = nil
 		return nil
 	}
+	if m.width < 32 || m.height < 12 {
+		return nil // The review is hidden behind the resize prompt.
+	}
 	if e.step == exportPath {
 		switch key {
 		case "f2":
-			if e.read != nil {
+			if e.canRead() {
 				e.full = !e.full
 			}
 		case "f3":
@@ -173,22 +182,34 @@ func (m *Model) saveExport(fields []export.Field) tea.Cmd {
 	source := *d.data
 	source.Truncated = e.partial
 	job := export.Grid{Source: &source, Fields: fields}
-	if e.full {
-		job.Full = e.read
+	if e.rerunning() && !e.rerun.matches(m, d.data) {
+		m.notify("Export cancelled", "Target or result changed. Review the result again.")
+		return nil
 	}
-	path, owner := d.input.Value(), m.session
+	path, format, owner := d.input.Value(), e.format, m.session
 	ctx, cancel := context.WithTimeout(owner, 2*time.Minute)
 	d.mode, d.cancel, d.offset = savingDialog, cancel, 0
 	d.lines = []string{"Saving…"}
+	var progress tea.Cmd
+	if e.rerunning() {
+		read := *e.rerun
+		read.progress = make(chan int, 1)
+		source.Columns, job.Full = read.columns, read
+		d.lines = read.progressLines(0)
+		progress = read.nextProgress(ctx, d)
+	} else if e.full {
+		job.Full = e.read
+	}
 	m.beginWork(exportWork)
-	return func() tea.Msg {
+	save := func() tea.Msg {
 		e.writing.Lock()
 		defer e.writing.Unlock()
 		defer cancel()
-		count, err := job.Write(ctx, path, e.format)
+		count, err := job.Write(ctx, path, format)
 		// Route cancellation through the live tab, even after ctx expires.
 		return response{owner, dialogResult{owner: d, rows: count, err: err}}
 	}
+	return tea.Batch(save, progress)
 }
 
 // Session cancellation precedes this barrier. A command still queued cannot
@@ -213,7 +234,9 @@ func (m *Model) finishExport(r dialogResult) {
 		return
 	}
 	count := db.RowCountLabel(r.rows)
-	if d.export.partial && !d.export.full {
+	if d.export.rerunning() {
+		count += " (complete rerun)"
+	} else if d.export.partial && !d.export.full {
 		count += " (partial)"
 	}
 	m.notify("Export complete", fmt.Sprintf("%s saved to %s", count, d.input.Value()))

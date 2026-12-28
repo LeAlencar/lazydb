@@ -101,6 +101,12 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		k.String() == "q" && m.clients == nil && m.connmanager.CanManageClients()) {
 		return m.requestQuit()
 	}
+	if m.themeEditor != nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return m.themeEditorInput(msg)
+		}
+	}
 	if m.clients != nil {
 		switch msg.(type) {
 		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
