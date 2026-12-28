@@ -22,6 +22,10 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 	// query can be an entire SQL statement.
 	action := cmd
 	switch cmd {
+	case "diff":
+		if isQueryDiff(f) {
+			action = "diff query"
+		}
 	case "receipts":
 		if sub := f.Arg(1); sub == "list" || sub == "paths" || sub == "clear" {
 			action += " " + sub

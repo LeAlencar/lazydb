@@ -188,6 +188,16 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Outputs = append(form.Outputs, "interactive")
 		form.Result = schemas.of(rowdata.Diff{})
 		form.Example = "lazydb diff before.json after.json --key id --json"
+	case "diff query":
+		add("from", "to", "file", "key", "mask", "timeout")
+		flags["from"].Required, flags["to"].Required, flags["key"].Required = true, true, true
+		limit(defaultLimit, export.DisplayMaxRows)
+		flags["limit"].Description = "Maximum rows read per connection"
+		rule("Use two distinct, exact saved names and one reviewed read-only query from --file or stdin. Repeat --key for a unique composite key.")
+		rule(queryDiffTiming + " Both reads share the timeout. Check before_truncated and after_truncated before interpreting absences.")
+		rule("Match keys and changes before applying --mask to both sides. masked_columns gives zero-based indexes in from order.")
+		form.Result = schemas.of(queryDiffResult{})
+		form.Example = "lazydb diff query --from staging --to production --key id -f items.sql --json"
 	case "drivers":
 		form.Result = object(properties{"drivers": schemas.of(driverInfo())})
 	case "setup":

@@ -40,6 +40,7 @@ type command struct {
 var commands = []command{
 	{"diff", "BEFORE AFTER --key COLUMN", "Compare offline results by key, use - for one input on stdin"},
 	schemaDiffCommand,
+	{"diff query", "--from NAME --to NAME --key COLUMN [-f PATH]", "Compare one bounded read-only query from a file or stdin on two saved connections"},
 	{"drivers", "", "List database engines and URL examples"},
 	{"setup", "[--json]", "Guide connection setup in a terminal, or list sources and local provider CLIs offline with --json"},
 	{"update", "[--apply]", "Check GitHub for a stable standalone release. Only --apply installs it"},
@@ -205,7 +206,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
 	f.StringVar(&o.chart.Y, "y", "", "Exact numeric column for --chart line or bar")
 	f.StringVar(&o.chart.Unit, "unit", "", "Display unit for --chart values")
-	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in report, grants create --report, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
+	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in diff query, report, grants create --report, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name or explicit CLIENT/ALIAS from lazydb clients --json")
 	f.StringArrayVar(&o.clientProfiles, "profile", []string{}, "Exact ungrouped connection name for clients add (repeatable)")
 	f.StringVar(&o.discoveryPath, "discovery", "", "MCP only: TOML allowlist of public connection names and separate grants for each saved profile")
@@ -247,8 +248,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.IntVar(&o.depth, "depth", 1, fmt.Sprintf("Relationship depth for context --table (0–%d)", catalog.MaxDepth))
 	f.StringArrayVar(&o.keys, "key", nil, "Exact diff or watch key column, repeat for a composite key")
 	f.DurationVar(&o.interval, "interval", 0, "Required watch delay after each refresh (1s to 1h)")
-	f.StringVar(&o.from, "from", "", "Source connection name for schema diff")
-	f.StringVar(&o.to, "to", "", "Destination connection name for schema diff")
+	f.StringVar(&o.from, "from", "", "Exact source connection name for schema or query diff")
+	f.StringVar(&o.to, "to", "", "Exact destination connection name for schema or query diff")
 	f.BoolVar(&o.paged, "paged", false, "Browse a large local file on demand with render --interactive --file PATH")
 	f.BoolVar(&o.interactive, "interactive", false, "Browse render or diff rows in a terminal. Enter opens a record, left/right change rows and / finds a field")
 	f.BoolVarP(&o.help, "help", "h", false, "Show this guide")
@@ -332,6 +333,9 @@ func (o options) validate(f *pflag.FlagSet, interactive bool) error {
 		if f.Changed("page-token") && (o.pageToken == "" || !o.page) {
 			return errors.New("provide a non-empty --page-token without --page=false")
 		}
+	}
+	if isQueryDiff(f) {
+		return o.validateQueryDiff(f)
 	}
 	if f.Changed("from") || f.Changed("to") {
 		return o.validateSchemaDiff(f)
@@ -706,6 +710,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if cmd == "doctor" || cmd == "" && slices.Contains(args, "doctor") {
 			return fail(2, errors.New("invalid doctor flag or missing value, see lazydb --help"))
 		}
+		if cmd == "diff" || cmd == "" && slices.Contains(args, "diff") {
+			return fail(2, errors.New("invalid diff flag or missing value, see lazydb --help"))
+		}
 		if cmd == "watch" || cmd == "" && slices.Contains(args, "watch") {
 			return fail(2, errors.New("invalid watch flag or missing value, see lazydb --help"))
 		}
@@ -792,8 +799,8 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 	}
 	if len(o.maskArgs) > 0 && cmd != "workbook" && cmd != "grants" {
-		if cmd != "report" && cmd != "render" && cmd != "stats" {
-			return fail(2, errors.New("--mask requires report, render, workbook or stats"))
+		if cmd != "report" && cmd != "render" && cmd != "stats" && !isQueryDiff(f) {
+			return fail(2, errors.New("--mask requires diff query, report, render, workbook or stats"))
 		}
 		o.mask, err = export.ParseMask(o.maskArgs)
 		if err != nil {
@@ -892,6 +899,16 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return 0
 	}
 	if cmd == "diff" {
+		if isQueryDiff(f) {
+			sql, err := readSnapshotSQL("diff query", o.file, in)
+			if err != nil {
+				return fail(2, err)
+			}
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, o.timeout)
+			defer cancel()
+			return p.diffQuery(ctx, o, sql)
+		}
 		if o.from != "" {
 			return p.diffSchemas(ctx, o)
 		}
@@ -979,7 +996,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	var policy *mcpserver.Policy
 	failTarget := fail
 	if cmd == "watch" {
-		sql, err = readWatchSQL(o.file, in)
+		sql, err = readSnapshotSQL("watch", o.file, in)
 		if err != nil {
 			return fail(2, err)
 		}

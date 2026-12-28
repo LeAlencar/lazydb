@@ -153,6 +153,7 @@ _lazydb
 				{"lazydb report run orders --output-dir exp", "exports"},
 				{"lazydb report run orders --output-format x", "xlsx"},
 				{"lazydb render --chart ", "line"},
+				{"lazydb diff q", "query"},
 				{"lazydb render --paged --input pa", "parquet"},
 				{"lazydb stats --input ", "jsonl"},
 				{"lazydb stats ", "query"},
