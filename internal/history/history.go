@@ -2,9 +2,12 @@
 package history
 
 import (
+	"context"
 	"crypto/sha256"
 	"database/sql"
+	"errors"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -96,10 +99,17 @@ func (s Store) Add(query string) error {
 	return tx.Commit()
 }
 
-// Search lists favorites first and newest first within each group. A fuzzy
-// search ranks matches by score and retains that order for ties.
-func (s Store) Search(term string) ([]Entry, error) {
+// Recent keeps the execution order across both starred and ordinary SQL.
+// Browsing an unused history must not create a local database.
+func (s Store) Recent(ctx context.Context) ([]Entry, error) {
+	return s.list(ctx, false)
+}
+
+func (s Store) list(ctx context.Context, starsFirst bool) ([]Entry, error) {
 	if s.path == "" {
+		return nil, nil
+	}
+	if _, err := os.Lstat(s.path); errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	db, err := s.open()
@@ -107,8 +117,12 @@ func (s Store) Search(term string) ([]Entry, error) {
 		return nil, err
 	}
 	defer db.Close()
-	rows, err := db.Query(`SELECT query, favorite FROM history WHERE target = ?
-		ORDER BY favorite DESC, id DESC LIMIT ?`, s.target[:], maxEntries)
+	order := "id DESC"
+	if starsFirst {
+		order = "favorite DESC, id DESC"
+	}
+	rows, err := db.QueryContext(ctx, `SELECT query, favorite FROM history WHERE target = ?
+		ORDER BY `+order+` LIMIT ?`, s.target[:], maxEntries)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +135,14 @@ func (s Store) Search(term string) ([]Entry, error) {
 		}
 		entries = append(entries, entry)
 	}
-	if err := rows.Err(); err != nil {
+	return entries, rows.Err()
+}
+
+// Search lists favorites first and newest first within each group. A fuzzy
+// search ranks matches by score and retains that order for ties.
+func (s Store) Search(term string) ([]Entry, error) {
+	entries, err := s.list(context.Background(), true)
+	if err != nil {
 		return nil, err
 	}
 	if term = strings.TrimSpace(term); term == "" {

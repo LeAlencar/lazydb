@@ -199,3 +199,24 @@ func TestInvalidDatabase(t *testing.T) {
 		t.Fatal("overwrote an invalid database")
 	}
 }
+
+func TestRecentOrderAndUnusedStore(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "absent", "config.json")
+	s := New(path, "one")
+	if rows, err := s.Recent(t.Context()); err != nil || len(rows) != 0 {
+		t.Fatal(rows, err)
+	}
+	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Fatal("browsing empty history created storage")
+	}
+	check(t, s.Add("older"))
+	check(t, s.Toggle("older"))
+	check(t, s.Add("latest"))
+	check(t, New(path, "two").Add("unrelated"))
+	rows, err := s.Recent(t.Context())
+	check(t, err)
+	if !slices.Equal(rows, []Entry{{"latest", false}, {"older", true}}) {
+		t.Fatal(rows)
+	}
+	expect(t, s, "", Entry{"older", true}, Entry{"latest", false})
+}

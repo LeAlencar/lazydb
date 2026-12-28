@@ -1452,6 +1452,41 @@ func TestThemeEditorFocusAndWidths(t *testing.T) {
 	}
 }
 
+func TestHomeReturnsToEditorAndHandlesNarrowFrames(t *testing.T) {
+	m, _ := plainApp(t, &config.Config{Home: true}, db.DemoDSN)
+	if m.home != nil || m.queryeditor.Results() == nil {
+		t.Fatal("an explicit demo must retain the normal launch")
+	}
+	typeText(m, ":")
+	m.queryeditor.SetQuery("SELECT 'private draft'")
+	original, results := m.sqlBuffer, m.queryeditor.Results()
+	step(m, controlKey('k'))
+	typeText(m, "home")
+	step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	checkCues(t, m, panelQuery, "Home", "[Profiles]", "> Explore the demo", "esc back")
+	if view := m.View().Content; view != ansi.Strip(view) || strings.Contains(view, "private draft") {
+		t.Fatal("Home exposed a draft or emitted style with NO_COLOR")
+	}
+	step(m, tea.KeyPressMsg{Code: tea.KeyF5})
+	step(m, tea.PasteMsg{Content: "ignored"})
+	step(m, tea.MouseClickMsg{X: 4, Y: 4, Button: tea.MouseLeft})
+	step(m, controlKey('c'))
+	if m.quitPrompt == nil {
+		t.Fatal("Home skipped the draft warning")
+	}
+	esc := tea.KeyPressMsg{Code: tea.KeyEscape}
+	step(m, esc)
+	typeText(m, "/qcs")
+	checkCues(t, m, panelQuery, "No matches", "qcs_", "esc cancel")
+	step(m, esc)
+	step(m, esc)
+	typeText(m, "!")
+	if m.home != nil || m.activePanel != panelQuery || m.sqlBuffer != original || m.queryeditor.SQL() != "SELECT 'private draft'!" ||
+		m.queryeditor.Results() != results || m.cancelQuery != nil || m.queryeditor.Running() {
+		t.Fatal("Home changed the draft, results or keyboard focus")
+	}
+}
+
 func TestSQLSplitFocusAndWidths(t *testing.T) {
 	m, drive := plainApp(t, &config.Config{}, db.DemoDSN)
 	key := bookmarkKeys(m, drive)

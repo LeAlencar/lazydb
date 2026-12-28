@@ -183,3 +183,31 @@ func TestSecretRefStartupAndRestore(t *testing.T) {
 		}
 	}
 }
+
+func TestHomeDefersProviderUntilSelected(t *testing.T) {
+	cfg, log, _ := secretFixture(t)
+	cfg.Home, cfg.Session.Enabled, cfg.ActiveConnIndex = true, false, 0
+	m, drive := configuredApp(t, cfg, "")
+	if m.home == nil || m.hasTarget() || m.cancelConnect != nil {
+		t.Fatal("startup selected the remembered profile")
+	}
+	for _, width := range []int{32, 80, 144} {
+		view := checkFrame(t, m, width, 12)
+		if !strings.Contains(view, "PROD reader") || !strings.Contains(view, "SSH") ||
+			strings.Contains(view, "op://") || strings.Contains(view, "jump.invalid") {
+			t.Fatal(view)
+		}
+	}
+	for range 4 {
+		drive(step(m, tea.KeyPressMsg{Code: tea.KeyTab}))
+	}
+	cmd := step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.cancelConnect == nil || !m.production || m.profileName != "reader" || m.home != nil {
+		t.Fatal("selection did not start the normal guarded connection")
+	}
+	step(m, controlKey('x'))
+	drive(cmd)
+	if _, err := os.Stat(log); !os.IsNotExist(err) || m.pool != nil {
+		t.Fatal("browsing or cancelling read a provider")
+	}
+}

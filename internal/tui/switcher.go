@@ -146,6 +146,8 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.picker = &switcher{row: m.current}
 	case "s":
 		m.showClients(m.clientName)
+	case "0":
+		m.showHome()
 	case "m":
 		return m.openBookmarks(), true
 	case "backspace":
@@ -194,6 +196,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.bufferAction(e.action)
 	}
 	switch e.action {
+	case "home":
+		m.showHome()
 	case "snippet", "restore":
 		if e.action == "restore" && (m.dirty() || m.path != "") {
 			b := m.addBuffer(e.value)
@@ -352,6 +356,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		entries = append(entries, paletteEntry{title: fmt.Sprintf("%d  %s", i+1, label), detail: w.statusbar.Connection(), action: "tab", tab: i})
 	}
 	entries = append(entries,
+		paletteEntry{title: "Home", detail: "ctrl+b 0", action: "home", keyword: "home"},
 		paletteEntry{title: "Client workspaces", detail: "ctrl+b s", action: "client-list", keyword: "clients"},
 		paletteEntry{title: "Manage clients and environments", action: "client-manage", keyword: "manage"},
 		paletteEntry{title: "Open SQL editor", detail: ":", action: "sql"},

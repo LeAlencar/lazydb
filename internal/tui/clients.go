@@ -48,13 +48,17 @@ func (w *workspace) clientBreadcrumb(room int) string {
 }
 
 func (w *workspace) clientIdentity(room int) string {
-	label := w.clientLabel()
+	return clientIdentity(w.clientName, w.profileName, room)
+}
+
+func clientIdentity(client, profile string, room int) string {
+	client, profile = render.Cell(client), render.Cell(profile)
+	label := client + " / " + profile
 	if room < 3 || ansi.StringWidth(label) <= room {
 		return ansi.Truncate(label, room, "…")
 	}
 	// In a narrow tab truncate the two sides independently so a long client
 	// cannot hide the entire target name.
-	client, profile := render.Cell(w.clientName), render.Cell(w.profileName)
 	available := room - 1
 	left := min(ansi.StringWidth(client), max(available/2, available-ansi.StringWidth(profile)))
 	return ansi.Truncate(client, left, "…") + "/" + ansi.Truncate(profile, available-left, "…")
@@ -180,21 +184,33 @@ func (m *Model) chooseClientEntry(e paletteEntry) tea.Cmd {
 		}
 		return m.chooseEntry(paletteEntry{action: "snippet", value: sql})
 	case "client-report":
-		t, err := reporttemplate.Load(e.value)
-		if err != nil {
+		description := describeReport(p.client, e.value)
+		if description == nil {
 			p.note = "Cannot describe report · check definition"
 			return nil
 		}
-		lines := []string{render.Cell(p.client + " / " + t.Name), "", "Required parameters"}
-		if len(t.Parameters) == 0 {
-			lines = append(lines, "None")
-		}
-		for _, param := range t.Parameters {
-			lines = append(lines, param.Name+" · "+param.Type)
-		}
-		lines = append(lines, "", "lazydb report describe "+t.Name+" --json")
 		m.closePicker()
-		m.dialog = &dialog{title: "Saved report · offline", lines: lines}
+		m.dialog = description
 	}
 	return nil
+}
+
+func describeReport(client, name string) *dialog {
+	t, err := reporttemplate.Load(name)
+	if err != nil {
+		return nil
+	}
+	label := t.Name
+	if client != "" {
+		label = client + " / " + label
+	}
+	lines := []string{render.Cell(label), "", "Required parameters"}
+	if len(t.Parameters) == 0 {
+		lines = append(lines, "None")
+	}
+	for _, param := range t.Parameters {
+		lines = append(lines, param.Name+" · "+param.Type)
+	}
+	lines = append(lines, "", "lazydb report describe "+t.Name+" --json")
+	return &dialog{title: "Saved report · offline", lines: lines}
 }
