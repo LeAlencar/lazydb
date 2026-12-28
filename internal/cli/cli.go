@@ -93,6 +93,7 @@ var commands = []command{
 	{"report run", "NAME | --preset NAME", "Run a saved report with --param NAME=VALUE. Choose new files or --output-dir DIR with preset formats or --output-format"},
 	incrementalCommand,
 	bundleCommand,
+	{"report verify", "MANIFEST [NAME ...]", "Check files offline against a trusted local manifest. Optionally --require-mask INDEX"},
 	{"watch", "--interval DURATION --key COLUMN [-f PATH]", "Review and watch a read-only query from a file or stdin in a terminal"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"explain", "[SQL]", "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)"},
@@ -190,6 +191,8 @@ type options struct {
 	pdfPath                              string
 	csvPath, htmlPath, xlsxPath, title   string
 	reportThemePath                      string
+	manifestPath                         string
+	requiredMasks                        []string
 	reportTheme                          *export.ReportTheme
 	contractPath                         string
 	contract                             *contract.Contract
@@ -267,6 +270,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.title, "title", "", "Title for --pdf and --html")
 	f.StringVar(&o.reportThemePath, "report-theme", "", "Local version 1 JSON theme for HTML from report, batch report or render. Overrides preset and client themes")
 	f.StringVar(&o.contractPath, "contract", "", "Validate masked rows with a local version 1 JSON contract on report, report run or render")
+	f.StringVar(&o.manifestPath, "manifest", "", "New delivery manifest beside all report or report run files for offline verification")
+	f.StringArrayVar(&o.requiredMasks, "require-mask", nil, "Require a declared zero-based masked column index in report verify (repeatable)")
 	f.StringVar(&o.format, "format", "", "table, json, csv (query) or markdown (context with --budget)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
 	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows or catalog results (1–10000 unless otherwise specified)")
@@ -836,6 +841,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return 0
 	}
 	if !o.help && cmd != "help" {
+		if cmd == "report" && f.Arg(1) == "verify" {
+			return o.verifyReport(ctx, f, duplicate, printer{out: out, err: stderr, machine: machine, audit: op})
+		}
+		if err := o.validateManifestFlags(f, duplicate); err != nil {
+			return fail(2, err)
+		}
 		if cmd == "report" && f.Arg(1) == "bundle" {
 			return o.reportBundle(ctx, f, duplicate, printer{out: out, err: stderr, machine: machine, audit: op})
 		}

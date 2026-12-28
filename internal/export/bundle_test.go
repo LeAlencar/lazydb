@@ -210,6 +210,9 @@ func TestBundleInvalidReceipt(t *testing.T) {
 	opts := BundleOptions{ZIP: "out.zip", Receipt: "receipt.json", Include: []string{"r.csv"}}
 	for _, edit := range [][2]string{
 		{raw, raw + "{}"}, {raw, raw + strings.Repeat(" ", MaxBundleReceiptBytes)},
+		{`"row_count":1,`, `"row_count":1,"manifest":"./R.csv",`},
+		{`"row_count":1,`, `"row_count":1,"manifest":null,`},
+		{`"row_count":1,`, `"row_count":1,"manifest":"",`},
 		{`"row_count":1,`, ""}, {`"row_count":1`, `"row_count":-1`}, {`"truncated":false`, `"truncated":true`},
 		{`"truncated":false`, `"truncated":null`}, {`"output_truncated":false`, `"output_truncated":true`},
 		{`"masked_columns":[]`, `"masked_columns":[null]`}, {"[]", "[1,1]"}, {"[]", "[2,1]"}, {"[]", "[-1]"},

@@ -17,7 +17,7 @@ const MaxBundleReceiptBytes = 1 << 20
 
 var errBundleReceipt = errcode.InvalidInput.New("expected one valid JSON file receipt with consistent export metadata (maximum 1 MiB)")
 
-// The v0.6 receipt contains private paths and no content digests. Use it for
+// A report receipt contains private paths and no content digests. Use it for
 // exact membership and export metadata only. Never open a path from the JSON.
 func readBundleReceipt(file *os.File) (Summary, error) {
 	raw, err := io.ReadAll(io.LimitReader(file, MaxBundleReceiptBytes+1))
@@ -25,6 +25,9 @@ func readBundleReceipt(file *os.File) (Summary, error) {
 		return Summary{}, errcode.Redact(err, "cannot read the report receipt")
 	}
 	var s Summary
+	// A receipt may also name a private verification manifest. Only
+	// explicitly selected exports in Files can be opened or delivered.
+	var manifest *string
 	var metadata json.RawMessage
 	var m Metadata
 	var masked []*int // null must not silently turn into column zero
@@ -33,7 +36,8 @@ func readBundleReceipt(file *os.File) (Summary, error) {
 	}
 	if !bundleFields(raw, map[string]any{
 		"row_count": &s.RowCount, "truncated": &s.Truncated, "files": &s.Files, "metadata": &metadata,
-	}) || !bundleFields(metadata, map[string]any{
+		"manifest": &manifest,
+	}, "manifest") || !bundleFields(metadata, map[string]any{
 		"scope": &m.Scope, "completeness": &m.Completeness, "masked_columns": &masked,
 		"limit": &m.Limit, "output_truncated": &m.OutputTruncated,
 		"input_truncated": &m.InputTruncated, "max_bytes": &m.MaxBytes,
@@ -45,6 +49,16 @@ func readBundleReceipt(file *os.File) (Summary, error) {
 		m.MaxBytes < 0 || m.Limit < 0 || m.Limit > 0 && s.RowCount > m.Limit ||
 		m.OutputTruncated && (m.Limit == 0 || s.RowCount != m.Limit) {
 		return Summary{}, errBundleReceipt
+	}
+	// The manifest is a distinct sibling of every report. Exclude its
+	// filename even when a malformed receipt also lists it as an export.
+	if manifest != nil {
+		_, name := filepath.Split(*manifest)
+		if !validDeliveryName(name, nil) || slices.ContainsFunc(s.Files, func(path string) bool {
+			return strings.EqualFold(filepath.Base(path), name)
+		}) {
+			return Summary{}, errBundleReceipt
+		}
 	}
 	for i, path := range s.Files {
 		if path == "" || slices.Contains(s.Files[:i], path) {

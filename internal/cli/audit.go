@@ -60,7 +60,7 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 			action = "stats query"
 		}
 	case "report":
-		if sub := f.Arg(1); executesTemplate(f) || reportDiscovery(f) || sub == "bundle" {
+		if sub := f.Arg(1); executesTemplate(f) || reportDiscovery(f) || sub == "bundle" || sub == "verify" {
 			action += " " + sub
 		}
 	}

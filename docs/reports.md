@@ -7,6 +7,9 @@ You can combine formats. Each receives the same rows from one query.
 Add [`--dry-run`](report-dry-run.md) to check the proposed export offline
 before choosing a database or creating any files.
 
+To [verify files before sharing](report-verify.md), add `--manifest delivery.json`
+beside the outputs. Keep a trusted copy for `lazydb report verify delivery.json`.
+
 Try this example in a directory where `orders.csv` and `orders.html` do
 not already exist.
 

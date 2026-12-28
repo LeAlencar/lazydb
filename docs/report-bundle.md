@@ -57,6 +57,23 @@ masking by inspecting arbitrary data. The generated summary and inventory
 omit the original paths, receipt, credentials, SQL, parameters and row data.
 Anything already in a selected file travels with it. The ZIP is unencrypted.
 
+## Verify before bundling
+
+If the original export used `--manifest`, run [report verify](report-verify.md)
+against a trusted copy before packaging. Keep the receipt and ZIP outside
+the directory under verification or specify the filenames explicitly.
+For example, after reviewing the files, run
+
+```sh
+lazydb report verify exports/delivery.json orders.csv orders.html --require-mask 1 --json
+lazydb report bundle --receipt orders.json --include exports/orders.csv --include exports/orders.html --zip delivery.zip --json
+```
+
+Check that verification exited successfully and keep the files unchanged
+between steps. Bundling accepts a receipt with a `manifest` path. It never
+opens that path or packs the manifest. The inventory describes the bytes
+read at packaging time.
+
 ## Review partial or unknown results
 
 Check `metadata.completeness`. For `complete`, omit `--reviewed-status`.

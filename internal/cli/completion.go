@@ -47,7 +47,7 @@ func completion(shell string) (string, error) {
 		if f.NoOptDefVal == "" {
 			values = append(values, opts...)
 			switch f.Name {
-			case "file", "policy", "discovery", "sqlite", "pdf", "html", "csv", "xlsx", "parquet", "report-theme", "annotations", "snapshot", "since", "retry-failed", "contract", "receipt", "include", "zip":
+			case "file", "policy", "discovery", "sqlite", "pdf", "html", "csv", "xlsx", "parquet", "report-theme", "annotations", "snapshot", "since", "retry-failed", "contract", "receipt", "include", "zip", "manifest":
 				fishFlags.WriteString(" -r -F")
 			case "reviewed-status":
 				fishFlags.WriteString(" -x -a 'incomplete unknown'")
@@ -138,10 +138,10 @@ const completionBody = `    local word cmd='' pending='' first=''
         fi
         case "$word" in
             --) return 0 ;;
-            --ssh-known-hosts|--policy|--discovery|--report-theme|--annotations|--snapshot|--since|--retry-failed|--contract|--receipt|--include|--zip) pending=--file ;;
+            --ssh-known-hosts|--policy|--discovery|--report-theme|--annotations|--snapshot|--since|--retry-failed|--contract|--receipt|--include|--zip|--manifest) pending=--file ;;
             %s) pending=$word ;;
             -*) ;;
-            *) if [[ -z $cmd ]]; then cmd=$word; first=$word; elif [[ $cmd != context ]]; then cmd=done; fi ;;
+            *) if [[ -z $cmd ]]; then cmd=$word; first=$word; elif [[ $cmd == report && $word == verify ]]; then cmd=verify; elif [[ $cmd != context ]]; then cmd=done; fi ;;
         esac
     done
     if [[ $pending == --input ]]; then
@@ -166,7 +166,7 @@ const completionBody = `    local word cmd='' pending='' first=''
     elif [[ $pending == --output-dir || $pending == --require-approval || $pending == --approvals || ( -z $pending && $cmd == approvals && $cur != -* ) ]]; then
         %s
         return 0
-    elif [[ $pending == --file || $pending == -f || $pending == --sqlite || $pending == --pdf || $pending == --html || $pending == --csv || $pending == --xlsx || $pending == --parquet ]]; then
+    elif [[ $pending == --file || $pending == -f || $pending == --sqlite || $pending == --pdf || $pending == --html || $pending == --csv || $pending == --xlsx || $pending == --parquet || ( -z $pending && $cmd == verify && $cur != -* ) ]]; then
         %s
         return 0
     elif [[ -n $pending ]]; then
@@ -220,6 +220,7 @@ const fishCompletion = `function __lazydb_commands
 %s    end
 end
 complete -c lazydb -f -a '(__lazydb_commands)'
+complete -c lazydb -n '__lazydb_commands report; and __fish_seen_subcommand_from verify' -F
 complete -c lazydb -n '__lazydb_commands --exact help' -l brief
 complete -c lazydb -n '__fish_seen_subcommand_from approvals' -a '(__fish_complete_directories)'
 %s`

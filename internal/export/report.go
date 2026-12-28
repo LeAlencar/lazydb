@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"slices"
 	"unicode/utf8"
 
@@ -21,6 +22,7 @@ type Options struct {
 	Root             *os.Root       // optional directory for all output names
 	MaxBytes         int64          // combined encoded output budget, zero for unlimited
 	Pending          *PendingReport // optional rollback handle until the caller accepts the receipt
+	Manifest         string         // optional local delivery manifest beside the report files
 	Sync             bool           // flush completed files to storage before closing
 	Chart            *chart.Spec
 	Contract         *contract.Contract
@@ -45,6 +47,7 @@ type Summary struct {
 	RowCount  int       `json:"row_count"`
 	Truncated bool      `json:"truncated"`
 	Files     []string  `json:"files"`
+	Manifest  string    `json:"manifest,omitempty"`
 	Metadata  *Metadata `json:"metadata,omitempty"`
 }
 
@@ -150,12 +153,30 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 	}
 	remaining := opts.MaxBytes
 	var files []*privateFile
+	var columns []string
+	var delivery *manifestWriter
+	if opts.Manifest != "" {
+		if opts.Root != nil || opts.Pending != nil || opts.MaxBytes != 0 || meta.Scope != queryResult {
+			return Summary{}, errors.New("delivery manifests require local query report paths")
+		}
+		delivery, err = newManifestWriter(opts)
+		if err != nil {
+			return Summary{}, err
+		}
+		opts.Root = delivery.file.root
+		defer opts.Root.Close()
+		summary.Manifest = opts.Manifest
+	}
 	defer func() {
 		for _, f := range files {
 			if err == nil && opts.Sync {
 				err = f.Sync()
 			}
 			err = errors.Join(err, f.Close())
+		}
+		if delivery != nil {
+			err = delivery.finish(ctx, summary, len(columns), files, err)
+			files = append(files, delivery.file)
 		}
 		if err == nil {
 			err = ctx.Err()
@@ -169,38 +190,45 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 		}
 	}()
 
-	open := func(path string) (*bufio.Writer, error) {
+	open := func(path, format string) (*bufio.Writer, error) {
 		if path == "" {
 			return nil, nil
 		}
-		f, err := createPrivate(opts.Root, path)
+		name := path
+		if delivery != nil {
+			name = filepath.Base(path)
+		}
+		f, err := createPrivate(opts.Root, name)
 		if err != nil {
 			return nil, err
 		}
 		files = append(files, f)
 		summary.Files = append(summary.Files, path)
+		if delivery != nil {
+			return bufio.NewWriter(delivery.writer(f, format)), nil
+		}
 		if opts.MaxBytes > 0 {
 			return bufio.NewWriter(budgetWriter{f, &remaining}), nil
 		}
 		return bufio.NewWriter(f), nil
 	}
-	csv, err := open(opts.CSV)
+	csv, err := open(opts.CSV, "csv")
 	if err != nil {
 		return Summary{}, err
 	}
-	pdf, err := open(opts.PDF)
+	pdf, err := open(opts.PDF, "pdf")
 	if err != nil {
 		return Summary{}, err
 	}
-	html, err := open(opts.HTML)
+	html, err := open(opts.HTML, "html")
 	if err != nil {
 		return Summary{}, err
 	}
-	xlsx, err := open(opts.XLSX)
+	xlsx, err := open(opts.XLSX, "xlsx")
 	if err != nil {
 		return Summary{}, err
 	}
-	parquet, err := open(opts.Parquet)
+	parquet, err := open(opts.Parquet, "parquet")
 	if err != nil {
 		return Summary{}, err
 	}
@@ -208,7 +236,6 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 	var doc *pdfReport
 	var book *workbook
 	var columnar *parquetWriter
-	var columns []string
 	var hide []bool
 	meta.Limit, meta.MaxBytes = opts.Limit, opts.MaxBytes
 	meta.OutputTruncated, err = stream(func(batch *db.QueryResult) error {

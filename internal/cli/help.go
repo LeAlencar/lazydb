@@ -413,6 +413,19 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule("Use a template name or --preset NAME. Supply each required parameter once. Profile and preset masks always apply. A preview never writes files.")
 		form.Result = rowsSchema(false)
 		form.Example = "lazydb --demo report preview sales --param month=2026-01 --json"
+	case "report verify":
+		add("require-mask")
+		rule("Pass a trusted local manifest. Use a dedicated directory or list the exact sibling filenames to check. No database target.")
+		rule(verifyRule)
+		form.Result = schemas.of(export.Verification{})
+		if schemas.err == nil {
+			declared := form.Result.Properties["declared"].Properties
+			declared["version"] = constant(1)
+			declared["completeness"].Enum = []any{"complete", "incomplete", "unknown"}
+			file := form.Result.Properties["observed"].Properties["files"].Items
+			file.Properties["status"].Enum = []any{"match", "changed", "missing", "not_selected", "unsafe", "unreadable"}
+		}
+		form.Example = "lazydb report verify delivery.json --require-mask 1 --json"
 	case "report compare":
 		add("conn", "period", "before", "after", "param", "key", "value", "mask", "timeout")
 		for _, name := range []string{"conn", "period", "before", "after", "key", "value"} {
@@ -459,7 +472,8 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			break
 		}
 		target(false)
-		add("dry-run", "keep-receipts")
+		add("dry-run", "keep-receipts", "manifest")
+		rule("Use --manifest NEW.json beside every output file for report verify. The receipt lists it separately as manifest.")
 		describeRetention(&form)
 		rule("SQL limits define the result. If --limit or the chart cap omits a row, --require-complete fails with export_incomplete.")
 		rule("--dry-run validates report inputs offline and returns a plan. A live export requires a target and JSON export receipts require a file destination. Without a chart or --limit, export all rows.")

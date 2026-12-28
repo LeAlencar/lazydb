@@ -86,6 +86,9 @@ func (p printer) planReport(o options, f *pflag.FlagSet, template *boundReport) 
 			}
 		}
 		plan.Deferred = append(plan.Deferred, "destination_availability", "write_permissions")
+		if o.manifestPath != "" {
+			plan.Verified = append(plan.Verified, "manifest_paths")
+		}
 		if o.requireComplete {
 			plan.Deferred = append(plan.Deferred, "completeness")
 		}

@@ -64,6 +64,11 @@ func reportGuide() any {
 		"outputs": []string{"--csv", "--pdf", "--html", "--xlsx", "--parquet", "--chart"},
 		"result":  receiptFields,
 		"history": receiptHistoryGuide(),
+		"manifest": map[string]any{
+			"version": 1, "create": "--manifest FILE beside all report or report run files",
+			"verify":  "report verify MANIFEST [NAME ...] [--require-mask INDEX]...",
+			"offline": true, "result": verifyRule,
+		},
 		"bundle": map[string]any{
 			"offline": true, "usage": bundleCommand.Args, "formats": reportFormats,
 			"review": bundleReview, "max_receipt_bytes": export.MaxBundleReceiptBytes,
@@ -100,6 +105,7 @@ func reportThemeGuide() any {
 
 func (o options) reportOptions() export.Options {
 	opts := export.Options{
+		Manifest:        o.manifestPath,
 		Contract:        o.contract,
 		Mask:            o.mask,
 		CSV:             o.csvPath,
@@ -172,6 +178,10 @@ func (p printer) receipt(result export.Summary, truncated string) error {
 		if _, err := fmt.Fprintln(p.out, render.Cell(file)); err != nil {
 			return err
 		}
+	}
+	if result.Manifest != "" {
+		_, err := fmt.Fprintln(p.out, "Manifest", render.Cell(result.Manifest))
+		return err
 	}
 	return nil
 }
