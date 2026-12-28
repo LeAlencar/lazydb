@@ -29,6 +29,7 @@ type Policy struct {
 	output    *reportOutput
 	masks     map[string]export.Mask
 
+	exportMask  export.Mask // Only for a reviewed SQL export, never a template.
 	annotations catalog.Annotations
 }
 

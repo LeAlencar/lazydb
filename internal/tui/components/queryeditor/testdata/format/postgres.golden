@@ -1,0 +1,18 @@
+WITH base AS MATERIALIZED (SELECT id,team,score FROM "Mix;Case" WHERE note=$q$; from,  x$q$),ranked AS (SELECT id,row_number() OVER (PARTITION BY team ORDER BY score DESC,id ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS n FROM base) SELECT id FROM ranked WHERE n <= $1::int;
+---
+WITH base AS MATERIALIZED (
+  SELECT id, team, score
+  FROM "Mix;Case"
+  WHERE note=$q$; from,  x$q$
+),
+ranked AS (
+  SELECT id, row_number() OVER (
+    PARTITION BY team
+    ORDER BY score DESC, id
+    ROWS BETWEEN 2 PRECEDING AND CURRENT ROW
+  ) AS n
+  FROM base
+)
+SELECT id
+FROM ranked
+WHERE n <= $1::int;

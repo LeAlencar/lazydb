@@ -217,6 +217,28 @@ func (m Model) workspaceAction(e paletteEntry) (target, effect, shortcut string)
 		return table, "Reset columns and pin", ""
 	case "columns":
 		return grid, "Choose visible columns", e.detail
+	case "sample-overview":
+		return grid, "Compare visible columns", ""
+	case "global":
+		return "Global search", "Find tabs, queries and objects", e.detail
+	case "home":
+		return "Home", "Browse profiles and favorites", e.detail
+	case "buffer-pair":
+		return m.buffers[e.tab].label(), "Open beside current draft", ""
+	case "buffer-split":
+		if m.split.other != nil {
+			return "SQL panes", e.title, e.detail
+		}
+		if len(m.buffers) == 1 {
+			return "SQL panes", "Start a second draft", e.detail
+		}
+		return "SQL panes", "Choose a second draft", e.detail
+	case "buffer-other":
+		return m.split.other.label(), "Focus the other SQL pane", e.detail
+	case "buffer-unpin":
+		return m.label(), "Close pane and keep draft", e.detail
+	case "buffer-left", "buffer-right":
+		return "SQL panes", e.title, e.detail
 	case "column-profile":
 		return grid, "Summarize loaded values", ""
 	case "sparkline":

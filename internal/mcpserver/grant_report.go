@@ -73,7 +73,9 @@ func (g grantFile) pinReport(p *Policy, c config.Connection) error {
 		return errGrantReport
 	}
 	g.Output.DirectoryID = id
-	g.Output.TemplateHash = s.templates[g.Report].SourceHash()
+	if g.Report != "" {
+		g.Output.TemplateHash = s.templates[g.Report].SourceHash()
+	}
 	g.Output.ProfileHash = reportProfileHash(c, g.Report)
 	g.Output.ScopeHash = g.scopeHash()
 	if g.Output.ProfileHash == "" || g.Output.ScopeHash == "" {
@@ -114,7 +116,13 @@ func fingerprint(v any) string {
 // files at admission. A swap during startup must not change what gets run.
 func (o *grantOutput) matches(root *os.Root, t *reporttemplate.Template) bool {
 	id, err := grantDirectoryID(root)
-	return err == nil && id == o.DirectoryID && t.SourceHash() == o.TemplateHash
+	if err != nil || id != o.DirectoryID {
+		return false
+	}
+	if t == nil {
+		return o.TemplateHash == ""
+	}
+	return t.SourceHash() == o.TemplateHash
 }
 
 func (b *grantBinding) reportAllowed() bool {
@@ -123,6 +131,9 @@ func (b *grantBinding) reportAllowed() bool {
 		return false
 	}
 	defer root.Close()
+	if b.report == "" {
+		return b.output.matches(root, nil)
+	}
 	t, err := reporttemplate.Load(b.report)
 	return err == nil && b.output.matches(root, t)
 }

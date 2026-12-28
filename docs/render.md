@@ -19,6 +19,8 @@ Porto │      1
 ```
 
 Use [column masking](masking.md) to redact selected fields in terminal, JSON and file output.
+Add a [result contract](result-contracts.md) with `--contract FILE` to check
+the masked rows before displaying or exporting them.
 
 ## Browse the rows in a terminal
 
@@ -75,6 +77,11 @@ This writes two new [report files](reports.md). Stdout contains only the
 because JSON Lines carries no upstream flag. Existing paths are protected.
 Treat reports as private data. Import raw CSV fields as text in spreadsheets.
 Add `--report-theme FILE` to [customize the HTML](report-themes.md) offline.
+
+For [`--require-complete`](receipts.md#require-a-complete-export), supply
+positional JSON with `"truncated":false` and a file destination. Missing
+or true truncation flags and any rows dropped locally cause the export
+to fail and discard its files.
 
 ## Choose the input shape
 

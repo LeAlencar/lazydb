@@ -36,6 +36,8 @@ The result records the root and requested depth in `scope`. Check these fields b
 Use `lazydb --demo context --table orders --budget 1200 --json` for compact
 JSON or choose `--format markdown`. See [context budgets](context-budget.md)
 for ranking, omission counts and optional local annotations.
+Use [glossary search](glossary.md) to find approved columns by business
+term or metric without reading rows.
 
 ## Follow declared relationships
 

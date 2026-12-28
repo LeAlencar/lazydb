@@ -21,6 +21,7 @@ import (
 )
 
 type switcher struct {
+	global           *globalSearch
 	client           string
 	clientBrowser    bool
 	relationships    *relationshipMap
@@ -123,12 +124,14 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		return nil, false
 	}
 	m.prefix = false
-	for _, a := range bufferActions {
+	for _, a := range m.bufferShortcuts() {
 		if key == a.key {
 			return m.bufferAction(a.action), true
 		}
 	}
 	switch key {
+	case "/":
+		return m.openGlobalSearch(), true
 	case "[", "]":
 		delta := 1
 		if key == "[" {
@@ -143,6 +146,8 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.picker = &switcher{row: m.current}
 	case "s":
 		m.showClients(m.clientName)
+	case "0":
+		m.showHome()
 	case "m":
 		return m.openBookmarks(), true
 	case "backspace":
@@ -156,8 +161,7 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "h", "j", "k", "l", "up", "down", "left", "right":
 		return m.move(key), true
 	case "r":
-		m.customHeight, m.customWidth = 0, 0
-		return m.transition(), true
+		return m.resetSplits(), true
 	default:
 		return m.tabKey(key), true
 	}
@@ -185,10 +189,15 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 	if e.action == "buffer-select" {
 		return m.selectBuffer(m.buffers[e.tab])
 	}
+	if e.action == "buffer-pair" {
+		return m.splitWith(m.buffers[e.tab])
+	}
 	if strings.HasPrefix(e.action, "buffer-") {
 		return m.bufferAction(e.action)
 	}
 	switch e.action {
+	case "home":
+		m.showHome()
 	case "snippet", "restore":
 		if e.action == "restore" && (m.dirty() || m.path != "") {
 			b := m.addBuffer(e.value)
@@ -233,8 +242,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.starEntry(e)
 	case "columns":
 		m.openColumns()
-	case "column-profile":
-		m.openColumnProfile()
+	case "column-profile", "sample-overview":
+		m.openColumnProfile(e.action == "sample-overview")
 	case "sparkline":
 		m.toggleSparkline()
 	case "sparkline-order":
@@ -268,6 +277,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.openTable(e.table)
 	case "catalog":
 		return m.openCatalog("")
+	case "global":
+		return m.openGlobalSearch()
 	case "index", "column":
 		return m.openObject(e)
 	case "new":
@@ -321,8 +332,7 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 	case "zoom":
 		return m.toggleZoom()
 	case "reset":
-		m.customWidth, m.customHeight = 0, 0
-		return m.transition()
+		return m.resetSplits()
 	case "help":
 		m.showHelp, m.helpOffset = true, 0
 	case "view":
@@ -346,6 +356,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		entries = append(entries, paletteEntry{title: fmt.Sprintf("%d  %s", i+1, label), detail: w.statusbar.Connection(), action: "tab", tab: i})
 	}
 	entries = append(entries,
+		paletteEntry{title: "Home", detail: "ctrl+b 0", action: "home", keyword: "home"},
 		paletteEntry{title: "Client workspaces", detail: "ctrl+b s", action: "client-list", keyword: "clients"},
 		paletteEntry{title: "Manage clients and environments", action: "client-manage", keyword: "manage"},
 		paletteEntry{title: "Open SQL editor", detail: ":", action: "sql"},
@@ -359,10 +370,11 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Edit theme", detail: "live preview", action: "edit-theme", keyword: "theme"},
 		paletteEntry{title: "Keyboard shortcuts", detail: "F1", action: "help"},
 	)
-	for _, a := range bufferActions {
+	for _, a := range m.bufferShortcuts() {
 		entries = append(entries, paletteEntry{title: a.title, detail: "ctrl+b " + a.key, action: a.action})
 	}
 	entries = append(entries,
+		paletteEntry{title: "Global search", detail: "ctrl+b /", action: "global", keyword: "global"},
 		paletteEntry{title: "Search columns and indexes", detail: "#", action: "catalog"},
 		paletteEntry{title: "Saved reports", detail: "preview / export", action: "reports", keyword: "reports"},
 		paletteEntry{title: "Complete SQL", detail: "F2", action: "complete"},
@@ -383,6 +395,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		entries = append(entries, paletteEntry{title: "Choose columns", detail: "F7", action: "columns"})
 		if !g.Detail() {
 			entries = append(entries, paletteEntry{title: "Column profile", detail: "stats", action: "column-profile", keyword: "stats"})
+			entries = append(entries, paletteEntry{title: "Sample overview", detail: "histograms", action: "sample-overview", keyword: "overview"})
 		}
 		if !g.Detail() && len(g.Data.Rows) > 0 {
 			title := "Show sparkline"
@@ -519,6 +532,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " ERD entity relationship"
 		case "column-profile":
 			labels[i] += " stats distribution"
+		case "sample-overview":
+			labels[i] += " histograms"
 		}
 	}
 	return entries, labels
@@ -655,7 +670,7 @@ func (m Model) switcherView(background string) string {
 		title, detail := e.title, e.detail
 		icon := components.Muted(theme.Symbol("·", "."))
 		switch e.action {
-		case "buffer-select":
+		case "buffer-select", "buffer-pair":
 			// A query can finish while the switcher is open.
 			b := m.buffers[e.tab]
 			switch {

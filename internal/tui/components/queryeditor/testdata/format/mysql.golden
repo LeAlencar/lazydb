@@ -1,0 +1,12 @@
+SELECT  `a;``b`,sum(v) OVER (ORDER BY id) FROM `t` # ; where   x
+WHERE id IN (SELECT id FROM a WHERE n=?);
+---
+SELECT `a;``b`, sum(v) OVER (
+  ORDER BY id
+)
+FROM `t` # ; where   x
+WHERE id IN (
+  SELECT id
+  FROM a
+  WHERE n=?
+);

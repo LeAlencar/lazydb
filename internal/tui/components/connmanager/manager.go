@@ -114,7 +114,7 @@ func (m *Model) buildList() list.Model {
 
 	l := list.New(items, list.NewDefaultDelegate(), m.innerWidth(), m.innerHeight())
 	styleList(&l)
-	l.Title = "Connections  ^E clients"
+	l.Title = "Connections  ^E clients  H Home"
 	l.SetShowStatusBar(false)
 	l.AdditionalShortHelpKeys = func() []key.Binding {
 		return []key.Binding{
@@ -201,6 +201,10 @@ func (m Model) SelectedProfile() string {
 	item, _ := m.list.SelectedItem().(connItem)
 	return item.conn.Name
 }
+
+// Highlight moves the cursor in the unfiltered Connections list. Only
+// explicit confirmation there changes the active profile.
+func (m *Model) Highlight(index int) { m.list.Select(index) }
 
 func (m *Model) RefreshClients() {
 	index := m.list.GlobalIndex()
@@ -337,7 +341,7 @@ func (m Model) landing(width int) string {
 			components.Muted("PostgreSQL · SQLite · MySQL · CockroachDB"),
 			components.Muted("MariaDB · SQL Server · Oracle · ClickHouse"), "")
 	}
-	lines = append(lines, row("a", "Add a connection"), row("^E", "Manage clients"), row("s", "Explore sample data"))
+	lines = append(lines, row("a", "Add a connection"), row("^E", "Manage clients"), row("s", "Explore sample data"), row("H", "Home"))
 	if m.canCancel {
 		lines = append(lines, row("esc", "Back to session"))
 	}
@@ -372,6 +376,9 @@ func (m Model) View() string {
 			}
 			content = components.Title(title) + "\n\n" + item.Title() + "\n\ny delete   esc cancel"
 		} else {
+			if w < 34 {
+				m.list.Title = "Connect  ^E clients  H Home"
+			}
 			content = m.list.View()
 		}
 	case viewForm:

@@ -251,6 +251,7 @@ func TestReportTemplateIntegration(t *testing.T) {
 				t.Fatal("preview differs from report run", err)
 			}
 			checkBoundMaskSuggestions(t, statement, args)
+			t.Run("compare", func(t *testing.T) { checkBoundReportCompare(t, driver) })
 		})
 	}
 }

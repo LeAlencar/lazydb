@@ -9,6 +9,28 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
+func TestSQLExportView(t *testing.T) {
+	r := &Request{}
+	r.Tool, r.Profile, r.Scope = "propose_export", "reader", "database-role"
+	r.SQL, r.Directory = "SELECT 'é\\n' AS email\nFROM orders", "/out/\x1b[2J"
+	r.Masks, r.Formats = []string{"email"}, []string{"csv"}
+	r.Rows, r.FileBytes, r.CombinedBytes = 2, 65536, 65536
+	for _, width := range []int{32, 100} {
+		lines := listing(r, width, false)
+		for _, line := range lines {
+			if ansi.StringWidth(line) > width || strings.ContainsRune(line, '\x1b') {
+				t.Fatal("unsafe or clipped export review")
+			}
+		}
+		text := strings.Join(lines, "\n")
+		for _, part := range []string{"reader", "database-role", "Masked files", "Mask", "email", "New files", `/out/\x1b`, "csv", "65536", `\u00e9\\n`, "FROM orders"} {
+			if !strings.Contains(text, part) || strings.Contains(text, "unmasked") {
+				t.Fatalf("incomplete export review, missing %q: %s", part, text)
+			}
+		}
+	}
+}
+
 func TestApprovalView(t *testing.T) {
 	const hostile = "\x1b]52;c;fake\a\x1b[2J\r\u202e\u200b\x9b\nEnter approve once"
 	var decisions []bool
