@@ -32,8 +32,9 @@ func (o *options) preparePreset(f *pflag.FlagSet) (*reporttemplate.Preset, error
 	if !f.Changed("preset") {
 		return nil, nil
 	}
-	if f.Arg(0) != "report" || f.NArg() != 2 || !executesTemplate(f) && f.Arg(1) != "describe" {
-		return nil, errors.New("use --preset NAME in place of the report name with report describe, preview or run")
+	batch := f.Arg(0) == "batch" && f.Arg(1) == "report"
+	if f.NArg() != 2 || !batch && !executesTemplate(f) && !(f.Arg(0) == "report" && f.Arg(1) == "describe") {
+		return nil, errors.New("use --preset NAME in place of the report name with report describe, preview, run or batch report")
 	}
 	if f.Changed("output-format") || f.Changed("report-theme") || f.Changed("title") || f.Changed("chart") {
 		return nil, errors.New("a report preset fixes the formats and theme, omit --output-format, --report-theme, --title and --chart")
@@ -45,7 +46,7 @@ func (o *options) preparePreset(f *pflag.FlagSet) (*reporttemplate.Preset, error
 	if !validReportFormats(preset.Formats) {
 		return nil, errors.New("choose each preset format once from " + strings.Join(reportFormats, ", "))
 	}
-	if f.Arg(1) == "run" {
+	if f.Arg(1) == "run" || batch {
 		if f.Changed("output-dir") {
 			o.outputFormats = preset.Formats
 		} else {

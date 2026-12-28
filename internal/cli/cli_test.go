@@ -60,6 +60,29 @@ func TestOfflineCLI(t *testing.T) {
 	}
 }
 
+// A partial batch is a result and an error. Keep the receipt parseable on
+// stdout even though the command returns 1 and a diagnostic on stderr.
+func TestBatchReportCLI(t *testing.T) {
+	reportMaskProfiles(t)
+	saveReportSQL(t, "orders", "SELECT {{note:text}} AS email FROM orders")
+	args := []string{"batch", "report", "orders", "--clients", "acme,beta", "--param", "note=private_value",
+		"--output-dir", t.TempDir(), "--output-format", "csv", "--json"}
+	var out, stderr bytes.Buffer
+	code := Run(t.Context(), "test", args, nil, &out, &stderr)
+	if code != 1 || strings.Contains(out.String()+stderr.String(), "private_value") {
+		t.Fatalf("unexpected partial failure %d: %s %s", code, out.String(), stderr.String())
+	}
+	doc := readCommandHelp(t, "batch report")
+	checkHelpSchema(t, doc.Forms[0].Result, out.String(), true)
+	checkHelpSchema(t, doc.Forms[0].Result, strings.Replace(out.String(), `"status":"failed"`, `"status":"unknown"`, 1), false)
+	checkHelpSchema(t, doc.ErrorSchema, stderr.String(), true)
+	var got batchResult
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Succeeded != 1 || got.Failed != 1 ||
+		got.Targets[0].Receipt.RowCount != 7 || got.Targets[1].ErrorCode != "invalid_input" || got.Targets[1].Receipt != nil {
+		t.Fatal(out.String(), err)
+	}
+}
+
 func TestScopedHelpCLI(t *testing.T) {
 	isolatedCLI(t)
 	path, err := config.Path()

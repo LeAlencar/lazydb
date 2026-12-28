@@ -25,8 +25,8 @@ func validReportFormats(formats []string) bool {
 }
 
 func (o options) validateReportDirectory(f *pflag.FlagSet) error {
-	if f.Arg(0) != "report" || f.Arg(1) != "run" {
-		return errors.New("--output-dir and --output-format require report run")
+	if !(f.Arg(0) == "report" && f.Arg(1) == "run" || f.Arg(0) == "batch" && f.Arg(1) == "report") {
+		return errors.New("--output-dir and --output-format require report run or batch report")
 	}
 	if o.outputDir == "" || o.outputDir == "-" || !utf8.ValidString(o.outputDir) || strings.ContainsRune(o.outputDir, 0) {
 		return errors.New("choose an existing directory with --output-dir")
@@ -54,14 +54,23 @@ func (o *options) setReportPaths(name string) error {
 	if err != nil || !info.IsDir() {
 		return errors.New("--output-dir must name an existing directory")
 	}
-	// Keep the path as supplied. Cleaning link/.. can change its destination.
+	o.setReportNames(directoryPrefix(dir), name)
+	return nil
+}
+
+// Keep the path as supplied. Cleaning link/.. can change its destination.
+func directoryPrefix(dir string) string {
 	if dir == filepath.VolumeName(dir) && !filepath.IsAbs(dir) {
 		dir += "." // A bare Windows drive refers to its current directory.
 	}
 	if !os.IsPathSeparator(dir[len(dir)-1]) {
 		dir += string(os.PathSeparator)
 	}
-	base := dir + name + "-" + rand.Text()
+	return dir
+}
+
+func (o *options) setReportNames(prefix, name string) {
+	base := prefix + name + "-" + rand.Text()
 	for _, format := range o.outputFormats {
 		path := base + "." + format
 		switch format {
@@ -77,5 +86,4 @@ func (o *options) setReportPaths(name string) error {
 			o.xlsxPath = path
 		}
 	}
-	return nil
 }

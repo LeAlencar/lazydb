@@ -301,6 +301,9 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb --demo join orders customers --json"
 	case "grants create", "grants list", "grants revoke":
 		describeGrant(&form, add, schemas)
+	case "batch report":
+		limit(0, 0)
+		describeBatch(&form, add, schemas)
 	case "mcp":
 		add(targets...)
 		add("timeout", "policy", "discovery", "grant")

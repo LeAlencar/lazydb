@@ -36,7 +36,8 @@ Choose a private directory because the files contain the selected data.
 The usual [exclusive creation and cleanup rules](reports.md#file-handling)
 apply to the whole set, including concurrent runs.
 
-Only `report run` accepts these two flags. Supply each format once and use
+For several profiles, [`batch report`](batch-reports.md) uses these flags
+and creates a private directory for each target. For `report run`, supply each format once and use
 `--title` only when exporting HTML or PDF. To name files yourself, omit both
 flags and use `--csv FILE`, `--pdf FILE`, `--html FILE`, `--xlsx FILE` or `--parquet FILE`. With either
 choice, `--json` and `--format table` control the receipt.
