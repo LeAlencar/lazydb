@@ -117,8 +117,19 @@ func TestQuickLookTableNoRelatedRead(t *testing.T) {
 	if view := checkFrame(t, m, 144, 44); strings.Contains(view, "customer_id") || strings.Contains(view, "154.25") {
 		t.Fatal("explorer revealed a hidden column or row", view)
 	}
-	key(tea.KeyEscape, tea.KeyUp, tea.KeyEnter, tea.KeyEscape, tea.KeyDown, tea.KeySpace)
-	if view := checkFrame(t, m, 80, 24); !strings.Contains(view, "main.orders") || strings.Contains(view, "customer_id") {
+	key(tea.KeyEscape, tea.KeyUp)
+	// The demo driver handles database replies. Deliver the Explorer's
+	// TableSelectedMsg first so that it actually opens the next table.
+	open := step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if open == nil {
+		t.Fatal("Enter did not select a table")
+	}
+	drive(step(m, open()))
+	if m.tableview.TableName() != "customers" || len(m.back) != 1 {
+		t.Fatal("expected orders in navigation history")
+	}
+	key(tea.KeyEscape, tea.KeyDown, tea.KeySpace)
+	if view := checkFrame(t, m, 80, 24); !strings.Contains(view, "main.orders") || !strings.Contains(view, "1 hidden") || strings.Contains(view, "customer_id") {
 		t.Fatal("lost the trail's projection", view)
 	}
 }
