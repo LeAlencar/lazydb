@@ -138,6 +138,8 @@ func prepareHelpExample(t *testing.T, path string) {
 		}
 	}
 	switch path {
+	case "receipts paths":
+		run(t, "SELECT 1", 0, "--demo", "report", "--csv", "sample.csv", "--keep-receipts", "1")
 	case "schedule plan", "schedule enable", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
 		prepareScheduleExample(t, path)
 	case "update":

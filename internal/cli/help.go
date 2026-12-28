@@ -328,6 +328,8 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb --demo join orders customers --json"
 	case "grants create", "grants list", "grants revoke":
 		describeGrant(&form, add, schemas)
+	case "receipts list", "receipts paths", "receipts clear":
+		describeReceipts(&form, add, schemas)
 	case "schedule plan", "schedule enable", "schedule list", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
 		describeSchedule(&form, add, schemas)
 	case "mcp":
@@ -393,7 +395,8 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			break
 		}
 		target(false)
-		add("dry-run")
+		add("dry-run", "keep-receipts")
+		describeRetention(&form)
 		rule("--dry-run validates report inputs offline and returns a plan. A live export requires a target and JSON requires a file destination. Without a chart or --limit, export all rows.")
 		form.Result = &schema{OneOf: []*schema{form.Result, schemas.of(reportPlan{})}}
 		form.AtLeastOne = append([]string{"chart"}, reportFormats...)
