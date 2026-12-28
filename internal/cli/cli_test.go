@@ -84,7 +84,8 @@ func TestBatchReportCLI(t *testing.T) {
 	}
 }
 
-func TestScopedHelpCLI(t *testing.T) {
+func isolatedHelpCLI(t *testing.T) {
+	t.Helper()
 	isolatedCLI(t)
 	path, err := config.Path()
 	if err != nil {
@@ -97,6 +98,47 @@ func TestScopedHelpCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("LAZYDB_AUDIT_DIR", path) // An audit attempt would write a warning.
+}
+
+func TestBriefHelpCLI(t *testing.T) {
+	isolatedHelpCLI(t)
+	t.Setenv("LAZYDB_DSN", "private-invalid-dsn")
+	var out, stderr bytes.Buffer
+	args := []string{"help", "--brief", "--json"}
+	if code := Run(t.Context(), "test", args, nil, &out, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("brief help without stdin: %d, %s", code, stderr.String())
+	}
+	again, _ := run(t, "unread input", 0, "--format=json", "help", "--brief")
+	if out.String() != again || strings.Contains(again, "private-invalid-dsn") {
+		t.Fatal("expected stable offline command discovery")
+	}
+	full, _ := run(t, "", 0, "--help", "--json")
+	t.Logf("brief guide: %d bytes, full guide: %d bytes", out.Len(), len(full))
+	if out.Len() >= 8*1024 || out.Len() >= len(full) || strings.Contains(full, `"brief"`) {
+		t.Fatal("oversized index or brief flag exposed in the global guide")
+	}
+
+	s := readCommandHelp(t, "query").ErrorSchema
+	for _, args := range [][]string{
+		{"help", "--brief"}, {"help", "--brief", "--format=table"}, {"help", "--brief", "--json=false"},
+		{"help", "--brief=false", "--json"}, {"help", "--brief", "--brief", "--json"},
+		{"help", "--brief", "--json", "--json"}, {"help", "--brief", "--json", "--format=csv"},
+		{"help", "--brief", "--json", "--dsn=private"}, {"help", "--brief", "--json", "--limit=private"},
+		{"--brief=private", "help", "--json"}, {"--private=value", "help", "--brief", "--json"},
+		{"help", "query", "--brief", "--json"}, {"help", "report", "preview", "--brief", "--json"},
+		{"--brief", "--json"}, {"--help", "--brief", "--json"}, {"--version", "--brief", "--json"},
+		{"query", "--brief", "--json"}, {"setup", "--brief", "--json"}, {"update", "--brief", "--json"},
+	} {
+		_, msg := run(t, "", 2, args...)
+		if strings.Contains(msg, "private") || !strings.Contains(msg, `"code":"invalid_input"`) {
+			t.Fatalf("%v: %s", args, msg)
+		}
+		checkHelpSchema(t, s, msg, true)
+	}
+}
+
+func TestScopedHelpCLI(t *testing.T) {
+	isolatedHelpCLI(t)
 	global, _ := run(t, "", 0, "--help", "--json")
 	for _, args := range [][]string{{"help", "--json"}, {"diff", "--help", "--json"}, {"report", "preview", "-h", "--json"}} {
 		if out, _ := run(t, "", 0, args...); out != global {
@@ -681,7 +723,7 @@ func TestErrorCodes(t *testing.T) {
 		t.Fatalf("changed human diagnostic %q", msg)
 	}
 	out, _ := run(t, "", 0, "--help", "--json")
-	if !strings.Contains(out, `"error_codes":["busy","cancelled","connection_failed","export_conflict","invalid_input","invalid_profile","operation_failed","permission_denied","timeout"]`) {
+	if !strings.Contains(out, `"error_codes":["busy","cancelled","connection_failed","export_conflict","export_incomplete","export_unverified","invalid_input","invalid_profile","operation_failed","permission_denied","timeout"]`) {
 		t.Error("missing error vocabulary")
 	}
 }
@@ -691,6 +733,45 @@ type brokenReceipt struct{ bytes.Buffer }
 func (w *brokenReceipt) Write(b []byte) (int, error) {
 	n, _ := w.Buffer.Write(b[:min(8, len(b))])
 	return n, io.ErrClosedPipe
+}
+
+func TestReportBundleOffline(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(t.TempDir())
+	dir := filepath.Join(t.TempDir(), "audit")
+	t.Setenv("LAZYDB_AUDIT_DIR", dir)
+	receipt, _ := run(t, "SELECT id, 'private' AS email FROM orders", 0, "--demo", "report", "--mask", "email", "--csv", "private.csv", "--json")
+	if err := os.WriteFile("private.json", []byte(receipt), 0600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"report", "bundle", "--receipt", "private.json", "--include", "private.csv", "--zip", "private.zip", "--json"}
+	run(t, "", 2, append(args, "--reviewed-status", "unknown")...)
+	var out, stderr bytes.Buffer
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if code := Run(ctx, "test", args, nil, &out, &stderr); code != 1 || out.Len() != 0 {
+		t.Fatal("expected cancellation")
+	}
+	checkErrorCode(t, stderr.String(), "cancelled", "stop")
+	result, _ := run(t, "private", 0, args...)
+	doc := readCommandHelp(t, "report bundle")
+	form := doc.Forms[0]
+	if !form.Flags["include"].Repeatable || !form.Flags["include"].Required || form.Flags["conn"] != nil || form.Flags["mask"] != nil {
+		t.Fatal("invalid bundle discovery")
+	}
+	checkHelpSchema(t, form.Result, result, true)
+	var got export.BundleInventory
+	if json.Unmarshal([]byte(result), &got) != nil || got.RowCount != 7 || got.Metadata.Completeness != "complete" ||
+		!slices.Equal(got.Metadata.MaskedColumns, []int{1}) || strings.Contains(result, "private") {
+		t.Fatal("unexpected bundle result", result)
+	}
+	_, msg := run(t, "", 1, args...)
+	checkErrorCode(t, msg, "export_conflict", "choose_new_file")
+	checkHelpSchema(t, doc.ErrorSchema, msg, true)
+	log, err := os.ReadFile(filepath.Join(dir, "audit.jsonl"))
+	if err != nil || strings.Contains(string(log)+msg, "private") || !bytes.Contains(log, []byte(`"action":"report bundle","profile":"none"`)) {
+		t.Fatal("unexpected bundle diagnostics or audit metadata", err)
+	}
 }
 
 func TestReportBrokenStdout(t *testing.T) {
@@ -865,10 +946,14 @@ func TestFileReceiptMetadata(t *testing.T) {
 	}{
 		{"exact query", "SELECT 1 AS n", []string{"--demo", "report", "--limit", "1"}, 1,
 			export.Metadata{Scope: "query_result", Completeness: "complete", Limit: 1, MaskedColumns: []int{}}},
+		{"one past cap", "SELECT id FROM orders LIMIT 2", []string{"--demo", "report", "--limit", "1"}, 1,
+			export.Metadata{Scope: "query_result", Completeness: "incomplete", Limit: 1, OutputTruncated: true, MaskedColumns: []int{}}},
 		{"empty masked query", "SELECT 1 AS secret, NULL AS SECRET WHERE 0", []string{"--demo", "report", "--mask", "secret,SECRET"}, 0,
 			export.Metadata{Scope: "query_result", Completeness: "complete", MaskedColumns: []int{0, 1}}},
 		{"exact supplied rows", `{"columns":["n"],"rows":[[1]],"truncated":false}`, []string{"render", "--limit", "1"}, 1,
 			export.Metadata{Scope: "supplied_rows", Completeness: "complete", Limit: 1, InputTruncated: new(false), MaskedColumns: []int{}}},
+		{"empty supplied rows", `{"columns":["n"],"rows":[],"truncated":false}`, []string{"render"}, 0,
+			export.Metadata{Scope: "supplied_rows", Completeness: "complete", InputTruncated: new(false), MaskedColumns: []int{}}},
 		{"upstream only", `{"truncated":true,"columns":["n"],"rows":[[1]]}`, []string{"render", "--limit", "1"}, 1,
 			export.Metadata{Scope: "supplied_rows", Completeness: "incomplete", Limit: 1, InputTruncated: new(true), MaskedColumns: []int{}}},
 		{"both cuts", `{"columns":["n"],"rows":[[1],[2]],"truncated":true}`, []string{"render", "--limit", "1"}, 1,
@@ -881,12 +966,15 @@ func TestFileReceiptMetadata(t *testing.T) {
 			export.Metadata{Scope: "supplied_rows", Completeness: "unknown", MaskedColumns: []int{}}},
 		{"array", `[{"n":1}]`, []string{"render", "--limit", "1"}, 1,
 			export.Metadata{Scope: "supplied_rows", Completeness: "unknown", Limit: 1, MaskedColumns: []int{}}},
+		{"JSONL", `{"n":1}`, []string{"render", "--input", "jsonl"}, 1,
+			export.Metadata{Scope: "supplied_rows", Completeness: "unknown", MaskedColumns: []int{}}},
 		{"bounded JSONL", "{\"n\":1}\n{\"n\":2}\n", []string{"render", "--input", "jsonl", "--limit", "1"}, 1,
 			export.Metadata{Scope: "supplied_rows", Completeness: "incomplete", Limit: 1, OutputTruncated: true, MaskedColumns: []int{}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "output.csv")
-			out, _ := run(t, tc.input, 0, append(tc.args, "--csv", path, "--json")...)
+			args := append(tc.args, "--csv", path, "--json")
+			out, _ := run(t, tc.input, 0, args...)
 			var got export.Summary
 			if err := json.Unmarshal([]byte(out), &got); err != nil || got.RowCount != tc.count ||
 				got.Truncated != (tc.want.Completeness == "incomplete") || !slices.Equal(got.Files, []string{path}) ||
@@ -896,6 +984,28 @@ func TestFileReceiptMetadata(t *testing.T) {
 			data, err := os.ReadFile(path)
 			if err != nil || bytes.Count(data, []byte("\n")) != tc.count+1 || bytes.Contains(data, []byte(`"2"`)) {
 				t.Fatalf("unexpected CSV %q: %v", data, err)
+			}
+
+			// Strict mode must use exactly the same verdict as the receipt.
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			args = append(args, "--require-complete")
+			if tc.want.Completeness == "complete" {
+				strict, _ := run(t, tc.input, 0, args...)
+				if file, err := os.ReadFile(path); err != nil || strict != out || !bytes.Equal(data, file) {
+					t.Fatal("strict mode changed a complete export", strict, err)
+				}
+				return
+			}
+			_, msg := run(t, tc.input, 1, args...)
+			code := "export_incomplete"
+			if tc.want.Completeness == "unknown" {
+				code = "export_unverified"
+			}
+			checkErrorCode(t, msg, code, "review_completeness")
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Fatal("rejected file remains", err)
 			}
 		})
 	}
@@ -1248,7 +1358,7 @@ func TestInvalidRequiredReportMasks(t *testing.T) {
 func TestMCPReportGuideAndStartup(t *testing.T) {
 	isolatedCLI(t)
 	guide, _ := run(t, "", 0, "--help", "--json")
-	for _, name := range []string{"list_reports", "describe_report", "run_report"} {
+	for _, name := range []string{"list_reports", "describe_report", "run_report", "propose_export"} {
 		if !strings.Contains(guide, name) {
 			t.Fatalf("missing MCP guide for %s", name)
 		}
@@ -1266,6 +1376,50 @@ func TestMCPReportGuideAndStartup(t *testing.T) {
 	saveReportSQL(t, "private_value", "SELECT 1 AS id")
 	if out, _ := run(t, "", 0, "mcp", "--policy", path); out != "" {
 		t.Fatal("unexpected protocol output")
+	}
+}
+
+func TestSQLExportGrantFlags(t *testing.T) {
+	isolatedCLI(t)
+	run(t, "", 0, "connections", "add", "reader", "--env", "SQL_EXPORT_DEMO")
+	run(t, "", 0, "connections", "add", "prod", "--env", "SQL_EXPORT_DEMO", "--production")
+	dir := grantOutputDir(t)
+	base := []string{"grants", "create", "--conn", "reader", "--task", "review", "--ttl", "10m"}
+	output := []string{"--output-dir", dir, "--output-format", "csv", "--mask", "private_label"}
+	proposal := []string{"--tool", "propose_export", "--allow-sql"}
+	reject := func(code int, args []string) {
+		t.Helper()
+		_, msg := run(t, "", code, args...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private_") {
+			t.Fatal("unsafe export grant error")
+		}
+	}
+	for _, scope := range [][]string{
+		{"--tool", "propose_export"}, {"--allow-sql"}, {"--tool", "propose_export", "--allow-sql=false"},
+		{"--tool", "query"}, {"--tool", "query", "--allow-sql"}, {"--report", "orders", "--allow-sql"},
+		{"--tool", "propose_export", "--allow-sql=private_value"},
+	} {
+		reject(2, slices.Concat(base, scope, output))
+	}
+	for i := 0; i < len(output); i += 2 {
+		reject(2, slices.Concat(base, proposal, output[:i], output[i+2:]))
+	}
+	for _, extra := range [][]string{
+		{"--allow-sql"}, {"--report", "orders"}, {"--tool", "query"}, {"--tool", "propose_export"},
+		{"--output-format", "csv"}, {"--output-format", "pdf"}, {"--mask", ""}, {"--limit", "0"},
+		{"--max-bytes", "268435457"}, {"--timeout", "0s"}, {"--dsn", "private_value"},
+	} {
+		reject(2, slices.Concat(base, proposal, output, extra))
+	}
+	base[3] = "prod"
+	reject(1, slices.Concat(base, proposal, output))
+	if out, _ := run(t, "", 0, "grants", "list"); out != "{\"grants\":[]}\n" {
+		t.Fatal("invalid export scope persisted")
+	}
+	form := readCommandHelp(t, "grants create").Forms[0]
+	if !slices.Contains(form.Flags["tool"].Enum, "propose_export") || form.Flags["allow-sql"] == nil ||
+		!slices.Equal(form.Flags["allow-sql"].Requires, []string{"tool", "output-dir", "output-format", "mask"}) {
+		t.Fatal("missing export requirements")
 	}
 }
 

@@ -15,7 +15,11 @@ the entire neighborhood. With a budget, a terminal defaults to Markdown
 and a pipe defaults to compact JSON. Omit the budget for the usual
 [table or JSON snapshot](catalog.md).
 
-The MCP `context` tool takes the same options and returns compact JSON.
+To find columns by business term, use [glossary search](glossary.md)
+with `--glossary TERM --annotations FILE --budget N`. An exact table
+is optional for search.
+
+The MCP `context` tool takes the same search and focus options and returns compact JSON.
 
 ```json
 {"schema":"main","table":"customers","depth":1,"limit":20,"budget":1200}
@@ -45,9 +49,10 @@ external service or sample rows participate.
   totals as lower bounds. A table cap can stop expansion early, or a
   relationship can have incomplete metadata or lead outside the visible
   schema.
-- `truncated` means a table, column, eligible key or description was left
-  out. `omitted_columns`, `omitted_foreign_keys` and `omitted_descriptions`
-  count omissions within the inspected candidates only. A partial result
+- `truncated` means a table, column, eligible key, description or glossary
+  entry was left out. `omitted_columns`, `omitted_foreign_keys`,
+  `omitted_descriptions` and the optional `omitted_glossary_entries` count
+  omissions within the inspected candidates only. A partial result
   can be untruncated. Increase the budget for more detail, increase
   `limit` for more candidates or move the focus closer to a missing table.
 
@@ -59,7 +64,7 @@ and its whole primary key come first. Each relationship brings in any
 new endpoint, its whole primary key and both sets of paired columns
 together. Keys sort by later then earlier endpoint in traversal order,
 then source, constraint name and column names. Ordinary columns follow
-in table and catalog order. Business descriptions come last. The result
+in table and catalog order, then descriptions and any glossary entries. The result
 keeps the longest prefix of these groups that fits. A large group can
 leave space unused. If the root and its key cannot fit, increase the budget.
 
@@ -102,7 +107,9 @@ annotations = [
 ```
 
 Specify each exact schema, table and optional column once. Omit `column`
-for the whole table. Supply a description, a sensitivity label or both.
+for the whole table. Supply a description, a sensitivity label,
+[glossary terms or business relationships](glossary.md#write-a-glossary)
+in any combination.
 Unmatched entries have no effect. A label always stays with its subject.
 Labels are informational and do not mask query data or change permissions.
 Only include text appropriate for everyone who can see that object.

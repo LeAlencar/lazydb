@@ -90,7 +90,19 @@ func (m Model) shortHelp() string {
 	case m.prefix:
 		keys = m.workspaceHints()
 		if m.activePanel == panelQuery {
-			keys = append([]key.Binding{hint("e", "buffers"), hint("a", "new SQL"), hint("o", "open SQL"), hint("f", "save")}, keys...)
+			keys = append([]key.Binding{hint("e", "buffers"), hint("a", "new SQL"), hint("v", "split"), hint("o", "open SQL"), hint("f", "save")}, keys...)
+			if m.split.other != nil {
+				toggle := "collapse"
+				if m.split.collapsed {
+					toggle = "restore"
+				}
+				keys = []key.Binding{hint("tab", "other pane"), hint("v", toggle)}
+				if m.sqlDivider() > 0 {
+					keys = append(keys, hint("< >", "resize"))
+				}
+				keys = append(keys, hint("q", "close pane"), hint("e", "buffers"), hint("d", "close buffer"))
+				keys = append(keys, m.workspaceHints()...)
+			}
 		}
 	case m.sidebar.Filtering():
 		keys = []key.Binding{hint("↑↓", "move"), hint("enter", "open"), hint("esc", "clear")}
@@ -148,6 +160,18 @@ func (m Model) shortHelp() string {
 		keys = m.labels(keys)
 	}
 	if !m.prefix {
+		if m.activePanel == panelQuery && m.split.other != nil {
+			panes := []key.Binding{hint("^B tab", "other pane")}
+			switch {
+			case m.split.collapsed:
+				panes = append(panes, hint("^B v", "restore"))
+			case m.sqlDivider() == 0 && m.width >= 2*minSQLPane+1:
+				panes = append(panes, hint("ctrl+f", "show split"))
+			case m.sqlDivider() == 0:
+				panes = []key.Binding{hint("split", "needs 65 cols"), hint("^B tab", "swap")}
+			}
+			keys = append(panes, keys...)
+		}
 		switch {
 		case m.cancelQuery != nil:
 			keys = append([]key.Binding{hint("ctrl+x", "cancel")}, keys...)
@@ -164,7 +188,7 @@ func (m Model) shortHelp() string {
 }
 
 func (m Model) workspaceHints() []key.Binding {
-	return append([]key.Binding{hint("s", "client workspaces")}, workspaceKeys...)
+	return append([]key.Binding{hint("s", "client workspaces"), hint("/", "global search")}, workspaceKeys...)
 }
 
 func (m Model) helpLines() []string {
@@ -196,6 +220,10 @@ func (m Model) helpLines() []string {
 		hint("←/→ or h/l", "previous/next row"), hint("↑/↓ or j/k", "scroll lines"),
 		hint("/", "find field"), hint("n/N", "next/previous match"), hint("enter", "return to grid"),
 	})
+	left += "\n\n" + group("Sample overview", []key.Binding{
+		hint("overview", "histograms in palette"), hint("p", "open from export masks"),
+		hint("enter", "column details"), hint("esc/q", "back/close"),
+	})
 	left += "\n\n" + group("Export SQL results", []key.Binding{
 		hint("ctrl+k", "choose export"), hint("F2", "snapshot / rerun SQL"),
 		hint("F3", "visible/all fields"), hint("F4", "mask fields"),
@@ -207,6 +235,10 @@ func (m Model) helpLines() []string {
 		files = append(files, hint(a.key, a.title))
 	}
 	left += "\n\n" + group("SQL files after ctrl+b", files)
+	left += "\n\n" + group("SQL panes after ctrl+b", []key.Binding{
+		hint("v", "split/collapse/restore"), hint("tab", "switch SQL pane"),
+		hint("< >", "move divider left/right"), hint("q", "close pane only"),
+	})
 	right += "\n\n" + group("SQL files", []key.Binding{hint("ctrl+s", "save SQL file"), hint("*", "unsaved changes")})
 	if m.vimEnabled {
 		right = group("Vim grids", m.vimKeys()) + "\n\n" + right

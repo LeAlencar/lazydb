@@ -30,6 +30,7 @@ type Options struct {
 	XLSX             string
 	Parquet          string
 	Limit            int
+	RequireComplete  bool      // discard all outputs unless receipt metadata confirms completeness
 	Progress         func(int) // cumulative row count after each batch
 	Args             []any     // bound by the driver for live reports
 
@@ -282,6 +283,11 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 		return Summary{}, err
 	}
 	summary.finishMetadata(meta)
+	if opts.RequireComplete {
+		if err := summary.Metadata.requireComplete(); err != nil {
+			return Summary{}, err
+		}
+	}
 	if doc != nil {
 		if err := doc.finish(ctx, pdf, summary); err != nil {
 			return Summary{}, err

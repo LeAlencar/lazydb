@@ -178,7 +178,7 @@ func receive(ctx context.Context, conn *net.UnixConn, events chan<- Event) {
 	data := line[:len(line)-1]
 	var r Request
 	if json.Unmarshal(data, &r.envelope) != nil || r.Session == "" || r.Nonce == "" ||
-		r.Tool != "query" && r.Tool != "run_report" || r.SQL == "" ||
+		r.Tool != "query" && r.Tool != "run_report" && r.Tool != "propose_export" || r.SQL == "" ||
 		time.Until(r.Deadline) <= 0 || time.Until(r.Deadline) > maxWait || conn.SetDeadline(r.Deadline) != nil {
 		return
 	}

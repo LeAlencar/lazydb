@@ -1,5 +1,7 @@
 package export
 
+import "github.com/lealencar/lazydb/internal/errcode"
+
 // Metadata is shared with MCP. Keep it independent of paths, SQL, parameters,
 // labels and cell contents. Column indexes refer to the common output order.
 type Metadata struct {
@@ -47,4 +49,19 @@ func (s *Summary) finishMetadata(m Metadata) {
 		m.Completeness = "complete"
 	}
 	s.Metadata = &m
+}
+
+var ErrIncomplete = errcode.ExportIncomplete.New("export is incomplete, check the row cap and upstream truncation")
+
+// Apply the same verdict shown on ordinary receipts. A false Truncated
+// alone cannot establish that a producer supplied a complete result.
+func (m *Metadata) requireComplete() error {
+	switch m.Completeness {
+	case "complete":
+		return nil
+	case "incomplete":
+		return ErrIncomplete
+	default:
+		return errcode.ExportUnverified.New("export completeness is unknown, supply positional JSON with an explicit truncated flag")
+	}
 }

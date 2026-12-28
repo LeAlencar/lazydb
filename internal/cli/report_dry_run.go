@@ -86,6 +86,9 @@ func (p printer) planReport(o options, f *pflag.FlagSet, template *boundReport) 
 			}
 		}
 		plan.Deferred = append(plan.Deferred, "destination_availability", "write_permissions")
+		if o.requireComplete {
+			plan.Deferred = append(plan.Deferred, "completeness")
+		}
 	} else {
 		plan.Destination = "stdout"
 		plan.Formats = []string{"chart"}

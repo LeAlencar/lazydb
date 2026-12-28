@@ -1,4 +1,4 @@
-// Command agenteval scores one sanitized evaluation sheet from stdin.
+// Command agenteval scores a sanitized sheet or compares matched runs from stdin.
 // Neither simulated nor observed sheets cause any tools to run.
 package main
 
@@ -15,6 +15,7 @@ import (
 )
 
 const header = "source,agent,scenario,calls,checks,elapsed_ms,input_tokens,output_tokens,total_tokens"
+const sheetLimit = 16 << 10
 
 type scenario struct {
 	name, channel string
@@ -115,19 +116,42 @@ func (s scenario) score(row []string) (result, error) {
 
 func replay(in io.Reader) (report, error) {
 	// Reject an oversized sheet even when its prefix is a complete run.
-	const limit = 16 << 10
-	bounded := &io.LimitedReader{R: in, N: limit + 1}
+	bounded := &io.LimitedReader{R: in, N: sheetLimit + 1}
 	reader := csv.NewReader(bounded)
 	names, err := reader.Read()
 	if err != nil || !slices.Equal(names, strings.Split(header, ",")) {
 		return report{}, errors.New("expected the evaluation CSV header")
 	}
+	out, err := readSheet(reader)
+	if err != nil {
+		return report{}, err
+	}
+	if _, err := reader.Read(); err != io.EOF || bounded.N == 0 {
+		return report{}, errors.New("unexpected extra data or oversized sheet")
+	}
+	return out, nil
+}
+
+// The validated header fixes the record width. Comparison rows also carry
+// the expected pair number and side, but use the same scoring rules.
+func readSheet(reader *csv.Reader, prefix ...string) (report, error) {
 	var out report
+	start := reader.InputOffset()
 	for i, s := range scenarios {
 		row, err := reader.Read()
-		if err != nil || row[2] != s.name {
+		if err == io.EOF && i == 0 && len(prefix) > 0 {
+			return report{}, io.EOF
+		}
+		if err != nil || row[len(prefix)+2] != s.name {
 			return report{}, fmt.Errorf("expected %s in template order", s.name)
 		}
+		if !slices.Equal(row[:len(prefix)], prefix) {
+			return report{}, errors.New("unexpected pair number or side")
+		}
+		if reader.InputOffset()-start > sheetLimit {
+			return report{}, errors.New("oversized sheet")
+		}
+		row = row[len(prefix):]
 		if i == 0 {
 			out.Source, out.Agent = row[0], row[1]
 			if !(out.Source == "simulated" && out.Agent == "fixture" ||
@@ -147,14 +171,21 @@ func replay(in io.Reader) (report, error) {
 		}
 		out.Results = append(out.Results, r)
 	}
-	if _, err := reader.Read(); err != io.EOF || bounded.N == 0 {
-		return report{}, errors.New("unexpected extra data or oversized sheet")
-	}
 	return out, nil
 }
 
-func run(in io.Reader, out, stderr io.Writer) int {
-	r, err := replay(in)
+func run(in io.Reader, out, stderr io.Writer, args ...string) int {
+	var r any
+	var err error
+	switch {
+	case len(args) == 0:
+		r, err = replay(in)
+	case len(args) == 1 && args[0] == "compare":
+		r, err = compare(in)
+	default:
+		fmt.Fprintln(stderr, "usage: agenteval [compare] < sheet.csv")
+		return 1
+	}
 	if err != nil {
 		// Do not print CSV, parser diagnostics, unknown fields or input values.
 		fmt.Fprintln(stderr, err)
@@ -168,5 +199,5 @@ func run(in io.Reader, out, stderr io.Writer) int {
 }
 
 func main() {
-	os.Exit(run(os.Stdin, os.Stdout, os.Stderr))
+	os.Exit(run(os.Stdin, os.Stdout, os.Stderr, os.Args[1:]...))
 }
