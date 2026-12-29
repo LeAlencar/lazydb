@@ -240,6 +240,10 @@ func comparisonColumns(width int, label, before, after string) string {
 }
 
 func (p *resultComparison) fieldView(r comparisonRow, col, width int) string {
+	return p.labeledField(r, col, width, "Before", "After")
+}
+
+func (p *resultComparison) labeledField(r comparisonRow, col, width int, left, right string) string {
 	cursor, mark := "  ", "  "
 	if col == p.field {
 		cursor = theme.Symbol("› ", "> ")
@@ -254,7 +258,7 @@ func (p *resultComparison) fieldView(r comparisonRow, col, width int) string {
 	after := comparisonValue(r.After, col, p.diff.AfterTruncated, width)
 	var lines []string
 	if width+2 < compactComparison {
-		lines = []string{name, "  Before  " + before, "  After   " + after}
+		lines = []string{name, fmt.Sprintf("  %-6s  %s", left, before), fmt.Sprintf("  %-6s  %s", right, after)}
 	} else {
 		lines = []string{comparisonColumns(width, name, before, after)}
 	}

@@ -174,6 +174,10 @@ func (m *Model) compareResults() {
 		p.warning = err.Error()
 		return
 	}
+	p.showDiff(d)
+}
+
+func (p *resultComparison) showDiff(d *rowdata.Diff) {
 	p.diff, p.step, p.warning = d, viewChanges, ""
 	p.rows = make([]comparisonRow, 0, d.TotalRows)
 	for _, change := range d.Changed {
