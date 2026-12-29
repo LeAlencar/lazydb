@@ -83,7 +83,9 @@ or revoke grants over MCP.
   20 or the smaller cap). `--max-bytes` caps structured JSON from 1 to
   1048576 bytes (default 1048576). `--timeout` is a positive duration in
   whole milliseconds (default 15s) for setup and separately for each call.
-  Each page gets a fresh budget within the original lifetime.
+  Each page gets fresh per-call limits. Set [task totals](mcp-grant-budgets.md)
+  with `--total-calls`, `--total-rows`, `--total-bytes` or, for exports,
+  `--total-exports` to share one allowance across sessions and restarts.
 - JSON creation and revocation return `action` and `grant`. Listing returns
   `grants`, an array ordered by ID. Each receipt contains `id`, `profile`,
   `task`, `tools`, `timeout_ms`, `max_rows`, `max_bytes`, UTC `created_at` and

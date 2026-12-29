@@ -13,7 +13,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/lealencar/lazydb/internal/db"
-	"github.com/lealencar/lazydb/internal/plan"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
@@ -61,12 +60,14 @@ type dialog struct {
 	value         *string
 	session       *savedSession
 	report        *reportFlow
+	plan          *planViewer
 	bookmark      *bookmarkDialog
 	file          *sqlFilePrompt
 }
 
 type dialogResult struct {
 	owner *dialog
+	plan  *planViewer
 	lines []string
 	edit  *db.CellEdit
 	rows  int
@@ -101,8 +102,8 @@ func (m *Model) showPlan() tea.Cmd {
 	m.dialog = d
 	pool := m.pool
 	return request(ctx, 30*time.Second, func(ctx context.Context) tea.Msg {
-		lines, err := plan.Inspect(ctx, pool, sql)
-		return dialogResult{owner: d, lines: lines, err: err}
+		viewer, err := inspectPlan(ctx, pool, sql)
+		return dialogResult{owner: d, plan: viewer, err: err}
 	})
 }
 
@@ -214,9 +215,7 @@ func (m *Model) finishDialog(result dialogResult) tea.Cmd {
 		}
 		return nil
 	case d.mode == planDialog:
-		d.mode = messageDialog
-		d.lines = result.lines
-		d.offset = 0
+		d.mode, d.plan, d.lines = messageDialog, result.plan, nil
 		return nil
 	}
 	m.dialog = nil
@@ -257,6 +256,10 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 	}
 	if d.profile != nil && d.profile.overview != nil {
 		m.overviewKey(key)
+		return nil
+	}
+	if d.plan != nil {
+		m.planKey(key)
 		return nil
 	}
 	if d.export != nil {

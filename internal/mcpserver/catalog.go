@@ -9,7 +9,7 @@ import (
 )
 
 type contextArgs struct {
-	Snapshot bool   `json:"snapshot,omitempty" jsonschema:"Set true to save a new session snapshot, replacing the previous handle on this connection. Excludes budget."`
+	Snapshot bool   `json:"snapshot,omitempty" jsonschema:"Save a new snapshot, replacing the previous handle. Session-only unless the operator enables persistence. Check partial and truncated. Excludes budget."`
 	Since    string `json:"since,omitempty" jsonschema:"Return only changes from this snapshot_id on the same connection with identical schema, table, depth and limit. Excludes budget."`
 	Schema   string `json:"schema,omitempty" jsonschema:"Exact schema name, or omit for the default schema."`
 	Table    string `json:"table,omitempty" jsonschema:"Exact root table or view name, or omit for the entire schema."`

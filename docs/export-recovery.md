@@ -6,6 +6,89 @@ After a forced exit or a storage error, set aside any files whose completion
 you cannot verify. A retry reads the database again and can return different
 rows.
 
+## Manifest, verification and ZIP
+
+1. Allow **Ctrl+C** to finish cleanup. A failed `report --manifest` tries
+   to remove the whole new set, including the reserved manifest. A hard
+   stop can leave a readable CSV and an empty or partial manifest. If the
+   [export receipt](receipts.md#interrupted-reports) is missing or cut
+   short, set the files aside and export again to fresh paths.
+2. If only [verification](report-verify.md) was interrupted, repeat it
+   against the trusted manifest and the same files. Require exit 0 and
+   `ok: true`. A mismatch can produce JSON on stdout and exit 1. Review the
+   files and mask positions before sharing. Never edit the manifest to
+   make a mismatch pass.
+3. A failed [bundle](report-bundle.md) attempts to remove its unfinished
+   ZIP. A hard stop can leave a partial ZIP, and losing stdout after close
+   can leave a complete one. Set an unconfirmed archive aside. Verify the
+   original files again and package them under a fresh name using the
+   successful export receipt. Bundling does no manifest check of its own.
+
+### Try a rejected export and retry
+
+Run this in a Unix shell. The first export deliberately fails with
+`export_incomplete`. The retry should report seven orders and pass
+verification before packaging.
+Keep the receipt and ZIP outside the directory under verification.
+
+```sh
+(
+  set -eu
+  umask 077
+  work=$(mktemp -d)
+  cd "$work"
+  mkdir delivery
+  export_orders() {
+    lazydb --demo report 'SELECT id, customer_id FROM orders ORDER BY id' \
+      --mask customer_id --csv delivery/orders.csv --require-complete \
+      --manifest delivery/delivery.json --json "$@"
+  }
+  status=0
+  export_orders --limit 1 >rejected.json || status=$?
+  test "$status" = 1
+  test ! -s rejected.json
+  test ! -e delivery/orders.csv
+  test ! -e delivery/delivery.json
+  export_orders >receipt.json
+  lazydb report verify delivery/delivery.json --require-mask 1 --json
+  lazydb report bundle --receipt receipt.json --include delivery/orders.csv \
+    --zip orders.zip --json
+  echo "Demo files in $work"
+)
+```
+
+## Incremental checkpoint
+
+The [incremental command](incremental-reports.md#inspect-and-recover)
+publishes the CSV, replaces the checkpoint, then prints the receipt.
+An interruption between these steps can leave a complete CSV with either
+the old or the new checkpoint. Stop competing writers and check the files
+before choosing the next interval. Never promote a staging file by hand.
+
+For example, suppose the last confirmed upper bound was `104` and a run
+with `--upper 106` lost its receipt. Repeat that request with the same
+profile, template, parameters and masks, a fresh CSV path and `--dry-run`.
+Keep the original `--lower` only if this was the first window.
+
+- If the same plan still succeeds, retry with `--upper 106` without
+  `--dry-run`. Expect IDs 104 and 105 in the demo. Reconcile
+  duplicates before using the next window. Never assume that a surviving
+  CSV advanced the cursor.
+- If the upper bound no longer advances, the initial checkpoint already
+  exists or the state is uncertain, reconcile the published file with the
+  last confirmed window.
+  A lost receipt can follow a successful commit. Review any deliberate
+  reset separately. Do not supply a later lower bound to skip the gap.
+
+From a source checkout, reproduce the cancellation and storage failures
+with synthetic data. The short writes run on Linux in disposable child
+processes with a per-process file size limit.
+
+```sh
+GOFLAGS=-p=2 GOMAXPROCS=2 go test ./internal/cli -count=1 -v \
+  -run '^(TestReportStorageRecovery|TestReportVerificationRecovery|TestIncrementalCheckpointCancellation)$'
+```
+
 ## Multi-client batch
 
 1. Press **Ctrl+C** once to stop the batch. Allow time for the workers to
