@@ -30,8 +30,9 @@ type fragment struct {
 
 // scan considers the statement on both sides of the caret so SELECT o.<caret>
 // can resolve an alias declared later in FROM. Nothing here executes SQL.
-func scan(sql string, caret int) (fragment, bool) {
+func scan(sql string, caret int, driver string) (fragment, bool) {
 	r := []rune(sql)
+	mysql := driver == "mysql" || driver == "mariadb"
 	f := fragment{start: caret, end: caret}
 	if caret < 0 || caret > len(r) {
 		return f, false
@@ -49,8 +50,8 @@ func scan(sql string, caret int) (fragment, bool) {
 			}
 			f.tokens, f.before = nil, 0
 			continue
-		case ch == '-' && i < len(r) && r[i] == '-':
-			for i < len(r) && r[i] != '\n' {
+		case ch == '-' && i < len(r) && r[i] == '-' || ch == '#' && mysql:
+			for i < len(r) && r[i] != '\n' && r[i] != '\r' {
 				i++
 			}
 			skip, closed = true, false
@@ -76,8 +77,14 @@ func scan(sql string, caret int) (fragment, bool) {
 				end = ']'
 			}
 			identifier, quoted, closed = ch != '\'', true, false
+			escapes := driver == "clickhouse" || mysql && ch != '`' ||
+				ch == '\'' && start > 0 && (r[start-1] == 'E' || r[start-1] == 'e') && (start == 1 || !word(r[start-2]))
 			for i < len(r) {
 				i++
+				if escapes && r[i-1] == '\\' && i < len(r) {
+					i++
+					continue
+				}
 				if r[i-1] == end {
 					if i < len(r) && r[i] == end {
 						i++
@@ -103,9 +110,27 @@ func scan(sql string, caret int) (fragment, bool) {
 				}
 			}
 		case word(ch):
-			identifier = true
+			identifier = !unicode.IsNumber(ch)
 			for i < len(r) && word(r[i]) {
 				i++
+			}
+			// Oracle alternative quotes can contain bare apostrophes.
+			if driver == "oracle" && i+1 < len(r) && r[i] == '\'' &&
+				(strings.EqualFold(string(r[start:i]), "q") || strings.EqualFold(string(r[start:i]), "nq")) {
+				end := r[i+1]
+				if n := strings.IndexRune("[({<", end); n >= 0 {
+					end = rune("])}>"[n])
+				}
+				i += 2
+				identifier, quoted, closed = false, true, false
+				for i < len(r) {
+					i++
+					if r[i-1] == end && i < len(r) && r[i] == '\'' {
+						i++
+						closed = true
+						break
+					}
+				}
 			}
 		}
 		if (skip || quoted && !identifier) && start < caret && (caret < i || !closed && caret == i) {
@@ -113,6 +138,10 @@ func scan(sql string, caret int) (fragment, bool) {
 		}
 		if skip {
 			continue
+		}
+		if quoted && identifier && !closed && start < caret && caret < i {
+			// Keep a following FROM visible while typing the closing quote.
+			i = caret
 		}
 		raw := string(r[start:i])
 		name := raw
@@ -125,20 +154,21 @@ func scan(sql string, caret int) (fragment, bool) {
 			if ch == '[' {
 				delim = "]"
 			}
-			name = strings.ReplaceAll(string(r[start+1:end]), delim+delim, delim)
+			unescape := func(s string) string {
+				if driver == "clickhouse" {
+					s = strings.NewReplacer("\\\\", "\\", "\\"+delim, delim).Replace(s)
+				}
+				return strings.ReplaceAll(s, delim+delim, delim)
+			}
+			name = unescape(string(r[start+1 : end]))
+			if start < caret && caret <= i {
+				f.prefix = unescape(string(r[start+1 : min(end, caret)]))
+			}
 		}
 		if identifier && start < caret && caret <= i {
 			f.start, f.end = start, i
-			f.prefix = string(r[start:caret])
-			if quoted {
-				if !closed {
-					// An unfinished identifier need not own the rest of the draft.
-					f.end = caret
-				}
-				f.prefix = strings.TrimPrefix(f.prefix, string(ch))
-				if closed && caret == i {
-					f.prefix = name
-				}
+			if !quoted {
+				f.prefix = string(r[start:caret])
 			}
 		}
 		f.tokens = append(f.tokens, token{raw, name, identifier})
