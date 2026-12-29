@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/lealencar/lazydb/internal/testutil"
 )
 
 var captureAgentJSON = flag.Bool("capture-agent-json", false, "write a new JSON compatibility candidate for review")
@@ -26,7 +28,7 @@ func TestAgentJSONCompatibility(t *testing.T) {
 		t.Fatal(err)
 	}
 	isolatedCLI(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.RealTempDir(t))
 
 	// Keep invocations in source. Baselines are data only, never commands.
 	got := map[string]any{}

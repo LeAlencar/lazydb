@@ -78,14 +78,14 @@ func TestReportDirectoryConcurrentRuns(t *testing.T) {
 	isolatedCLI(t)
 	saveReportSQL(t, "weekly", "SELECT {{note:text}} AS label")
 	dir := t.TempDir()
-	args := []string{"--demo", "report", "run", "weekly", "--output-dir", dir, "--param", "note=private",
+	args := []string{"--demo", "report", "run", "weekly", "--output-dir", dir, "--param", "note=private-note",
 		"--output-format", "xlsx", "--output-format", "html", "--output-format", "csv", "--json"}
 	seen := map[string]bool{}
 	check := func(out string) {
 		t.Helper()
 		var got export.Summary
 		if err := json.Unmarshal([]byte(out), &got); err != nil || got.RowCount != 1 || got.Truncated ||
-			len(got.Files) != 3 || strings.Contains(out, "private") {
+			len(got.Files) != 3 || strings.Contains(out, "private-note") {
 			t.Fatal(out)
 		}
 		base := strings.TrimSuffix(got.Files[0], ".csv")

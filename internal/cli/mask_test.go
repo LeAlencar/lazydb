@@ -29,7 +29,7 @@ func TestMaskRender(t *testing.T) {
 	var receipt export.Summary
 	if err := json.Unmarshal([]byte(out), &receipt); err != nil || receipt.RowCount != 2 || !receipt.Truncated ||
 		receipt.Metadata == nil || !slices.Equal(receipt.Metadata.MaskedColumns, []int{1, 2, 3}) ||
-		strings.Contains(out, "private") || strings.Contains(strings.ToLower(out), "email") {
+		strings.Contains(out, "private-") || strings.Contains(strings.ToLower(out), "email") {
 		t.Fatal("unexpected receipt", out)
 	}
 	for _, path := range []string{csv, html} {
@@ -64,9 +64,9 @@ func TestMaskConnectedReport(t *testing.T) {
 	isolatedCLI(t)
 	dir := t.TempDir()
 	csv, html := filepath.Join(dir, "x.csv"), filepath.Join(dir, "x.html")
-	const sql = "SELECT 'private' AS name, 'private' AS name, id FROM orders ORDER BY id"
+	const sql = "SELECT 'private-name' AS name, 'private-name' AS name, id FROM orders ORDER BY id"
 	out, _ := run(t, sql, 0, "--demo", "report", "--mask", "name", "--csv", csv, "--html", html, "--limit", "3", "--json")
-	if strings.Contains(out, "private") || !strings.Contains(out, `"truncated":true`) {
+	if strings.Contains(out, "private-name") || !strings.Contains(out, `"truncated":true`) {
 		t.Fatal("unexpected receipt")
 	}
 	for _, path := range []string{csv, html} {

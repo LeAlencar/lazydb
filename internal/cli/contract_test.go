@@ -12,6 +12,7 @@ import (
 
 	"github.com/lealencar/lazydb/internal/contract"
 	"github.com/lealencar/lazydb/internal/export"
+	"github.com/lealencar/lazydb/internal/testutil"
 )
 
 const idContract = `{"version":1,"columns":[{"label":"id","types":["integer"],"nullable":false}]}`
@@ -103,7 +104,7 @@ func TestContractStreamRollback(t *testing.T) {
 
 func TestContractRulesMasked(t *testing.T) {
 	reportMaskProfiles(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.RealTempDir(t))
 	const sql = `SELECT 'private-a' AS email, 'private-b' AS email UNION ALL SELECT 'private-c', 'private-d'`
 	saveReportSQL(t, "orders", sql)
 	const input = `{"columns":["email","email"],"rows":[["private-a","private-b"],["private-c","private-d"]]}`

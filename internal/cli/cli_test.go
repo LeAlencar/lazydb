@@ -22,6 +22,7 @@ import (
 	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
+	"github.com/lealencar/lazydb/internal/testutil"
 	"github.com/lealencar/lazydb/internal/tui/components/connmanager"
 	"github.com/zalando/go-keyring"
 )
@@ -179,7 +180,7 @@ func TestBatchReportCLI(t *testing.T) {
 // A completed integrity check has a result even when the delivery fails.
 func TestReportVerifyCLI(t *testing.T) {
 	isolatedCLI(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.RealTempDir(t))
 	run(t, "SELECT id, customer_id FROM orders", 0, "--demo", "report", "--csv", "orders.csv", "--mask", "customer_id",
 		"--manifest", "delivery.json", "--limit", "2", "--json")
 	doc := readCommandHelp(t, "report verify")
@@ -200,7 +201,7 @@ func TestReportVerifyCLI(t *testing.T) {
 
 func TestReportDeliverCLI(t *testing.T) {
 	isolatedCLI(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.RealTempDir(t))
 	saveReportSQL(t, "orders", "SELECT id FROM orders ORDER BY id")
 	args := []string{"--demo", "report", "deliver", "orders", "--output-format", "csv", "--zip", "orders.zip"}
 	doc := readCommandHelp(t, "report deliver")
@@ -1103,8 +1104,8 @@ func TestHumanRowCounts(t *testing.T) {
 func TestReportDirectoryReceipts(t *testing.T) {
 	isolatedCLI(t)
 	saveReportSQL(t, "Sales_Q4", "SELECT id, {{note:text}} AS label FROM orders ORDER BY id")
-	dir := filepath.Join(t.TempDir(), "São Paulo 東京")
-	if err := os.Mkdir(dir, 0700); err != nil {
+	dir := filepath.Join(t.TempDir(), "private", "São Paulo 東京")
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
 	args := []string{"--demo", "report", "run", "Sales_Q4", "--param", "note=private-value", "--output-dir", dir, "--output-format", "html"}
@@ -1112,7 +1113,7 @@ func TestReportDirectoryReceipts(t *testing.T) {
 	var receipt export.Summary
 	want := &export.Metadata{Scope: "query_result", Completeness: "incomplete", Limit: 2, OutputTruncated: true, MaskedColumns: []int{1}}
 	if err := json.Unmarshal([]byte(out), &receipt); err != nil || receipt.RowCount != 2 || !receipt.Truncated ||
-		len(receipt.Files) != 2 || strings.Contains(out, "private") || !reflect.DeepEqual(receipt.Metadata, want) {
+		len(receipt.Files) != 2 || strings.Contains(out, "private-value") || !reflect.DeepEqual(receipt.Metadata, want) {
 		t.Fatal(out)
 	}
 	base, ok := strings.CutSuffix(receipt.Files[0], ".csv")
@@ -1128,7 +1129,7 @@ func TestReportDirectoryReceipts(t *testing.T) {
 	}
 	out, _ = run(t, "", 0, append(args, "--format", "table")...)
 	path, ok := strings.CutPrefix(out, "7 rows · complete\n")
-	if !ok || !strings.HasPrefix(path, filepath.Join(dir, "Sales_Q4-")) || !strings.HasSuffix(path, ".html\n") || strings.Contains(out, "private") {
+	if !ok || !strings.HasPrefix(path, filepath.Join(dir, "Sales_Q4-")) || !strings.HasSuffix(path, ".html\n") || strings.Contains(out, "private-value") {
 		t.Fatal(out)
 	}
 	_, msg := run(t, "", 2, append(args, "--csv", "private.csv", "--json")...)
@@ -1895,7 +1896,7 @@ func TestDashboardReceiptAndPage(t *testing.T) {
 		}
 	}
 	if json.Unmarshal([]byte(out), &receipt) != nil || receipt.Complete || !strings.Contains(out, `"shared_snapshot":false`) ||
-		!slices.Equal(receipt.Files, []string{html}) || len(receipt.Sections) != 3 || strings.Contains(out, "private") {
+		!slices.Equal(receipt.Files, []string{html}) || len(receipt.Sections) != 3 || strings.Contains(out, "private=x") {
 		t.Fatal(out)
 	}
 	if a, b, c := receipt.Sections[0], receipt.Sections[1], receipt.Sections[2]; a.Name != "注文" || !a.Complete || a.RowCount != 1 || b.Report != "daily" || b.Complete || !b.Truncated || b.RowCount != 2 || !c.Complete || c.RowCount != 0 {
@@ -2099,7 +2100,7 @@ func TestRenderOffline(t *testing.T) {
 
 func TestChartOutputs(t *testing.T) {
 	isolatedCLI(t)
-	input := `{"columns":["day","cost","memo"],"rows":[["西",-2.50,"private"],["<script>",null,"private"]],"truncated":true}`
+	input := `{"columns":["day","cost","memo"],"rows":[["西",-2.50,"private-memo"],["<script>",null,"private-memo"]],"truncated":true}`
 	args := []string{"render", "--chart", "line", "--x", "day", "--y", "cost", "--unit", "USD", "--mask", "memo"}
 	out, _ := run(t, input, 0, args...)
 	for _, want := range []string{"cost (USD) by day", "西", "-2.50", "missing", "truncated"} {
@@ -2109,7 +2110,7 @@ func TestChartOutputs(t *testing.T) {
 	}
 	html := filepath.Join(t.TempDir(), "chart.html")
 	out, _ = run(t, input, 0, append(args, "--html", html, "--json")...)
-	if !strings.Contains(out, `"truncated":true`) || strings.Contains(out, "private") {
+	if !strings.Contains(out, `"truncated":true`) || strings.Contains(out, "private-memo") {
 		t.Fatal(out)
 	}
 	raw, err := os.ReadFile(html)
@@ -2241,7 +2242,7 @@ func TestRenderFiles(t *testing.T) {
 
 func TestReportThemeCLI(t *testing.T) {
 	isolatedCLI(t)
-	const sql = "SELECT 'private' AS client, NULL AS total"
+	const sql = "SELECT 'private-client' AS client, NULL AS total"
 	saveReportSQL(t, "sales", sql)
 	theme := filepath.Join("..", "..", "docs", "report-themes", "harbor.json")
 	for _, tc := range []struct {
@@ -2250,14 +2251,14 @@ func TestReportThemeCLI(t *testing.T) {
 	}{
 		{"report", sql, "Order totals by city", []string{"--demo", "report"}},
 		{"saved", "", "Order totals by city", []string{"--demo", "report", "run", "sales"}},
-		{"render", `[{"client":"private","total":null}]`, "A &amp; &lt;B&gt;", []string{"render", "--title", "A & <B>"}},
+		{"render", `[{"client":"private-client","total":null}]`, "A &amp; &lt;B&gt;", []string{"render", "--title", "A & <B>"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			html, csv := filepath.Join(dir, "out.html"), filepath.Join(dir, "out.csv")
 			args := append(tc.args, "--report-theme", theme, "--html", html, "--csv", csv, "--mask", "client", "--json")
 			out, _ := run(t, tc.input, 0, args...)
-			if !strings.Contains(out, `"row_count":1,"truncated":false`) || strings.Contains(out, "harbor") || strings.Contains(out, "private") {
+			if !strings.Contains(out, `"row_count":1,"truncated":false`) || strings.Contains(out, "harbor") || strings.Contains(out, "private-client") {
 				t.Fatal(out)
 			}
 			data, err := os.ReadFile(html)
@@ -2294,7 +2295,7 @@ func TestRenderClientThemePreview(t *testing.T) {
 	t.Setenv("LAZYDB_DSN", "invalid")
 	dir := t.TempDir()
 	path := filepath.Join(dir, "preview.html")
-	input := `[{"placed":"2026-12-05","total":"12345.6","email":"private"}]`
+	input := `[{"placed":"2026-12-05","total":"12345.6","email":"private-email"}]`
 	for _, args := range [][]string{
 		{"--client", "acme"}, {"--client", "missing", "--html", path},
 		{"--client=", "--html", path}, {"--client", "beta", "--html", path, "--conn", "reader"},
@@ -2307,7 +2308,7 @@ func TestRenderClientThemePreview(t *testing.T) {
 	out, _ := run(t, input, 0, "render", "--client", "acme", "--html", path, "--mask", "email", "--json")
 	checkHelpSchema(t, readCommandHelp(t, "render").Forms[0].Result, out, true)
 	page := themeOutput(t, path)
-	if strings.Contains(out+page, "private") || strings.Contains(out, "BRL") ||
+	if strings.Contains(out+page, "private-email") || strings.Contains(out, "BRL") ||
 		!strings.Contains(page, "Mar &amp; Sol") || !strings.Contains(page, "R$ 12.345,60") || !strings.Contains(page, "[REDACTED]") {
 		t.Fatal("incorrect offline preview", out)
 	}
@@ -2359,14 +2360,14 @@ func TestPDFReceiptsAndValidation(t *testing.T) {
 	if !json.Valid([]byte(msg)) || !strings.Contains(msg, "PDF row 1, column 1") || strings.Contains(msg, "private") {
 		t.Fatalf("expected cell location only: %.100s", msg)
 	}
-	out, _ := run(t, `[{"v":"private"},{"v":null}]`, 0, "render", "--pdf", pdf, "--title", "Demo", "--mask", "v", "--limit", "1", "--json")
+	out, _ := run(t, `[{"v":"private-cell"},{"v":null}]`, 0, "render", "--pdf", pdf, "--title", "Demo", "--mask", "v", "--limit", "1", "--json")
 	var receipt struct {
 		Files     []string
 		RowCount  int `json:"row_count"`
 		Truncated bool
 	}
 	if json.Unmarshal([]byte(out), &receipt) != nil || receipt.RowCount != 1 || !receipt.Truncated ||
-		!slices.Equal(receipt.Files, []string{pdf}) || strings.Contains(out, "private") {
+		!slices.Equal(receipt.Files, []string{pdf}) || strings.Contains(out, "private-cell") {
 		t.Fatal(out)
 	}
 	if data, err := os.ReadFile(pdf); err != nil || !bytes.HasPrefix(data, []byte("%PDF-")) {
@@ -2394,8 +2395,8 @@ types = { amount = "number" }
 name = "Adjustments"
 file = "returns.csv"
 input = "csv"`,
-		"sales.json":  `{"columns":["amount","email"],"rows":[[2.5,"private"]],"truncated":true}`,
-		"returns.csv": "id,email\n0001,private\n0002,private\n",
+		"sales.json":  `{"columns":["amount","email"],"rows":[[2.5,"private-email"]],"truncated":true}`,
+		"returns.csv": "id,email\n0001,private-email\n0002,private-email\n",
 	} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
 			t.Fatal(err)
@@ -2406,7 +2407,7 @@ input = "csv"`,
 	var got export.WorkbookSummary
 	want := []export.SheetSummary{{Name: "Sales", RowCount: 1, Truncated: true}, {Name: "Adjustments", RowCount: 2}}
 	if json.Unmarshal([]byte(out), &got) != nil || got.RowCount != 3 || !got.Truncated ||
-		!slices.Equal(got.Files, []string{path}) || !slices.Equal(got.Sheets, want) || strings.Contains(out, "private") || strings.Contains(out, `"metadata"`) {
+		!slices.Equal(got.Files, []string{path}) || !slices.Equal(got.Sheets, want) || strings.Contains(out, "private-email") || strings.Contains(out, `"metadata"`) {
 		t.Fatal(out)
 	}
 	run(t, "", 1, append(args, "--json")...) // protect existing files
@@ -2414,7 +2415,7 @@ input = "csv"`,
 		t.Fatal(err)
 	}
 	out, _ = run(t, "", 0, append(args, "--format", "table")...)
-	if !strings.Contains(out, "Sales · 1 row · truncated\nAdjustments · 2 rows\n3 rows · truncated") || strings.Contains(out, "private") {
+	if !strings.Contains(out, "Sales · 1 row · truncated\nAdjustments · 2 rows\n3 rows · truncated") || strings.Contains(out, "private-email") {
 		t.Fatal(out)
 	}
 	if err := os.Remove(path); err != nil {
@@ -2516,7 +2517,7 @@ theme = "team.json"`)
 	out, _ = run(t, "", 0, append(exportArgs, "--output-dir", dest)...)
 	var receipt export.Summary
 	if err := json.Unmarshal([]byte(out), &receipt); err != nil || receipt.RowCount != 7 || receipt.Truncated ||
-		len(receipt.Files) != 2 || strings.Contains(out, "private") || strings.Contains(out, "SELECT") {
+		len(receipt.Files) != 2 || strings.Contains(out, "private-value") || strings.Contains(out, "SELECT") {
 		t.Fatal(out)
 	}
 	stem, ok := strings.CutSuffix(receipt.Files[0], ".csv")

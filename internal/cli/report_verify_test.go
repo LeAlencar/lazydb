@@ -11,13 +11,14 @@ import (
 
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/export"
+	"github.com/lealencar/lazydb/internal/testutil"
 )
 
 func TestSavedReportDelivery(t *testing.T) {
 	reportMaskProfiles(t)
 	dir := saveReportSQL(t, "orders", "SELECT {{note:text}} AS label, 'private_cell' AS email, 1 AS tag")
 	savePreset(t, dir, "weekly", reviewPreset)
-	dest := t.TempDir()
+	dest := testutil.RealTempDir(t)
 	path := filepath.Join(dest, "delivery.json")
 	out, _ := run(t, "", 0, "report", "run", "--preset", "weekly", "--conn", "acme/prod",
 		"--output-dir", dest, "--manifest", path, "--mask", "tag", "--keep-receipts", "2", "--json")
@@ -63,7 +64,7 @@ func TestSavedReportDelivery(t *testing.T) {
 
 func TestReportVerifyFileSet(t *testing.T) {
 	isolatedCLI(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.RealTempDir(t))
 	out, _ := run(t, "SELECT 123 AS n", 0, "--demo", "report", "--csv", "a.csv", "--html", "b.html", "--manifest", "delivery.json", "--format", "table")
 	if !strings.Contains(out, "Manifest delivery.json") {
 		t.Fatal(out)
@@ -151,7 +152,7 @@ func TestDeliveryFlags(t *testing.T) {
 
 func TestBundleAfterReportVerification(t *testing.T) {
 	isolatedCLI(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.RealTempDir(t))
 	receipt, _ := run(t, "SELECT id, customer_id FROM orders ORDER BY id", 0, "--demo", "report", "--csv", "orders.csv",
 		"--mask", "customer_id", "--manifest", "private-manifest.json", "--require-complete", "--json")
 	run(t, "", 0, "report", "verify", "private-manifest.json", "--require-mask", "1", "--json")
