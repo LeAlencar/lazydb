@@ -320,6 +320,46 @@ func TestBriefHelpCLI(t *testing.T) {
 	}
 }
 
+func TestTaskHelpCLI(t *testing.T) {
+	isolatedHelpCLI(t)
+	t.Setenv("LAZYDB_DSN", "private-invalid-dsn")
+	var out, stderr bytes.Buffer
+	args := []string{"help", "task", "delivery", "--json", "--limit", "1"}
+	if code := Run(t.Context(), "test", args, nil, &out, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("task help without stdin: %d, %s", code, stderr.String())
+	}
+	again, _ := run(t, "private input", 0, "--format=json", "help", "--limit=1", "task", "delivery")
+	if out.String() != again || strings.Contains(again, "private") {
+		t.Fatal("expected stable offline task help")
+	}
+	var result taskResult
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil || len(result.Commands) != 1 ||
+		result.Commands[0].Name != "report deliver" || !result.Truncated || result.Omitted != 4 {
+		t.Fatalf("unexpected limited result: %v, %s", err, again)
+	}
+
+	s := readCommandHelp(t, "query").ErrorSchema
+	for _, args := range [][]string{
+		{"help", "task"}, {"help", "task", "--limit", "1", "--json"},
+		{"help", "task", "", "--json"}, {"help", "task", "private", "--json"},
+		{"help", "task", "re", "--json"}, {"help", "task", "review", "render", "--json"},
+		{"help", "task", "preview", "--format=table"}, {"help", "task", "render", "--json=false"},
+		{"help", "task", "render", "--json", "--format=json"}, {"help", "task", "render", "--json", "--json"},
+		{"help", "task", "render", "--json", "--limit=0"}, {"help", "task", "review", "--limit=11", "--json"},
+		{"help", "task", "verify", "--limit=1", "--limit=2", "--json"},
+		{"help", "task", "verify", "--limit=private", "--json"}, {"--private=value", "help", "task", "--json"},
+		{"help", "task", "delivery", "--dsn=private", "--json"}, {"help", "task", "delivery", "--zip=private", "--json"},
+		{"help", "task", "review", "--file=-", "--json"}, {"help", "task", "query", "--demo", "--json"},
+		{"help", "task", "discovery", "--brief", "--json"}, {"help", "task", "preview", "--task=private", "--json"},
+	} {
+		_, msg := run(t, "private input", 2, args...)
+		if strings.Contains(msg, "private") || !strings.Contains(msg, `"code":"invalid_input"`) {
+			t.Fatalf("%v: %s", args, msg)
+		}
+		checkHelpSchema(t, s, msg, true)
+	}
+}
+
 func TestCapabilitiesCLI(t *testing.T) {
 	isolatedHelpCLI(t)
 	t.Setenv("LAZYDB_DSN", "private_value")

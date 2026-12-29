@@ -127,6 +127,7 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": driverInfo(),
 		"query_read_only": true, "default_limit": defaultLimit, "mask_suggestions": maskSuggestionGuide(),
+		"task_help":    taskGuide(version),
 		"capabilities": "Use capabilities --json offline. Pass --conn NAME for driver support or match the MCP launch flags for tool grants. Database privileges remain unknown.",
 		"setup":        setupGuide(),
 		"schedule":     scheduleGuide(),
@@ -283,7 +284,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringArrayVar(&o.requiredMasks, "require-mask", nil, "Require a declared zero-based masked column index in report verify or report deliver (repeatable)")
 	f.StringVar(&o.format, "format", "", "table, json, csv (query) or markdown (context with --budget)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
-	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows or catalog results (1–10000 unless otherwise specified)")
+	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows, catalog results or task help matches (1–10000 unless otherwise specified)")
 	f.BoolVar(&o.page, "page", false, "Page a single-table SELECT in JSON with ORDER BY ending in the full primary key (--limit 1–200)")
 	f.StringVar(&o.pageToken, "page-token", "", "Continue query with next_page_token, identical SQL and connection within 15 minutes (implies --page)")
 	f.DurationVar(&o.timeout, "timeout", 15*time.Second, "CLI connection and query deadline")
@@ -319,7 +320,8 @@ func usage(f *pflag.FlagSet) string {
 	for _, cmd := range commands {
 		fmt.Fprintf(&b, "  %-27s %s\n", cmd.Name+" "+cmd.Args, cmd.Description)
 	}
-	b.WriteString("\nUse lazydb help COMMAND [SUBCOMMAND] --json for flags and JSON schemas.\n")
+	b.WriteString("\nUse " + taskHelpSyntax + " to list tasks or find operations offline.\n")
+	b.WriteString("Use " + scopedHelpSyntax + " for flags and JSON schemas.\n")
 	b.WriteString("\n" + f.FlagUsages() + "\n" + auditHelp + "\n")
 	b.WriteString("Use lazydb drivers for URLs. Piped database results default to JSON.\n\n  lazydb --demo\n  lazydb --demo describe orders --json\n  lazydb --demo query 'SELECT * FROM orders' --limit 3\n  lazydb connections add dev --env DATABASE_URL\n  lazydb --conn dev tables --json\n  lazydb sql -f report.sql\n")
 	return b.String()
@@ -680,6 +682,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return report(stderr, true, 2, errors.New("expected lazydb help --brief --json"))
 		}
 		return output(out, stderr, briefGuide(version))
+	}
+	if cmd == "help" && f.Arg(1) == "task" {
+		return o.taskHelp(f, version, err != nil || duplicate != "", out, stderr)
+	}
+	if err != nil && cmd == "" && slices.Contains(args, "help") && slices.Contains(args, "task") {
+		return report(stderr, true, 2, errTaskHelpUsage)
 	}
 	// Keep inspection outside audit and target setup, even when flag parsing
 	// stops on a value containing a path or credential before the command.

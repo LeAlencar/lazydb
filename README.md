@@ -417,7 +417,9 @@ Set `"remember_layouts": true` to [remember column widths, order, visibility and
 <details>
 <summary><strong>CLI for scripts and AI agents</strong> · commands, formats, exit codes and query limits</summary>
 
-Start with the [compact command index](docs/command-help.md) from `lazydb help --brief --json`. Then run `lazydb help query --json` or `lazydb help report preview --json` for that operation's flags, examples and JSON schemas. Use `lazydb --help --json` for the full offline guide, including engine restrictions.
+Find [operations by task](docs/command-help.md#find-operations-by-task) with `lazydb help task --json`. For example, `lazydb help task delivery --json` lists ways to deliver a saved report and shows which operations read the database or write files. All help works offline.
+
+Use `lazydb help --brief --json` for the [compact command index](docs/command-help.md#start-with-the-command-index). Then run `lazydb help query --json` or `lazydb help report preview --json` for that operation's flags, examples and JSON schemas. Use `lazydb --help --json` for the full guide, including engine restrictions.
 
 Run [`lazydb capabilities --json`](docs/capabilities.md) to inspect CLI support and default MCP tools offline. Use `--conn NAME` for driver features or match the server's `--policy`, `--discovery` or `--grant` flags to see MCP permissions, approvals and limits. Database privileges remain unknown.
 
