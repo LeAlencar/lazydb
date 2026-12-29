@@ -6,9 +6,7 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"time"
 
-	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/harmonica"
@@ -34,8 +32,6 @@ const (
 	panelMain
 	panelQuery
 )
-
-type animTickMsg struct{}
 
 // Model owns the terminal. Each workspace owns a separate connection, SQL buffers,
 // outstanding database requests and navigation history.
@@ -114,6 +110,9 @@ type workspace struct {
 	statusbar                                  statusbar.Model
 	back                                       []location
 	recordMove                                 *recordMove
+	reveal                                     *panelReveal
+	expansion                                  *recordReveal
+	progress                                   *progressCue
 	customWidth, customHeight                  int
 	explorerWidth, explorerVelocity            float64
 	queryHeight, queryVelocity                 float64
@@ -144,8 +143,8 @@ func newModel(cfg *config.Config) Model {
 	a := cfg.SelectedAppearance()
 	m := Model{cfg: cfg, open: db.OpenWithSSH, relatedPreview: a.RelatedPreview == nil || *a.RelatedPreview, manualTheme: theme.Configure(a), sidebarWidth: a.SidebarWidth, connmanager: connmanager.New(cfg),
 		appearanceProfile: cfg.AppearanceProfile,
-		spring:            harmonica.NewSpring(harmonica.FPS(60), 49, 1),
-		reducedMotion:     a.ReducedMotion || os.Getenv("LAZYDB_REDUCE_MOTION") == "1",
+		spring:            harmonica.NewSpring(motionStep.Seconds(), 49, 1),
+		reducedMotion:     staticMotion(a),
 		mouseEnabled:      (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"}
 	m.vimEnabled = cfg.VimNavigation
 	m.configureKeys()
@@ -248,8 +247,9 @@ func (m Model) leftWidth() int {
 }
 
 func (m *Model) snapLayout() {
+	m.stopPanel()
 	m.explorerWidth, m.explorerVelocity = m.explorerTarget(), 0
-	m.queryHeight, m.queryVelocity, m.animating = m.queryTarget(), 0, false
+	m.queryHeight, m.queryVelocity = m.queryTarget(), 0
 	m.layout()
 }
 
@@ -294,10 +294,6 @@ func (m *Model) layout() {
 	}
 }
 
-func animTick() tea.Cmd {
-	return tea.Tick(time.Second/60, func(time.Time) tea.Msg { return animTickMsg{} })
-}
-
 func (m *Model) toggleQuery() tea.Cmd {
 	m.showQuery = !m.showQuery
 	if m.showQuery {
@@ -306,21 +302,6 @@ func (m *Model) toggleQuery() tea.Cmd {
 		m.focus(panelSidebar)
 	}
 	return m.transition()
-}
-
-// A single clock drives both axes. Changing focus mid-flight redirects a
-// running spring without scheduling another tick loop.
-func (m *Model) transition() tea.Cmd {
-	if m.reducedMotion || m.height < 21 {
-		m.snapLayout()
-		return nil
-	}
-	if m.animating || (m.queryTarget() == m.queryHeight && m.explorerTarget() == m.explorerWidth) {
-		m.layout()
-		return nil
-	}
-	m.animating = true
-	return animTick()
 }
 
 func (m *Model) loadTable(schema, table string, page int, recount bool) tea.Cmd {
@@ -386,42 +367,12 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.width, m.height = msg.Width, msg.Height
 		m.connmanager.SetSize(m.width, m.height)
 		m.snapLayout()
+	case *panelReveal, *recordReveal, *progressCue:
+		return m.motionTick(msg)
 	case *recordMove:
 		if m.recordMove == msg {
 			return m.advanceRecordMove(msg)
 		}
-	case animTickMsg:
-		if !m.animating {
-			return nil
-		}
-		target, left := m.queryTarget(), m.explorerTarget()
-		w, h := m.leftWidth(), math.Round(m.queryHeight)
-		m.queryHeight, m.queryVelocity = m.spring.Update(m.queryHeight, m.queryVelocity, target)
-		m.explorerWidth, m.explorerVelocity = m.spring.Update(m.explorerWidth, m.explorerVelocity, left)
-		if math.Abs(m.queryHeight-target) < 0.2 && math.Abs(m.explorerWidth-left) < 0.2 {
-			m.snapLayout()
-		} else {
-			if w != m.leftWidth() || h != math.Round(m.queryHeight) {
-				m.layout()
-			}
-			cmd = animTick()
-		}
-	case spinner.TickMsg:
-		// Plain loading markers are static. Stop pending ticks too when
-		// switching to a reduced-motion appearance during a request.
-		if m.reducedMotion || !theme.Icons {
-			return nil
-		}
-		var a tea.Cmd
-		m.sidebar, a = m.sidebar.Update(msg)
-		ticks := []tea.Cmd{a}
-		for _, b := range m.buffers {
-			if b.queryeditor.Running() {
-				b.queryeditor, cmd = b.queryeditor.Update(msg)
-				ticks = append(ticks, cmd)
-			}
-		}
-		cmd = tea.Batch(ticks...)
 	case connmanager.ConnectionSavedMsg:
 		cmd = m.openProfile(msg.Conn)
 	case connmanager.ConnectionSelectedMsg:
@@ -844,6 +795,14 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 			}
 		}
 	}
+	// Typing takes priority over a pending pane resize.
+	if m.reveal != nil && m.activePanel == panelQuery && !m.queryeditor.Browsing() {
+		_, paste := msg.(tea.PasteMsg)
+		if paste || press.Text != "" {
+			m.snapLayout()
+		}
+	}
+	opening := m.expansionTarget(k)
 	switch m.activePanel {
 	case panelSidebar:
 		m.sidebar, cmd = m.sidebar.Update(msg)
@@ -851,6 +810,9 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 		m.tableview, cmd = m.tableview.Update(msg)
 	case panelQuery:
 		m.queryeditor, cmd = m.queryeditor.Update(msg)
+	}
+	if opening != nil && opening.Detail() {
+		return tea.Batch(cmd, m.paintExpansion(recordReveal{newMotion(m.session), opening}))
 	}
 	return cmd
 }
@@ -916,7 +878,7 @@ func (m Model) View() tea.View {
 		var body string
 		if top > 0 {
 			if (m.zoomed && m.activePanel == panelSidebar) || (m.width < 68 && m.activePanel == panelSidebar) {
-				body = m.sidebar.View()
+				body = m.sidebar.ViewWithProgress(m.progress.marker())
 			} else {
 				body = m.tableview.ViewWithNavigation(m.nextPageKey(), m.recordMove.marker())
 			}
@@ -928,7 +890,7 @@ func (m Model) View() tea.View {
 			body += m.sqlView(top, q)
 		}
 		if m.width >= 68 && m.leftWidth() > 0 && !(m.zoomed && m.activePanel == panelSidebar) {
-			side := m.sidebar.View()
+			side := m.sidebar.ViewWithProgress(m.progress.marker())
 			if n := m.inspectorHeight(); n > 0 {
 				side += "\n" + m.tableview.Inspector(m.leftWidth(), n)
 			}

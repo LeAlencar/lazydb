@@ -5,7 +5,6 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/lealencar/lazydb/internal/config"
@@ -94,7 +93,7 @@ func TestReducedMotionWithIcons(t *testing.T) {
 	m, _ := demoApp(t)
 	typeText(m, ":")
 	run := startSQL(t, m, "SELECT 1")
-	if step(m, spinner.TickMsg{}) != nil {
+	if m.progress != nil || step(m, &progressCue{}) != nil {
 		t.Fatal("reduced motion scheduled the query spinner")
 	}
 	step(m, controlKey('x'))
@@ -114,7 +113,7 @@ func TestPlainProgressiveResults(t *testing.T) {
 	run := startSQL(t, m, sql)
 	checkCues(t, m, panelQuery, "~ Executing query", "ctrl+x cancel")
 	next := step(m, run())
-	if step(m, spinner.TickMsg{}) != nil {
+	if m.progress != nil || step(m, &progressCue{}) != nil {
 		t.Error("reduced motion scheduled another spinner frame")
 	}
 	checkCues(t, m, panelQuery, "1 row", "~ partial", "ctrl+x cancel", "東京 e\u0301 👩‍💻")

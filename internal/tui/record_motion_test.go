@@ -85,7 +85,7 @@ func TestRecordMotionClock(t *testing.T) {
 				arrow, delta = "←", -1
 			}
 			last := -1
-			for i := range recordFrames {
+			for i := range motionFrames {
 				header := strings.Split(ansi.Strip(m.View().Content), "\n")[1]
 				x := strings.Index(header, arrow)
 				if x < 0 || (i > 0 && x != last+delta) || cmd == nil {
@@ -98,12 +98,12 @@ func TestRecordMotionClock(t *testing.T) {
 				}
 				cmd = step(&m, msg)
 			}
-			if cmd != nil || m.recordMove != nil || time.Since(start) != recordFrames*recordStep {
+			if cmd != nil || m.recordMove != nil || time.Since(start) != motionFrames*motionStep {
 				t.Fatal("movement did not stop on time")
 			}
 		}
 		cmd := bind(m.workspace, m.advanceRecordMove(&recordMove{}))
-		time.Sleep(2 * recordStep)
+		time.Sleep(2 * motionStep)
 		cmd = step(&m, cmd())
 		if cmd == nil || m.recordMove.frame != 2 {
 			t.Fatal("did not skip a missed frame")

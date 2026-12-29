@@ -144,7 +144,20 @@ func (m *Model) executeSQL(b *sqlBuffer, sql string) tea.Cmd {
 			return historyResult{err: store.Add(sql)}
 		})
 	}
-	return tea.Batch(executeUserQueryCmd(ctx, b, sql, m.pool.ExecuteBatches), b.queryeditor.Init(), save)
+	return m.queryBatch(executeUserQueryCmd(ctx, b, sql, m.pool.ExecuteBatches), save)
+}
+
+// Keep the database read first and independently dispatchable even when
+// both the optional history write and progress animation are disabled.
+func (m *Model) queryBatch(read, save tea.Cmd) tea.Cmd {
+	cmds := tea.BatchMsg{read}
+	if progress := m.beginProgress(); progress != nil {
+		cmds = append(cmds, progress)
+	}
+	if save != nil {
+		cmds = append(cmds, save)
+	}
+	return func() tea.Msg { return cmds }
 }
 
 func (m *Model) startEdit() tea.Cmd {

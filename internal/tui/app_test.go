@@ -1034,7 +1034,7 @@ func configuredApp(t *testing.T, cfg *config.Config, dsn string) (*Model, func(t
 	}
 	t.Cleanup(func() { m.Close() })
 	step(&m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	// Drive real database requests synchronously. Ignore spinner ticks and
+	// Drive real database requests synchronously. Ignore motion timers and
 	// terminal probes, which are owned by the Bubble Tea runtime.
 	var dispatch func(tea.Cmd)
 	dispatch = func(cmd tea.Cmd) {
@@ -1213,7 +1213,13 @@ func TestRecordMotionResizeAndFocus(t *testing.T) {
 }
 
 func TestAnimationFramesFitAndCanReverse(t *testing.T) {
+	synctest.Test(t, testAnimationFramesFitAndCanReverse)
+}
+
+func testAnimationFramesFitAndCanReverse(t *testing.T) {
 	t.Setenv("LAZYDB_REDUCE_MOTION", "")
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "xterm-256color")
 	m := testApp(t)
 	m.tableview.SetLoading("main", "orders")
 	m.tableview.SetData(&db.QueryResult{Columns: []string{"id"}, Rows: [][]string{{"1"}}})
@@ -1222,7 +1228,7 @@ func TestAnimationFramesFitAndCanReverse(t *testing.T) {
 		t.Helper()
 		frames := 0
 		for ; m.animating && frames < 32; frames++ {
-			step(&m, animTickMsg{})
+			step(&m, m.reveal)
 			lines := strings.Split(m.View().Content, "\n")
 			if len(lines) != m.height {
 				t.Fatalf("frame %d height %d", frames, len(lines))
@@ -1245,8 +1251,8 @@ func TestAnimationFramesFitAndCanReverse(t *testing.T) {
 	typeText(&m, "b")
 	settle()
 	typeText(&m, ":")
-	step(&m, animTickMsg{})
-	step(&m, animTickMsg{})
+	step(&m, m.reveal)
+	step(&m, m.reveal)
 	step(&m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	settle()
 	if m.queryHeight != 0 {
