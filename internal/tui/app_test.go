@@ -1560,6 +1560,53 @@ func TestPalettePreviewFocusAndWidths(t *testing.T) {
 	}
 }
 
+func TestPaletteRankFocusAndWidths(t *testing.T) {
+	m, drive := plainApp(t, &config.Config{Keybindings: map[string]string{"filter": "w", "preview": "v"}}, db.DemoDSN)
+	key := bookmarkKeys(m, drive)
+	open, clear := controlKey('k'), controlKey('u')
+	check := func(action string, focus panel, cues ...string) {
+		t.Helper()
+		checkCues(t, m, focus, cues...)
+		rows := m.matches()
+		if m.picker.row >= len(rows) || rows[m.picker.row].action != action || m.hasRunningSQL() || m.dialog != nil {
+			t.Fatalf("expected %s highlighted without executing it", action)
+		}
+	}
+	key(open, tea.KeyDown)
+	check("record", panelMain, "> View record", "READ ONLY")
+	key("filter")
+	check("filter", panelMain, "> Filter column", "Choose a filter condition")
+	if m.palettePreview(m.matches()[0]).shortcut != "w" {
+		t.Fatal("ranked filter lost its remapped shortcut")
+	}
+	key(clear, "export")
+	check("page", panelMain, "> Export", "Review CSV and masks")
+	key(tea.KeyEscape, ":", open, tea.KeyDown)
+	check("complete", panelQuery, "> Complete SQL")
+	key(tea.KeyEscape)
+	const draft = "SELECT '東京'; SELECT 2"
+	m.queryeditor.SetQuery(draft)
+	for range "SELECT 2" {
+		key(tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModShift})
+	}
+	key(open, tea.KeyDown)
+	check("format", panelQuery, "> Format SQL", "Review formatted SQL")
+	key(tea.KeyEscape, controlKey('o'), open, tea.KeyDown)
+	check("result-sql", panelQuery, "> Show SQL", "Show the submitted SQL")
+	if m.palettePreview(m.matches()[m.picker.row]).shortcut != "v" {
+		t.Fatal("result preview lost its remapped shortcut")
+	}
+	key("export")
+	check("results", panelQuery, "> Export", "Review CSV and masks")
+	key(clear, "Export table page as CSV")
+	check("page", panelQuery, "> Export", "Page 1")
+	m.production = true
+	key(tea.KeyEscape, tea.KeyEscape, open, "current statement", tea.KeyEnter)
+	if m.dialog == nil || m.dialog.mode != runDialog || m.dialog.sql != "SELECT 2" || m.queryeditor.SQL() != draft || m.hasRunningSQL() {
+		t.Fatal("palette lost the selected text or skipped production review")
+	}
+}
+
 func TestSQLBufferPaletteFocusAndHelp(t *testing.T) {
 	m, drive := plainApp(t, &config.Config{}, db.DemoDSN)
 	key := bookmarkKeys(m, drive)

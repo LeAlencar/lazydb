@@ -131,6 +131,8 @@ func (m *Model) SetTarget(target string) {
 
 func (m Model) SQL() string { return m.textarea.Value() }
 
+func (m Model) HasSelection() bool { return m.textarea.HasSelection() }
+
 // Results is the stable export source. Browsing can also use partial rows.
 func (m Model) Results() *db.QueryResult {
 	if m.loading {
