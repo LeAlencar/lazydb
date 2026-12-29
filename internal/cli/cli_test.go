@@ -1823,6 +1823,39 @@ func TestContractCLI(t *testing.T) {
 	}
 }
 
+func TestContractRuleCLI(t *testing.T) {
+	isolatedCLI(t)
+	out, _ := run(t, "", 0, "--help", "--json")
+	var help struct {
+		Contract struct {
+			V2 struct {
+				Example json.RawMessage
+			} `json:"version_2"`
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &help); err != nil || help.Contract.V2.Example == nil {
+		t.Fatal("missing version 2 contract example", err)
+	}
+	path := saveContract(t, string(help.Contract.V2.Example))
+	const input = `[{"id":"01","status":"paid","paid":1000,"total":1e3}]`
+	out, _ = run(t, input, 0, "render", "--contract", path, "--json")
+	if !strings.Contains(out, `"rows":[["01","paid","1000","1e3"]]`) {
+		t.Fatal("validation rewrote values", out)
+	}
+	for _, tc := range []struct {
+		from, to, rule string
+		col            int
+	}{
+		{`"paid"`, `"private-value"`, "allowed", 2},
+		{"1e3", "1000.00000000000000001", "range", 4},
+		{"1000", "1000.00000000000000001", "comparison", 3},
+		{"01", strings.Repeat("9", 65537), "number_limit", 1},
+	} {
+		_, msg := run(t, strings.Replace(input, tc.from, tc.to, 1), 1, "render", "--contract", path, "--json")
+		checkContractFailure(t, "render", msg, tc.rule, tc.col, 1)
+	}
+}
+
 func TestRenderOffline(t *testing.T) {
 	isolatedCLI(t)
 	t.Setenv("LAZYDB_DSN", "invalid://must-not-connect")

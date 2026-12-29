@@ -35,12 +35,17 @@ func TestInterruptedReportCLI(t *testing.T) {
 	for _, tc := range []struct {
 		mode         string
 		row, flushed int
-	}{{"cancel", 257, 256}, {"cancel at cap", 257, 256}, {"driver", 257, 256}, {"before flush", 2, 0}} {
+	}{{"cancel", 257, 256}, {"cancel at cap", 257, 256}, {"cancel with contract", 257, 256}, {"driver", 257, 256}, {"before flush", 2, 0}} {
 		t.Run(tc.mode, func(t *testing.T) {
 			isolatedCLI(t)
 			dir := t.TempDir()
 			csv, html := filepath.Join(dir, "rows.csv"), filepath.Join(dir, "rows.html")
 			args := []string{"--demo", "report", "--mask", "secret", "--csv", csv, "--html", html, "--json"}
+			if tc.mode == "cancel with contract" {
+				args = append(args, "--contract", saveContract(t, `{"version":2,"columns":[
+					{"label":"id","types":["integer"],"nullable":false},
+					{"label":"secret","types":["text"],"nullable":false}],"unique":[[1,2]]}`))
+			}
 			sql := fmt.Sprintf(`WITH RECURSIVE seq(n) AS (
 				VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < 300
 			) SELECT n AS id, CASE WHEN n=%d THEN lazydb_report_fault('%s')

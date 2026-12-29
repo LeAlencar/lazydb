@@ -16,12 +16,17 @@ import (
 type Contract struct {
 	columns          []column
 	minRows, maxRows int
+	comparisons      []comparison
+	unique           [][]int
 }
 
 type column struct {
 	label    string
 	types    []string
 	nullable bool
+	numeric  bool // normalize only operands of numeric rules
+	allowed  map[string]bool
+	min, max *decimal
 }
 
 // Violation contains only a fixed rule and one-based positions. Ordinal
@@ -34,7 +39,14 @@ type Violation struct {
 
 func (v *Violation) Error() string {
 	if v.Row != 0 {
-		return fmt.Sprintf("result contract failed %s at row %d, column %d", v.Rule, v.Row, v.Ordinal)
+		msg := fmt.Sprintf("result contract failed %s at row %d, column %d", v.Rule, v.Row, v.Ordinal)
+		switch v.Rule {
+		case "unique_limit":
+			return fmt.Sprintf("%s (maximum %d keys and %d encoded bytes per export)", msg, MaxUniqueKeys, MaxUniqueBytes)
+		case "number_limit":
+			return fmt.Sprintf("%s (maximum %d bytes per numeric operand)", msg, MaxNumberBytes)
+		}
+		return msg
 	}
 	if v.Rule == "min_rows" || v.Rule == "max_rows" {
 		return fmt.Sprintf("result contract failed %s at row %d", v.Rule, v.Ordinal)
@@ -42,12 +54,27 @@ func (v *Violation) Error() string {
 	return fmt.Sprintf("result contract failed %s at column %d", v.Rule, v.Ordinal)
 }
 
-// CheckBatch checks even a header-only batch. The writer owns the running
-// row count, so the same contract can be reused without retaining any rows.
-func (c *Contract) CheckBatch(ctx context.Context, data *db.QueryResult, offset int) error {
+// Validator belongs to a single export. Only unique rules need to keep
+// information about previous batches.
+type Validator struct {
+	contract *Contract
+	rows     int
+	keys     keyIndex
+}
+
+func (c *Contract) Validator() *Validator {
 	if c == nil {
 		return nil
 	}
+	return &Validator{contract: c, keys: newKeyIndex(len(c.unique))}
+}
+
+// CheckBatch checks even a header-only batch. Stop on the first error.
+func (v *Validator) CheckBatch(ctx context.Context, data *db.QueryResult) error {
+	if v == nil {
+		return nil
+	}
+	c := v.contract
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -59,11 +86,12 @@ func (c *Contract) CheckBatch(ctx context.Context, data *db.QueryResult, offset 
 			return &Violation{Rule: "label", Ordinal: i + 1}
 		}
 	}
+	var values []scalar
+	if len(c.comparisons) != 0 || len(c.unique) != 0 {
+		values = make([]scalar, len(c.columns))
+	}
 	for i, row := range data.Rows {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		n := offset + i + 1
+		n := v.rows + 1
 		if n > c.maxRows {
 			return &Violation{Rule: "max_rows", Ordinal: n}
 		}
@@ -71,32 +99,53 @@ func (c *Contract) CheckBatch(ctx context.Context, data *db.QueryResult, offset 
 			return &Violation{Rule: "column_count", Ordinal: min(len(row), len(c.columns)) + 1, Row: n}
 		}
 		for j, value := range row {
-			if data.IsNull(i, j) {
-				if !c.columns[j].nullable {
-					return &Violation{Rule: "nullable", Ordinal: j + 1, Row: n}
-				}
-			} else if !c.columns[j].accepts(value, data.IsBinary(i, j)) {
-				return &Violation{Rule: "type", Ordinal: j + 1, Row: n}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			cell, rule := c.columns[j].checkValue(value, data.IsNull(i, j), data.IsBinary(i, j))
+			if rule != "" {
+				return &Violation{Rule: rule, Ordinal: j + 1, Row: n}
+			}
+			if values != nil {
+				values[j] = cell
 			}
 		}
+		for _, test := range c.comparisons {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if !test.matches(values) {
+				return &Violation{Rule: "comparison", Ordinal: test.left + 1, Row: n}
+			}
+		}
+		for k, key := range c.unique {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if rule := v.keys.add(k, key, values); rule != "" {
+				return &Violation{Rule: rule, Ordinal: key[0] + 1, Row: n}
+			}
+		}
+		v.rows++
 	}
-	return nil
+	return ctx.Err()
 }
 
 // Finish checks the lower bound once, after the last batch or local cap.
-func (c *Contract) Finish(rows int) error {
-	if c != nil && rows < c.minRows {
-		return &Violation{Rule: "min_rows", Ordinal: rows + 1}
+func (v *Validator) Finish() error {
+	if v != nil && v.rows < v.contract.minRows {
+		return &Violation{Rule: "min_rows", Ordinal: v.rows + 1}
 	}
 	return nil
 }
 
 // Check validates a bounded result before displaying anything.
 func (c *Contract) Check(ctx context.Context, data *db.QueryResult) error {
-	if err := c.CheckBatch(ctx, data, 0); err != nil {
+	v := c.Validator()
+	if err := v.CheckBatch(ctx, data); err != nil {
 		return err
 	}
-	return c.Finish(len(data.Rows))
+	return v.Finish()
 }
 
 // Check the spelling supplied by the driver or offline reader. Numeric
@@ -106,7 +155,7 @@ var (
 	number  = regexp.MustCompile(`^[+-]?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
 )
 
-func (col column) accepts(value string, binary bool) bool {
+func (col *column) accepts(value string, binary bool) bool {
 	if binary {
 		return slices.Contains(col.types, "binary")
 	}
