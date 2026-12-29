@@ -47,15 +47,19 @@ func (s layoutStore) columnID(name string) string {
 	return layoutID(filepath.Base(s.path) + "\x00" + name)
 }
 
-func (s layoutStore) read() (*savedLayout, error) {
-	dir, err := os.Lstat(filepath.Dir(s.path))
+func readLayoutState[T any](path string, limit int) (*T, error) {
+	dir, err := os.Lstat(filepath.Dir(path))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil || !dir.IsDir() || runtime.GOOS != "windows" && dir.Mode().Perm()&0077 != 0 {
 		return nil, errPrivateJSON
 	}
-	layout, err := readPrivateJSON[savedLayout](s.path, maxLayoutBytes)
+	return readPrivateJSON[T](path, limit)
+}
+
+func (s layoutStore) read() (*savedLayout, error) {
+	layout, err := readLayoutState[savedLayout](s.path, maxLayoutBytes)
 	if err != nil || layout == nil {
 		return nil, err
 	}

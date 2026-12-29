@@ -69,6 +69,8 @@ type Model struct {
 	origin                     *queryOrigin
 	partial                    bool
 	width, height              int
+	beside                     bool
+	editorPercent              int
 	*resultSet
 	recent     []*resultSet
 	err        string
@@ -90,7 +92,13 @@ func New() Model {
 }
 
 func (m Model) editorHeight() int {
+	if m.sideBySide() {
+		return max(1, m.height-1)
+	}
 	available := max(1, m.height-2)
+	if m.editorPercent != 0 && available >= 5 {
+		return min(available-3, max(2, available*m.editorPercent/100))
+	}
 	if m.menu != nil {
 		return max(1, min(14, available/2))
 	}
@@ -111,7 +119,7 @@ func (m *Model) SetSize(w, h int) {
 func (m *Model) SetPaneSize(w, h int, side string) {
 	m.pane = side
 	m.width, m.height = w, h
-	m.textarea.SetWidth(max(8, w-1))
+	m.textarea.SetWidth(max(8, m.editorWidth()-1))
 	m.textarea.SetHeight(m.editorHeight())
 }
 
@@ -344,7 +352,8 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				m.edit()
 				return m, nil
 			}
-			cmd := m.results.Key(key, m.width-1, m.height-m.editorHeight()-2)
+			area := m.resultArea()
+			cmd := m.results.Key(key, area.width, area.height)
 			return m, cmd
 		}
 		switch key {
@@ -421,7 +430,7 @@ func (m Model) cursorLine() int {
 // sqlWindow returns the lines on screen and their offset in the wrapped SQL.
 func (m Model) sqlWindow() ([]string, int) {
 	h := m.editorHeight()
-	key := listingKey{source: m.SQL(), width: max(1, m.width-1), line: m.cursorLine(), column: m.textarea.Column(), theme: theme.Revision()}
+	key := listingKey{source: m.SQL(), width: max(1, m.editorWidth()-1), line: m.cursorLine(), column: m.textarea.Column(), theme: theme.Revision()}
 	key.passive = m.pane != "" && (!m.focused || m.browsing)
 	if m.cursors != nil && key.line >= 0 {
 		key.cursors = m.cursors
@@ -454,22 +463,20 @@ func (m *Model) Click(x, y int) bool {
 		return false
 	}
 	m.notice = ""
-	h := m.editorHeight()
-	if m.menu != nil && y > h {
-		if i := m.firstSuggestion() + y - h - 2; y >= h+2 && i < len(m.menu.matches.Items) {
-			m.menu.index = i
-			m.accept()
-		}
-		return false
-	}
-	if y >= 2+h {
-		if m.visibleResults() != nil && m.results.Click(x, y-(2+h), m.width-1, m.height-h-2) {
+	area := m.resultArea()
+	if x >= area.x && y >= area.y && x < area.x+area.width {
+		if m.menu != nil {
+			if i := m.firstSuggestion() + y - area.y; i < len(m.menu.matches.Items) {
+				m.menu.index = i
+				m.accept()
+			}
+		} else if m.visibleResults() != nil && m.results.Click(x-area.x, y-area.y, area.width, area.height) {
 			m.browsing = true
 			return true
 		}
 		return false
 	}
-	if y <= h {
+	if x < m.editorWidth()-1 && y <= m.editorHeight() {
 		m.clickSQL(x, y-1)
 		m.DismissCompletion()
 		m.edit()
@@ -524,10 +531,11 @@ func (m *Model) RecordWheel(button tea.MouseButton, x, y int) bool {
 	if m.menu != nil || m.visibleResults() == nil || !m.results.Detail() {
 		return false
 	}
-	if x >= 0 && x < m.width-1 && y >= m.editorHeight()+2 && y < m.height {
+	area := m.resultArea()
+	if x >= area.x && x < area.x+area.width && y >= area.y && y < m.height {
 		m.notice = ""
 		m.browsing = true
-		m.results.Wheel(button, x, y-m.editorHeight()-2, m.width-1, m.height-m.editorHeight()-2)
+		m.results.Wheel(button, x-area.x, y-area.y, area.width, area.height)
 	}
 	return true
 }
@@ -547,8 +555,9 @@ func (m *Model) Scroll(delta int) {
 	if delta < 0 {
 		key, delta = "up", -delta
 	}
+	area := m.resultArea()
 	for range delta {
-		m.results.Key(key, m.width-1, m.height-m.editorHeight()-2)
+		m.results.Key(key, area.width, area.height)
 	}
 }
 
@@ -559,7 +568,7 @@ func (m Model) ViewWithHint(resultHint string) string {
 }
 
 func (m Model) ViewBuffer(name, resultHint string) string {
-	w, h := max(1, m.width-1), m.editorHeight()
+	w, h := max(1, m.editorWidth()-1), m.editorHeight()
 	t := theme.Active
 	title := func(label string, active bool) string {
 		if m.focused && active {
@@ -596,9 +605,11 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 		available := max(1, w-4-ansi.StringWidth(left))
 		right = components.Across(available, right, pos)
 	}
-	header := components.Bar(m.width, left, components.Muted(ansi.Truncate(right, max(1, w-6), "…")))
+	header := components.Bar(m.editorWidth(), left, components.Muted(ansi.Truncate(right, max(1, w-6), "…")))
 	lines, _ := m.sqlWindow()
-	editor := components.Surface(m.width, h, t.Bg, strings.Join(lines, "\n"))
+	editor := components.Surface(m.editorWidth(), h, t.Bg, strings.Join(lines, "\n"))
+	area := m.resultArea()
+	w = max(1, area.width)
 	label = title("Results", m.browsing)
 	var body, hint string
 	switch {
@@ -633,9 +644,9 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 			label = m.resultLabel(label, hint)
 		}
 		if m.browsing && m.focused {
-			body = m.results.View(w, max(1, m.height-h-2))
+			body = m.results.View(w, max(1, area.height))
 		} else {
-			body = m.results.UnfocusedView(w, max(1, m.height-h-2))
+			body = m.results.UnfocusedView(w, max(1, area.height))
 		}
 	case m.cursors != nil:
 		body = components.Muted("  esc clear  ·  ctrl+z undo")
@@ -652,9 +663,14 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 		}
 		body = components.Muted(message)
 	}
-	heading := components.Bar(m.width, label, components.Muted(hint))
-	if m.height <= h+2 {
+	heading := components.Bar(w+1, label, components.Muted(hint))
+	if m.sideBySide() {
+		divider := components.Muted(strings.Repeat(theme.Symbol("│", "|")+"\n", m.height-1) + theme.Symbol("│", "|"))
+		return lipgloss.JoinHorizontal(lipgloss.Top, header+"\n"+editor, divider,
+			heading+"\n"+components.Surface(w+1, area.height, t.Bg, body))
+	}
+	if area.height <= 0 {
 		return components.Surface(m.width, m.height, t.Bg, strings.Join([]string{header, editor, heading}, "\n"))
 	}
-	return strings.Join([]string{header, editor, heading, components.Surface(m.width, m.height-h-2, t.Bg, body)}, "\n")
+	return strings.Join([]string{header, editor, heading, components.Surface(m.width, area.height, t.Bg, body)}, "\n")
 }

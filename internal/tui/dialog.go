@@ -43,6 +43,7 @@ const (
 	closeBufferDialog
 	clearBufferDialog
 	quitBuffersDialog
+	paneLayoutDialog
 )
 
 type dialog struct {
@@ -68,6 +69,7 @@ type dialog struct {
 	plan          *planViewer
 	bookmark      *bookmarkDialog
 	file          *sqlFilePrompt
+	panes         *paneManager
 }
 
 type dialogResult struct {
@@ -262,6 +264,9 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 	if d.look != nil {
 		return m.quickLookInput(key, msg)
 	}
+	if d.panes != nil {
+		return m.paneInput(msg, key)
+	}
 	if d.profile != nil && d.profile.overview != nil {
 		m.overviewKey(key)
 		return nil
@@ -415,6 +420,9 @@ func (m Model) dialogView(background string) string {
 }
 
 func (m Model) renderDialog(d *dialog, background string) string {
+	if d.panes != nil {
+		return m.paneDialogView(background)
+	}
 	if d.mode == exportDialog {
 		return m.exportView(background)
 	}

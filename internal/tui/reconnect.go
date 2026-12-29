@@ -47,6 +47,7 @@ func (m *Model) reconnect() tea.Cmd {
 	}
 	w.sqlBuffer, w.buffers, w.bufferNumber = old.sqlBuffer, old.buffers, old.bufferNumber
 	w.split = old.split
+	w.panes = old.panes
 	w.setSQLTarget("offline")
 	w.showQuery, w.fullQuery, w.hideExplorer = old.showQuery, old.fullQuery, old.hideExplorer
 	w.zoomed, w.customWidth, w.customHeight = old.zoomed, old.customWidth, old.customHeight

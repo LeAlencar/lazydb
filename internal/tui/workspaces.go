@@ -47,6 +47,7 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	wasLooking := m.looking()
+	editingPanes := m.dialog != nil && m.dialog.panes != nil
 	previousHome := m.home
 	cmd := m.dispatch(msg)
 	if p := m.picker; p != nil && p.center != nil && !m.centerCurrent() {
@@ -88,6 +89,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// related-row read, even when the inspector would become visible.
 	if m.looking() || wasLooking {
 		m.syncQuickLook()
+		return m, cmd
+	}
+	// Applying or resetting a preset may expose an inspector. A layout
+	// command alone should never schedule a related-row query.
+	if editingPanes || m.dialog != nil && m.dialog.panes != nil {
 		return m, cmd
 	}
 	return m, tea.Batch(cmd, bind(m.workspace, m.syncPreview()))
@@ -481,6 +487,7 @@ func (m *Model) toggleZoom() tea.Cmd {
 
 func (m *Model) resetSplits() tea.Cmd {
 	m.customWidth, m.customHeight = 0, 0
+	m.panes.Explorer, m.panes.SQL, m.panes.EditorPercent = 0, 0, 0
 	m.split.fraction = 0.5
 	return m.transition()
 }

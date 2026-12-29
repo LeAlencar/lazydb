@@ -43,6 +43,7 @@ type Model struct {
 	cfg                 *config.Config
 	open                openBackend
 	sessionPath         string
+	paneLayouts         map[string][]paneLayout
 	openedProfile       bool
 	keyLabel, keyAction map[string]string
 	vimEnabled          bool
@@ -115,6 +116,7 @@ type workspace struct {
 	back                                       []location
 	recordMove                                 *recordMove
 	customWidth, customHeight                  int
+	panes                                      paneSettings
 	explorerWidth, explorerVelocity            float64
 	queryHeight, queryVelocity                 float64
 	animating                                  bool
@@ -219,8 +221,8 @@ func (m Model) queryTarget() float64 {
 		}
 		return float64(max(0, m.height-2))
 	}
-	if m.customHeight > 0 {
-		return float64(min(m.height-8, max(9, m.customHeight)))
+	if height := paneSize(m.customHeight, m.height-2, m.panes.SQL); height > 0 {
+		return float64(min(m.height-8, max(9, height)))
 	}
 	return float64(max(12, (m.height-2)*55/100))
 }
@@ -229,8 +231,8 @@ func (m Model) explorerTarget() float64 {
 	if m.zoomed || m.hideExplorer || m.width < 68 || (m.showQuery && m.activePanel == panelQuery && (m.fullQuery || m.height < 21)) {
 		return 0
 	}
-	if m.customWidth > 0 {
-		return float64(min(m.width-34, max(16, m.customWidth)))
+	if width := paneSize(m.customWidth, m.width, m.panes.Explorer); width > 0 {
+		return float64(min(m.width-34, max(16, width)))
 	}
 	w := min(36, max(18, m.width/4))
 	if m.sidebarWidth > 0 {
@@ -266,7 +268,7 @@ func (m Model) panelHeights() (int, int) {
 }
 
 func (m Model) inspectorHeight() int {
-	if m.width < 68 || m.leftWidth() < 16 || m.height < 18 || m.zoomed {
+	if m.width < 68 || m.leftWidth() < 16 || m.height < 18 || m.zoomed || m.panes.HideInspector {
 		return 0
 	}
 	g, _ := m.tableview.Record()
