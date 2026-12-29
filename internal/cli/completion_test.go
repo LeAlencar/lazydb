@@ -166,6 +166,7 @@ _lazydb
 				{"lazydb render --report-theme the", "theme.json"},
 				{"lazydb report --contract the", "theme.json"},
 				{"lazydb batch rep", "report"},
+				{"lazydb batch ch", "check"},
 				{"lazydb batch report --target ", ""},
 				{"lazydb batch report --retry-failed the", "theme.json"},
 				{"lazydb completion ", "fish"},

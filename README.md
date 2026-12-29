@@ -492,6 +492,8 @@ Save the export's JSON stdout as `orders.json`. After reviewing the files, [crea
 
 For repeated [saved reports](docs/report-templates.md), use `report run NAME --output-dir DIR --output-format csv` to [generate fresh filenames](docs/report-output-directory.md). Repeat `--output-format` for each additional file.
 
+Use [`lazydb batch check sales --clients north,south --json`](docs/batch-check.md) to check declared schema requirements against live catalogs without running the report.
+
 To [run one report for several clients](docs/batch-reports.md), start with `lazydb batch report sales --clients north,south --param month=2026-01 --output-dir exports --output-format csv --output-format html --dry-run --json`. Each target gets separate files and a receipt. Add `--retry-failed MANIFEST` to retry only unsuccessful targets.
 
 Set [a client theme](docs/report-themes.md#set-a-client-default) once to reuse a logo, colors, language, dates and currency in HTML reports. Preview it offline with `render --client NAME --html NEW.html` or override it with `--report-theme FILE`.

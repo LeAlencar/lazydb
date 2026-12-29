@@ -78,6 +78,9 @@ of `[0]` and `metadata.completeness` of `complete`. Both formats show
 
 ## Select and review
 
+Use [`batch check NAME`](batch-check.md) for a separate live check of declared
+source columns and types before export. It reads catalog metadata only.
+
 - Run `lazydb help batch report --json` for flags, constraints and the result
   schema. `--dry-run` checks local definitions, typed arguments, profile
   ownership, production flags, output options and mask counts. It does not
