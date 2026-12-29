@@ -3,8 +3,6 @@ package queryeditor
 import (
 	"strings"
 	"unicode/utf8"
-
-	tea "charm.land/bubbletea/v2"
 )
 
 // A buffer keeps one undo slot. Formatting and a sequence of simultaneous
@@ -16,11 +14,7 @@ type draftEdit struct {
 }
 
 func (m Model) snapshotEdit(sql string) draftEdit {
-	caret := m.caretByte(sql)
-	lo, hi := caret, caret
-	if a, b, ok := m.textarea.Selection(); ok {
-		lo, hi = positionByte(sql, a.Row, a.Col), positionByte(sql, b.Row, b.Col)
-	}
+	caret, lo, hi := m.selectionOffsets(sql)
 	return draftEdit{before: sql, caret: caret, lo: lo, hi: hi}
 }
 
@@ -45,33 +39,10 @@ func (m *Model) replaceSelection(sql string, caret, lo, hi int) bool {
 		return m.setExactText(sql, caret)
 	}
 	next := *m
-	if !next.setExactText(sql, len(sql)) {
+	if !next.setExactText(sql, len(sql)) || !next.setSelection(sql, caret, lo, hi) {
 		return false
 	}
-	move := func(offset int) {
-		next.setCursor(lineColumn(sql[:offset]))
-	}
-	// Bubbles exposes keyboard selection but no logical range setter.
-	// Set the anchor, jump to the head, then step away and back to
-	// extend it without replaying every grapheme of a long selection.
-	anchor, head := lo, hi
-	forward, backward := tea.KeyRight, tea.KeyLeft
-	if caret == lo {
-		anchor, head = hi, lo
-		forward, backward = backward, forward
-	}
-	shift := func(key rune) {
-		next.textarea, _ = next.textarea.Update(tea.KeyPressMsg{Code: key, Mod: tea.ModShift})
-	}
-	move(anchor)
-	shift(forward)
-	move(head)
-	shift(backward)
-	shift(forward)
-	if next.textarea.SelectedText() != sql[lo:hi] {
-		return false
-	}
-	move(caret)
 	m.textarea = next.textarea
+	m.scopes = nil
 	return true
 }

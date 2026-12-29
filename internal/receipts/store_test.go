@@ -32,7 +32,7 @@ func save(ctx context.Context, file, profile string, keep int) error {
 	result := export.Summary{RowCount: 1, Files: []string{file}, Metadata: &export.Metadata{
 		Scope: "query_result", Completeness: "complete", MaskedColumns: []int{},
 	}}
-	return Save(ctx, keep, profile, false, "orders", result, map[string]string{file: "csv"})
+	return Save(ctx, keep, profile, false, "orders", result, map[string]string{file: "csv"}, nil)
 }
 
 func TestConcurrentWritersAndRetention(t *testing.T) {

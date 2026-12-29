@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 	"github.com/lealencar/lazydb/internal/tui/components/connmanager"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
@@ -113,6 +114,56 @@ func TestEditorOwnsPrintableKeys(t *testing.T) {
 	}
 	if step(&m, tea.KeyPressMsg{Code: tea.KeyF5}) == nil {
 		t.Fatal("editor stuck loading after error")
+	}
+}
+
+func TestQuickLookResultFocusAndLayout(t *testing.T) {
+	m, drive := plainApp(t, &config.Config{VimNavigation: true}, db.DemoDSN)
+	key := bookmarkKeys(m, drive)
+	key(":", controlKey('r'), "select 'a b'")
+	draft := m.queryeditor.SQL()
+	if draft != "select 'a b'" || m.looking() {
+		t.Fatal("space left the editor", draft)
+	}
+	const text = "東京 Cafe\u0301 👩‍💻"
+	data := &db.QueryResult{
+		Columns: []string{"dup", "private", "dup", "empty", "null", "raw", "last"},
+		Rows: [][]string{{"other", "hidden", "other", "", "", "", ""},
+			{"NULL", "hidden", text, "", "ignored", "one\ntwo\x1b", strings.Repeat("京都", 50)}},
+		Nulls: [][]bool{nil, {false, false, false, false, true}}, Truncated: true,
+	}
+	m.queryeditor.AddBatch("unrelated SQL", render.NewGrid(data), false)
+	key(controlKey('o'), tea.KeyDown, tea.KeyRight, tea.KeyF7, tea.KeySpace, tea.KeyDown, controlKey(tea.KeyLeft), tea.KeyEnter)
+	key("/a b")
+	if m.looking() || m.motion.text != "a b" {
+		t.Fatal("space left Vim search")
+	}
+	key(tea.KeyEscape)
+	before := ansi.Strip(m.View().Content)
+	key(tea.KeySpace, tea.KeyF5, tea.KeyTab, tea.PasteMsg{Content: "change"})
+	checkCues(t, m, panelQuery, "Quick Look", "Row 2/2", "Truncated", "1 hidden", "> #3 dup", text, "esc back")
+	frame := checkFrame(t, m, 144, 44)
+	for _, want := range []string{"'NULL'", "''", "one↵two␛", "#5 null"} {
+		if !strings.Contains(frame, want) {
+			t.Fatal(frame)
+		}
+	}
+	for _, skip := range []string{"private", "other", "ignored", "unrelated SQL", draft} {
+		if strings.Contains(frame, skip) {
+			t.Fatal("unexpected data in preview", frame)
+		}
+	}
+	key(tea.KeyEnd)
+	checkCues(t, m, panelQuery, "> #7 last", "京都", "…")
+	checkFrame(t, m, 80, 24)
+	key(tea.KeyEscape)
+	if got, row, col := m.queryeditor.SelectedCell(); got != data || row != 1 || col != 2 ||
+		m.activePanel != panelQuery || !m.queryeditor.Browsing() || m.queryeditor.SQL() != draft || before != ansi.Strip(m.View().Content) {
+		t.Fatal("Quick Look changed the original grid or draft")
+	}
+	key(tea.KeyEnter, "/a b")
+	if !m.columnGrid().FindingField() || m.looking() {
+		t.Fatal("record navigation or field search lost focus")
 	}
 }
 
@@ -293,6 +344,57 @@ func TestExternalEditorFocus(t *testing.T) {
 	dispatch(step(m, tea.KeyPressMsg{Code: tea.KeyF5}))
 	if m.dialog == nil || m.dialog.mode != runDialog || m.dialog.sql != strings.TrimSpace(editedDraft+"!") {
 		t.Fatal("explicit F5 skipped production confirmation")
+	}
+}
+
+func TestSQLSelectionFocusAndDiscovery(t *testing.T) {
+	m, drive := plainApp(t, &config.Config{}, db.DemoDSN)
+	m.production = true
+	key := bookmarkKeys(m, drive)
+	up := tea.KeyPressMsg{Code: tea.KeyUp, Mod: tea.ModAlt}
+	down := tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModAlt}
+	const statement = "select  1,2 from customers"
+	const draft = "SELECT '東京;';\n" + statement
+	m.queryeditor.SetQuery(draft)
+	data := m.queryeditor.Results()
+	key(up, down)
+	if m.activePanel != panelMain {
+		t.Fatal("selection keys took focus outside the editor")
+	}
+	key(":", tea.KeyF1)
+	help := ansi.Strip(strings.Join(m.helpLines(), "\n"))
+	for _, hint := range []string{"alt+up", "expand selection", "alt+down", "shrink selection"} {
+		if !strings.Contains(help, hint) {
+			t.Fatalf("missing selection shortcut %q", hint)
+		}
+	}
+	key(tea.KeyEscape)
+	choose := func(title, shortcut, effect string) {
+		t.Helper()
+		key(controlKey('k'), title)
+		if entries := m.matches(); len(entries) == 0 || entries[0].title != title || entries[0].detail != shortcut {
+			t.Fatalf("missing palette command %q", title)
+		}
+		checkCues(t, m, panelQuery, "Preview", effect)
+		if step(m, tea.KeyPressMsg{Code: tea.KeyEnter}) != nil || m.picker != nil || m.dialog != nil || m.hasRunningSQL() {
+			t.Fatal("selecting SQL scheduled work or opened a dialog")
+		}
+	}
+	choose("Expand SQL selection", "alt+up", "Select enclosing SQL")
+	checkCues(t, m, panelQuery, "F6 selection")
+	key(up, up, down)
+	choose("Shrink SQL selection", "alt+down", "Restore prior selection")
+	key(up, up, tea.KeyF10)
+	if m.dialog == nil || m.dialog.mode != formatDialog || m.queryeditor.SQL() != draft {
+		t.Fatal("expanded statement did not reach format review")
+	}
+	key(tea.KeyEscape, down, tea.KeyF6)
+	if m.dialog == nil || m.dialog.mode != runDialog || m.dialog.sql != "from customers" {
+		t.Fatal("F6 lost the shrunk selection or skipped production review")
+	}
+	key(tea.KeyEscape, controlKey('o'), up, down)
+	if !m.queryeditor.Browsing() || m.queryeditor.Results() != data || m.queryeditor.SQL() != draft || m.hasRunningSQL() {
+		t.Fatal("selection keys disturbed results, draft or focus")
 	}
 }
 
@@ -1569,6 +1671,7 @@ func TestPalettePreviewFocusAndWidths(t *testing.T) {
 		{"東京", "東京", "Insert SQL without running"},
 		{"export table page as csv", "Page 1", "Review CSV and masks"},
 		{"saved reports", "Saved reports", "List report templates"},
+		{"report center", "Report Center", "Browse local outcomes"},
 		{"current statement", "Selection", "Review SQL before running"},
 	} {
 		idle(controlKey('u'))
@@ -1593,6 +1696,53 @@ func TestPalettePreviewFocusAndWidths(t *testing.T) {
 	drive(step(m, tea.KeyPressMsg{Code: tea.KeyEnter}))
 	if m.dialog == nil || m.dialog.mode != runDialog || m.dialog.sql != draft || m.hasRunningSQL() {
 		t.Fatal("selecting a statement skipped production review")
+	}
+}
+
+func TestPaletteRankFocusAndWidths(t *testing.T) {
+	m, drive := plainApp(t, &config.Config{Keybindings: map[string]string{"filter": "w", "preview": "v"}}, db.DemoDSN)
+	key := bookmarkKeys(m, drive)
+	open, clear := controlKey('k'), controlKey('u')
+	check := func(action string, focus panel, cues ...string) {
+		t.Helper()
+		checkCues(t, m, focus, cues...)
+		rows := m.matches()
+		if m.picker.row >= len(rows) || rows[m.picker.row].action != action || m.hasRunningSQL() || m.dialog != nil {
+			t.Fatalf("expected %s highlighted without executing it", action)
+		}
+	}
+	key(open, tea.KeyDown)
+	check("record", panelMain, "> View record", "READ ONLY")
+	key("filter")
+	check("filter", panelMain, "> Filter column", "Choose a filter condition")
+	if m.palettePreview(m.matches()[0]).shortcut != "w" {
+		t.Fatal("ranked filter lost its remapped shortcut")
+	}
+	key(clear, "export")
+	check("page", panelMain, "> Export", "Review CSV and masks")
+	key(tea.KeyEscape, ":", open, tea.KeyDown)
+	check("complete", panelQuery, "> Complete SQL")
+	key(tea.KeyEscape)
+	const draft = "SELECT '東京'; SELECT 2"
+	m.queryeditor.SetQuery(draft)
+	for range "SELECT 2" {
+		key(tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModShift})
+	}
+	key(open, tea.KeyDown)
+	check("format", panelQuery, "> Format SQL", "Review formatted SQL")
+	key(tea.KeyEscape, controlKey('o'), open, tea.KeyDown)
+	check("result-sql", panelQuery, "> Show SQL", "Show the submitted SQL")
+	if m.palettePreview(m.matches()[m.picker.row]).shortcut != "v" {
+		t.Fatal("result preview lost its remapped shortcut")
+	}
+	key("export")
+	check("results", panelQuery, "> Export", "Review CSV and masks")
+	key(clear, "Export table page as CSV")
+	check("page", panelQuery, "> Export", "Page 1")
+	m.production = true
+	key(tea.KeyEscape, tea.KeyEscape, open, "current statement", tea.KeyEnter)
+	if m.dialog == nil || m.dialog.mode != runDialog || m.dialog.sql != "SELECT 2" || m.queryeditor.SQL() != draft || m.hasRunningSQL() {
+		t.Fatal("palette lost the selected text or skipped production review")
 	}
 }
 

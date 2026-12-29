@@ -22,6 +22,7 @@ import (
 
 type switcher struct {
 	global           *globalSearch
+	center           *reportCenter
 	client           string
 	clientBrowser    bool
 	relationships    *relationshipMap
@@ -43,7 +44,8 @@ func (p *switcher) commands() bool { return p.title == "" && !p.history }
 
 func (w *workspace) invalidateCommands() {
 	if p := w.picker; p != nil && p.commands() {
-		p.source, p.entries, p.labels = nil, nil, nil
+		// Keep the highlighted entry until the replacement list is ready.
+		p.source, p.labels = nil, nil
 	}
 }
 
@@ -73,6 +75,10 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, true
 		}
 		switch key {
+		case "f2":
+			if entries := m.matches(); m.picker.row < len(entries) && entries[m.picker.row].action == "report" {
+				return m.lookAtReport(entries[m.picker.row].value), true
+			}
 		case "ctrl+e":
 			if m.picker.clientBrowser {
 				m.manageClients()
@@ -173,7 +179,7 @@ type paletteEntry struct {
 	relation             *db.ForeignKey
 	title, detail, value string
 	action, keyword      string
-	tab                  int
+	tab, priority        int
 	table                sidebar.TableSelectedMsg
 	isView               bool
 }
@@ -237,6 +243,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.openHistory()
 	case "reports":
 		return m.openReports()
+	case "report-center":
+		return m.openReportCenter()
 	case "report-editor":
 		return m.openTemplatePicker()
 	case "report":
@@ -263,6 +271,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		m.openJSON()
 	case "statement":
 		return m.runStatement()
+	case "expand-selection", "shrink-selection":
+		m.selectSQLScope(e.action == "expand-selection")
 	case "next-occurrence":
 		cmd := m.move("j")
 		m.queryeditor.SelectNextOccurrence()
@@ -371,7 +381,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Home", detail: "ctrl+b 0", action: "home", keyword: "home"},
 		paletteEntry{title: "Client workspaces", detail: "ctrl+b s", action: "client-list", keyword: "clients"},
 		paletteEntry{title: "Manage clients and environments", action: "client-manage", keyword: "manage"},
-		paletteEntry{title: "Open SQL editor", detail: ":", action: "sql"},
+		paletteEntry{title: "Open SQL editor", detail: ":", action: "sql", keyword: "sql"},
 		paletteEntry{title: "New tab", detail: "ctrl+b c", action: "new"},
 		paletteEntry{title: "Connect to database", detail: "c", action: "connect"},
 		paletteEntry{title: "Reconnect this tab", detail: "F12", action: "reconnect", keyword: "reconnect"},
@@ -389,14 +399,19 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Global search", detail: "ctrl+b /", action: "global", keyword: "global"},
 		paletteEntry{title: "Search columns and indexes", detail: "#", action: "catalog"},
 		paletteEntry{title: "Saved reports", detail: "preview / export", action: "reports", keyword: "reports"},
+		paletteEntry{title: "Report Center", detail: "receipts / schedules", action: "report-center", keyword: "report center"},
 		paletteEntry{title: "Report template editor", detail: "create / edit", action: "report-editor", keyword: "template"},
-		paletteEntry{title: "Complete SQL", detail: "F2", action: "complete"},
 		paletteEntry{title: "Edit SQL in external editor", detail: "ctrl+g", action: "external-editor"},
 		paletteEntry{title: "Search SQL history", detail: "F3", action: "history"},
 		paletteEntry{title: "Search query bookmarks", detail: "ctrl+b m", action: "bookmarks", keyword: "bookmarks"},
 		paletteEntry{title: "Save query bookmark", action: "save-bookmark"})
-	if !m.isCockroachDB() {
-		entries = append(entries, paletteEntry{title: "Explain query plan", detail: "F4", action: "plan"})
+	if m.pool != nil {
+		entries = append(entries, paletteEntry{title: "Complete SQL", detail: "F2", action: "complete"})
+	}
+	if m.activePanel == panelQuery && !m.queryeditor.Browsing() && !m.queryeditor.MultiCursor() {
+		entries = append(entries,
+			paletteEntry{title: "Expand SQL selection", detail: "alt+up", action: "expand-selection"},
+			paletteEntry{title: "Shrink SQL selection", detail: "alt+down", action: "shrink-selection"})
 	}
 	if m.queryeditor.CanSelectNext() {
 		entries = append(entries, paletteEntry{title: "Select next occurrence", detail: "alt+n", action: "next-occurrence"})
@@ -404,8 +419,14 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	if m.queryeditor.MultiCursor() {
 		entries = slices.DeleteFunc(entries, func(e paletteEntry) bool { return e.action == "complete" || e.action == "external-editor" })
 		entries = append(entries, paletteEntry{title: "Clear secondary cursors", detail: "esc", action: "clear-cursors"})
-	} else if !m.queryeditor.Browsing() && m.pool != nil && strings.TrimSpace(m.queryeditor.SQL()) != "" {
-		entries = append(entries, paletteEntry{title: "Run selection or current statement", detail: "F6", action: "statement"})
+	}
+	if m.pool != nil && strings.TrimSpace(m.queryeditor.SQL()) != "" {
+		if !m.isCockroachDB() {
+			entries = append(entries, paletteEntry{title: "Explain query plan", detail: "F4", action: "plan"})
+		}
+		if !m.queryeditor.MultiCursor() && !m.queryeditor.Browsing() && !m.queryeditor.Running() && !m.queryeditor.Completing() {
+			entries = append(entries, paletteEntry{title: "Run selection or current statement", detail: "F6", action: "statement"})
+		}
 		if m.queryeditor.CanFormat() {
 			entries = append(entries, paletteEntry{title: "Format SQL", detail: "F10", action: "format"})
 		}
@@ -437,7 +458,14 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		vim = "Disable Vim navigation"
 	}
 	entries = append(entries, paletteEntry{title: vim, detail: "grids", action: "vim"})
-	if m.tableview.DataActive() || m.activePanel == panelQuery && m.queryeditor.Browsing() {
+	grid, keys := m.tableview.Record()
+	tableRow := m.tableview.DataActive() && grid.Data != nil && len(grid.Data.Rows) > 0
+	canInspect := tableRow
+	if m.activePanel == panelQuery && m.queryeditor.Browsing() {
+		data, _ := m.queryeditor.SelectedResult()
+		canInspect = data != nil && len(data.Rows) > 0
+	}
+	if canInspect {
 		entries = append(entries, paletteEntry{title: "Inspect JSON cell", detail: "J", action: "json"})
 	}
 	if m.queryeditor.ResultSQL() != "" {
@@ -470,7 +498,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		}
 	}
 	if m.tableview.DataActive() {
-		if g, _ := m.tableview.Record(); !m.readOnly() && g.Data != nil && len(g.Data.Rows) > 0 {
+		if !m.readOnly() && tableRow {
 			entries = append(entries, paletteEntry{title: "Edit selected cell", detail: "e", action: "edit"})
 		}
 		entries = append(entries,
@@ -478,11 +506,14 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			paletteEntry{title: "Reset table column layout", detail: "including pin", action: "reset-layout"},
 			paletteEntry{title: "Sort column", detail: "s", action: "sort"},
 			paletteEntry{title: "Preview table SQL", detail: "V", action: "preview"},
-			paletteEntry{title: "Filter column", detail: "f", action: "filter"},
-			paletteEntry{title: "Filter by selected cell", detail: "=", action: "match"})
-		entries = append(entries, paletteEntry{title: "Open child records", detail: "O", action: "children"})
-		if _, keys := m.tableview.Record(); len(keys) > 0 {
-			entries = append(entries, paletteEntry{title: "Open parent record", detail: "o", action: "follow"})
+			paletteEntry{title: "Filter column", detail: "f", action: "filter"})
+		if tableRow {
+			entries = append(entries,
+				paletteEntry{title: "Filter by selected cell", detail: "=", action: "match"},
+				paletteEntry{title: "Open child records", detail: "O", action: "children"})
+			if len(keys) > 0 {
+				entries = append(entries, paletteEntry{title: "Open parent record", detail: "o", action: "follow"})
+			}
 		}
 	}
 	if m.pool != nil && m.tableview.TableName() != "" {
@@ -519,6 +550,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	if m.pool != nil {
 		entries = append(entries, paletteEntry{title: "Refresh catalog", action: "refresh-catalog"})
 	}
+	m.rankCommands(entries[len(m.tabs):])
 	for _, s := range m.sidebar.Schemas() {
 		for _, t := range s.Tables {
 			t.Schema = s.Name
@@ -539,6 +571,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " " + e.detail
 		case "client-manage":
 			labels[i] += " production guard"
+		case "report-center":
+			labels[i] += " templates receipts schedules"
 		case "edit-theme":
 			labels[i] += " editor preview appearance"
 		case "report-editor":
@@ -569,7 +603,12 @@ func (m Model) matches() []paletteEntry {
 		return p.source
 	}
 	if p.source == nil {
+		old := p.entries
+		p.entries = nil
 		p.source, p.labels = m.paletteSource()
+		if p.matched == p.filter && p.row < len(old) {
+			p.restoreCommand(old[p.row], m.current)
+		}
 	}
 	return p.filtered()
 }
@@ -584,16 +623,15 @@ func (p *switcher) filtered() []paletteEntry {
 		p.entries = entries
 		return entries
 	}
-	matches := fuzzy.Find(p.filter, p.labels)
+	var matches fuzzy.Matches
+	if p.commands() {
+		matches = p.commandMatches()
+	} else {
+		matches = fuzzy.Find(p.filter, p.labels)
+	}
 	p.entries = make([]paletteEntry, 0, len(matches))
 	for _, hit := range matches {
-		e := entries[hit.Index]
-		// An exact command keyword beats scattered letters in a table name.
-		if e.keyword != "" && strings.EqualFold(p.filter, e.keyword) {
-			p.entries = slices.Insert(p.entries, 0, e)
-		} else {
-			p.entries = append(p.entries, e)
-		}
+		p.entries = append(p.entries, entries[hit.Index])
 	}
 	return p.entries
 }
@@ -659,6 +697,9 @@ func (m Model) switcherView(background string) string {
 	}
 	if m.picker.row < len(entries) && entries[m.picker.row].bookmark != nil {
 		placeholder, hint = "Name, folder or description", "enter review   esc close"
+	}
+	if m.picker.row < len(entries) && entries[m.picker.row].action == "report" {
+		hint, compact = "F2 Quick Look   enter review   esc close", "F2 Quick Look  enter  esc"
 	}
 	if m.picker.catalog {
 		placeholder = "Table, view, column or index name"

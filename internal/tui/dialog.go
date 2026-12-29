@@ -34,6 +34,7 @@ const (
 	savingDialog
 	formatDialog
 	reportDialog
+	reportCenterDialog
 	templateDialog
 	templateReviewDialog
 	bookmarkMode
@@ -56,6 +57,7 @@ type dialog struct {
 	copyText      string
 	edit          *queryeditor.FormatEdit
 	profile       *columnProfile
+	look          *quickLook
 	data          *db.QueryResult
 	row, col      int
 	schema, table string
@@ -217,6 +219,9 @@ func (m *Model) finishDialog(result dialogResult) tea.Cmd {
 			m.statusbar.SetStatus("Bookmark saved")
 		}
 		return nil
+	case d.mode == reportCenterDialog:
+		d.lines, d.offset = result.lines, 0
+		return nil
 	case d.mode == planDialog:
 		d.mode, d.plan, d.lines = messageDialog, result.plan, nil
 		return nil
@@ -253,6 +258,9 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 		} else {
 			key = "down"
 		}
+	}
+	if d.look != nil {
+		return m.quickLookInput(key, msg)
 	}
 	if d.profile != nil && d.profile.overview != nil {
 		m.overviewKey(key)

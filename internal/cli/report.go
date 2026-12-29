@@ -15,7 +15,7 @@ import (
 )
 
 func (o options) writesFiles() bool {
-	return o.outputDir != "" || o.csvPath != "" || o.pdfPath != "" || o.htmlPath != "" || o.xlsxPath != "" || o.parquetPath != ""
+	return o.bundle.ZIP != "" || o.outputDir != "" || o.csvPath != "" || o.pdfPath != "" || o.htmlPath != "" || o.xlsxPath != "" || o.parquetPath != ""
 }
 
 func (o options) validateRequireComplete(f *pflag.FlagSet, args []string, duplicate string) error {
@@ -39,7 +39,7 @@ func (o options) validateRequireComplete(f *pflag.FlagSet, args []string, duplic
 	supported := f.Arg(0) == "render" || f.Arg(0) == "report" && !reportDiscovery(f) && f.Arg(1) != "preview" ||
 		f.Arg(0) == "batch" && f.Arg(1) == "report"
 	if !supported || !o.writesFiles() || duplicate != "" {
-		return errors.New("use --require-complete once with report, report run, batch report or render and file destinations")
+		return errors.New("use --require-complete once with report, report run, report deliver, batch report or render and file destinations")
 	}
 	return nil
 }
@@ -69,13 +69,14 @@ func reportGuide() any {
 			"verify":  "report verify MANIFEST [NAME ...] [--require-mask INDEX]...",
 			"offline": true, "result": verifyRule,
 		},
+		"deliver": deliveryGuide(),
 		"bundle": map[string]any{
 			"offline": true, "usage": bundleCommand.Args, "formats": reportFormats,
 			"review": bundleReview, "max_receipt_bytes": export.MaxBundleReceiptBytes,
 			"result": "Version 1 inventory with report metadata, selected files, summary, sizes and SHA-256 checksums",
 		},
 		"dry_run": map[string]any{
-			"commands": []string{"report --dry-run", "report run NAME --dry-run"},
+			"commands": []string{"report --dry-run", "report run NAME --dry-run", "report deliver NAME --dry-run"},
 			"offline":  true,
 			"result":   "Plan with formats, destination, mask_count, parameter_count, limit (0 means unlimited), verified and deferred checks. No connection, files or audit record.",
 		},
@@ -84,7 +85,7 @@ func reportGuide() any {
 
 func reportThemeGuide() any {
 	return map[string]any{
-		"usage":         "--report-theme FILE with HTML output on report, report run, batch report or render",
+		"usage":         "--report-theme FILE with HTML output on report, report run, report deliver, batch report or render",
 		"client":        "Set clients[].report_theme to a local NAME.json in the reports directory beside config.json.",
 		"preview":       "Pipe sample rows to render --client NAME --html NEW.html",
 		"precedence":    "--report-theme replaces the preset theme, which replaces the client theme. A nonempty --title overrides the selected title.",

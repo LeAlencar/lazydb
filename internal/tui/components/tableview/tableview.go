@@ -160,6 +160,10 @@ func (m *Model) SetStructure(columns []db.ColumnInfo) {
 	m.grids[TabStructure] = grid.New(render.Columns(columns))
 }
 
+// LoadedColumns retains the page's descriptor even after cache eviction.
+// Match by name before applying the data grid's visibility and order.
+func (m Model) LoadedColumns() []db.ColumnInfo { return slices.Clone(m.columns) }
+
 func (m *Model) StartMetadata() {
 	m.metadataLoading = true
 	m.indexError = ""

@@ -3,12 +3,12 @@
 For repeated tab, query, cancellation and resize cycles in one process,
 see the [terminal soak test](terminal-soak.md).
 
-Run both scenarios from the checkout on Linux with a working `/dev/ptmx`,
+Run these scenarios from the checkout on Linux with a working `/dev/ptmx`,
 `/bin/sh`, `cp` and `cmp`. No database server, display or desktop clipboard
 is needed. For a single pass, use `-count=1`.
 
 ```sh
-GOFLAGS=-p=2 GOMAXPROCS=2 go test -race -count=10 -run '^Test(FirstRun|ExternalEditor)Terminal$' ./cmd/lazydb
+GOFLAGS=-p=2 GOMAXPROCS=2 go test -race -count=10 -run '^Test(FirstRun|ReportCenter|ExternalEditor)Terminal$' ./cmd/lazydb
 ```
 
 Each test runs the [CLI entry point](../cmd/lazydb/main.go) in a subprocess
@@ -49,9 +49,17 @@ on screen.
    Check for a CSV with mode `0600`,
    header `who` and values `Marina!` and `João!`.
 
+## Report Center
+
+The [two-row export](report-center.md#try-a-two-row-export) supplies a
+masked receipt. The test opens Report Center from an edited draft, checks
+the template outcome, switches to receipts at 32×12 and reveals the path
+with **Ctrl+P**. It opens the report form, then returns through the same
+receipt to the SQL editor.
+
 ## Returning from an interrupted editor
 
-The second scenario starts with `--demo`. **:** then **Ctrl+G** hands the
+This scenario starts with `--demo`. **:** then **Ctrl+G** hands the
 terminal to a [test editor](../cmd/lazydb/editor_linux_test.go) that changes
 the draft. **Ctrl+C** must trigger its SIGINT trap. The test observes the
 acknowledgment before allowing the editor to exit unsuccessfully. It checks

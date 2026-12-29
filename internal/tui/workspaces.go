@@ -46,8 +46,12 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	wasLooking := m.looking()
 	previousHome := m.home
 	cmd := m.dispatch(msg)
+	if p := m.picker; p != nil && p.center != nil && !m.centerCurrent() {
+		m.closeReportCenter()
+	}
 	// Connections, session review, the palette and shortcuts all enter
 	// Profiles. Moving within its snapshot must not start another read.
 	if h := m.home; h != nil && h.overview != nil && (previousHome == nil || previousHome.overview != h.overview) {
@@ -65,7 +69,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.dialog != nil && m.dialog.profile != nil {
 		m.syncColumnProfile()
 	}
-	if m.motion.source != nil {
+	if m.motion.source != nil && !m.looking() {
 		m.checkMotion(msg)
 	}
 	// Appended batches keep the same result. Errors and replacement pages
@@ -79,6 +83,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if g := m.columnGrid(); g == nil || g.Data != m.picker.sparklineSource {
 			m.closePicker()
 		}
+	}
+	// Opening, resizing or dismissing Quick Look must never schedule a
+	// related-row read, even when the inspector would become visible.
+	if m.looking() || wasLooking {
+		m.syncQuickLook()
+		return m, cmd
 	}
 	return m, tea.Batch(cmd, bind(m.workspace, m.syncPreview()))
 }
@@ -154,6 +164,12 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
 			cmd := m.globalSearchInput(msg)
 			return bind(m.workspace, cmd)
+		}
+	}
+	if m.picker != nil && m.picker.center != nil && m.dialog == nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return bind(m.workspace, m.reportCenterInput(msg))
 		}
 	}
 	if !m.connmanager.Active() && !m.showHelp && m.canSwitchDuringActivity() {

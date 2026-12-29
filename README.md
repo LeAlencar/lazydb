@@ -122,6 +122,8 @@ For [large local CSV, JSON Lines, JSON and Parquet files](docs/paged-render.md),
 
 ## Use an AI assistant
 
+For Codex or Claude Code, [preview a project setup](docs/agent-init.md) with `lazydb agent init --client codex --output-dir . --demo` (or use `--client claude`). Check the file plan and tools, then repeat with `--apply` to create the skill and MCP files.
+
 For clients that load skills, [install the portable lazydb skill and try the demo tasks](docs/agent-skill.md). The [skill](skills/lazydb/SKILL.md) discovers the installed CLI and checks which tools the current MCP server grants.
 
 For clients that support `mcpServers`, add this entry and restart the client. It launches the [read-only MCP server](docs/mcp.md) over stdio with the same sample data. If the client cannot find `lazydb`, use the full path to the binary.
@@ -268,6 +270,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Browser | `?` or `F1` | Show shortcuts. F1 works while typing SQL |
 | Browser | `Ctrl+K` | Search tabs, tables and commands. Prefix with `*` for [favorites](docs/favorites.md), `#` for [catalog objects](docs/search.md) or `@` for saved SQL |
 | Browser | `Ctrl+K` → Saved reports | [Preview a masked sample and export all matching rows](docs/browser-reports.md) to new CSV and offline HTML files |
+| Browser | `Ctrl+K` → Report Center | [Find templates, retained receipts and schedule outcomes](docs/report-center.md) for this profile |
 | Browser | `Ctrl+K` → Report template editor | [Create a report from a SQL draft or edit a saved template](docs/report-template-editor.md) without running it |
 | Explorer, table or palette | `Ctrl+S` | Star or unstar a table or view for this profile |
 | Browser | `Tab` / `Shift+Tab` | Next / previous pane |
@@ -275,6 +278,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Browser or SQL | `F12` | [Reconnect this tab](docs/reconnect.md) and keep the draft. Ctrl+X cancels the attempt |
 | Browser | `/` then type | Find tables across schemas. Arrows select, Enter opens, Esc clears |
 | Explorer | `j k` / `h l` / `r` | Move / fold or open / [reload catalog](docs/metadata-cache.md) |
+| Explorer, Data or SQL results | `Space` | [Quick Look](docs/quick-look.md) at cached columns or the selected row. Use `F2` in the Explorer filter or Saved reports picker. `Esc` returns |
 | Table | `1 2 3 4` | Data / columns / indexes / foreign keys |
 | Links | `Enter` | Browse the full referenced table |
 | Table | `o` / `O` | [Open the parent or choose a child relationship](docs/relationships.md) |
@@ -305,6 +309,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Browser | `F4` | [Inspect the estimated query plan](docs/explain.md) on PostgreSQL or SQLite |
 | SQL | `F5` or `Ctrl+Enter` | Execute SQL against the target named above the editor |
 | SQL | `F6` | [Run the selection or current statement](docs/statements.md). Shift+arrows select text |
+| SQL | `Alt+Up` / `Alt+Down` | [Expand or shrink the selection](docs/statements.md#expand-and-shrink-a-selection) by SQL expression, clause or statement |
 | SQL | `F10` | [Preview SQL formatting](docs/format.md). Enter applies, Esc cancels and Ctrl+Z undoes |
 | SQL | `Ctrl+S` | [Save the active SQL buffer](docs/sql-buffers.md). An asterisk marks unsaved changes |
 | SQL | `Ctrl+G` | [Edit the draft in `VISUAL` or `EDITOR`](docs/external-editor.md). Saving leaves execution to you |
@@ -477,7 +482,11 @@ The [report](docs/reports.md) streams all rows by default. Check the [JSON recei
 
 Use [`--require-complete`](docs/receipts.md#require-a-complete-export) with `report`, `report run`, `batch report` or `render` to discard file exports when rows are missing or completeness is unknown.
 
-Add `--keep-receipts 100` to a file export with `report` or `report run` to save a [private report history](docs/report-history.md). Search offline with `lazydb receipts list`. Only `lazydb receipts paths ID` reveals stored paths.
+Add `--keep-receipts 100` to a file export with `report` or `report run` to save a [private report history](docs/report-history.md). Search offline with `lazydb receipts list`. Reveal one receipt's paths with `lazydb receipts paths ID` or **Ctrl+P** in [Report Center](docs/report-center.md) → **Receipts**.
+
+For saved reports, also supply `--delivery-id ID` per delivery and reuse it on retries. [Compare row counts offline](docs/receipt-trends.md) with `lazydb receipts trend sales --conn reader --warn-percent 25`.
+
+For one [verified local delivery](docs/report-deliver.md), use `lazydb --conn acme report deliver orders --output-format csv --output-format html --zip orders.zip --json`. Add `--dry-run` to plan offline. Keep the stdout receipt private.
 
 Save the export's JSON stdout as `orders.json`. After reviewing the files, [create an offline ZIP](docs/report-bundle.md) with `lazydb report bundle --receipt orders.json --include orders.csv --include orders.html --zip delivery.zip`. It includes a readable summary and a SHA-256 inventory.
 

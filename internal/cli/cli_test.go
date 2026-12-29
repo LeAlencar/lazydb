@@ -62,6 +62,57 @@ func TestOfflineCLI(t *testing.T) {
 	}
 }
 
+func TestReceiptTrendCLI(t *testing.T) {
+	reportMaskProfiles(t)
+	t.Chdir(t.TempDir())
+	guide, _ := run(t, "", 0, "--help", "--json")
+	for _, item := range []string{"receipts trend", "delivery-id", "window", "warn-rows", "warn-percent"} {
+		if !strings.Contains(guide, `"`+item+`"`) {
+			t.Fatal("missing global help", item)
+		}
+	}
+	doc := readCommandHelp(t, "receipts trend")
+	flags := doc.Forms[0].Flags
+	if !flags["conn"].Required || *flags["window"].Minimum != 3 || *flags["window"].Maximum != 30 ||
+		flags["window"].Default != "5" || flags["warn-percent"].Default != "25" || flags["warn-rows"].Default != "0" ||
+		flags["dsn"] != nil || flags["limit"] != nil || flags["delivery-id"] != nil {
+		t.Fatal("incorrect trend discovery")
+	}
+	if requires := readCommandHelp(t, "report run").Forms[0].Flags["delivery-id"].Requires; !slices.Equal(requires, []string{"conn", "keep-receipts"}) {
+		t.Fatal("missing delivery requirements", requires)
+	}
+	for _, args := range [][]string{
+		{"receipts", "trend", "orders"}, {"receipts", "trend", "--conn", "reader"},
+		{"receipts", "trend", "private/path", "--conn", "reader"}, {"receipts", "trend", "orders", "--conn", "private/profile"},
+		{"receipts", "trend", "orders", "--conn", "reader", "--demo"}, {"receipts", "trend", "orders", "--conn", "reader", "--param", "private=value"},
+		{"receipts", "trend", "orders", "--conn", "reader", "--window", "2"}, {"receipts", "trend", "orders", "--conn", "reader", "--window", "31"},
+		{"receipts", "trend", "orders", "--conn", "reader", "--warn-percent", "-1"}, {"receipts", "trend", "orders", "--conn", "reader", "--warn-rows", "-1"},
+		{"receipts", "trend", "orders", "--conn", "reader", "--warn-rows", "private"}, {"receipts", "trend", "orders", "--conn", "reader", "--window", "5", "--window", "6"},
+		{"--warn-rows", "private", "receipts", "trend", "orders", "--conn", "reader"},
+		{"receipts", "list", "--window", "5"}, {"receipts", "trend", "orders", "--conn", "reader", "--format", "csv"},
+		{"report", "run", "orders", "--conn", "reader", "--csv", "out", "--delivery-id", "private"},
+		{"report", "run", "orders", "--demo", "--csv", "out", "--keep-receipts", "5", "--delivery-id", "private"},
+		{"report", "run", "orders", "--conn", "reader", "--csv", "out", "--keep-receipts", "5", "--delivery-id", "private/path"},
+		{"report", "--conn", "reader", "--csv", "out", "--keep-receipts", "5", "--delivery-id", "private"},
+		{"query", "--demo", "--warn-rows", "1"}, {"query", "--demo", "--window", "5"}, {"query", "--demo", "--warn-percent", "10"},
+	} {
+		_, msg := run(t, "", 2, append(args, "--json")...)
+		checkHelpSchema(t, doc.ErrorSchema, msg, true)
+		if strings.Contains(msg, "private") {
+			t.Fatalf("unexpected input in error %s", msg)
+		}
+	}
+	out, _ := run(t, "", 0, "receipts", "trend", "orders", "--conn", "reader", "--format", "table")
+	if !strings.Contains(out, "No retained receipts") {
+		t.Fatal(out)
+	}
+	for _, path := range []string{receiptDir(t), filepath.Join(filepath.Dir(receiptDir(t)), receiptKey)} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("offline trend created storage")
+		}
+	}
+}
+
 func TestDraftCLI(t *testing.T) {
 	isolatedCLI(t)
 	doc := readCommandHelp(t, "draft")
@@ -142,6 +193,28 @@ func TestReportVerifyCLI(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &v); err != nil || v.OK || !v.Observed.OK || v.Declared.Completeness != "incomplete" ||
 		v.Declared.RowCount != 2 || !slices.Equal(v.Declared.MaskedColumns, []int{1}) || len(v.MissingMasks) != 0 {
 		t.Fatal(out.String(), err)
+	}
+}
+
+func TestReportDeliverCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(t.TempDir())
+	saveReportSQL(t, "orders", "SELECT id FROM orders ORDER BY id")
+	args := []string{"--demo", "report", "deliver", "orders", "--output-format", "csv", "--zip", "orders.zip"}
+	doc := readCommandHelp(t, "report deliver")
+	out, _ := run(t, "", 0, append(args, "--format=json")...)
+	checkHelpSchema(t, doc.Forms[0].Result, out, true)
+	var receipt export.DeliveryReceipt
+	if json.Unmarshal([]byte(out), &receipt) != nil || !receipt.Verified || receipt.ZIP != "orders.zip" ||
+		receipt.RowCount != 7 || receipt.Truncated || receipt.Metadata.Limit != 0 || receipt.Comparison != nil {
+		t.Fatal(out)
+	}
+	_, msg := run(t, "", 1, append(args, "--json")...)
+	checkHelpSchema(t, doc.ErrorSchema, msg, true)
+	checkErrorCode(t, msg, "export_conflict", "choose_new_file")
+	human, _ := run(t, "", 0, append(args[:len(args)-1], "human.zip", "--format=table")...)
+	if !strings.Contains(human, "Verified local ZIP human.zip") || !strings.Contains(human, "7 rows per file") {
+		t.Fatal(human)
 	}
 }
 
@@ -1498,6 +1571,28 @@ func TestInvalidRequiredReportMasks(t *testing.T) {
 	}
 }
 
+func TestAgentInitCLI(t *testing.T) {
+	isolatedCLI(t)
+	doc := readCommandHelp(t, "agent init")
+	form := doc.Forms[0]
+	if !form.Flags["client"].Required || !form.Flags["output-dir"].Required || form.Flags["dsn"] != nil ||
+		!slices.Equal(form.Flags["client"].Enum, []string{"codex", "claude"}) || len(form.ExactlyOne) != 4 {
+		t.Fatal("incorrect agent init discovery")
+	}
+	dir := t.TempDir()
+	out, _ := run(t, "", 0, "agent", "init", "--client", "codex", "--output-dir", dir, "--demo", "--format", "table")
+	for _, part := range []string{"Preview", "--apply", dir, ".agents/skills/lazydb/SKILL.md", ".codex/config.toml", "query", "[mcp_servers.lazydb]", "To remove"} {
+		if !strings.Contains(out, part) {
+			t.Fatal("missing agent preview detail", part)
+		}
+	}
+	_, msg := run(t, "", 2, "agent", "init", "--client", "do_not_emit", "--demo", "--output-dir", dir, "--json")
+	checkHelpSchema(t, doc.ErrorSchema, msg, true)
+	if strings.Contains(msg, "do_not_emit") {
+		t.Fatal("leaked invalid client value")
+	}
+}
+
 func TestMCPReportGuideAndStartup(t *testing.T) {
 	isolatedCLI(t)
 	guide, _ := run(t, "", 0, "--help", "--json")
@@ -2438,7 +2533,7 @@ func TestReportDryRunHelp(t *testing.T) {
 	}
 	plan := guide.Report.DryRun
 	if guide.Flags["dry-run"] == nil || !plan.Offline || !strings.Contains(plan.Result, "deferred") ||
-		!slices.Equal(plan.Commands, []string{"report --dry-run", "report run NAME --dry-run"}) ||
+		!slices.Equal(plan.Commands, []string{"report --dry-run", "report run NAME --dry-run", "report deliver NAME --dry-run"}) ||
 		!slices.Contains(guide.Templates.Offline, "report run NAME --dry-run") {
 		t.Fatal("missing dry run discovery")
 	}

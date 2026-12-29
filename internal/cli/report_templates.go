@@ -19,7 +19,7 @@ import (
 type boundReport struct {
 	*reporttemplate.Template
 	args      []any
-	afterArgs []any // Only report compare binds a second period.
+	afterArgs []any // Current period when comparing two independent reads.
 }
 
 func (o options) bindReport(name string, preset *reporttemplate.Preset) (*boundReport, error) {
@@ -34,6 +34,9 @@ func (o options) bindReport(name string, preset *reporttemplate.Preset) (*boundR
 		}
 	}
 	if o.compare.period != "" {
+		if o.bundle.ZIP != "" {
+			return o.bindDeliveryPeriods(t)
+		}
 		return o.compare.bind(t, o.params)
 	}
 	args, err := t.Args(o.params)
@@ -51,8 +54,8 @@ func templateGuide() any {
 	return map[string]any{
 		"source":                "reports/NAME.sql beside config.json (see config path)",
 		"max_bytes":             reporttemplate.MaxBytes,
-		"offline":               []string{"report list", "report describe NAME", "report run NAME --dry-run", "report incremental NAME --dry-run"},
-		"required_report_masks": "Saved profiles can require column labels per report for preview, compare, run, incremental, dashboard and approved MCP exports. Other masks add to these.",
+		"offline":               []string{"report list", "report describe NAME", "report run NAME --dry-run", "report deliver NAME --dry-run", "report incremental NAME --dry-run"},
+		"required_report_masks": "Saved profiles can require column labels per report for preview, compare, run, deliver, incremental, dashboard and approved MCP exports. Other masks add to these.",
 		"compare":               reportCompareGuide(),
 		"presets":               presetGuide(),
 		"incremental":           "Use --conn PROFILE report incremental NAME [--lower VALUE] --upper VALUE --csv FILE. Matching lower and upper markers (int, date or month), [lower,upper). Use --dry-run to check local state.",
@@ -81,7 +84,7 @@ func reportDiscovery(f *pflag.FlagSet) bool {
 }
 
 func executesTemplate(f *pflag.FlagSet) bool {
-	return f.Arg(0) == "report" && (f.Arg(1) == "preview" || isReportCompare(f) || f.Arg(1) == "run" || f.Arg(1) == "incremental")
+	return f.Arg(0) == "report" && (f.Arg(1) == "preview" || isReportCompare(f) || isReportDeliver(f) || f.Arg(1) == "run" || f.Arg(1) == "incremental")
 }
 
 func (p printer) discoverReports(action, name string) int {
