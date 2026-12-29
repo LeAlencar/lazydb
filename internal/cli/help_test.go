@@ -134,7 +134,7 @@ func TestCommandHelpExamples(t *testing.T) {
 				if form.Name != path || form.Description == "" || len(form.Outputs) == 0 || form.Example == "" {
 					t.Fatal("incomplete command description")
 				}
-				if path == "activity" || path == "approvals" || path == "mcp" || path == "completion" || path == "watch" {
+				if path == "activity" || path == "approvals" || path == "mcp" || path == "completion" || path == "watch" || path == "draft" {
 					if form.Result != nil || form.Flags["json"] != nil || form.Flags["format"] != nil {
 						t.Fatal("unexpected CLI JSON output")
 					}

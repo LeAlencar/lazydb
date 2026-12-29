@@ -243,6 +243,7 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 	var book *workbook
 	var columnar *parquetWriter
 	var hide []bool
+	validator := opts.Contract.Validator()
 	meta.Limit, meta.MaxBytes = opts.Limit, opts.MaxBytes
 	meta.OutputTruncated, err = stream(func(batch *db.QueryResult) error {
 		if err := validateBatch(batch, html != nil || xlsx != nil, summary.RowCount); err != nil {
@@ -269,7 +270,7 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 				return err
 			}
 		}
-		if err := opts.Contract.CheckBatch(ctx, batch, summary.RowCount); err != nil {
+		if err := validator.CheckBatch(ctx, batch); err != nil {
 			return err
 		}
 		if xlsx != nil {
@@ -337,7 +338,7 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 	if err != nil {
 		return Summary{}, err
 	}
-	if err := opts.Contract.Finish(summary.RowCount); err != nil {
+	if err := validator.Finish(); err != nil {
 		return Summary{}, err
 	}
 	summary.finishMetadata(meta)

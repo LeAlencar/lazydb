@@ -62,6 +62,44 @@ func TestOfflineCLI(t *testing.T) {
 	}
 }
 
+func TestDraftCLI(t *testing.T) {
+	isolatedCLI(t)
+	doc := readCommandHelp(t, "draft")
+	form := doc.Forms[0]
+	if !slices.Equal(form.ExactlyOne, []string{"demo", "conn"}) || !slices.Equal(form.Outputs, []string{"terminal"}) ||
+		len(form.Flags) != 3 || form.Flags["file"].Shorthand != "f" || form.Result != nil {
+		t.Fatal("draft must describe only the editor's explicit targets and input")
+	}
+	out, _ := run(t, "", 0, "--help")
+	if !strings.Contains(out, "draft (--demo | --conn NAME) [-f PATH]") {
+		t.Fatal("draft missing from terminal help")
+	}
+	for _, args := range [][]string{
+		{"draft"}, {"draft", "--demo=false"}, {"--conn=", "draft"}, {"draft", "--conn", " "},
+		{"draft", "--dsn", "private"}, {"draft", "--sqlite", "private"},
+		{"draft", "--demo", "--conn", "private"}, {"draft", "--demo=false", "--conn", "private"},
+		{"--demo", "draft", "--demo"}, {"draft", "--conn", "one", "--conn", "two"},
+		{"draft", "--demo", "--file="}, {"draft", "--demo", "-f", "-", "--file", "private"},
+		{"draft", "--demo", "SELECT 'private'"}, {"draft", "--demo", "--yes"},
+		{"draft", "--demo", "--format", "table"}, {"draft", "--demo", "--json"},
+		{"draft", "--demo=private"}, {"--demo=private", "draft"}, {"draft", "--private"},
+	} {
+		_, diagnostic := run(t, "SELECT 'private'", 2, args...)
+		checkHelpSchema(t, doc.ErrorSchema, diagnostic, true)
+		if !strings.Contains(diagnostic, errDraftUsage.Error()) || strings.Contains(diagnostic, "private") {
+			t.Fatalf("%v: unsafe or unexpected usage error %s", args, diagnostic)
+		}
+	}
+	for _, args := range [][]string{{"--demo", "draft"}, {"draft", "--demo", "-f", "-"}, {"draft", "--conn", "private", "-f", "private"}} {
+		var stdout, stderr bytes.Buffer
+		in := strings.NewReader("SELECT 'private'")
+		if code := Run(t.Context(), "test", args, in, &stdout, &stderr); code != 2 || stdout.Len() != 0 || in.Size() != int64(in.Len()) ||
+			!strings.Contains(stderr.String(), "terminal output") || strings.Contains(stderr.String(), "private") {
+			t.Fatalf("non-interactive draft with %v: %d %q %q", args, code, &stdout, &stderr)
+		}
+	}
+}
+
 // A partial batch is a result and an error. Keep the receipt parseable on
 // stdout even though the command returns 1 and a diagnostic on stderr.
 func TestBatchReportCLI(t *testing.T) {
@@ -225,6 +263,37 @@ func TestBriefHelpCLI(t *testing.T) {
 			t.Fatalf("%v: %s", args, msg)
 		}
 		checkHelpSchema(t, s, msg, true)
+	}
+}
+
+func TestCapabilitiesCLI(t *testing.T) {
+	isolatedHelpCLI(t)
+	t.Setenv("LAZYDB_DSN", "private_value")
+	doc := readCommandHelp(t, "capabilities")
+	form := doc.Forms[0]
+	if !slices.Equal(form.Outputs, []string{"json"}) || !slices.Equal(form.Flags["format"].Enum, form.Outputs) ||
+		len(form.AtMostOne) != 5 || form.Flags["dsn"] != nil || form.Flags["require-approval"] == nil {
+		t.Fatal("inaccurate capabilities help")
+	}
+	out, _ := run(t, "", 0, "capabilities", "--json")
+	again, _ := run(t, "unread", 0, "--format=json", "capabilities")
+	checkHelpSchema(t, form.Result, out, true)
+	if out != again || len(out) > 2048 || strings.Contains(out, "private_value") {
+		t.Fatal("expected compact and stable offline discovery")
+	}
+	for _, flags := range [][]string{
+		{"private_value"}, {"--dsn", "private_value"}, {"--sqlite", "private_value"}, {"--file", "private_value"},
+		{"--demo=false"}, {"--conn="}, {"--policy", "-"}, {"--discovery", "-"}, {"--grant="}, {"--require-approval", "private_value"},
+		{"--conn", "private_value", "--demo"}, {"--policy", "private_value", "--discovery", "private_value"},
+		{"--grant", "private_value", "--policy", "private_value"}, {"--conn", "private_value", "--grant", "private_value"},
+		{"--policy", "private_value", "--policy", "private_value"}, {"--timeout", "0s"}, {"--limit", "1"},
+		{"--json=false"}, {"--json", "--json"}, {"--format", "table"}, {"--demo=private_value"}, {"--private_value"},
+	} {
+		_, msg := run(t, "", 2, append([]string{"capabilities"}, flags...)...)
+		if strings.Contains(msg, "private_value") || !strings.Contains(msg, `"code":"invalid_input"`) {
+			t.Fatal(msg)
+		}
+		checkHelpSchema(t, doc.ErrorSchema, msg, true)
 	}
 }
 
@@ -1535,6 +1604,9 @@ func TestMCPExpiredPolicy(t *testing.T) {
 
 func TestMCPPolicyProfile(t *testing.T) {
 	isolatedCLI(t)
+	if out, _ := run(t, "", 0, "help", "mcp", "--json"); !strings.Contains(out, "context_ttl_seconds") {
+		t.Fatal("missing opt-in context snapshot guidance")
+	}
 	path := filepath.Join(t.TempDir(), "private_value.toml")
 	const policy = "profile='private_value'\nmode='catalog'\ntools=['ping']"
 	if err := os.WriteFile(path, []byte(policy), 0600); err != nil {
@@ -1839,6 +1911,39 @@ func TestContractCLI(t *testing.T) {
 	out, _ := run(t, input, 0, "render", "--contract", path, "--limit", "1", "--json")
 	if !strings.Contains(out, `"rows":[["1"]]`) || !strings.Contains(out, `"truncated":true`) {
 		t.Fatal(out)
+	}
+}
+
+func TestContractRuleCLI(t *testing.T) {
+	isolatedCLI(t)
+	out, _ := run(t, "", 0, "--help", "--json")
+	var help struct {
+		Contract struct {
+			V2 struct {
+				Example json.RawMessage
+			} `json:"version_2"`
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &help); err != nil || help.Contract.V2.Example == nil {
+		t.Fatal("missing version 2 contract example", err)
+	}
+	path := saveContract(t, string(help.Contract.V2.Example))
+	const input = `[{"id":"01","status":"paid","paid":1000,"total":1e3}]`
+	out, _ = run(t, input, 0, "render", "--contract", path, "--json")
+	if !strings.Contains(out, `"rows":[["01","paid","1000","1e3"]]`) {
+		t.Fatal("validation rewrote values", out)
+	}
+	for _, tc := range []struct {
+		from, to, rule string
+		col            int
+	}{
+		{`"paid"`, `"private-value"`, "allowed", 2},
+		{"1e3", "1000.00000000000000001", "range", 4},
+		{"1000", "1000.00000000000000001", "comparison", 3},
+		{"01", strings.Repeat("9", 65537), "number_limit", 1},
+	} {
+		_, msg := run(t, strings.Replace(input, tc.from, tc.to, 1), 1, "render", "--contract", path, "--json")
+		checkContractFailure(t, "render", msg, tc.rule, tc.col, 1)
 	}
 }
 

@@ -172,7 +172,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule(fmt.Sprintf("In-memory inputs allow %d bytes, %d rows, %d columns and %d cells.", rowdata.MaxBytes, rowdata.MaxRows, rowdata.MaxColumns, rowdata.MaxCells))
 	}
 	switch cmd.Name {
-	case "watch", "mcp", "completion", "approvals", "activity":
+	case "watch", "draft", "mcp", "completion", "approvals", "activity":
 		// These commands have no CLI JSON success mode.
 	default:
 		add("format", "json")
@@ -212,6 +212,24 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb diff query --from staging --to production --key id -f items.sql --json"
 	case "drivers":
 		form.Result = object(properties{"drivers": schemas.of(driverInfo())})
+	case "capabilities":
+		form.AtMostOne = []string{"conn", "demo", "policy", "discovery", "grant"}
+		add(form.AtMostOne...)
+		add("require-approval", "timeout")
+		form.Outputs = []string{"json"}
+		flags["format"].Enum = form.Outputs
+		flags["format"].Default = "json"
+		flags["timeout"].Description = "MCP connection and per-call timeout before policy limits and expiry"
+		rule("Offline only. No target by default. --conn accepts a saved name or client alias. A URL stored outside the profile leaves the driver unknown.")
+		rule("Match the MCP launch flags. --require-approval needs an explicit selection and a private inbox directory. It is mandatory for propose_export grants.")
+		rule("Only MCP is subject to these grants. For discovery use each public connection's own tools and limits. Database privileges remain unknown.")
+		form.Example = "lazydb capabilities --json"
+		form.Result = schemas.of(capabilityInfo{})
+		if schemas.err == nil {
+			form.Result.Properties["schema_version"] = constant(1)
+			form.Result.Properties["offline"] = constant(true)
+			form.Result.Properties["database_privileges"] = constant("unknown")
+		}
 	case "setup":
 		rule("Only bare setup with terminal input and output starts the wizard. A save requires explicit confirmation.")
 		rule("Use --json or --format for offline discovery. A pipe on either stream defaults to JSON. Executable presence does not imply sign-in.")
@@ -379,6 +397,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule("--grant requires an active local task grant. Only --timeout and --require-approval may accompany it. No fallback to LAZYDB_DSN.")
 		rule("A propose_export grant requires --require-approval DIR. The caller supplies only sql and receives only a receipt.")
 		rule("--discovery enables offline list_connections. Pass an exact public name as connection on every other call. Neither policy falls back to LAZYDB_DSN.")
+		rule("Context snapshots are session-only by default. In a --policy or --discovery grant with context, set context_ttl_seconds from 1 to 86400 to reuse one baseline across sessions.")
 		rule("--require-approval DIR works with --demo, --conn, --grant, --policy or --discovery. Run lazydb approvals DIR or lazydb activity --approvals DIR in a separate operator terminal on Linux or macOS.")
 		form.Outputs = []string{"mcp_stdio"}
 		form.Example = "lazydb --demo mcp"
@@ -503,6 +522,14 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule("Read SQL from --file or stdin. Requires terminal output, unique keys, --interval 1s to 1h and --timeout up to 5m.")
 		form.Outputs = []string{"terminal"}
 		form.Example = "lazydb --demo watch --interval 5s --key id -f orders.sql"
+	case "draft":
+		add("demo", "conn", "file")
+		form.ExactlyOne = []string{"demo", "conn"}
+		flags["file"].Description = "Local SQL file. Omit or use - for piped stdin."
+		rule("Requires terminal output and a keyboard terminal. No implicit target. Opens an unsaved copy and loads the catalog without executing the draft.")
+		rule("Use nonempty UTF-8 SQL with spaces for indentation, up to 1 MiB and 10,000 lines.")
+		form.Outputs = []string{"terminal"}
+		form.Example = "lazydb --demo draft -f orders.sql"
 	case "query":
 		target(false)
 		sql()

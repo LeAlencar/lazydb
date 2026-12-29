@@ -17,7 +17,7 @@ const sample = `{"version":1,"min_rows":1,"max_rows":2,"columns":[
 
 func TestContractDefinition(t *testing.T) {
 	for _, edit := range [][2]string{
-		{`"version":1`, `"version":2`}, {`"version":1,`, ""}, {`"version":1`, `"Version":1`},
+		{`"version":1`, `"version":3`}, {`"version":1,`, ""}, {`"version":1`, `"Version":1`},
 		{`"version":1`, `"version":2,"version":1`}, {`"max_rows":2`, `"max_rows":null`},
 		{`"min_rows":1`, `"min_rows":-1`}, {`"max_rows":2`, `"max_rows":0`}, {`"max_rows":2`, `"max_rows":2.5`},
 		{`"min_rows":1`, `"private":1`}, {`"label":"é",`, ""}, {`"label"`, `"Label"`},

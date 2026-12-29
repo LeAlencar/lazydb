@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "columns": [
+    {"label": "id", "types": ["integer"], "nullable": false},
+    {"label": "token", "types": ["text"], "nullable": false},
+    {"label": "contact", "types": ["text"], "nullable": false}
+  ],
+  "min_rows": 1,
+  "max_rows": 1000000
+}
