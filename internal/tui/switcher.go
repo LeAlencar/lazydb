@@ -68,6 +68,10 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		return nil, true
 	}
 	if m.picker != nil {
+		if m.picker.commands() && (key == "ctrl+p" || key == "ctrl+r") {
+			m.paletteKey(key)
+			return nil, true
+		}
 		if m.picker.history && (key == "ctrl+s" || key == "ctrl+d") {
 			if rows := m.matches(); !m.picker.loading && m.picker.row < len(rows) {
 				return m.updateHistory(key, rows[m.picker.row].value), true
@@ -180,11 +184,15 @@ type paletteEntry struct {
 	title, detail, value string
 	action, keyword      string
 	tab, priority        int
+	position             int
 	table                sidebar.TableSelectedMsg
 	isView               bool
 }
 
 func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
+	if m.picker != nil && m.picker.commands() {
+		m.palette.remember(e)
+	}
 	if e.action == "report-template" {
 		return m.editReportTemplate(e.value)
 	}
@@ -261,7 +269,7 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		m.toggleSparkline()
 	case "sparkline-order":
 		m.showSparkline(e.tab)
-	case "record", "record-field":
+	case "record", "record-close", "record-field":
 		if g := m.activeGrid(); g != nil {
 			return g.Key(e.value, 0, 0)
 		}
@@ -448,7 +456,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	if g := m.activeGrid(); g != nil && g.Data != nil && len(g.Data.Rows) > 0 {
 		if g.Detail() {
 			entries = append(entries, paletteEntry{title: "Find field in record", detail: "/", action: "record-field", value: "/"},
-				paletteEntry{title: "Return to grid", detail: "enter", action: "record", value: "enter"})
+				paletteEntry{title: "Return to grid", detail: "enter", action: "record-close", value: "enter"})
 		} else {
 			entries = append(entries, paletteEntry{title: "View record", detail: "enter", action: "record", value: "enter"})
 		}
@@ -691,6 +699,13 @@ func (m Model) switcherView(background string) string {
 	}
 	if m.picker.commands() {
 		placeholder, hint = "Tabs, tables and commands", "* favorites  # catalog  @ SQL history  enter select  esc close"
+		title = m.paletteHeading(w-4, entries)
+		if w < 60 {
+			placeholder = "P pinned  R recent"
+			if m.picker.row < len(m.tabs) {
+				placeholder = "^P pin · R recent"
+			}
+		}
 		if m.picker.filter == "" {
 			compact = "* stars  # catalog  @ SQL"
 		}
@@ -776,6 +791,12 @@ func (m Model) switcherView(background string) string {
 			icon = " "
 		case "table":
 			icon = components.Muted(theme.Symbol("▦", "#"))
+		}
+		if e.position > 0 {
+			icon = components.Title("R")
+			if e.position <= len(m.palette.Pins) {
+				icon = components.Title("P")
+			}
 		}
 		if m.picker.favorites || e.action == "table" && m.favorites.stars[e.object()] {
 			icon = theme.Symbol("★", "*")

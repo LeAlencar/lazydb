@@ -56,6 +56,7 @@ type Model struct {
 	themeEditor                 *themeEditor
 	appearanceProfile           string
 	sessionPalette              theme.Name
+	palette                     palettePreferences
 	lightBackground             bool
 	width, height               int
 	showHelp, manualTheme       bool
@@ -147,6 +148,9 @@ func newModel(cfg *config.Config) Model {
 		spring:            harmonica.NewSpring(harmonica.FPS(60), 49, 1),
 		reducedMotion:     a.ReducedMotion || os.Getenv("LAZYDB_REDUCE_MOTION") == "1",
 		mouseEnabled:      (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"}
+	if cfg.RememberPalette {
+		m.palette = loadPalettePreferences()
+	}
 	m.vimEnabled = cfg.VimNavigation
 	m.configureKeys()
 	return m
@@ -383,6 +387,9 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 	case tea.WindowSizeMsg:
 		m.drag = noDivider
+		if m.split.other != nil {
+			m.invalidateCommands()
+		}
 		m.width, m.height = msg.Width, msg.Height
 		m.connmanager.SetSize(m.width, m.height)
 		m.snapLayout()

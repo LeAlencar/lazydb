@@ -9,12 +9,12 @@ active tab.
 
 ## Find an action
 
-With an empty search, tabs stay in number order. The first commands after
-the tabs depend on the focused panel, current selection and available
-features. In a record, for example, **Find field in record** moves up.
+With an empty search, tabs stay in number order. The first commands
+after [pins and recent actions](#pin-a-command) depend on the focused panel,
+current selection and available features. In a record, for example,
+**Find field in record** moves up.
 Selecting SQL favors **Format SQL**, which opens a preview. Ranking runs
-locally without querying the database or saving SQL, cell values or usage
-history.
+locally without querying the database.
 
 Try this in a single tab with `lazydb --demo` after the results appear.
 
@@ -28,6 +28,56 @@ Try this in a single tab with `lazydb --demo` after the results appear.
    such as `Export table page as Markdown`. Exact titles and keywords like
    `reports` come before fuzzy matches. Check **Preview** and press **Esc**
    to leave without exporting.
+
+## Pin a command
+
+In **Ctrl+K**, highlight a command and press **Ctrl+P** to pin it.
+Press **Ctrl+P** again to unpin it. The highlight follows the command.
+**Ctrl+R** in the command palette resets all pins and recents, clears
+the search and selects the active tab. These controls leave SQL history,
+bookmarks, favorite objects and pinned table columns alone.
+
+- **P** marks pins in the order you added them. **R** marks up to five
+  other commands you chose in the palette, newest first. Choosing one
+  again moves it up. A pin occupies a single row and leaves recents.
+- Commands appear only when available in the current workspace. The
+  preview and action use the current selection, draft and production
+  guard. Opening the list never replays an action. Check the preview
+  before pressing **Enter** or clicking a row.
+- Tabs retain their numbers and the initial highlight. Search still
+  prioritizes exact titles and keywords. Tabs, catalog objects, snippets
+  and named appearance profiles are individual resources and cannot be
+  pinned as commands. Use [favorites](favorites.md) for objects.
+
+### Try it in the demo
+
+1. Run `lazydb --demo`. Press **Ctrl+K**, type `Preview table SQL` and
+   press **Ctrl+P**. The marker changes to **P** without opening SQL.
+2. Press **Ctrl+U**, type `Choose columns`, press **Enter**, then **Esc**.
+   Reopen the palette and press **Down**. Look for **P** beside
+   **Preview table SQL** and **R** beside **Choose columns**. At 32×12,
+   move down to scroll through the group.
+3. Press **Esc**, then **:** and **Ctrl+K**. The column chooser drops
+   out while editing. **Ctrl+R** restores the normal ranking.
+
+Print synthetic frames at three widths and test the current target with
+`GOFLAGS=-p=2 GOMAXPROCS=2 go test ./internal/tui -run '^TestPalettePreferences' -count=1 -v`.
+
+### Remember choices between runs
+
+Pins and recents are shared by tabs in this process. By default both
+disappear on exit. To keep them, set `"remember_palette": true` at the
+top level of `config.json` and restart. On a clean exit after changes,
+lazydb replaces a private `palette.json` beside the configuration file.
+A reset followed by a clean exit removes it if you make no further
+choices. If several instances save, the last one to exit wins.
+
+Only built-in command IDs are stored. For example, `page-csv` means the
+table CSV export command. SQL, parameters, paths, connection names, search
+text and cell contents stay out of this file. Unknown IDs and duplicate
+entries are ignored. Remove the setting or set it to false to stop reading
+and writing the file. To erase a disabled snapshot, close lazydb and
+delete only `palette.json`.
 
 ## Check the target
 
