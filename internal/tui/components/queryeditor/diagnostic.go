@@ -64,7 +64,7 @@ func (m *Model) locateError(query string, d errcode.Diagnostic) (int, int, bool)
 	if d.Line == 1 {
 		column += utf8.RuneCountInString(prefix[strings.LastIndexByte(prefix, '\n')+1:])
 	}
-	if m.focused && !m.browsing && m.menu == nil && !m.textarea.HasSelection() &&
+	if m.focused && !m.browsing && m.menu == nil && m.cursors == nil && !m.textarea.HasSelection() &&
 		m.textarea.Line() == origin.line && m.textarea.Column() == origin.column {
 		m.setCursor(line-1, column-1)
 	}

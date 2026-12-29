@@ -427,3 +427,44 @@ func TestMCPExportReceiptSanitization(t *testing.T) {
 		t.Fatal("accepted a manifest path")
 	}
 }
+
+func TestExportRecoverySharesTaskBudget(t *testing.T) {
+	_, dir := reportFixtures(t, "SELECT 'private_value' AS secret, customer_id FROM orders")
+	g := budgetReportGrant(t, dir, GrantBudget{Calls: 3, Rows: 3, Bytes: 65536, Exports: 2})
+	in := args{"name": "orders", "request_id": newExportID(t)}
+	first := call(t, reportSession(t, g), "run_report", in, false)
+	after := budgetRemaining(t, g)
+	if *after.Exports != 1 || *after.Rows != 1 {
+		t.Fatal("first export did not charge its own rows and file")
+	}
+	// The replay returns two original rows in the summary, even though
+	// there is only enough budget left to produce one new row.
+	if got := call(t, reportSession(t, g), "run_report", in, false); got != first {
+		t.Fatal("replay changed the receipt")
+	}
+	left := budgetRemaining(t, g)
+	if *left.Exports != 1 || *left.Rows != 1 || *left.Calls != 1 || *left.Bytes != *after.Bytes-int64(len(first)) {
+		t.Fatal("receipt replay should only spend a call and the receipt bytes")
+	}
+	g = budgetReportGrant(t, dir, GrantBudget{Calls: 2, Rows: 1, Exports: 1})
+	in["request_id"] = newExportID(t)
+	first = call(t, reportSession(t, g), "run_report", in, false)
+	in["recover_only"] = true
+	if got := call(t, reportSession(t, g), "run_report", in, false); got != first {
+		t.Fatal("explicit receipt recovery failed after last export")
+	}
+	budgetDenial(t, reportSession(t, g), "run_report", in, "calls_exhausted")
+}
+
+func TestExportRecoveryRequiresSuccessfulAccounting(t *testing.T) {
+	_, dir := reportFixtures(t, "SELECT lazydb_test_step({{key:text}}) AS secret, 1 AS customer_id")
+	g := budgetReportGrant(t, dir, GrantBudget{Exports: 1})
+	path := filepath.Join(filepath.Dir(grantPath(t, g.ID)), g.account().name)
+	reportSteps.Store(t.Name(), func() error { return os.Remove(path) })
+	defer reportSteps.Delete(t.Name())
+	id := newExportID(t)
+	in := args{"name": "orders", "request_id": id, "params": []string{"key=" + t.Name()}}
+	budgetDenial(t, reportSession(t, g), "run_report", in, "accounting_unavailable")
+	assertEmpty(t, dir)
+	exportState(t, id, "failed")
+}

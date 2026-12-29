@@ -18,6 +18,8 @@ type exportRequest struct {
 	RecoverOnly bool   `json:"recover_only,omitempty" jsonschema:"Set true with the original request_id and arguments after losing a reply. Never starts an export. Approval still applies."`
 }
 
+func (r exportRequest) receiptOnly() bool { return r.RecoverOnly }
+
 // Bind the selected TOML grant, including its public discovery selector.
 // The path, settings and input are hashed together, never written to disk.
 type policySource struct {

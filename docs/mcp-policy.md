@@ -45,6 +45,10 @@ variable. Restart after changing a policy or profile. Invalid files, unknown
 tools or keys, duplicate grants and conflicting restrictions prevent startup.
 Files are limited to 1 MiB. Names are case-sensitive. Empty lists grant nothing.
 
+For grants that include `context`, the optional `context_ttl_seconds`
+setting enables [cross-session snapshots](context-incremental.md#reuse-a-baseline-after-an-mcp-restart).
+Omit it to discard handles at disconnect.
+
 - `catalog` permits any named subset of `ping`, `schemas`, `tables`, `describe`,
   `context` and `join`. Each call intersects the exact schema/table pairs
   in `catalog` with the current database table list. An omitted list hides
