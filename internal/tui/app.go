@@ -532,6 +532,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.tableview.SetRelated(msg.result)
 	case pickerResult:
 		m.finishPicker(msg)
+	case reportCenterResult:
+		m.finishReportCenter(msg)
 	case globalNamesMsg, globalMatches, globalBookmarkMsg:
 		return m.finishGlobalSearch(msg)
 	case slowTableMsg:
@@ -865,6 +867,8 @@ func (m Model) View() tea.View {
 		v.Content = m.globalSearchView()
 	case m.dialog != nil && m.dialog.mode == reportDialog:
 		v.Content = m.reportView()
+	case m.picker != nil && m.picker.center != nil:
+		v.Content = m.reportCenterView()
 	case m.dialog != nil && m.dialog.plan != nil:
 		if m.mouseEnabled {
 			v.MouseMode = tea.MouseModeCellMotion

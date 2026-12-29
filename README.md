@@ -270,6 +270,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Browser | `?` or `F1` | Show shortcuts. F1 works while typing SQL |
 | Browser | `Ctrl+K` | Search tabs, tables and commands. Prefix with `*` for [favorites](docs/favorites.md), `#` for [catalog objects](docs/search.md) or `@` for saved SQL |
 | Browser | `Ctrl+K` → Saved reports | [Preview a masked sample and export all matching rows](docs/browser-reports.md) to new CSV and offline HTML files |
+| Browser | `Ctrl+K` → Report Center | [Find templates, retained receipts and schedule outcomes](docs/report-center.md) for this profile |
 | Explorer, table or palette | `Ctrl+S` | Star or unstar a table or view for this profile |
 | Browser | `Tab` / `Shift+Tab` | Next / previous pane |
 | Browser | `c` / `t` / `q` | Connect in a new tab / change theme / quit |
@@ -478,7 +479,7 @@ The [report](docs/reports.md) streams all rows by default. Check the [JSON recei
 
 Use [`--require-complete`](docs/receipts.md#require-a-complete-export) with `report`, `report run`, `batch report` or `render` to discard file exports when rows are missing or completeness is unknown.
 
-Add `--keep-receipts 100` to a file export with `report` or `report run` to save a [private report history](docs/report-history.md). Search offline with `lazydb receipts list`. Only `lazydb receipts paths ID` reveals stored paths.
+Add `--keep-receipts 100` to a file export with `report` or `report run` to save a [private report history](docs/report-history.md). Search offline with `lazydb receipts list`. Reveal one receipt's paths with `lazydb receipts paths ID` or **Ctrl+P** in [Report Center](docs/report-center.md) → **Receipts**.
 
 For saved reports, also supply `--delivery-id ID` per delivery and reuse it on retries. [Compare row counts offline](docs/receipt-trends.md) with `lazydb receipts trend sales --conn reader --warn-percent 25`.
 

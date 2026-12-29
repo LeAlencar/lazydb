@@ -22,6 +22,7 @@ import (
 
 type switcher struct {
 	global           *globalSearch
+	center           *reportCenter
 	client           string
 	clientBrowser    bool
 	relationships    *relationshipMap
@@ -235,6 +236,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.openHistory()
 	case "reports":
 		return m.openReports()
+	case "report-center":
+		return m.openReportCenter()
 	case "report":
 		return m.openReport(e.value)
 	case "favorites":
@@ -385,6 +388,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Global search", detail: "ctrl+b /", action: "global", keyword: "global"},
 		paletteEntry{title: "Search columns and indexes", detail: "#", action: "catalog"},
 		paletteEntry{title: "Saved reports", detail: "preview / export", action: "reports", keyword: "reports"},
+		paletteEntry{title: "Report Center", detail: "receipts / schedules", action: "report-center", keyword: "report center"},
 		paletteEntry{title: "Edit SQL in external editor", detail: "ctrl+g", action: "external-editor"},
 		paletteEntry{title: "Search SQL history", detail: "F3", action: "history"},
 		paletteEntry{title: "Search query bookmarks", detail: "ctrl+b m", action: "bookmarks", keyword: "bookmarks"},
@@ -550,6 +554,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " " + e.detail
 		case "client-manage":
 			labels[i] += " production guard"
+		case "report-center":
+			labels[i] += " templates receipts schedules"
 		case "edit-theme":
 			labels[i] += " editor preview appearance"
 		case "next-occurrence", "clear-cursors":

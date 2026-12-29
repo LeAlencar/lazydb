@@ -48,6 +48,9 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	previousHome := m.home
 	cmd := m.dispatch(msg)
+	if p := m.picker; p != nil && p.center != nil && !m.centerCurrent() {
+		m.closeReportCenter()
+	}
 	// Connections, session review, the palette and shortcuts all enter
 	// Profiles. Moving within its snapshot must not start another read.
 	if h := m.home; h != nil && h.overview != nil && (previousHome == nil || previousHome.overview != h.overview) {
@@ -154,6 +157,12 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
 			cmd := m.globalSearchInput(msg)
 			return bind(m.workspace, cmd)
+		}
+	}
+	if m.picker != nil && m.picker.center != nil && m.dialog == nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return bind(m.workspace, m.reportCenterInput(msg))
 		}
 	}
 	if !m.connmanager.Active() && !m.showHelp && m.canSwitchDuringActivity() {

@@ -183,9 +183,48 @@ func List(ctx context.Context, f Filter) (Page, error) {
 	return page, ctx.Err()
 }
 
+// ForTarget reads the bounded history once, without touching any output
+// volume. Direct connections and withheld profile names have no stable
+// identity. A saved profile named "demo" is distinct from the built-in demo.
+func ForTarget(ctx context.Context, profile string, demo bool) ([]Entry, error) {
+	if profile == "" && !demo || profile != "" && !config.ValidPublicName(profile) {
+		return nil, nil
+	}
+	var entries []Entry
+	err := scan(ctx, 0, func(id int64, r record) bool {
+		if profile != "" {
+			if r.Target != "saved" || r.Profile != profile {
+				return true
+			}
+		} else if r.Target != "demo" || r.Profile != "" {
+			return true
+		}
+		entry := Entry{ID: id, Details: r.Details}
+		for _, ref := range r.Files {
+			entry.Files = append(entry.Files, File{Format: ref.Format})
+		}
+		entries = append(entries, entry)
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	return entries, nil
+}
+
 // Reveal returns the recorded locations for one explicitly selected receipt.
 // It never opens a report or searches the filesystem for a replacement.
 func Reveal(ctx context.Context, id int64) (Paths, error) {
+	return reveal(ctx, id, nil)
+}
+
+// Reveal rechecks the selected identity before looking up any file. Even
+// replacing the entire history database can leave the same ID in use.
+func (e Entry) Reveal(ctx context.Context) (Paths, error) {
+	return reveal(ctx, e.ID, &e.Details)
+}
+
+func reveal(ctx context.Context, id int64, selected *Details) (Paths, error) {
 	db, err := open(ctx, false)
 	if err != nil {
 		return Paths{}, err
@@ -205,6 +244,10 @@ func Reveal(ctx context.Context, id int64) (Paths, error) {
 	r, err := decode(data)
 	if err != nil {
 		return Paths{}, err
+	}
+	if selected != nil && (selected.Target != r.Target || selected.Profile != r.Profile ||
+		selected.Report != r.Report || !selected.Time.Equal(r.Time)) {
+		return Paths{}, ErrNotFound
 	}
 	paths := Paths{ID: id}
 	for _, ref := range r.Files {

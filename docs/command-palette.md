@@ -38,6 +38,7 @@ Try it in `lazydb --demo` using **Ctrl+K** before each example.
 | `main.customers` | The target is `main.customers` on the read-only demo. Opening it loads the first page. |
 | `Export table page as CSV` | Check the page and table. Choose a destination and review the [export and masks](masking.md) before saving. |
 | `reports` | Open the list of [saved reports](browser-reports.md). Highlighting a name describes the next step. Sample and full export each need separate approval. |
+| `report center` | Browse [templates, retained receipts and schedules](report-center.md) for this profile. Enter opens the center without running a report. |
 | `bookmarks` | Open the [bookmark list](bookmarks.md). Enter on a bookmark opens its review. A snippet inserts SQL at the caret, and a history entry opens SQL for editing. Neither runs it. |
 
 The preview sits beside the list when the terminal has at least 108 columns
