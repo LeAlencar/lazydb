@@ -177,6 +177,7 @@ type options struct {
 	bundle                               bundleOptions
 	batch                                batchOptions
 	compare                              reportCompareOptions
+	quality                              deliveryQuality
 	receipts                             receiptOptions
 	grant                                grantOptions
 	chart                                chart.Spec
@@ -240,6 +241,7 @@ func (o *options) flags() *pflag.FlagSet {
 	o.grant.flags(f)
 	o.batch.flags(f)
 	o.compare.flags(f)
+	o.quality.flags(f)
 	o.suggestions.flags(f)
 	f.StringVar(&o.approvalDir, "require-approval", "", "Require a terminal decision per query, run_report or propose_export in mcp, or inspect that requirement with capabilities")
 	f.StringVar(&o.inboxDir, "approvals", "", "Activity only: host the approval inbox in an existing private absolute directory on Linux or macOS")
@@ -788,6 +790,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(2, problem)
 		}
 		if problem := o.suggestions.validate(f, args, duplicate, err != nil); problem != nil {
+			return fail(2, problem)
+		}
+		if problem := o.validateQuality(f, args, duplicate, err != nil); problem != nil {
 			return fail(2, problem)
 		}
 		if problem := o.validateContract(f, args, duplicate, err != nil); problem != nil {
@@ -1401,7 +1406,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return p.compareReport(ctx, pool, template, o, cfg.ActiveConnection())
 		}
 		if isReportDeliver(f) {
-			return p.deliverReport(ctx, pool, template, o)
+			return p.deliverReport(ctx, pool, template, o, cfg)
 		}
 		var reportArgs []any
 		if template != nil {
@@ -1491,6 +1496,9 @@ func report(stderr io.Writer, machine bool, code int, err error) int {
 	details := errcode.Classify(err, fallback).Fields()
 	if failedContract {
 		details["contract"] = violation
+	}
+	if rule, ok := errors.AsType[export.QualityViolation](err); ok {
+		details["quality_rule"] = rule
 	}
 	var pg *pgconn.PgError
 	if d, ok := errors.AsType[errcode.Diagnostic](err); ok {

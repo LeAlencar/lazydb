@@ -100,6 +100,9 @@ func scopedHelp(f *pflag.FlagSet, version, duplicate string, out, stderr io.Writ
 	}
 	doc.Path = strings.Join(path, " ")
 	doc.ErrorSchema = schemas.errors(doc.Path == "doctor")
+	if doc.Path == "report deliver" {
+		doc.ErrorSchema.Properties["error"].Properties["quality_rule"] = qualityRuleSchema()
+	}
 	switch doc.Path {
 	case "report", "report run", "report deliver", "render":
 		doc.ErrorSchema.Properties["error"].Properties["contract"] = schemas.contractViolation()
