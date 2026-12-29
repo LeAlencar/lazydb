@@ -84,11 +84,34 @@ its high-water mark before the ZIP scan and again after it. The latter
 includes both phases. The compiler and filesystem cache are outside these
 RSS measurements.
 
-## Measured local run
+## Measured ZIP delivery
+
+One run of `59de5f68ddfc851656474b9c47e8c092f208e805` used Go 1.27.5
+on Linux 7.3.11-1-omarchy amd64 and Btrfs. The workers ran under the
+256 MiB cgroup ceiling with no swap, 100% CPU quota, 64 MiB Go soft
+limit and 128 MiB per-file cap described above. Both ZIPs passed all
+entry and row checks. The cancellation probe and cleanup of the scratch
+directory also passed.
+
+| Rows | Deliver | Rows/s | Delivery peak RSS (KiB) | ZIP scan | Peak RSS through scan (KiB) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 10,000 | 26.391 ms | 378,924 | 26,912 | 5.357 ms | 27,548 |
+| 1,000,000 | 5,444.988 ms | 183,655 | 30,176 | 538.849 ms | 31,916 |
+
+| Rows | ZIP bytes | CSV bytes inside ZIP | HTML bytes inside ZIP |
+| ---: | ---: | ---: | ---: |
+| 10,000 | 271,404 | 388,917 | 1,001,960 |
+| 1,000,000 | 26,877,683 | 40,888,919 | 101,891,964 |
+
+These are single observations for the generated three-column fixture.
+Random tokens affect compression. The runner records final byte counts.
+Peak disk use was not measured.
+
+## Earlier plain export and verification run
 
 One run of `8de3a4c5c9497ff789824277b84af342bf59e12a` used Go 1.27.5 on
 Linux 7.3.11-1-omarchy amd64, an AMD Ryzen 7 8745HS and Btrfs. The runner
-used the limits above, `GOMAXPROCS=2` and `GOGC=100`. Both deliveries passed
+used the limits above, `GOMAXPROCS=2` and `GOGC=100`. Both exports passed
 verification and the full row comparison. The cancellation probe and
 scratch directory cleanup also passed.
 
