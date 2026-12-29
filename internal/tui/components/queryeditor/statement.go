@@ -86,21 +86,31 @@ var (
 // just after it before whitespace. Stop as soon as the chosen statement ends
 // so an unfinished draft below it is harmless.
 func statementAt(sql string, caret int, driver string) (string, error) {
-	if caret < 0 || caret > len(sql) {
+	start, first, stop, err := statementBounds(sql, caret, driver)
+	if err != nil {
+		return "", err
+	}
+	if first < 0 || caret < first && strings.ContainsAny(sql[caret:first], "\r\n") {
 		return "", errNoStatement
 	}
+	return strings.TrimSpace(sql[start:min(stop+1, len(sql))]), nil
+}
+
+// Keep the original offsets even for repeated statements. The first token
+// excludes leading comments. Stop is the terminator or the end of the draft.
+func statementBounds(sql string, caret int, driver string) (start, first, stop int, err error) {
+	if caret < 0 || caret > len(sql) {
+		return 0, 0, 0, errNoStatement
+	}
 	end := len(strings.TrimRightFunc(sql, unicode.IsSpace))
-	start, first := 0, -1
+	first = -1
 	var verb string
 	for i := 0; ; {
 		s := sql[i:]
 		if s == "" || s[0] == ';' {
 			after := caret == i+1 && (len(s) <= 1 || s[1] <= ' ')
 			if caret <= i || after || caret == len(sql) && i+1 == end {
-				if first < 0 || caret < first && strings.ContainsAny(sql[caret:first], "\r\n") {
-					return "", errNoStatement
-				}
-				return strings.TrimSpace(sql[start:min(i+1, len(sql))]), nil
+				return start, first, i, nil
 			}
 			i++
 			start, first, verb = i, -1, ""
@@ -108,14 +118,14 @@ func statementAt(sql string, caret int, driver string) (string, error) {
 		}
 		n, token, err := statementToken(s, driver)
 		if err != nil {
-			return "", err
+			return 0, 0, 0, err
 		}
 		if token != "" {
 			if first < 0 {
 				first, verb = i, token
 			}
 			if compoundSQL(driver, verb, token) {
-				return "", errCompound
+				return 0, 0, 0, errCompound
 			}
 		}
 		i += n

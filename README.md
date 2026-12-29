@@ -307,6 +307,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Browser | `F4` | [Inspect the estimated query plan](docs/explain.md) on PostgreSQL or SQLite |
 | SQL | `F5` or `Ctrl+Enter` | Execute SQL against the target named above the editor |
 | SQL | `F6` | [Run the selection or current statement](docs/statements.md). Shift+arrows select text |
+| SQL | `Alt+Up` / `Alt+Down` | [Expand or shrink the selection](docs/statements.md#expand-and-shrink-a-selection) by SQL expression, clause or statement |
 | SQL | `F10` | [Preview SQL formatting](docs/format.md). Enter applies, Esc cancels and Ctrl+Z undoes |
 | SQL | `Ctrl+S` | [Save the active SQL buffer](docs/sql-buffers.md). An asterisk marks unsaved changes |
 | SQL | `Ctrl+G` | [Edit the draft in `VISUAL` or `EDITOR`](docs/external-editor.md). Saving leaves execution to you |

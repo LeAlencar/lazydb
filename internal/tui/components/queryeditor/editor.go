@@ -59,6 +59,7 @@ type resultSet struct {
 type Model struct {
 	listing                    *listing
 	menu                       *completionMenu
+	scopes                     *selectionPath
 	undo                       *draftEdit
 	cursors                    *cursorSet
 	textarea                   textarea.Model
@@ -126,6 +127,7 @@ func (m *Model) SetFocused(focused bool) {
 
 func (m *Model) SetTarget(target string) {
 	m.ClearResults()
+	m.scopes = nil
 	m.target = render.Cell(target)
 }
 
@@ -188,6 +190,7 @@ func (m *Model) SetQuery(sql string) {
 
 func (m *Model) resetDraft() {
 	m.DismissCompletion()
+	m.scopes = nil
 	m.undo, m.cursors = nil, nil
 	m.notice = ""
 	m.edit()
@@ -219,6 +222,7 @@ func (m *Model) setExactText(sql string, caret int) bool {
 		return false
 	}
 	m.textarea = next
+	m.scopes = nil
 	return true
 }
 
@@ -354,6 +358,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			m.undoEdit()
 			return m, nil
 		case "ctrl+r":
+			m.scopes = nil
 			m.undo, m.cursors = nil, nil
 			m.textarea.Reset()
 			m.historyIdx, m.draft = -1, ""
@@ -362,6 +367,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			if len(m.history) == 0 {
 				return m, nil
 			}
+			m.scopes = nil
 			m.undo, m.cursors = nil, nil
 			if m.historyIdx == -1 {
 				m.draft = m.textarea.Value()
@@ -375,6 +381,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			if m.historyIdx == -1 {
 				return m, nil
 			}
+			m.scopes = nil
 			m.undo, m.cursors = nil, nil
 			if m.historyIdx < len(m.history)-1 {
 				m.historyIdx++
@@ -395,6 +402,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	}
 	var cmd tea.Cmd
 	m.textarea, cmd = m.textarea.Update(msg)
+	if _, key := msg.(tea.KeyPressMsg); key || !m.textarea.HasSelection() {
+		m.scopes = nil
+	}
 	if m.undo != nil && m.SQL() != m.undo.after {
 		m.undo = nil
 	}
@@ -479,6 +489,7 @@ func (m Model) SelectedCell() (*db.QueryResult, int, int) {
 
 func (m *Model) clickSQL(x, y int) {
 	lines, start := m.sqlWindow()
+	m.scopes = nil
 	key := m.listing.key
 	m.ClearCursors()
 	m.textarea.ClearSelection()

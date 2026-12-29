@@ -260,6 +260,57 @@ func TestExternalEditorFocus(t *testing.T) {
 	}
 }
 
+func TestSQLSelectionFocusAndDiscovery(t *testing.T) {
+	m, drive := plainApp(t, &config.Config{}, db.DemoDSN)
+	m.production = true
+	key := bookmarkKeys(m, drive)
+	up := tea.KeyPressMsg{Code: tea.KeyUp, Mod: tea.ModAlt}
+	down := tea.KeyPressMsg{Code: tea.KeyDown, Mod: tea.ModAlt}
+	const statement = "select  1,2 from customers"
+	const draft = "SELECT '東京;';\n" + statement
+	m.queryeditor.SetQuery(draft)
+	data := m.queryeditor.Results()
+	key(up, down)
+	if m.activePanel != panelMain {
+		t.Fatal("selection keys took focus outside the editor")
+	}
+	key(":", tea.KeyF1)
+	help := ansi.Strip(strings.Join(m.helpLines(), "\n"))
+	for _, hint := range []string{"alt+up", "expand selection", "alt+down", "shrink selection"} {
+		if !strings.Contains(help, hint) {
+			t.Fatalf("missing selection shortcut %q", hint)
+		}
+	}
+	key(tea.KeyEscape)
+	choose := func(title, shortcut, effect string) {
+		t.Helper()
+		key(controlKey('k'), title)
+		if entries := m.matches(); len(entries) == 0 || entries[0].title != title || entries[0].detail != shortcut {
+			t.Fatalf("missing palette command %q", title)
+		}
+		checkCues(t, m, panelQuery, "Preview", effect)
+		if step(m, tea.KeyPressMsg{Code: tea.KeyEnter}) != nil || m.picker != nil || m.dialog != nil || m.hasRunningSQL() {
+			t.Fatal("selecting SQL scheduled work or opened a dialog")
+		}
+	}
+	choose("Expand SQL selection", "alt+up", "Select enclosing SQL")
+	checkCues(t, m, panelQuery, "F6 selection")
+	key(up, up, down)
+	choose("Shrink SQL selection", "alt+down", "Restore prior selection")
+	key(up, up, tea.KeyF10)
+	if m.dialog == nil || m.dialog.mode != formatDialog || m.queryeditor.SQL() != draft {
+		t.Fatal("expanded statement did not reach format review")
+	}
+	key(tea.KeyEscape, down, tea.KeyF6)
+	if m.dialog == nil || m.dialog.mode != runDialog || m.dialog.sql != "from customers" {
+		t.Fatal("F6 lost the shrunk selection or skipped production review")
+	}
+	key(tea.KeyEscape, controlKey('o'), up, down)
+	if !m.queryeditor.Browsing() || m.queryeditor.Results() != data || m.queryeditor.SQL() != draft || m.hasRunningSQL() {
+		t.Fatal("selection keys disturbed results, draft or focus")
+	}
+}
+
 func TestSQLCursorFocusAndWidths(t *testing.T) {
 	m, drive := plainApp(t, &config.Config{}, db.DemoDSN)
 	key := bookmarkKeys(m, drive)
