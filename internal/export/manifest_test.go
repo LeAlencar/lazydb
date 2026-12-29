@@ -13,10 +13,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/lealencar/lazydb/internal/testutil"
 )
 
 func TestDeliveryManifestFormats(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.RealTempDir(t)
 	mask, err := ParseMask([]string{"private_label, private_other"})
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +57,7 @@ func TestDeliveryManifestFormats(t *testing.T) {
 }
 
 func TestDeliveryEmptyDuplicateColumns(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.RealTempDir(t)
 	opts := Options{CSV: filepath.Join(dir, "rows.csv"), Manifest: filepath.Join(dir, "manifest.json"),
 		Mask: Mask{}.WithRequired([]string{"label"})}
 	if _, err := Report(t.Context(), demoBackend(t), "SELECT id AS label, NULL AS label FROM orders WHERE 0", opts); err != nil {
@@ -74,7 +76,7 @@ func TestDeliveryManifestRollback(t *testing.T) {
 			if runtime.GOOS == "windows" && strings.HasPrefix(fault, "replace") {
 				t.Skip("renaming open files is platform dependent")
 			}
-			dir := filepath.Join(t.TempDir(), "export")
+			dir := filepath.Join(testutil.RealTempDir(t), "export")
 			if err := os.Mkdir(dir, 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -149,7 +151,7 @@ func TestDeliveryManifestRollback(t *testing.T) {
 }
 
 func TestRejectMalformedDelivery(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.RealTempDir(t)
 	path := filepath.Join(dir, "manifest.json")
 	valid := Manifest{Version: 1, RowCount: 10, ColumnCount: 3, Completeness: "complete", MaskedColumns: []int{0, 2},
 		Files: []ManifestFile{{"rows.csv", "csv", 1, strings.Repeat("a", 64)}, {"rows.html", "html", 5, strings.Repeat("b", 64)}}}
@@ -182,7 +184,7 @@ func TestRejectMalformedDelivery(t *testing.T) {
 }
 
 func TestVerifyDeliveryRejectsLinksAndReplacements(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.RealTempDir(t)
 	opts := Options{Manifest: filepath.Join(dir, "delivery.json"), CSV: filepath.Join(dir, "out.csv"), HTML: filepath.Join(dir, "out.html")}
 	if _, err := Report(t.Context(), demoBackend(t), "SELECT 1", opts); err != nil {
 		t.Fatal(err)
@@ -197,14 +199,14 @@ func TestVerifyDeliveryRejectsLinksAndReplacements(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		return
 	}
-	moved := filepath.Join(t.TempDir(), "other")
+	moved := filepath.Join(testutil.RealTempDir(t), "other")
 	if err := os.Rename(opts.CSV, moved); err != nil || os.Symlink(moved, opts.CSV) != nil {
 		t.Fatal("cannot set up link")
 	}
 	if got, err := VerifyManifest(t.Context(), opts.Manifest, nil, nil); err != nil || got.OK || got.Observed.Files[0].Status != "unsafe" {
 		t.Fatal("followed symlink", got, err)
 	}
-	link := filepath.Join(t.TempDir(), "link")
+	link := filepath.Join(testutil.RealTempDir(t), "link")
 	if os.Symlink(dir, link) != nil || os.Symlink(opts.Manifest, link+".json") != nil || os.Mkdir(filepath.Join(dir, "nested"), 0700) != nil {
 		t.Fatal("cannot set up link")
 	}
@@ -235,7 +237,7 @@ func TestVerifyDeliveryRejectsLinksAndReplacements(t *testing.T) {
 }
 
 func TestVerifyDeliveryHashesEveryChunk(t *testing.T) {
-	dir := t.TempDir()
+	dir := testutil.RealTempDir(t)
 	opts := Options{CSV: filepath.Join(dir, "rows.csv"), Manifest: filepath.Join(dir, "manifest.json")}
 	if _, err := Report(t.Context(), demoBackend(t), "SELECT hex(zeroblob(200000))", opts); err != nil {
 		t.Fatal(err)

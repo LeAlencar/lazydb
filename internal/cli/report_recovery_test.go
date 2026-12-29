@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/lealencar/lazydb/internal/export"
+	"github.com/lealencar/lazydb/internal/testutil"
 )
 
 func recoveryFile(t *testing.T, path string) string {
@@ -69,7 +70,7 @@ func cancelReportAt(t *testing.T, args []string, ready func() bool) {
 
 func TestReportVerificationRecovery(t *testing.T) {
 	isolatedCLI(t)
-	dir := t.TempDir()
+	dir := testutil.RealTempDir(t)
 	t.Chdir(dir)
 	run(t, "", 0, "--demo", "report", "SELECT hex(zeroblob(262144)) AS data",
 		"--csv", "data.csv", "--manifest", "delivery.json", "--json")

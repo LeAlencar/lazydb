@@ -16,6 +16,7 @@ import (
 
 	"github.com/lealencar/lazydb/internal/audit"
 	"github.com/lealencar/lazydb/internal/export"
+	"github.com/lealencar/lazydb/internal/testutil"
 )
 
 func readDeliveredZIP(t *testing.T, out string) (export.DeliveryReceipt, map[string]string) {
@@ -65,7 +66,7 @@ func readDeliveredZIP(t *testing.T, out string) (export.DeliveryReceipt, map[str
 
 func TestReportDeliverSingleRead(t *testing.T) {
 	dir := clientThemes(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.RealTempDir(t))
 	logDir := filepath.Join(t.TempDir(), "audit")
 	t.Setenv(audit.Environment, logDir)
 	saveReportSQL(t, "orders", fmt.Sprintf("SELECT {{id:int}} AS id, lazydb_report_fault('%s') AS email, {{note:text}} AS note /* private_sql */", t.Name()))
@@ -113,7 +114,7 @@ func TestReportDeliverSingleRead(t *testing.T) {
 
 func TestReportDeliverPreviousPeriod(t *testing.T) {
 	reportMaskProfiles(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.RealTempDir(t))
 	for _, tc := range []struct{ kind, previous, current string }{
 		{"month", "2025-12", "2026-01"}, {"date", "2024-02-29", "2024-03-01"},
 	} {
@@ -214,7 +215,7 @@ func TestReportDeliverInvalidOptions(t *testing.T) {
 
 func TestReportDeliverFailures(t *testing.T) {
 	reportMaskProfiles(t)
-	t.Chdir(t.TempDir())
+	t.Chdir(testutil.RealTempDir(t))
 	args := []string{"--conn=reader", "report", "deliver", "orders", "--zip=private.zip", "--output-format=csv", "--output-format=html", "--json"}
 	comparison := []string{"--period=m", "--param=m=2026-02", "--key=id", "--value=n"}
 	for _, tc := range []struct {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +52,10 @@ func TestActivityReviewAndExport(t *testing.T) {
 	dir, inbox := approvalInbox(t)
 	m := newActivityView(false)
 	m.inbox = inbox
-	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	// Keep the full destination visible even under a long or non-ASCII TMPDIR.
+	quotedDir := strconv.QuoteToASCII(dst)
+	wide := tea.WindowSizeMsg{Width: max(120, len("| New files  ")+len(quotedDir)), Height: 40}
+	m.Update(wide)
 	key := func(code rune) { m.Update(tea.KeyPressMsg{Code: code}) }
 	event := func(removed bool) *approval.Request {
 		t.Helper()
@@ -78,7 +82,7 @@ func TestActivityReviewAndExport(t *testing.T) {
 		t.Fatal(m.View().Content)
 	}
 	key('v')
-	if view := m.View().Content; !strings.Contains(view, "private_input") || !strings.Contains(view, dst) || strings.Contains(view, "private_query") {
+	if view := m.View().Content; !strings.Contains(view, "private_input") || !strings.Contains(view, quotedDir) || strings.Contains(view, "private_query") {
 		t.Fatal("wrong private request")
 	}
 	key('a')
@@ -99,7 +103,7 @@ func TestActivityReviewAndExport(t *testing.T) {
 	if m.detail == nil || strings.Contains(m.View().Content, "private_") {
 		t.Fatal("decision from hidden review")
 	}
-	m.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	m.Update(wide)
 	key('a')
 	key(tea.KeyEnter)
 	if m.detail != nil || len(m.pending) != 1 || event(true) != reportReq {

@@ -12,13 +12,15 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/lealencar/lazydb/internal/testutil"
 )
 
 func TestDeliverChecksCopiedBytes(t *testing.T) {
 	b := demoBackend(t)
 	for _, fault := range []string{"same size", "new manifest and bytes", "bad manifest", "replace", "incomplete"} {
 		t.Run(fault, func(t *testing.T) {
-			t.Chdir(t.TempDir())
+			t.Chdir(testutil.RealTempDir(t))
 			root, err := openDelivery("delivery.zip")
 			if err != nil {
 				t.Fatal(err)
@@ -75,7 +77,7 @@ func TestDeliverRollback(t *testing.T) {
 			if runtime.GOOS == "windows" && (fault == "replace ZIP" || fault == "change directory") {
 				t.Skip("cannot rename open files on Windows")
 			}
-			t.Chdir(t.TempDir())
+			t.Chdir(testutil.RealTempDir(t))
 			if err := os.Mkdir("dest", 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -140,8 +142,8 @@ func TestDeliverRollback(t *testing.T) {
 }
 
 func TestDeliverRejectsLinkedDirectory(t *testing.T) {
-	t.Chdir(t.TempDir())
-	if err := os.Symlink(t.TempDir(), "link"); err != nil {
+	t.Chdir(testutil.RealTempDir(t))
+	if err := os.Symlink(testutil.RealTempDir(t), "link"); err != nil {
 		t.Skip(err)
 	}
 	err := Deliver(t.Context(), nil, "", DeliveryOptions{ZIP: "link/out.zip", Formats: []string{"csv"}}, func(DeliveryReceipt) error {

@@ -130,11 +130,46 @@ exact action, expected result and observed result.
 | Platform | CLI | Rendering and resize | Keyboard and mouse | Clipboard | Exit and signals |
 | --- | --- | --- | --- | --- | --- |
 | macOS amd64 | Unavailable | Untested | Untested | Untested | Untested |
-| macOS arm64 | Unavailable | Untested | Untested | Untested | Untested |
+| macOS arm64, dev | Passed | Unicode and resize passed in a PTY | Injected keys and mouse passed | Private pasteboard passed | **Ctrl+C**, **q**, SIGINT returned 0 |
 | Windows amd64 | Unavailable | Untested | Untested | Untested | Untested |
 | Windows arm64 | Unavailable | Untested | Untested | Untested | Untested |
 | Linux amd64, dev | Passed | Unicode and resize passed | Injected keys and mouse passed | Private Wayland passed | **Ctrl+C**, **q**, SIGINT returned 0 |
 | Linux amd64, v0.1.0 | Passed | Unicode and resize passed | **j**, palette and injected click passed | Untested | **Ctrl+C** and SIGINT returned 0 |
+
+### macOS arm64
+
+On 2026-12-29 an Apple M5 ran macOS 27.2.1 (26B131) with Go 1.27.5
+host and target `darwin/arm64`. The shell ran natively. The interactive
+checks used a macOS pseudo-terminal, `/bin/sh` (Bash 3.2.57) and
+`charm.land/cvt` v1.0.0 with `TERM=xterm-256color` and no multiplexer.
+
+- Built `lazydb_dev_darwin_arm64.tar.gz` with `make darwin-arm64` at
+  clean commit `44636d5777cd58245b143eec336a833f18f14d08`.
+  The runner reported `v0.7.1-0.20261229012533-44636d5777cd` and SHA-256
+  `7c00d84132b3f7f3d7dadd4f1afa089be27ee327ac71c8474e42baf8e2644e08`.
+- Both themes showed aligned orders and city names. Order 102 stayed
+  selected through all four resizes. The Explorer disappeared at 67
+  columns, the footer fit at 32×12 and João and Belém returned at 120×36.
+- Injected keys opened the palette, Columns, help and format preview.
+  **F5**, **F8** and **F9** showed results 2/2, 1/2 and 2/2. A click
+  and wheel events selected 104, 105 and 104. Both dividers stopped
+  on release. Switching back to tab 1 restored its layout and order 104.
+- A test-only `pbcopy` replacement wrote to a uniquely named macOS
+  `NSPasteboard`. Both city names matched byte for byte. Terminal.app
+  contrast, physical input, system `pbcopy` and the shared clipboard
+  remain unverified.
+- All three exits restored the cursor and disabled mouse tracking and
+  bracketed paste. Immediately after exit only the transient `PENDIN`
+  flag differed. After the shell read a line, `stty -g` matched the
+  starting settings exactly.
+
+Run `GOFLAGS=-p=2 GOMAXPROCS=2 make check` with the default macOS
+`TMPDIR`. Delivery tests resolve the system's `/var` symlink when
+creating their fixtures. Reports still reject output paths containing
+symbolic links. Receipt tests check for the specific input values so
+that an output path under `/private/var` is valid.
+
+### Linux amd64
 
 Both Linux runs used Omarchy 4.6.2, kernel 7.3.6-17-omarchy and tmux 3.8
 on 2026-12-26. These were pseudo-terminal checks. Physical input, visual

@@ -23,23 +23,23 @@ func TestReportNamedConnection(t *testing.T) {
 	t.Setenv("CLIENT_DSN", config.SQLiteDSN(file))
 	run(t, "", 0, "connections", "add", "client", "--production", "--env", "CLIENT_DSN", "--json")
 	csv, html := filepath.Join(dir, "rows.csv"), filepath.Join(dir, "rows.html")
-	const sql = "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 1031) SELECT n, 'private <data>' AS label FROM seq ORDER BY n"
+	const sql = "WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM seq WHERE n < 1031) SELECT n, 'private-label <data>' AS label FROM seq ORDER BY n"
 	out, _ := run(t, sql, 0, "--conn", "client", "report", "--csv", csv, "--html", html, "--title", "Client & Co", "--json")
 	var result export.Summary
 	if err := json.Unmarshal([]byte(out), &result); err != nil || result.RowCount != 1031 || result.Truncated || !slices.Equal(result.Files, []string{csv, html}) {
 		t.Fatal(err, out)
 	}
-	for _, s := range []string{"isolated-customer", "private", "SELECT", "sqlite:"} {
+	for _, s := range []string{"isolated-customer", "private-label", "SELECT", "sqlite:"} {
 		if strings.Contains(out, s) {
 			t.Fatal("unexpected data in receipt")
 		}
 	}
 	data, err := os.ReadFile(csv)
-	if err != nil || bytes.Count(data, []byte("\n")) != 1032 || !bytes.Contains(data, []byte("private <data>")) {
+	if err != nil || bytes.Count(data, []byte("\n")) != 1032 || !bytes.Contains(data, []byte("private-label <data>")) {
 		t.Fatal("incomplete csv", err)
 	}
 	data, err = os.ReadFile(html)
-	if err != nil || !bytes.Contains(data, []byte("Client &amp; Co")) || bytes.Count(data, []byte("private &lt;data&gt;")) != 1031 {
+	if err != nil || !bytes.Contains(data, []byte("Client &amp; Co")) || bytes.Count(data, []byte("private-label &lt;data&gt;")) != 1031 {
 		t.Fatal("incomplete html", err)
 	}
 	t.Setenv("CLIENT_DSN", "")

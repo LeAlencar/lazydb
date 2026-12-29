@@ -12,6 +12,7 @@ import (
 	"github.com/kballard/go-shellquote"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/errcode"
+	"github.com/lealencar/lazydb/internal/testutil"
 )
 
 func readCommandHelp(t *testing.T, path string) commandHelp {
@@ -145,7 +146,7 @@ func TestCommandHelpExamples(t *testing.T) {
 					if path == "connections op-list" {
 						fakeOPList(t)
 					}
-					t.Chdir(t.TempDir())
+					t.Chdir(testutil.RealTempDir(t))
 					prepareHelpExample(t, path)
 					args, err := shellquote.Split(form.Example)
 					if err != nil || args[0] != "lazydb" || !slices.Contains(args, "--json") {
