@@ -107,7 +107,7 @@ func (m Model) shortHelp() string {
 			}
 		}
 	case m.sidebar.Filtering():
-		keys = []key.Binding{hint("↑↓", "move"), hint("enter", "open"), hint("esc", "clear")}
+		keys = []key.Binding{hint("↑↓", "move"), hint("enter", "open"), hint("esc", "clear"), hint("F2", "Quick Look")}
 	case m.activePanel == panelQuery && m.queryeditor.Browsing():
 		keys = append([]key.Binding{hint("esc", "edit")}, m.resultKeys()...)
 	case m.activePanel == panelQuery && m.queryeditor.MultiCursor():
@@ -227,6 +227,9 @@ func (m Model) helpLines() []string {
 		return components.Title(name) + "\n" + h.FullHelpView([][]key.Binding{keys})
 	}
 	left := group("Navigation", navigation) + "\n\n" + group("Explorer", m.labels(explorerKeys)) + "\n\n" + group("After ctrl+b", m.workspaceHints())
+	left += "\n\n" + group("Quick Look", []key.Binding{
+		hint("space", "Explorer, Data or results"), hint("F2", "Explorer filter or reports"), hint("esc", "return to selection"),
+	})
 	left += "\n\n" + group("Open record", []key.Binding{
 		hint("←/→ or h/l", "previous/next row"), hint("↑/↓ or j/k", "scroll lines"),
 		hint("/", "find field"), hint("n/N", "next/previous match"), hint("enter", "return to grid"),

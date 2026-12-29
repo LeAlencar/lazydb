@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 	"github.com/lealencar/lazydb/internal/tui/components/connmanager"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
@@ -113,6 +114,56 @@ func TestEditorOwnsPrintableKeys(t *testing.T) {
 	}
 	if step(&m, tea.KeyPressMsg{Code: tea.KeyF5}) == nil {
 		t.Fatal("editor stuck loading after error")
+	}
+}
+
+func TestQuickLookResultFocusAndLayout(t *testing.T) {
+	m, drive := plainApp(t, &config.Config{VimNavigation: true}, db.DemoDSN)
+	key := bookmarkKeys(m, drive)
+	key(":", controlKey('r'), "select 'a b'")
+	draft := m.queryeditor.SQL()
+	if draft != "select 'a b'" || m.looking() {
+		t.Fatal("space left the editor", draft)
+	}
+	const text = "東京 Cafe\u0301 👩‍💻"
+	data := &db.QueryResult{
+		Columns: []string{"dup", "private", "dup", "empty", "null", "raw", "last"},
+		Rows: [][]string{{"other", "hidden", "other", "", "", "", ""},
+			{"NULL", "hidden", text, "", "ignored", "one\ntwo\x1b", strings.Repeat("京都", 50)}},
+		Nulls: [][]bool{nil, {false, false, false, false, true}}, Truncated: true,
+	}
+	m.queryeditor.AddBatch("unrelated SQL", render.NewGrid(data), false)
+	key(controlKey('o'), tea.KeyDown, tea.KeyRight, tea.KeyF7, tea.KeySpace, tea.KeyDown, controlKey(tea.KeyLeft), tea.KeyEnter)
+	key("/a b")
+	if m.looking() || m.motion.text != "a b" {
+		t.Fatal("space left Vim search")
+	}
+	key(tea.KeyEscape)
+	before := ansi.Strip(m.View().Content)
+	key(tea.KeySpace, tea.KeyF5, tea.KeyTab, tea.PasteMsg{Content: "change"})
+	checkCues(t, m, panelQuery, "Quick Look", "Row 2/2", "Truncated", "1 hidden", "> #3 dup", text, "esc back")
+	frame := checkFrame(t, m, 144, 44)
+	for _, want := range []string{"'NULL'", "''", "one↵two␛", "#5 null"} {
+		if !strings.Contains(frame, want) {
+			t.Fatal(frame)
+		}
+	}
+	for _, skip := range []string{"private", "other", "ignored", "unrelated SQL", draft} {
+		if strings.Contains(frame, skip) {
+			t.Fatal("unexpected data in preview", frame)
+		}
+	}
+	key(tea.KeyEnd)
+	checkCues(t, m, panelQuery, "> #7 last", "京都", "…")
+	checkFrame(t, m, 80, 24)
+	key(tea.KeyEscape)
+	if got, row, col := m.queryeditor.SelectedCell(); got != data || row != 1 || col != 2 ||
+		m.activePanel != panelQuery || !m.queryeditor.Browsing() || m.queryeditor.SQL() != draft || before != ansi.Strip(m.View().Content) {
+		t.Fatal("Quick Look changed the original grid or draft")
+	}
+	key(tea.KeyEnter, "/a b")
+	if !m.columnGrid().FindingField() || m.looking() {
+		t.Fatal("record navigation or field search lost focus")
 	}
 }
 

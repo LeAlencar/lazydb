@@ -210,17 +210,29 @@ func (c *CatalogCache) DescribeTable(ctx context.Context, schema, table string) 
 	return rows, err
 }
 
-// CachedColumnNames never starts or waits for a lookup. Search should not
-// evict a recently browsed descriptor just by scanning the catalog.
-func (c *CatalogCache) CachedColumnNames(schema, table string) ([]string, bool) {
+// Peek without starting or waiting for a lookup or changing eviction order.
+// Completed snapshots are immutable. Public callers get their own slices.
+func (c *CatalogCache) cachedColumns(schema, table string) ([]ColumnInfo, bool) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
 	entry := c.entries[catalogKey{"columns", schema, table}]
 	if entry == nil || entry.done != nil {
-		c.mu.Unlock()
 		return nil, false
 	}
-	cols := entry.rows.([]ColumnInfo)
-	c.mu.Unlock()
+	return entry.rows.([]ColumnInfo), true
+}
+
+// CachedColumns returns only metadata already available in this snapshot.
+func (c *CatalogCache) CachedColumns(schema, table string) ([]ColumnInfo, bool) {
+	cols, ok := c.cachedColumns(schema, table)
+	return slices.Clone(cols), ok
+}
+
+func (c *CatalogCache) CachedColumnNames(schema, table string) ([]string, bool) {
+	cols, ok := c.cachedColumns(schema, table)
+	if !ok {
+		return nil, false
+	}
 	names := make([]string, len(cols))
 	for i, col := range cols {
 		names[i] = col.Name

@@ -277,6 +277,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Browser or SQL | `F12` | [Reconnect this tab](docs/reconnect.md) and keep the draft. Ctrl+X cancels the attempt |
 | Browser | `/` then type | Find tables across schemas. Arrows select, Enter opens, Esc clears |
 | Explorer | `j k` / `h l` / `r` | Move / fold or open / [reload catalog](docs/metadata-cache.md) |
+| Explorer, Data or SQL results | `Space` | [Quick Look](docs/quick-look.md) at cached columns or the selected row. Use `F2` in the Explorer filter or Saved reports picker. `Esc` returns |
 | Table | `1 2 3 4` | Data / columns / indexes / foreign keys |
 | Links | `Enter` | Browse the full referenced table |
 | Table | `o` / `O` | [Open the parent or choose a child relationship](docs/relationships.md) |
