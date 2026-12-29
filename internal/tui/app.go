@@ -213,7 +213,7 @@ func (m Model) queryTarget() float64 {
 	if !m.showQuery || m.zoomed {
 		return 0
 	}
-	if m.fullQuery || m.height < 21 {
+	if m.fullQuery || m.queryeditor.FocusMode() || m.height < 21 {
 		if m.activePanel != panelQuery {
 			return 0
 		}
@@ -226,7 +226,7 @@ func (m Model) queryTarget() float64 {
 }
 
 func (m Model) explorerTarget() float64 {
-	if m.zoomed || m.hideExplorer || m.width < 68 || (m.showQuery && m.activePanel == panelQuery && (m.fullQuery || m.height < 21)) {
+	if m.zoomed || m.hideExplorer || m.width < 68 || m.queryeditor.FocusMode() || (m.showQuery && m.activePanel == panelQuery && (m.fullQuery || m.height < 21)) {
 		return 0
 	}
 	if m.customWidth > 0 {
@@ -278,6 +278,11 @@ func (m Model) inspectorHeight() int {
 
 func (m *Model) layout() {
 	top, q := m.panelHeights()
+	if m.queryeditor.FocusMode() {
+		// Resizing hidden viewports can clamp their scroll offsets.
+		m.layoutSQL(m.width, q)
+		return
+	}
 	left := m.leftWidth()
 	right := m.width - left
 	if m.width < 68 || (m.zoomed && m.activePanel == panelSidebar) {
@@ -761,6 +766,10 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 		case "tab", "shift+tab":
 			return m.cyclePanel(k == "shift+tab")
 		case "esc":
+			if m.queryeditor.FocusMode() {
+				m.toggleSQLFocus()
+				return nil
+			}
 			if m.activePanel == panelQuery && !m.queryeditor.Browsing() {
 				return m.toggleQuery()
 			}
@@ -777,8 +786,7 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 			}
 		case "ctrl+f":
 			if m.activePanel == panelQuery {
-				m.fullQuery = !m.fullQuery
-				return m.transition()
+				return m.toggleZoom()
 			}
 		}
 		if !typing {

@@ -144,6 +144,14 @@ func (m Model) workspaceAction(e paletteEntry) (target, effect, shortcut string)
 		return target, "Review " + strings.ToUpper(e.value) + " and masks", ""
 	case "sql":
 		return m.label(), "Focus the SQL editor", e.detail
+	case "sql-focus":
+		if m.queryeditor.FocusMode() {
+			return m.label(), "Restore the tab layout", ""
+		}
+		if m.queryeditor.Browsing() {
+			return m.label(), "Show only SQL results", ""
+		}
+		return m.label(), "Show only the SQL editor", ""
 	case "next-occurrence":
 		return m.label(), "Select another match", e.detail
 	case "clear-cursors":

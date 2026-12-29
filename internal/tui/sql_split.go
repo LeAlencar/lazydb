@@ -29,6 +29,7 @@ func (w *workspace) sqlPanes() (left, right *sqlBuffer) {
 
 func (m *Model) toggleSQLSplit() tea.Cmd {
 	if m.split.other != nil {
+		m.queryeditor.SetFocusMode(false)
 		m.split.collapsed = !m.split.collapsed
 		return m.move("j")
 	}
@@ -58,7 +59,7 @@ const minSQLPane = 32
 // left pane. Zero means only the selected buffer is visible.
 func (m Model) sqlDivider() int {
 	space := m.width - m.leftWidth() - 1
-	if m.split.other == nil || m.split.collapsed || space < 2*minSQLPane {
+	if m.split.other == nil || m.split.collapsed || m.queryeditor.FocusMode() || space < 2*minSQLPane {
 		return 0
 	}
 	return min(space-minSQLPane, max(minSQLPane, int(math.Round(float64(space)*m.split.fraction))))
@@ -134,6 +135,9 @@ func (m Model) sqlView(top, height int) string {
 // Tab follows the visual order Explorer, table, left SQL, right SQL. Keep
 // normal panel traversal if only the selected buffer fits.
 func (m *Model) cyclePanel(back bool) tea.Cmd {
+	if m.queryeditor.FocusMode() {
+		m.toggleSQLFocus()
+	}
 	count, direction := panel(2), panel(1)
 	if m.showQuery {
 		count++
@@ -151,6 +155,13 @@ func (m *Model) cyclePanel(back bool) tea.Cmd {
 	}
 	m.focus(next)
 	return m.transition()
+}
+
+// Temporarily override geometry, leaving the tab's expansion, split ratio,
+// pane order and preferred sizes untouched. No query or animation is needed.
+func (m *Model) toggleSQLFocus() {
+	m.queryeditor.SetFocusMode(!m.queryeditor.FocusMode())
+	m.snapLayout()
 }
 
 func (m Model) bufferShortcuts() []bufferShortcut {

@@ -353,6 +353,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.move("right")
 	case "zoom":
 		return m.toggleZoom()
+	case "sql-focus":
+		m.toggleSQLFocus()
 	case "reset":
 		return m.resetSplits()
 	case "help":
@@ -392,6 +394,15 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Edit theme", detail: "live preview", action: "edit-theme", keyword: "theme"},
 		paletteEntry{title: "Keyboard shortcuts", detail: "F1", action: "help"},
 	)
+	if m.activePanel == panelQuery {
+		title := "Focus mode for SQL editor"
+		if m.queryeditor.FocusMode() {
+			title = "Exit focus mode"
+		} else if m.queryeditor.Browsing() {
+			title = "Focus mode for SQL results"
+		}
+		entries = append(entries, paletteEntry{title: title, action: "sql-focus", keyword: "focus"})
+	}
 	for _, a := range m.bufferShortcuts() {
 		entries = append(entries, paletteEntry{title: a.title, detail: "ctrl+b " + a.key, action: a.action})
 	}

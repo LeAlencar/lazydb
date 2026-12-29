@@ -77,6 +77,9 @@ func (m Model) shortHelp() string {
 		}
 		return " " + components.Title(question) + choices
 	}
+	if m.queryeditor.FocusMode() && !m.prefix {
+		return m.sqlFocusHelp()
+	}
 	if g := m.activeGrid(); g != nil && g.Detail() && !m.prefix {
 		return " " + components.Title(g.RecordHint(m.width-2))
 	}
@@ -198,6 +201,43 @@ func (m Model) shortHelp() string {
 	return " " + ansi.Truncate(h.ShortHelpView(keys), m.width-2, "…")
 }
 
+func (m Model) sqlFocusHelp() string {
+	if m.vimGrid() != nil {
+		if pending := m.motionHelp(); pending != "" {
+			return pending
+		}
+	}
+	keys := []key.Binding{hint("esc", "exit focus")}
+	if m.queryeditor.Running() {
+		keys = append(keys, hint("ctrl+x", "cancel"))
+	}
+	switch {
+	case m.queryeditor.Completing():
+		keys[0] = hint("esc", "close menu")
+	case m.queryeditor.Browsing():
+		if g := m.activeGrid(); g != nil && g.Detail() {
+			if g.FindingField() {
+				return " " + components.Title(g.RecordHint(m.width-2))
+			}
+			keys = append(keys, hint("enter", "grid"), hint("/", "field"))
+		} else {
+			keys = append(keys, hint("ctrl+o", "edit"), hint("enter", "record"), columnKeyHint)
+		}
+	case m.queryeditor.MultiCursor():
+		keys[0] = hint("esc", "one cursor")
+	default:
+		if data, _ := m.queryeditor.SelectedResult(); data != nil && len(data.Columns) > 0 {
+			keys = append(keys, hint("ctrl+o", "browse"))
+		}
+		if !m.queryeditor.Running() {
+			keys = append(keys, m.sqlKeys()...)
+		}
+	}
+	h := helpModel()
+	h.SetWidth(m.width - 2)
+	return " " + h.ShortHelpView(keys)
+}
+
 func (m Model) workspaceHints() []key.Binding {
 	return append([]key.Binding{hint("s", "client workspaces"), hint("0", "Home"), hint("/", "global search")}, workspaceKeys...)
 }
@@ -252,6 +292,9 @@ func (m Model) helpLines() []string {
 	left += "\n\n" + group("SQL panes after ctrl+b", []key.Binding{
 		hint("v", "split/collapse/restore"), hint("tab", "switch SQL pane"),
 		hint("< >", "move divider left/right"), hint("q", "close pane only"),
+	})
+	right += "\n\n" + group("SQL focus mode", []key.Binding{
+		hint("ctrl+k", "search for focus in SQL"), hint("ctrl+o", "edit / browse"), hint("esc", "restore tab layout"),
 	})
 	right += "\n\n" + group("SQL files", []key.Binding{hint("ctrl+s", "save SQL file"), hint("*", "unsaved changes")})
 	if m.vimEnabled {
