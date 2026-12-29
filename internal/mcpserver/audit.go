@@ -28,37 +28,44 @@ func auditCall(parent context.Context, req mcp.Request) *audit.Operation {
 // protocol output or pass it to the audit package.
 func auditResult(ctx context.Context, result any) {
 	op := audit.FromContext(ctx)
-	if op == nil {
+	budget := taskReservation(ctx)
+	if op == nil && budget == nil {
 		return
+	}
+	record := func(count int, truncated bool) {
+		op.Result(count, truncated)
+		if budget != nil && budget.held.Rows > 0 {
+			budget.rows = int64(count)
+		}
 	}
 	switch r := result.(type) {
 	case connectionList:
-		op.Result(len(r.Connections), false)
+		record(len(r.Connections), false)
 	case reportList:
-		op.Result(len(r.Reports), false)
+		record(len(r.Reports), false)
 	case reportDescription:
-		op.Result(len(r.Parameters), false)
+		record(len(r.Parameters), false)
 	case export.Summary:
-		op.Result(r.RowCount, r.Truncated)
+		record(r.RowCount, r.Truncated)
 	case queryResult:
-		op.Result(r.RowCount, r.Truncated)
+		record(r.RowCount, r.Truncated)
 	case schemaList:
-		op.Result(len(r.Schemas), r.Truncated)
+		record(len(r.Schemas), r.Truncated)
 	case tableList:
-		op.Result(len(r.Tables), r.Truncated)
+		record(len(r.Tables), r.Truncated)
 	case description:
-		op.Result(len(r.Columns), false)
+		record(len(r.Columns), false)
 	case catalog.Focused:
-		op.Result(len(r.Tables), r.Truncated)
+		record(len(r.Tables), r.Truncated)
 	case sessionSnapshot:
-		op.Result(len(r.Tables), r.Truncated)
+		record(len(r.Tables), r.Truncated)
 	case sessionDelta:
-		op.Result(r.Count(), r.Truncated)
+		record(r.Count(), r.Truncated)
 	case catalog.GlossaryResult:
-		op.Result(len(r.Matches), r.Truncated)
+		record(len(r.Matches), r.Truncated)
 	case catalog.Snapshot:
-		op.Result(len(r.Tables), r.Truncated)
+		record(len(r.Tables), r.Truncated)
 	case catalog.JoinResult:
-		op.Result(len(r.Paths), r.Truncated)
+		record(len(r.Paths), r.Truncated)
 	}
 }

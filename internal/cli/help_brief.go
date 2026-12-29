@@ -2,6 +2,8 @@ package cli
 
 import "strings"
 
+const scopedHelpSyntax = "lazydb help COMMAND [SUBCOMMAND] --json"
+
 type commandIndex struct {
 	SchemaVersion int            `json:"schema_version"`
 	Version       string         `json:"version"`
@@ -27,7 +29,7 @@ func briefGuide(version string) commandIndex {
 	index := commandIndex{
 		SchemaVersion: 1,
 		Version:       version,
-		ScopedHelp:    "lazydb help COMMAND [SUBCOMMAND] --json",
+		ScopedHelp:    scopedHelpSyntax,
 		Commands:      make([]indexCommand, 0, len(commands)),
 	}
 	for _, cmd := range commands {

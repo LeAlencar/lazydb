@@ -129,3 +129,6 @@ rows without file destinations and a receipt when writing files.
 [Explain](explain.md) returns SQLite operators or a native PostgreSQL plan.
 These alternatives use `oneOf`. For `doctor`, the error schema accepts both
 a failed check report and the standard usage error.
+
+Before a release, [check agent JSON compatibility](json-compatibility.md)
+against the recorded demo examples.

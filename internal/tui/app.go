@@ -180,7 +180,7 @@ func (m Model) Init() tea.Cmd {
 	if m.hasTarget() {
 		return tea.Batch(tea.RequestBackgroundColor, bind(m.workspace, m.connectCmd()))
 	}
-	return tea.Batch(tea.RequestBackgroundColor, m.connmanager.Init())
+	return tea.Batch(tea.RequestBackgroundColor, m.connmanager.Init(), m.loadHomeOverview())
 }
 
 func (m *Model) startBrowser() {
@@ -603,6 +603,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.finishFavorites(msg)
 	case homeResult:
 		m.finishHome(msg)
+	case homeOverviewResult:
+		m.finishHomeOverview(msg)
 	case favoriteChange:
 		return m.finishFavoriteChange(msg)
 	case checkedFavorite:
@@ -666,6 +668,13 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	if isKey && k == "ctrl+x" && m.activePanel == panelMain && m.cancelPage != nil {
 		m.cancelTable()
 		return nil
+	}
+	if isKey && m.activePanel == panelQuery && m.queryeditor.MultiCursor() && !m.queryeditor.Browsing() {
+		switch k {
+		case "esc", "f2", "ctrl+space", "ctrl+@", "f6", "ctrl+g":
+			m.queryeditor, cmd = m.queryeditor.Update(msg)
+			return cmd
+		}
 	}
 	if cmd, handled := m.completionInput(msg); handled {
 		return cmd
@@ -855,6 +864,11 @@ func (m Model) View() tea.View {
 		v.Content = m.reportView()
 	case m.dialog.editingTemplate():
 		v.Content = m.templateView()
+	case m.dialog != nil && m.dialog.plan != nil:
+		if m.mouseEnabled {
+			v.MouseMode = tea.MouseModeCellMotion
+		}
+		v.Content = m.planView()
 	case m.dialog != nil && m.dialog.profile != nil && m.dialog.profile.overview != nil:
 		if m.mouseEnabled {
 			v.MouseMode = tea.MouseModeCellMotion

@@ -12,6 +12,67 @@ If a [saved session](sessions.md) is available, its review comes first.
 **Esc** skips it and opens Home. Remove the setting or set it to `false`
 to restore the usual startup.
 
+## Pick up work from Profiles
+
+Press a shortcut or click its summary. **Esc** returns to the original
+profile selection. Switch away from Profiles and back to refresh the snapshot.
+
+| Key | What you can do |
+| --- | --- |
+| **Ctrl+S** | On a grouped profile, star or unstar its [client](clients.md). This saves the client's `"favorite": true` setting in your config. |
+| **f** Starred | See profiles belonging to starred clients. Choose a profile explicitly with **Enter** or a click. |
+| **p** Pending | Resume a waiting draft review in this tab or find a pending MCP call by its short ID. |
+| **r** Reports | Check up to 20 recent report outcomes, newest first. **Enter** shows the source and where to find the record. |
+
+Draft reviews still require the usual confirmation. To include published
+[MCP activity](activity.md), set `LAZYDB_ACTIVITY=1` on the browser and the
+publishing server. **Pending** lists up to 50 waiting calls, oldest first.
+A **+** means more are waiting. Use **4** in `lazydb activity` to locate
+the call, then decide in the private inbox already receiving it. Home
+never starts a listener or approves a request. MCP report and export
+outcomes come from the last 50 completed calls within 30 minutes.
+
+To include [CLI report history](report-history.md), set
+`"home_receipts": true` at the top level of your config. Only exports
+previously saved with `--keep-receipts` appear. This setting is independent
+of SQL history. Home opens existing local metadata read-only and leaves
+the exported files alone. The overview shows no SQL, task labels, input
+values, file paths or result rows.
+
+Before connecting, the snapshot covers all profiles. In a workspace it
+covers just the saved profile or demo. A temporary target or a tab pinned
+to an old client cannot be matched safely. **off** means the source is
+disabled, **0** or **none** means no matching entries, and **unavailable**
+means Home couldn't read or scope the data. A **\*** after the latest
+outcome means only one of the two enabled sources could be read.
+
+### Try a starred client and a truncated report
+
+This Linux example stores a synthetic export under a temporary config
+directory. It leaves activity and SQL history off.
+
+```sh
+(
+  unset LAZYDB_DSN LAZYDB_ACTIVITY
+  export XDG_CONFIG_HOME="$(mktemp -d)" HOME_READER=demo:
+  mkdir -p "$XDG_CONFIG_HOME/lazydb"
+  cat > "$XDG_CONFIG_HOME/lazydb/config.json" <<'JSON'
+{
+  "home": true, "home_receipts": true,
+  "connections": [{"name": "reader", "env": "HOME_READER"}],
+  "clients": [{"name": "North", "profiles": ["reader"], "favorite": true}]
+}
+JSON
+  echo 'SELECT id FROM orders ORDER BY id' | lazydb --conn reader report \
+    --csv "$XDG_CONFIG_HOME/orders.csv" --limit 2 --keep-receipts 5 --json
+  lazydb
+)
+```
+
+Press **r** and **Enter** to check the truncated receipt. Press **Esc**
+twice, then **f**. The starred North profile is still closed. Press
+**Ctrl+S** to remove the star and **Esc** to see the full list again.
+
 ## Try it without a database server
 
 This Linux example uses a temporary configuration, a sample query and a

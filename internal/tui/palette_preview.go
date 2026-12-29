@@ -138,6 +138,10 @@ func (m Model) workspaceAction(e paletteEntry) (target, effect, shortcut string)
 		return target, "Review " + strings.ToUpper(e.value) + " and masks", ""
 	case "sql":
 		return m.label(), "Focus the SQL editor", e.detail
+	case "next-occurrence":
+		return m.label(), "Select another match", e.detail
+	case "clear-cursors":
+		return m.label(), "Keep the primary cursor", e.detail
 	case "external-editor":
 		return m.label(), "Edit a temporary SQL file", e.detail
 	case "complete":

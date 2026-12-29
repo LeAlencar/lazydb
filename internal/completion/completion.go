@@ -22,9 +22,11 @@ type Matches struct {
 }
 
 type source struct {
-	table db.TableInfo
-	ref   string // raw SQL alias or quoted table name
-	name  string
+	table          db.TableInfo
+	ref            string // raw SQL alias or quoted table name
+	name           string
+	alias, virtual bool
+	columns        []string
 }
 
 func matches(t token, name string) bool {
@@ -34,56 +36,51 @@ func matches(t token, name string) bool {
 	return strings.EqualFold(t.name, name)
 }
 
-func sources(tokens []token, tables []db.TableInfo, schema string, quote func(string) string) []source {
-	var refs []source
+// Bind only visible references to catalog objects. An unknown or ambiguous
+// name stays unresolved and cannot turn into a foreign-key suggestion.
+func (s *builder) sources(ctx context.Context, refs []binding, tables []db.TableInfo, schema string, join bool) []source {
+	var out []source
 	lookups := 0
-	for i := 0; i+1 < len(tokens) && lookups < 8; i++ {
-		switch tokens[i].keyword() {
-		case "FROM", "JOIN", "UPDATE":
-		default:
+	for _, r := range refs {
+		if ctx.Err() != nil {
+			s.Partial = true
+			break
+		}
+		if !join && s.qualifier.ident && s.key(s.qualifier) != s.key(r.name) {
 			continue
 		}
-		i++
-		if !tokens[i].ident {
-			continue
-		}
-		var owner token
-		if i+2 < len(tokens) && tokens[i+1].raw == "." && tokens[i+2].ident {
-			owner = tokens[i]
-			i += 2
-		}
-		lookups++
-		var found db.TableInfo
-		count := 0
-		for _, t := range tables {
-			if !matches(tokens[i], t.Name) || owner.ident && !matches(owner, t.Schema) {
-				continue
-			}
-			found = t
-			count++
-			if (owner.ident || t.Schema == schema) && tokens[i].name == t.Name {
-				count = 1
+		ref := source{name: s.name(r.name), alias: r.alias, virtual: r.virtual, columns: r.columns}
+		if r.table.ident && !(join && r.virtual) {
+			if lookups == 8 {
+				s.Partial = true
 				break
 			}
-		}
-		if count != 1 {
-			continue
-		}
-		ref := source{found, quote(found.Name), found.Name}
-		if i+1 < len(tokens) && tokens[i+1].keyword() == "AS" {
-			i++
-		}
-		if i+1 < len(tokens) && tokens[i+1].ident {
-			switch tokens[i+1].keyword() {
-			case "WHERE", "ON", "JOIN", "LEFT", "RIGHT", "INNER", "OUTER", "CROSS", "FULL", "ORDER", "GROUP", "HAVING", "LIMIT", "OFFSET", "FETCH", "USING", "SET", "FOR", "UNION", "WINDOW", "RETURNING":
-			default:
-				i++
-				ref.ref, ref.name = tokens[i].raw, tokens[i].name
+			lookups++
+			count := 0
+			for _, t := range tables {
+				if !matches(r.table, t.Name) || r.owner.ident && !matches(r.owner, t.Schema) {
+					continue
+				}
+				ref.table = t
+				count++
+				if (r.owner.ident || t.Schema == schema) && r.table.name == t.Name {
+					count = 1
+					break
+				}
+			}
+			if count != 1 {
+				ref.table = db.TableInfo{}
+			} else if !r.virtual && !r.alias {
+				ref.name = ref.table.Name
 			}
 		}
-		refs = append(refs, ref)
+		ref.ref = s.quote(ref.name)
+		if r.alias {
+			ref.ref = r.name.raw
+		}
+		out = append(out, ref)
 	}
-	return refs
+	return out
 }
 
 // Limit materialized suggestions even when the explorer holds a large catalog.
@@ -92,10 +89,15 @@ const maxItems = 256
 
 type builder struct {
 	Matches
-	quote     func(string) string
-	prefix    string
-	qualifier token
-	seen      map[string]bool
+	driver       string
+	before, stop int
+	prefix       string
+	qualifier    token
+	seen         map[string]bool
+}
+
+func (s *builder) quote(name string) string {
+	return db.QuoteIdentifier(s.driver, name)
 }
 
 func (s *builder) add(name, value, detail string) {
@@ -120,14 +122,19 @@ func (s *builder) table(schema, name string) string {
 // Suggest uses the existing catalog snapshot. At most eight referenced tables
 // are inspected, and only the needed metadata is requested.
 func Suggest(ctx context.Context, b db.Backend, tables []db.TableInfo, sql string, caret int) Matches {
-	f, ok := scan(sql, caret)
-	if !ok || ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return Matches{}
 	}
 	driver := b.Driver()
+	f, ok := scan(sql, caret, driver)
+	if !ok || ctx.Err() != nil {
+		return Matches{}
+	}
 	s := builder{
 		Matches: Matches{Start: f.start, End: f.end},
-		quote:   func(name string) string { return db.QuoteIdentifier(driver, name) },
+		driver:  driver,
+		before:  f.before,
+		stop:    -1,
 		prefix:  strings.ToLower(f.prefix),
 		seen:    map[string]bool{},
 	}
@@ -140,11 +147,32 @@ func Suggest(ctx context.Context, b db.Backend, tables []db.TableInfo, sql strin
 	if len(before) > 0 {
 		prev = before[len(before)-1].keyword()
 	}
-	if prev == "JOIN" || prev == "ON" && !s.qualifier.ident {
-		s.joins(ctx, b, sources(before, tables, b.DefaultSchema(), s.quote), prev == "JOIN")
+	if prev == "JOIN" || prev == "ON" {
+		s.stop = len(before) - 1
+	}
+	// A prefix such as WITH is still being replaced. Do not parse it as
+	// a complete clause or let it declare a source.
+	if f.end > f.start {
+		f.tokens[f.before].ident = false
+	}
+	terms, ok := group(f.tokens, f.before)
+	if !ok {
+		return s.Matches
+	}
+	q := s.parse(terms, nil, false)
+	if q == nil {
+		return s.Matches
 	}
 	switch prev {
 	case "JOIN", "FROM", "UPDATE", "INTO":
+		if prev == "JOIN" {
+			visible, local := s.visible(q)
+			refs := s.sources(ctx, visible[:local], tables, b.DefaultSchema(), true)
+			s.joins(ctx, b, refs, true)
+		}
+		if !s.qualifier.ident && (prev == "JOIN" || prev == "FROM") {
+			s.ctes(q)
+		}
 		for _, t := range tables {
 			if ctx.Err() != nil || len(s.Items) >= maxItems {
 				s.Partial = true
@@ -161,31 +189,18 @@ func Suggest(ctx context.Context, b db.Backend, tables []db.TableInfo, sql strin
 		}
 		return s.Matches
 	}
-	refs := sources(f.tokens, tables, b.DefaultSchema(), s.quote)
-	for _, ref := range refs {
-		if s.qualifier.ident && !matches(s.qualifier, ref.name) {
-			continue
-		}
-		if ctx.Err() != nil || len(s.Items) >= maxItems {
-			s.Partial = true
-			break
-		}
-		cols, err := b.DescribeTable(ctx, ref.table.Schema, ref.table.Name)
-		if err != nil {
-			s.Partial = true
-			continue
-		}
-		for _, c := range cols {
-			col := s.quote(c.Name)
-			if !s.qualifier.ident && len(refs) > 1 {
-				col = ref.ref + "." + col
-			}
-			s.add(c.Name, col, c.DataType+" · "+ref.table.Name)
-		}
-		if !s.qualifier.ident && ref.name != ref.table.Name {
-			s.add(ref.name, ref.ref+".", "alias")
+
+	visible, local := s.visible(q)
+	refs := s.sources(ctx, visible, tables, b.DefaultSchema(), false)
+	if prev == "ON" && !s.qualifier.ident && local == len(q.refs) && local <= len(refs) {
+		s.joins(ctx, b, refs[:local], false)
+	}
+	if q.order && !s.qualifier.ident {
+		for _, name := range s.labels(q, true) {
+			s.add(name, s.quote(name), "projection")
 		}
 	}
+	s.columns(ctx, b, refs, len(visible) > 1 || len(q.refs) != 1)
 	if !s.qualifier.ident {
 		for _, keyword := range []string{"SELECT", "FROM", "WHERE", "JOIN", "LEFT JOIN", "ON", "GROUP BY", "ORDER BY", "LIMIT", "HAVING", "COUNT(*)", "DISTINCT", "AND", "OR", "IS NULL", "AS", "WITH"} {
 			s.add(keyword, keyword, "SQL")
@@ -194,13 +209,68 @@ func Suggest(ctx context.Context, b db.Backend, tables []db.TableInfo, sql strin
 	return s.Matches
 }
 
+func (s *builder) ctes(q *scope) {
+	seen := map[string]bool{}
+	for ; q != nil; q = q.parent {
+		for _, cte := range q.ctes {
+			key := s.key(cte.name)
+			if !seen[key] {
+				name := s.name(cte.name)
+				s.add(name, s.quote(name), "CTE")
+				seen[key] = true
+			}
+		}
+	}
+}
+
+func (s *builder) columns(ctx context.Context, b db.Backend, refs []source, qualify bool) {
+	for _, ref := range refs {
+		if ctx.Err() != nil || len(s.Items) >= maxItems {
+			s.Partial = true
+			break
+		}
+		addColumn := func(name, detail string) {
+			col := s.quote(name)
+			if !s.qualifier.ident && qualify {
+				col = ref.ref + "." + col
+			}
+			s.add(name, col, detail)
+		}
+		if ref.table.Name != "" {
+			cols, err := b.DescribeTable(ctx, ref.table.Schema, ref.table.Name)
+			if err != nil {
+				s.Partial = true
+				continue
+			}
+			for _, c := range cols {
+				addColumn(c.Name, c.DataType+" · "+ref.table.Name)
+			}
+		} else if len(ref.columns) > 0 {
+			for _, name := range ref.columns {
+				addColumn(name, "projection · "+ref.name)
+			}
+		} else {
+			continue
+		}
+		if !s.qualifier.ident && ref.alias {
+			s.add(ref.name, ref.ref+".", "alias")
+		}
+	}
+}
+
 // Immediately after JOIN offer a table and its predicate. After ON consider
 // both directions of the relationship with the last joined table.
 func (s *builder) joins(ctx context.Context, b db.Backend, refs []source, includeTable bool) {
+	if !includeTable && len(refs) > 0 && refs[len(refs)-1].virtual {
+		return
+	}
 	for i, ref := range refs {
 		if ctx.Err() != nil || len(s.Items) >= maxItems {
 			s.Partial = true
 			return
+		}
+		if ref.virtual || ref.table.Name == "" {
+			continue
 		}
 		keys, err := b.ListForeignKeys(ctx, ref.table.Schema, ref.table.Name)
 		if err != nil {
@@ -227,7 +297,7 @@ func (s *builder) joins(ctx context.Context, b db.Backend, refs []source, includ
 				if i == j || (i != len(refs)-1 && j != len(refs)-1) {
 					continue
 				}
-				if target.table.Schema == fk.Schema && target.table.Name == fk.Table {
+				if !target.virtual && target.table.Schema == fk.Schema && target.table.Name == fk.Table {
 					s.add(ref.name, s.predicate(ref.ref, target.ref, fk), "foreign key")
 				}
 			}

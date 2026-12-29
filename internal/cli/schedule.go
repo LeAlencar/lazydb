@@ -16,11 +16,19 @@ import (
 
 var errScheduleUsage = errors.New("use schedule plan NAME [-f JOB.toml], schedule enable NAME -f JOB.toml, schedule list or schedule pause|resume|remove|run|receipts NAME with optional --json or --format table|json")
 
+const (
+	scheduleTiming = `Set exactly one of daily = "08:30", weekly = "Mon 08:30", monthly = "31 08:30" or cron = "30 8 * * 1-5". Use UTC or an IANA zone. Missing dates and minutes are skipped. Repeated minutes run only once.`
+	scheduleCron   = "Use five numeric cron fields (minute hour day month weekday, 0 or 7 Sunday). Allow *, lists, ranges and steps on * or ranges. Either restricted day field can match. Space times at least 5 minutes apart on the 24-hour clock."
+	scheduleRunner = "schedule run NAME checks once. Only the latest occurrence due today after enable or resume is eligible. No backlog, retries or installed timer."
+)
+
 func scheduleGuide() any {
 	return map[string]any{
 		"plan":       "schedule plan NAME -f JOB.toml is offline. Use schedule enable with the same inputs to save it.",
-		"definition": "Private TOML with profile, report and formats or preset, directory, daily (HH:MM), zone, optional timeout (1s to 1h, default 15s) and positive limit.",
-		"runner":     "schedule run NAME checks once. No timer is installed. Only today's first occurrence after enable or resume is eligible. Missing minutes and prior dates are skipped.",
+		"definition": "Private TOML with profile, report and formats or preset, directory, zone, optional timeout (1s to 1h, default 15s) and positive limit. " + scheduleTiming,
+		"cron":       scheduleCron,
+		"runner":     scheduleRunner,
+		"history":    "schedule list shows last_success and last_failure. Check schedule receipts NAME for attempts and first_missed_at after missed windows.",
 		"read_only":  true,
 		"formats":    reportFormats,
 	}
@@ -32,23 +40,29 @@ func describeSchedule(form *helpForm, add func(...string), schemas *schemaBuilde
 	case "schedule plan", "schedule enable":
 		add("file")
 		form.Flags["file"].Required = form.Name == "schedule enable"
-		form.Flags["file"].Description = "Private local TOML with profile, report and formats or preset, directory, daily, zone and optional timeout and limit"
+		form.Flags["file"].Description = "Private local TOML with profile, report and formats or preset, directory, daily, weekly, monthly or cron timing, zone and optional timeout and limit"
 		form.Example += " -f daily.toml"
 		form.Constraints = []string{
 			"Use an exact non-production saved profile with an environment variable, secret reference or absolute SQLite file. Supply all typed defaults in a preset.",
-			"Use HH:MM, a named time zone, a private absolute output directory and a timeout from 1s to 1h (default 15s). Only enable saves state.",
+			"Use a private absolute output directory and a timeout from 1s to 1h (default 15s). Only enable saves state.",
+			scheduleTiming, scheduleCron,
 		}
 		if form.Name == "schedule plan" {
 			form.Constraints = append(form.Constraints, "Omit --file to inspect a saved schedule.")
 		}
 		form.Result = schemas.of(schedule.Plan{})
+		for _, timing := range []string{"daily", "weekly", "monthly", "cron"} {
+			form.Result.OneOf = append(form.Result.OneOf, &schema{Required: []string{timing}})
+		}
 	case "schedule list":
 		form.Example = "lazydb schedule list --json"
+		form.Constraints = []string{"last_success and last_failure use scheduled times. They remain available after detailed receipts expire."}
 		form.Result = object(properties{"schedules": schemas.of([]schedule.Status{})})
 	case "schedule receipts":
+		form.Constraints = []string{"first_missed_at identifies the first skipped occurrence since the previous claim, enable or resume."}
 		form.Result = object(properties{"receipts": schemas.of([]schedule.Receipt{})})
 	case "schedule run":
-		form.Constraints = []string{"Checks one schedule once. No attempts on paused, already attempted or missed days. No retries after failure."}
+		form.Constraints = []string{scheduleRunner}
 		form.Files = reportFormats
 		form.Result = schemas.of(schedule.Receipt{})
 	default:
@@ -86,7 +100,16 @@ func (o options) schedule(ctx context.Context, f *pflag.FlagSet, duplicate strin
 		}
 		p.audit.Target(plan.Profile, false)
 		result = plan
-		fmt.Fprintf(&text, "%s · %s · daily %s %s\nProfile %s (%s) · report %s", name, plan.Status, plan.Daily, plan.Zone, render.Cell(plan.Profile), plan.Source, plan.Report)
+		timing := "daily " + plan.Daily
+		switch {
+		case plan.Weekly != "":
+			timing = "weekly " + plan.Weekly
+		case plan.Monthly != "":
+			timing = "monthly " + plan.Monthly
+		case plan.Cron != "":
+			timing = "cron " + plan.Cron
+		}
+		fmt.Fprintf(&text, "%s · %s · %s %s\nProfile %s (%s) · report %s", name, plan.Status, timing, plan.Zone, render.Cell(plan.Profile), plan.Source, plan.Report)
 		if plan.Preset != "" {
 			fmt.Fprintf(&text, " · preset %s", plan.Preset)
 		}
@@ -106,7 +129,7 @@ func (o options) schedule(ctx context.Context, f *pflag.FlagSet, duplicate strin
 			text.WriteString("No local schedules.\n")
 		}
 		for _, s := range items {
-			fmt.Fprintln(&text, s.Name, s.Status)
+			printScheduleStatus(&text, s)
 		}
 	case "pause", "resume", "remove":
 		s, err := schedule.Change(name, action, now)
@@ -114,7 +137,7 @@ func (o options) schedule(ctx context.Context, f *pflag.FlagSet, duplicate strin
 			return report(p.err, p.machine, 1, err)
 		}
 		result = s
-		fmt.Fprintln(&text, s.Name, s.Status)
+		printScheduleStatus(&text, s)
 	case "run":
 		r, err := schedule.Run(ctx, name, now)
 		if r.Profile != "" {
@@ -153,10 +176,24 @@ func (o options) schedule(ctx context.Context, f *pflag.FlagSet, duplicate strin
 	return 0
 }
 
+func printScheduleStatus(w io.Writer, s schedule.Status) {
+	fmt.Fprint(w, s.Name, " ", s.Status)
+	if s.LastSuccess != nil {
+		fmt.Fprint(w, " · last success ", s.LastSuccess.Format(time.RFC3339))
+	}
+	if s.LastFailure != nil {
+		fmt.Fprint(w, " · last failure ", render.Cell(s.LastFailure.Status), " ", s.LastFailure.ScheduledAt.Format(time.RFC3339))
+	}
+	fmt.Fprintln(w)
+}
+
 func printAttempt(w io.Writer, r schedule.Receipt) {
 	fmt.Fprint(w, r.Name, " ", r.Status)
 	if r.ScheduledAt != nil {
 		fmt.Fprint(w, " · ", r.ScheduledAt.Format(time.RFC3339))
+	}
+	if r.FirstMissedAt != nil {
+		fmt.Fprint(w, " · first missed ", r.FirstMissedAt.Format(time.RFC3339))
 	}
 	if r.RowCount != nil && r.Metadata != nil {
 		fmt.Fprintf(w, " · %d rows · %s · masked columns %v", *r.RowCount, r.Metadata.Completeness, r.Metadata.MaskedColumns)

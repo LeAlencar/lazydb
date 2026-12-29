@@ -1,0 +1,31 @@
+commit: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+toolchain: go1.26.0
+settings: GOFLAGS=-p=2 GOMAXPROCS=2 GOGC=100 GOMEMLIMIT=off count=3
+stream: yes
+goos: linux
+goarch: amd64
+cpu: Synthetic CPU
+BenchmarkFind10000Tables-2 100 105 ns/op 200 B/op 10 allocs/op
+BenchmarkFind10000Tables-2 100 100 ns/op 200 B/op 10 allocs/op
+BenchmarkFind10000Tables-2 100 95 ns/op 200 B/op 10 allocs/op
+BenchmarkCatalog10000/Filter-2 100 1000 ns/op 200 B/op 10 allocs/op
+BenchmarkCatalog10000/Filter-2 100 950 ns/op 200 B/op 10 allocs/op
+BenchmarkCatalog10000/Filter-2 100 1050 ns/op 200 B/op 10 allocs/op
+BenchmarkCatalog10000/FilterAndRender-2 100 1000 ns/op 200 B/op 10 allocs/op
+BenchmarkCatalog10000/FilterAndRender-2 100 950 ns/op 200 B/op 10 allocs/op
+BenchmarkCatalog10000/FilterAndRender-2 100 1050 ns/op 200 B/op 10 allocs/op
+BenchmarkGrid500/Move-2 998 1000 ns/op 0 B/op 0 allocs/op
+BenchmarkGrid500/Move-2 998 950 ns/op 0 B/op 0 allocs/op
+BenchmarkGrid500/Move-2 998 1050 ns/op 0 B/op 0 allocs/op
+BenchmarkGrid500/MoveAndRender-2 998 1000 ns/op 200 B/op 10 allocs/op
+BenchmarkGrid500/MoveAndRender-2 998 950 ns/op 200 B/op 10 allocs/op
+BenchmarkGrid500/MoveAndRender-2 998 1050 ns/op 200 B/op 10 allocs/op
+PASS
+    scale_test.go:30: rows=10000 batches=40 max_batch=256 elapsed=8.2ms rows/s=1219512 heap_start_B=500 heap_peak_B=800 total_alloc_B=1000
+    scale_test.go:30: rows=1000000 batches=3907 max_batch=256 elapsed=800ms rows/s=1250000 heap_start_B=500 heap_peak_B=1000 total_alloc_B=20000
+    scale_test.go:30: rows=10000 batches=40 max_batch=256 elapsed=8.2ms rows/s=1219512 heap_start_B=500 heap_peak_B=800 total_alloc_B=1000
+    scale_test.go:30: rows=1000000 batches=3907 max_batch=256 elapsed=800ms rows/s=1250000 heap_start_B=500 heap_peak_B=1000 total_alloc_B=20000
+    scale_test.go:30: rows=10000 batches=40 max_batch=256 elapsed=8.2ms rows/s=1219512 heap_start_B=500 heap_peak_B=800 total_alloc_B=1000
+    scale_test.go:30: rows=1000000 batches=3907 max_batch=256 elapsed=800ms rows/s=1250000 heap_start_B=500 heap_peak_B=1000 total_alloc_B=20000
+PASS
+benchmarks complete
