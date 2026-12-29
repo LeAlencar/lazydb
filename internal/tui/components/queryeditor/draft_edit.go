@@ -42,6 +42,7 @@ func (m *Model) replaceSelection(sql string, caret, lo, hi int) bool {
 	if !next.setExactText(sql, len(sql)) || !next.setSelection(sql, caret, lo, hi) {
 		return false
 	}
+	m.clearDiagnostic()
 	m.textarea = next.textarea
 	m.scopes = nil
 	return true
