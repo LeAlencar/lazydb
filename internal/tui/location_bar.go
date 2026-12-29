@@ -51,6 +51,9 @@ func (w *workspace) breadcrumbs(room int) string {
 	}
 	// Keep both ends. Drop older hops first, then the schema and spacing.
 	if ansi.StringWidth(scope)+3+ansi.StringWidth(current) > room {
+		if packed := scope + "/" + current; ansi.StringWidth(packed) <= room {
+			return packed
+		}
 		identity := w.locationScope(min(room-4, max(room/2, room-1-ansi.StringWidth(name))))
 		return identity + "/" + ansi.Truncate(name, room-1-ansi.StringWidth(identity), "…")
 	}

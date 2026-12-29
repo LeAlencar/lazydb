@@ -28,7 +28,7 @@ func TestLocationNestedRecords(t *testing.T) {
 		step(m, size)
 		lines := layoutRows(t, size, m.View().Content)
 		t.Log("\n" + strings.Join(lines, "\n"))
-		if !strings.Contains(lines[0], "orders") || !strings.Contains(lines[0], "demo") {
+		if !strings.Contains(lines[0], "main.orders") || !strings.Contains(lines[0], "demo") {
 			t.Fatal(lines[0])
 		}
 	}

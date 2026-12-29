@@ -1,4 +1,4 @@
- ▞ lazydb  ●  demo/orders  +
+ ▞ lazydb ● demo/main.orders  +
  › SQL *Draft 1     demo / main
      Paulo → ' || city AS route
  2  FROM customers

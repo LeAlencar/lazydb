@@ -35,7 +35,7 @@ Open the list to see the individual levels.
    **O**, **Enter**, **j** to reach the second matching child order.
 2. Open the location bar. The wide path includes
    `demo / orders › customers › main.orders`. Resize to 32×12. The
-   compressed path reads `demo/orders`.
+   compressed path reads `demo/main.orders`.
 3. Type `previousorders`, then **Enter** to revisit the original
    order. **Backspace** restores the filtered child page and selection.
 4. Press **:** and type a draft without executing it. Press **Ctrl+B**,
