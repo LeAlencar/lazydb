@@ -1,9 +1,10 @@
-# Measure a streaming report and its verification
+# Measure a streaming report, verification and ZIP delivery
 
 The [Linux runner](../scripts/bench-reports.sh) measures one SQLite query
 writing CSV and HTML together, then checks the [delivery manifest](report-verify.md)
-in a fresh process. Each row count gets its own pair of processes so the
-larger report and the verifier have independent memory measurements.
+in a fresh process. A third process runs a separate query through the
+[verified ZIP delivery](report-deliver.md) used by `report deliver`.
+Each size and operation has an independent memory measurement.
 
 ## Reproduce the run
 
@@ -26,8 +27,11 @@ Each worker has a 50-second context deadline, a 60-second outer timeout
 with five seconds of kill grace, a 100% CPU quota, a 64 MiB Go soft memory
 limit and a 256 MiB cgroup limit including file cache, with swap disabled.
 It checks the cgroup limits before starting. Linux `RLIMIT_FSIZE` caps each
-report file at 128 MiB. The manifest writer limits its own output to 1 MiB,
-so at most 257 MiB of delivery data can coexist. The build has a separate
+file at 128 MiB. The manifest writer limits its own output to 1 MiB.
+The plain export is removed before ZIP delivery starts. The upper bound
+for simultaneous output is 257 MiB for a plain export and 385 MiB during
+packaging (CSV, HTML, manifest and ZIP). These bounds exclude filesystem
+overhead, the worker binary and build cache. The build has a separate
 180-second timeout and runs outside the worker limits.
 
 The launcher removes each delivery before the next size and cleans its
@@ -57,11 +61,28 @@ chosen scratch location.
    the HTML summary and both ends of file. Re-executing the query per
    format would generate different tokens. This check relies on the
    fixed fixture and the current writers' single-line records.
+5. **Deliver** times [Deliver](../internal/export/deliver.go) from ZIP
+   reservation through the receipt callback and cleanup. It repeats the
+   same SQLite fixture with fresh tokens, the same contract and a required
+   mask at index 2. The timer includes staging, manifest checks, compression,
+   summary and inventory generation and verification of the closed ZIP.
+   It excludes CLI parsing, connection setup and receipt serialization.
+6. **ZIP scan** independently requires a single completed archive,
+   a verified and complete receipt, the expected count and mask, and
+   exactly four entries. The [checker](../scripts/reportload/delivery_linux.go)
+   hashes the compressed file, then streams the two documents through the
+   same row checks while computing their SHA-256 digests. It compares the
+   sizes and hashes with the receipt and checks the summary digest and
+   exact summary and inventory bytes. Only the two small metadata entries
+   are buffered, each bounded by its expected length plus one byte.
+   Nothing is extracted to disk.
 
 Peak RSS comes from Linux `getrusage(RUSAGE_SELF)` in KiB. It includes
 process startup and setup, which the operation timers exclude. The verifier
-records RSS before the independent row scan. The compiler and filesystem
-cache are outside these RSS measurements.
+records RSS before the independent row scan. The delivery worker records
+its high-water mark before the ZIP scan and again after it. The latter
+includes both phases. The compiler and filesystem cache are outside these
+RSS measurements.
 
 ## Measured local run
 
@@ -92,7 +113,9 @@ formats, host load and cache state can change the results.
 On Linux the ordinary suite runs [small fixtures](../scripts/reportload/main_linux_test.go)
 with 512 and 513 rows. They cover cancellation and reuse of output names,
 exact and partial batches, files mixed from separate queries and same-size
-edits to IDs, masks and counts.
+edits to IDs, masks and counts. A [513-row delivery](../scripts/reportload/delivery_linux_test.go)
+checks both documents, rejects incorrect receipts, modified ZIP metadata
+and leftover staging files, and exercises scan cancellation.
 Only the explicit launcher runs the large cases.
 
 ```sh
