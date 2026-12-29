@@ -22,6 +22,10 @@ type actionPreview struct {
 
 func (m Model) palettePreview(e paletteEntry) actionPreview {
 	switch e.action {
+	case "template-history":
+		return actionPreview{target: "Report template history", scope: "Local files", effect: "List saved versions offline"}
+	case "report-versions":
+		return actionPreview{target: e.title, scope: "Local files", effect: "Review SQL and parameters"}
 	case "report-editor":
 		return actionPreview{target: "Report template editor", scope: "Local files", effect: "Create or edit offline"}
 	case "report-template":

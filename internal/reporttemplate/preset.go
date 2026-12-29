@@ -29,27 +29,52 @@ func ListPresets() ([]string, error) {
 	return list(presetSuffix)
 }
 
-func LoadPreset(name string) (*Preset, error) {
+// PresetReport reads only the declared reference. It works even if the
+// template has since moved or its parameter types no longer match defaults.
+func PresetReport(name string) (string, error) {
+	_, data, err := readPreset(name)
+	if err != nil {
+		return "", err
+	}
+	var ref struct {
+		Report string `toml:"report"`
+	}
+	meta, err := toml.Decode(string(data), &ref)
+	if err != nil || !meta.IsDefined("report") || !ValidName(ref.Report) {
+		return "", errors.New("invalid preset reference")
+	}
+	return ref.Report, nil
+}
+
+func readPreset(name string) (string, []byte, error) {
 	if !ValidName(name) {
-		return nil, errors.New("invalid preset name, see report presets")
+		return "", nil, errors.New("invalid preset name, see report presets")
 	}
 	dir, err := directory()
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	unreadable := errors.New("expected a private, regular report preset up to 64 KiB")
 	f, err := openDefinition(dir, name+presetSuffix, errors.New("unknown preset, see report presets"), unreadable)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0 {
-		return nil, unreadable
+		return "", nil, unreadable
 	}
 	data, err := io.ReadAll(io.LimitReader(f, MaxPresetBytes+1))
 	if err != nil || len(data) > MaxPresetBytes {
-		return nil, unreadable
+		return "", nil, unreadable
+	}
+	return dir, data, nil
+}
+
+func LoadPreset(name string) (*Preset, error) {
+	dir, data, err := readPreset(name)
+	if err != nil {
+		return nil, err
 	}
 	var file struct {
 		Report   string         `toml:"report"`
