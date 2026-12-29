@@ -681,6 +681,24 @@ func TestConnectionsImportOPPrivateInput(t *testing.T) {
 	}
 }
 
+func TestConnectionsImportOPClientErrors(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("PATH", t.TempDir())
+	for _, format := range []string{"json", "table"} {
+		for _, change := range [][2]string{
+			{"private_email", "do_not_emit,private"},
+			{`"alias":"prod"`, `"alias":"do_not_emit/path"`},
+			{`"f2"`, `"postgres://do_not_emit@host/db"`},
+		} {
+			raw := strings.Replace(opOnboarding, change[0], change[1], 1)
+			_, msg := run(t, raw, 2, "connections", "import-op", "-f", "-", "--dry-run", "--format", format)
+			if !strings.Contains(msg, "profiles[1]") || strings.Contains(msg, "do_not_emit") || strings.Contains(msg, "op://") {
+				t.Fatal("unsafe or imprecise onboarding error")
+			}
+		}
+	}
+}
+
 func TestSchemaDiffTargets(t *testing.T) {
 	isolatedCLI(t)
 	t.Setenv("LAZYDB_DSN", db.DemoDSN)
