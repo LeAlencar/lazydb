@@ -39,6 +39,7 @@ func (m Model) sqlKeys() []key.Binding {
 	keys := []key.Binding{hint("F5", "run all"), hint("F6", "run selection/statement"), hint("F10", "format SQL")}
 	keys = append(keys, editorKeys[1:]...)
 	keys = append(keys, hint("alt+up", "expand selection"), hint("alt+down", "shrink selection"))
+	keys = append(keys, hint("alt+n", "select next occurrence"))
 	if m.clickHouse() || m.isCockroachDB() {
 		keys = slices.DeleteFunc(keys, func(k key.Binding) bool { return k.Help().Key == "F4" })
 	}
@@ -109,11 +110,20 @@ func (m Model) shortHelp() string {
 		keys = []key.Binding{hint("↑↓", "move"), hint("enter", "open"), hint("esc", "clear")}
 	case m.activePanel == panelQuery && m.queryeditor.Browsing():
 		keys = append([]key.Binding{hint("esc", "edit")}, m.resultKeys()...)
+	case m.activePanel == panelQuery && m.queryeditor.MultiCursor():
+		keys = []key.Binding{hint("esc", "one cursor")}
+		if m.queryeditor.CanSelectNext() {
+			keys = append(keys, hint("alt+n", "next"))
+		} else {
+			keys = append(keys, hint("ctrl+z", "undo"))
+		}
 	case m.activePanel == panelQuery && m.cancelQuery != nil:
 		if data, _ := m.queryeditor.SelectedResult(); data != nil {
 			keys = append(keys, hint("ctrl+o", "browse"))
 		}
 		keys = append(keys, hint("ctrl+f", "expand"), hint("esc", "close"), hint("F1", "help"))
+	case m.activePanel == panelQuery && m.queryeditor.CanUndoCursors():
+		keys = append([]key.Binding{hint("ctrl+z", "undo multiple edits")}, m.sqlKeys()...)
 	case m.activePanel == panelQuery && m.queryeditor.CanUndoFormat():
 		keys = append([]key.Binding{hint("ctrl+z", "undo format"), hint("F1", "help")}, m.sqlKeys()...)
 	case m.activePanel == panelQuery:
@@ -230,7 +240,7 @@ func (m Model) helpLines() []string {
 		hint("F3", "visible/all fields"), hint("F4", "mask fields"),
 		hint("enter", "review"), hint("ctrl+y", "confirm"), hint("ctrl+x", "cancel export"),
 	})
-	right := group("Rows and columns", m.resultKeys()) + "\n\n" + group("Query Editor", append(m.sqlKeys(), hint("ctrl+z", "undo format"))) + "\n\n" + group("Table", m.labels(tableKeys))
+	right := group("Rows and columns", m.resultKeys()) + "\n\n" + group("Query Editor", append(m.sqlKeys(), hint("esc", "clear extra cursors"), hint("ctrl+z", "undo format or multi-edit"))) + "\n\n" + group("Table", m.labels(tableKeys))
 	files := []key.Binding{hint("[ / ]", "prev/next SQL buffer")}
 	for _, a := range bufferActions {
 		files = append(files, hint(a.key, a.title))

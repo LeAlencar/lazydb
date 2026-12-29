@@ -103,6 +103,7 @@ func SQL(src string, width int, colors bool, cursorLine, cursorCol int) ([]strin
 type sqlCursor struct {
 	line, col int
 	hidden    bool
+	ranges    []SQLRange
 }
 
 type sqlHit struct {
@@ -113,9 +114,9 @@ type sqlHit struct {
 // SQLPosition maps a cell in the full, wrapped SQL listing (including its
 // gutter) to a zero-based logical line and rune column. The current cursor
 // matters because an end-of-line caret can occupy a continuation row.
-func SQLPosition(src string, width, cursorLine, cursorCol, x, y int) (int, int) {
+func SQLPosition(src string, width, cursorLine, cursorCol, x, y int, ranges ...SQLRange) (int, int) {
 	hit := sqlHit{x: x, y: y}
-	drawSQL(src, width, false, sqlCursor{line: cursorLine, col: cursorCol}, &hit, true, SQLSelection{})
+	drawSQL(src, width, false, sqlCursor{line: cursorLine, col: cursorCol, ranges: ranges}, &hit, true, SQLSelection{})
 	return hit.line, hit.col
 }
 
@@ -136,19 +137,24 @@ func (s SQLSelection) covers(row, col, size int) bool {
 		(row < s.EndLine || row == s.EndLine && col < s.EndCol)
 }
 
-// EditorSQLSelection keeps wrapping and cursor hit testing identical to EditorSQL.
-func EditorSQLSelection(src string, width, cursorLine, cursorCol int, selection SQLSelection) ([]string, int) {
-	return drawSQL(src, width, true, sqlCursor{line: cursorLine, col: cursorCol}, nil, true, selection)
+// SQLRange uses half-open byte offsets into the editor's LF-normalized text.
+// An empty range draws an insertion cursor. Ranges must be in source order.
+type SQLRange struct{ Start, End int }
+
+// With multiple ranges, the logical cursor is only the scroll anchor.
+func EditorSQLSelection(src string, width, cursorLine, cursorCol int, selection SQLSelection, ranges ...SQLRange) ([]string, int) {
+	return drawSQL(src, width, true, sqlCursor{line: cursorLine, col: cursorCol, ranges: ranges}, nil, true, selection)
 }
 
 // PassiveEditorSQL keeps the focused editor's wrapping and scroll anchor,
 // including a caret wrapped onto an empty row, without drawing a second cursor.
-func PassiveEditorSQL(src string, width, cursorLine, cursorCol int) ([]string, int) {
-	return drawSQL(src, width, true, sqlCursor{line: cursorLine, col: cursorCol, hidden: true}, nil, true, SQLSelection{})
+func PassiveEditorSQL(src string, width, cursorLine, cursorCol int, ranges ...SQLRange) ([]string, int) {
+	return drawSQL(src, width, true, sqlCursor{line: cursorLine, col: cursorCol, hidden: true, ranges: ranges}, nil, true, SQLSelection{})
 }
 
 func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, flat bool, selection SQLSelection) ([]string, int) {
 	src = strings.ReplaceAll(src, "\r\n", "\n")
+	length, ranges := len(src), cursor.ranges
 	digits := len(strconv.Itoa(strings.Count(src, "\n") + 1))
 	gutterWidth := digits + 3
 	available := max(2, width-gutterWidth)
@@ -181,7 +187,6 @@ func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, 
 	gutter(false)
 	for src != "" {
 		token, style := nextToken(src)
-		src = src[len(token):]
 		// Prefer a break before a word to splitting an identifier in two.
 		if used > 0 && !strings.ContainsAny(token, "\n\t") {
 			tokenWidth := uniseg.StringWidth(token)
@@ -197,7 +202,7 @@ func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, 
 				return
 			}
 			if selected {
-				line.WriteString(style.Background(theme.Active.Selected).Render(span.String()))
+				line.WriteString(style.Background(theme.Active.Selected).Underline(len(cursor.ranges) > 0).Render(span.String()))
 			} else if colors {
 				line.WriteString(style.Render(span.String()))
 			} else {
@@ -205,11 +210,24 @@ func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, 
 			}
 			span.Reset()
 		}
-		gr := uniseg.NewGraphemes(token)
-		for gr.Next() {
+		// A display token can end inside a combining or ZWJ sequence.
+		// Consume the complete cluster before asking for another token.
+		gr := uniseg.NewGraphemes(src)
+		for end := len(src) - len(token); len(src) > end && gr.Next(); {
 			s, w := gr.Str(), gr.Width()
+			offset := length - len(src)
+			src = src[len(s):]
 			n := utf8.RuneCountInString(s)
 			active := row == cursor.line && col <= cursor.col && cursor.col < col+n
+			block, covered := active, selection.covers(row, col, n)
+			if len(cursor.ranges) != 0 {
+				for len(ranges) > 0 && ranges[0].End <= offset && ranges[0].Start < offset {
+					ranges = ranges[1:]
+				}
+				covered = len(ranges) > 0 && ranges[0].Start <= offset
+				block = covered && (ranges[0].Start == ranges[0].End || s == "\n")
+				covered = covered && !cursor.hidden
+			}
 			if s == "\t" {
 				s, w = "    ", 4
 			}
@@ -219,7 +237,7 @@ func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, 
 				s = Cell(s)
 				w = uniseg.StringWidth(s)
 			}
-			if used+w > available && (s != "\n" || active) {
+			if used+w > available && (s != "\n" || block) {
 				write()
 				flush()
 				gutter(true)
@@ -232,7 +250,7 @@ func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, 
 			if active {
 				caret = len(lines)
 			}
-			if active && !cursor.hidden {
+			if block && !cursor.hidden {
 				write()
 				ch := s
 				if ch == "\n" {
@@ -240,7 +258,7 @@ func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, 
 				}
 				line.WriteString(lipgloss.NewStyle().Reverse(true).Render(ch))
 			} else if s != "\n" {
-				if covered := selection.covers(row, col, n); covered != selected {
+				if covered != selected {
 					write()
 					selected = covered
 				}
@@ -258,12 +276,15 @@ func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, 
 		}
 		write()
 	}
-	if row == cursor.line && col == cursor.col {
+	atEnd := row == cursor.line && col == cursor.col
+	if atEnd || len(ranges) > 0 && ranges[len(ranges)-1].Start == length {
 		if used >= available {
 			flush()
 			gutter(true)
 		}
-		caret = len(lines)
+		if atEnd {
+			caret = len(lines)
+		}
 		if !cursor.hidden {
 			line.WriteString(lipgloss.NewStyle().Reverse(true).Render(" "))
 		}

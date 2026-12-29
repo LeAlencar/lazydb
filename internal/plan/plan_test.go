@@ -74,7 +74,8 @@ func TestInspectPostgres(t *testing.T) {
 	defer b.Close()
 
 	// Executing this query would divide by zero on the first row.
-	lines, err := Inspect(ctx, b, "SELECT 1 / (n - 1) FROM generate_series(1, 5) AS n ORDER BY n")
+	const sql = "SELECT 1 / (n - 1) FROM generate_series(1, 5) AS n ORDER BY n"
+	lines, err := Inspect(ctx, b, sql)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,6 +84,14 @@ func TestInspectPostgres(t *testing.T) {
 		if !strings.Contains(tree, part) {
 			t.Errorf("missing %q in plan:\n%s", part, tree)
 		}
+	}
+	estimate, err := InspectJSON(ctx, b, sql)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := estimate.Operators(ctx)
+	if err != nil || len(nodes) < 2 || nodes[1].Parent != 0 || !nodes[0].HighCost || nodes[1].Rows == "" {
+		t.Fatalf("unexpected interactive estimate: %+v, %v", nodes, err)
 	}
 }
 

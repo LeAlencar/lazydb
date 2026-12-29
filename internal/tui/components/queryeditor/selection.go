@@ -1,9 +1,6 @@
 package queryeditor
 
 import (
-	"strings"
-	"unicode/utf8"
-
 	tea "charm.land/bubbletea/v2"
 )
 
@@ -16,7 +13,7 @@ type selectionPath struct {
 }
 
 func (m *Model) ExpandSelection(driver string) {
-	if !m.focused || m.browsing {
+	if !m.focused || m.browsing || m.MultiCursor() {
 		return
 	}
 	m.DismissCompletion()
@@ -35,7 +32,7 @@ func (m *Model) ExpandSelection(driver string) {
 }
 
 func (m *Model) ShrinkSelection() {
-	if !m.focused || m.browsing || m.scopes == nil {
+	if !m.focused || m.browsing || m.MultiCursor() || m.scopes == nil {
 		return
 	}
 	m.DismissCompletion()
@@ -68,8 +65,7 @@ func (m *Model) setSelection(sql string, caret, lo, hi int) bool {
 	next := *m
 	next.textarea.ClearSelection()
 	move := func(offset int) {
-		prefix := sql[:offset]
-		next.setCursor(strings.Count(prefix, "\n"), utf8.RuneCountInString(prefix[strings.LastIndexByte(prefix, '\n')+1:]))
+		next.setCursor(lineColumn(sql[:offset]))
 	}
 	if lo != hi {
 		// Bubbles exposes keyboard selection but no logical range setter.

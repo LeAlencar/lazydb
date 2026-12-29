@@ -20,6 +20,7 @@ Place the cursor in the first line and press **F6** to see João in Belém. Move
 
 ## Expand and shrink a selection
 
+When using multiple cursors, press **Esc** to keep just the primary cursor before expanding a selection.
 Press **Alt+Up** in the SQL editor to select the text under the caret.
 Press it again to include the next enclosing expression, clause or statement.
 **Alt+Down** retraces those steps back to the original caret or Shift+arrow

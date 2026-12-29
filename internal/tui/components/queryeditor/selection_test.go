@@ -209,3 +209,29 @@ func TestSelectionManualAndInvalidation(t *testing.T) {
 		})
 	}
 }
+
+func TestSelectionScopeWithSimultaneousEdit(t *testing.T) {
+	m := setupModel()
+	const sql = "SELECT city, city"
+	m.SetQuery(sql)
+	m.ExpandSelection("sqlite")
+	m.SelectNextOccurrence()
+	if !m.MultiCursor() || m.scopes != nil {
+		t.Fatal("multi-cursor editing kept a stale selection path")
+	}
+	m.ExpandSelection("sqlite")
+	m.ShrinkSelection()
+	if m.scopes != nil {
+		t.Fatal("scope selection started during a simultaneous edit")
+	}
+	m.InsertSQL("id")
+	m.ClearCursors()
+	m.ShrinkSelection()
+	if m.SQL() != "SELECT id, id" || m.textarea.HasSelection() {
+		t.Fatal("old offsets affected the shorter draft")
+	}
+	m.undoEdit()
+	if m.SQL() != sql || m.textarea.SelectedText() != "city" {
+		t.Fatal("undo lost the structural selection")
+	}
+}

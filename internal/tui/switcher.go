@@ -260,6 +260,13 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.runStatement()
 	case "expand-selection", "shrink-selection":
 		m.selectSQLScope(e.action == "expand-selection")
+	case "next-occurrence":
+		cmd := m.move("j")
+		m.queryeditor.SelectNextOccurrence()
+		return cmd
+	case "clear-cursors":
+		m.queryeditor.ClearCursors()
+		return m.move("j")
 	case "format":
 		return m.previewFormat()
 	case "external-editor":
@@ -387,12 +394,18 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	if !m.isCockroachDB() {
 		entries = append(entries, paletteEntry{title: "Explain query plan", detail: "F4", action: "plan"})
 	}
-	if m.activePanel == panelQuery && !m.queryeditor.Browsing() {
+	if m.activePanel == panelQuery && !m.queryeditor.Browsing() && !m.queryeditor.MultiCursor() {
 		entries = append(entries,
 			paletteEntry{title: "Expand SQL selection", detail: "alt+up", action: "expand-selection"},
 			paletteEntry{title: "Shrink SQL selection", detail: "alt+down", action: "shrink-selection"})
 	}
-	if !m.queryeditor.Browsing() && m.pool != nil && strings.TrimSpace(m.queryeditor.SQL()) != "" {
+	if m.queryeditor.CanSelectNext() {
+		entries = append(entries, paletteEntry{title: "Select next occurrence", detail: "alt+n", action: "next-occurrence"})
+	}
+	if m.queryeditor.MultiCursor() {
+		entries = slices.DeleteFunc(entries, func(e paletteEntry) bool { return e.action == "complete" || e.action == "external-editor" })
+		entries = append(entries, paletteEntry{title: "Clear secondary cursors", detail: "esc", action: "clear-cursors"})
+	} else if !m.queryeditor.Browsing() && m.pool != nil && strings.TrimSpace(m.queryeditor.SQL()) != "" {
 		entries = append(entries, paletteEntry{title: "Run selection or current statement", detail: "F6", action: "statement"})
 		if m.queryeditor.CanFormat() {
 			entries = append(entries, paletteEntry{title: "Format SQL", detail: "F10", action: "format"})
@@ -529,6 +542,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " production guard"
 		case "edit-theme":
 			labels[i] += " editor preview appearance"
+		case "next-occurrence", "clear-cursors":
+			labels[i] += " SQL multiple cursors"
 		case "preset":
 			labels[i] += " " + e.detail + " " + e.value
 		case "relationships":
