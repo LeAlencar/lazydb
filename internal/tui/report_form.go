@@ -179,6 +179,8 @@ func (m *Model) reportInput(msg tea.Msg, key string) (tea.Cmd, bool) {
 	}
 	if r.stage == reportSample {
 		switch key {
+		case "i":
+			m.cell = r.sample.InspectCell()
 		case "e":
 			if r.plan.options.CSV == "" && r.plan.options.HTML == "" {
 				r.field = len(r.template.Parameters) + 1

@@ -28,7 +28,7 @@ var (
 )
 
 func (m Model) resultKeys() []key.Binding {
-	return m.labels(slices.Concat([]key.Binding{columnKeyHint}, gridKeys, []key.Binding{hint("J", "inspect JSON")}))
+	return m.labels(slices.Concat([]key.Binding{columnKeyHint}, gridKeys, []key.Binding{hint("J", "inspect JSON"), hint(m.motionKey("i"), "inspect cell")}))
 }
 
 func (m Model) isCockroachDB() bool {

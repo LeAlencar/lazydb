@@ -267,6 +267,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		}
 	case "vim":
 		m.vimEnabled = !m.vimEnabled
+	case "inspect-cell":
+		m.inspectCell()
 	case "json":
 		m.openJSON()
 	case "statement":
@@ -446,6 +448,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		}
 	}
 	if g := m.activeGrid(); g != nil && g.Data != nil && len(g.Data.Rows) > 0 {
+		entries = append(entries, paletteEntry{title: "Inspect cell", detail: m.motionKey("i"), action: "inspect-cell"})
 		if g.Detail() {
 			entries = append(entries, paletteEntry{title: "Find field in record", detail: "/", action: "record-field", value: "/"},
 				paletteEntry{title: "Return to grid", detail: "enter", action: "record", value: "enter"})

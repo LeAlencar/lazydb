@@ -19,6 +19,7 @@ import (
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
+	"github.com/lealencar/lazydb/internal/tui/components/cellview"
 	"github.com/lealencar/lazydb/internal/tui/components/connmanager"
 	"github.com/lealencar/lazydb/internal/tui/components/jsonview"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
@@ -83,6 +84,7 @@ type workspace struct {
 	reportWrite                    sync.Mutex
 	pendingEdit                    *db.CellEdit
 	tree                           *jsonview.Model
+	cell                           *cellview.Model
 	preview                        previewRequest
 	columns                        *columnPicker
 	comparison                     *resultComparison
@@ -722,6 +724,10 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	if isKey && (k == "space" || k == "f2") && m.openQuickLook(k) {
 		return nil
 	}
+	if isKey && k == m.motionKey("i") && m.activeGrid() != nil {
+		m.inspectCell()
+		return nil
+	}
 	if isKey && k == "f7" {
 		m.openColumns()
 		return nil
@@ -877,6 +883,9 @@ func (m Model) View() tea.View {
 		v.Content = m.helpView()
 	case m.picker != nil && m.picker.global != nil && m.dialog == nil:
 		v.Content = m.globalSearchView()
+	case m.cell != nil:
+		bar, _ := m.workspaceBar()
+		v.Content = bar + "\n" + m.cell.View(m.width, m.height-1)
 	case m.looking():
 		if m.mouseEnabled {
 			v.MouseMode = tea.MouseModeCellMotion
