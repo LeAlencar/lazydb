@@ -1,4 +1,4 @@
-// Package receipts keeps opt-in local metadata for completed CLI reports.
+// Package receipts keeps opt-in local metadata for completed exports.
 package receipts
 
 import (
@@ -26,18 +26,22 @@ var errStore = errors.New("invalid or unsafe report history")
 // Keep private file references out of all listing types. The exporter computes
 // the actual mask indexes after applying profile, preset and command masks.
 type Details struct {
-	Time      time.Time       `json:"time"`
-	Target    string          `json:"target"`
-	Profile   string          `json:"profile,omitempty"`
-	Report    string          `json:"report,omitempty"`
-	RowCount  int             `json:"row_count"`
-	Truncated bool            `json:"truncated"`
-	Metadata  export.Metadata `json:"metadata"`
+	Source       string          `json:"source"`
+	Verification string          `json:"verification"`
+	Time         time.Time       `json:"time"`
+	Target       string          `json:"target"`
+	Profile      string          `json:"profile,omitempty"`
+	Report       string          `json:"report,omitempty"`
+	RowCount     int             `json:"row_count"`
+	Truncated    bool            `json:"truncated"`
+	Metadata     export.Metadata `json:"metadata"`
 }
 
 type record struct {
 	Details
-	Files      []reference `json:"files"`
+	Files      []reference `json:"files,omitempty"`
+	Formats    []string    `json:"formats,omitempty"`
+	Event      string      `json:"event,omitempty"`
 	Provenance *Provenance `json:"provenance,omitempty"`
 }
 
@@ -125,7 +129,7 @@ func Save(ctx context.Context, keep int, profile string, demo bool, report strin
 		return errStore
 	}
 	r := record{Provenance: provenance, Details: Details{
-		Time: time.Now().UTC(), Report: report, Target: "direct",
+		Time: time.Now().UTC(), Report: report, Target: "direct", Source: "cli", Verification: "unchecked",
 		RowCount: result.RowCount, Truncated: result.Truncated, Metadata: *result.Metadata,
 	}}
 	if profile != "" {
@@ -143,6 +147,10 @@ func Save(ctx context.Context, keep int, profile string, demo bool, report strin
 		}
 		r.Files = append(r.Files, ref)
 	}
+	return r.save(ctx, keep)
+}
+
+func (r record) save(ctx context.Context, keep int) error {
 	data, err := json.Marshal(r)
 	if err != nil || len(data) > maxRecordBytes || !r.valid() {
 		return errStore
@@ -157,8 +165,13 @@ func Save(ctx context.Context, keep int, profile string, demo bool, report strin
 		return err
 	}
 	defer tx.Rollback()
-	// Insert first so retention is serialized with other writers by SQLite.
-	if _, err = tx.ExecContext(ctx, "INSERT INTO receipts(data) VALUES (?)", data); err != nil {
+	// One write statement serializes duplicate detection with insertion.
+	// The bounded store needs no schema migration for legacy receipts.
+	_, err = tx.ExecContext(ctx, `INSERT INTO receipts(data)
+		SELECT ? WHERE ? = '' OR NOT EXISTS (
+			SELECT 1 FROM receipts WHERE json_extract(CAST(data AS TEXT), '$.event') = ?
+		)`, data, r.Event, r.Event)
+	if err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM receipts WHERE id IN (

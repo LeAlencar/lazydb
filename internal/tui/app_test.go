@@ -285,6 +285,37 @@ func TestDraftEditorFocusAndGuard(t *testing.T) {
 	checkFixtureSQL(t, path, "\ufeff"+strings.ReplaceAll(proposal, "\n", "\r\n"))
 }
 
+func TestDeliveryHistoryCenterFocus(t *testing.T) {
+	m, drive, _ := reportApp(t, "SELECT 1 AS id")
+	m.KeepReceipts(5)
+	key := bookmarkKeys(m, drive)
+	key(":")
+	m.queryeditor.SetQuery("SELECT 'private_draft'")
+	pickReport(t, m, drive)
+	reviewReport(t, m, "id", filepath.Join(t.TempDir(), "private_東京.csv"))
+	key(controlKey('y'), "e", controlKey('y'), tea.KeyEscape)
+	key(controlKey('k'), "report center", tea.KeyEnter, tea.KeyTab, "tui csv unchecked")
+	for _, size := range [][2]int{{32, 12}, {80, 24}, {112, 32}} {
+		frame := checkFrame(t, m, size[0], size[1])
+		if !strings.Contains(frame, "1 row") || !strings.Contains(frame, "[0]") || strings.Contains(frame, "private_") || strings.Contains(frame, "^P paths") ||
+			size[0] > 32 && !strings.Contains(frame, "TUI · query_result · unchecked") {
+			t.Fatal(frame)
+		}
+	}
+	key(controlKey('p'))
+	if m.dialog != nil {
+		t.Fatal("path action on a summary")
+	}
+	key(tea.KeyEnter)
+	if m.dialog == nil || m.dialog.mode != reportCenterDialog {
+		t.Fatal("summary opened an execution flow")
+	}
+	key(tea.KeyEscape, controlKey('u'), tea.PasteMsg{Content: "Café 東京"}, tea.KeyEscape)
+	if m.activePanel != panelQuery || m.queryeditor.SQL() != "SELECT 'private_draft'" || m.hasRunningSQL() {
+		t.Fatal("review changed focus or ran a query")
+	}
+}
+
 func TestSavedReportEditorFocus(t *testing.T) {
 	m, dispatch, _ := reportApp(t, "SELECT {{label:text}} AS label")
 	typeText(m, ":")

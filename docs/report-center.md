@@ -42,8 +42,8 @@ lazydb --demo
 | Up / Down, PgUp / PgDn, Home / End | Move the selection. Each section remembers its selected item while it still matches. |
 | Ctrl+R | Reload local metadata, keeping the selection by name or receipt ID. |
 | Ctrl+D | Read all details, including long names and mask indexes. Scroll with the arrows or page keys. |
-| Ctrl+P in Receipts | Show private paths and [file status](report-history.md#locate-one-export) for this receipt only. |
-| Enter | Open a [fresh template review](browser-reports.md) when available. A disconnected tab shows the template's parameters offline. Entries without a template show details. |
+| Ctrl+P in Receipts | Show private paths and [file status](report-history.md#locate-one-export) when retained. Summary-only entries have no path action. |
+| Enter | Open a [fresh template review](browser-reports.md) when available. A disconnected tab shows the template's parameters offline. Summary-only receipts and entries without a template show details. |
 | Esc | Return from details or review, then close the center. |
 
 **Templates** shows unassigned reports and this [client's](clients.md)
@@ -54,8 +54,10 @@ separately. A paused job can still show a previous success or failure.
 A preset schedule shows the preset name and outcome without loading its
 defaults. Manage jobs separately with the [schedule commands](report-schedules.md).
 
-**Receipts** shows [opted-in CLI exports](report-history.md) newest first.
-SQL history is independent. The browser never enables retention. Receipts
+**Receipts** shows [opted-in exports](delivery-history.md) newest first.
+Filter by source (`cli`, `tui`, `mcp`), scope, format or verification.
+SQL history is independent. Start with `--conn PROFILE --keep-receipts N`
+to retain terminal exports on that profile. Receipts
 and schedules use the exact saved profile name, even when several profiles
 share a database. The built-in demo has its own receipts. Direct targets
 and withheld profile names cannot identify a receipt's owner. Use

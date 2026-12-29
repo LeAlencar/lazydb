@@ -87,6 +87,10 @@ func Compare(ctx context.Context, profile, report string, owner []byte, opts Tre
 		if r.Target != "saved" || r.Profile != profile || r.Report != report {
 			return true
 		}
+		// Summary-only producers do not participate in tagged report runs.
+		if len(r.Formats) > 0 {
+			return true
+		}
 		p := r.Provenance
 		if !p.known() || !bytes.Equal(p.Owner, owner) {
 			if t.Current == nil {

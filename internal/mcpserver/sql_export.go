@@ -59,5 +59,5 @@ func (t tools) proposeExport(ctx context.Context, in sqlExportArgs) (export.Summ
 	if receipt := recoveredExport(ctx); receipt != nil {
 		return *receipt, nil
 	}
-	return t.writeReport(ctx, in.SQL, nil, t.policy.exportMask)
+	return t.writeReport(ctx, "", in.SQL, nil, t.policy.exportMask)
 }

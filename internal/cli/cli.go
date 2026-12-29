@@ -75,7 +75,7 @@ var commands = []command{
 	{"mcp", "[--policy FILE | --discovery FILE | --grant ID] [--require-approval DIR]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"mcp receipt", "REQUEST_ID", "Look up a private MCP export outcome offline without running SQL"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
-	{"receipts list", "[TERM]", "Search private report history by profile, target or template. Filter by --output-format"},
+	{"receipts list", "[TERM]", "Search private report history offline by profile, scope or template. Filter by source, verification and format"},
 	{"receipts trend", "NAME --conn PROFILE", "Compare saved report row counts offline using --delivery-id history and a rolling median"},
 	{"receipts paths", "ID", "Reveal the recorded local paths for one report receipt without opening any file"},
 	{"receipts clear", "--yes", "Clear all saved receipts and keep the report files"},
@@ -309,7 +309,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report compare, report run, report deliver, report incremental, batch report or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
 	f.StringVar(&o.outputDir, "output-dir", "", "Existing project directory for agent init, or directory for report run or batch report with --preset or --output-format. For grants create use a private absolute directory")
-	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report deliver, report run or batch report --output-dir or receipts list ("+strings.Join(reportFormats, ", ")+") or grants create ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
+	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report deliver, report run or batch report --output-dir ("+strings.Join(reportFormats, ", ")+"), receipts list (also json, markdown and zip) or grants create ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
 	return f
 }
 
@@ -759,6 +759,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	op := o.startAudit(stderr, f, err != nil)
 	session := ctx
+	if cmd == "mcp" {
+		session = o.mcpHistory(session, stderr)
+	}
 	defer func() {
 		// Only the caller can cancel the session. Cleanup also cancels
 		// the shorter database context, but preserves a fired deadline.
@@ -1330,6 +1333,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			m = tui.New(cfg)
 		} else {
 			m = tui.NewWithDSN(cfg, o.dsn)
+		}
+		if o.receipts.keep > 0 {
+			m.KeepReceipts(o.receipts.keep)
 		}
 		final, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
 		if model, ok := final.(tui.Model); ok {
