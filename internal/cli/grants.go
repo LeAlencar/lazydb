@@ -27,7 +27,7 @@ func grantToolNames() []string {
 }
 
 func (g *grantOptions) flags(f *pflag.FlagSet) {
-	f.StringVar(&g.id, "grant", "", "MCP only: bind this session to an active local task grant ID")
+	f.StringVar(&g.id, "grant", "", "Select an active local task grant ID for mcp or capabilities")
 	f.StringVar(&g.task, "task", "", "Public task ID for grants create (1–64 letters, digits, _, . or -)")
 	f.StringVar(&g.report, "report", "", "Exact reviewed template for grants create. Grants only run_report and requires --output-dir, --output-format and --mask")
 	f.StringArrayVar(&g.tools, "tool", nil, "Tool for grants create (repeatable for read-only tools): "+strings.Join(grantToolNames(), ", "))

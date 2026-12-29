@@ -206,6 +206,37 @@ func TestBriefHelpCLI(t *testing.T) {
 	}
 }
 
+func TestCapabilitiesCLI(t *testing.T) {
+	isolatedHelpCLI(t)
+	t.Setenv("LAZYDB_DSN", "private_value")
+	doc := readCommandHelp(t, "capabilities")
+	form := doc.Forms[0]
+	if !slices.Equal(form.Outputs, []string{"json"}) || !slices.Equal(form.Flags["format"].Enum, form.Outputs) ||
+		len(form.AtMostOne) != 5 || form.Flags["dsn"] != nil || form.Flags["require-approval"] == nil {
+		t.Fatal("inaccurate capabilities help")
+	}
+	out, _ := run(t, "", 0, "capabilities", "--json")
+	again, _ := run(t, "unread", 0, "--format=json", "capabilities")
+	checkHelpSchema(t, form.Result, out, true)
+	if out != again || len(out) > 2048 || strings.Contains(out, "private_value") {
+		t.Fatal("expected compact and stable offline discovery")
+	}
+	for _, flags := range [][]string{
+		{"private_value"}, {"--dsn", "private_value"}, {"--sqlite", "private_value"}, {"--file", "private_value"},
+		{"--demo=false"}, {"--conn="}, {"--policy", "-"}, {"--discovery", "-"}, {"--grant="}, {"--require-approval", "private_value"},
+		{"--conn", "private_value", "--demo"}, {"--policy", "private_value", "--discovery", "private_value"},
+		{"--grant", "private_value", "--policy", "private_value"}, {"--conn", "private_value", "--grant", "private_value"},
+		{"--policy", "private_value", "--policy", "private_value"}, {"--timeout", "0s"}, {"--limit", "1"},
+		{"--json=false"}, {"--json", "--json"}, {"--format", "table"}, {"--demo=private_value"}, {"--private_value"},
+	} {
+		_, msg := run(t, "", 2, append([]string{"capabilities"}, flags...)...)
+		if strings.Contains(msg, "private_value") || !strings.Contains(msg, `"code":"invalid_input"`) {
+			t.Fatal(msg)
+		}
+		checkHelpSchema(t, doc.ErrorSchema, msg, true)
+	}
+}
+
 func TestScopedHelpCLI(t *testing.T) {
 	isolatedHelpCLI(t)
 	global, _ := run(t, "", 0, "--help", "--json")

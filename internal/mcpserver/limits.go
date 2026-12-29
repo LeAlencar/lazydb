@@ -11,10 +11,11 @@ import (
 )
 
 const (
-	maxReportRows  = 1_000_000
-	maxReportBytes = 256 << 20
-	errExpired     = toolError("MCP policy expired")
-	errOutputLimit = toolError("result exceeds policy byte limit, request less data")
+	defaultToolLimit = 20
+	maxReportRows    = 1_000_000
+	maxReportBytes   = 256 << 20
+	errExpired       = toolError("MCP policy expired")
+	errOutputLimit   = toolError("result exceeds policy byte limit, request less data")
 )
 
 // Only omitted fields are nil. An explicit zero must never disable a bound.
@@ -57,16 +58,20 @@ func (p *Policy) CheckExpiry() error {
 	return nil
 }
 
+func (p *Policy) callTimeout(timeout time.Duration) time.Duration {
+	if p != nil && p.limits.TimeoutMS != nil {
+		return min(timeout, time.Duration(*p.limits.TimeoutMS)*time.Millisecond)
+	}
+	return timeout
+}
+
 // OperationContext bounds connection setup and each tool call independently.
 // The absolute expiry is shared across calls, including page continuations.
 func (p *Policy) OperationContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
 	if p == nil {
 		return context.WithTimeout(ctx, timeout)
 	}
-	if p.limits.TimeoutMS != nil {
-		timeout = min(timeout, time.Duration(*p.limits.TimeoutMS)*time.Millisecond)
-	}
-	deadline := time.Now().Add(timeout)
+	deadline := time.Now().Add(p.callTimeout(timeout))
 	if p.expiresAt != nil && p.expiresAt.Before(deadline) {
 		deadline = *p.expiresAt
 	}

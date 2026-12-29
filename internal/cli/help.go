@@ -212,6 +212,24 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb diff query --from staging --to production --key id -f items.sql --json"
 	case "drivers":
 		form.Result = object(properties{"drivers": schemas.of(driverInfo())})
+	case "capabilities":
+		form.AtMostOne = []string{"conn", "demo", "policy", "discovery", "grant"}
+		add(form.AtMostOne...)
+		add("require-approval", "timeout")
+		form.Outputs = []string{"json"}
+		flags["format"].Enum = form.Outputs
+		flags["format"].Default = "json"
+		flags["timeout"].Description = "MCP connection and per-call timeout before policy limits and expiry"
+		rule("Offline only. No target by default. --conn accepts a saved name or client alias. A URL stored outside the profile leaves the driver unknown.")
+		rule("Match the MCP launch flags. --require-approval needs an explicit selection and a private inbox directory. It is mandatory for propose_export grants.")
+		rule("Only MCP is subject to these grants. For discovery use each public connection's own tools and limits. Database privileges remain unknown.")
+		form.Example = "lazydb capabilities --json"
+		form.Result = schemas.of(capabilityInfo{})
+		if schemas.err == nil {
+			form.Result.Properties["schema_version"] = constant(1)
+			form.Result.Properties["offline"] = constant(true)
+			form.Result.Properties["database_privileges"] = constant("unknown")
+		}
 	case "setup":
 		rule("Only bare setup with terminal input and output starts the wizard. A save requires explicit confirmation.")
 		rule("Use --json or --format for offline discovery. A pipe on either stream defaults to JSON. Executable presence does not imply sign-in.")
