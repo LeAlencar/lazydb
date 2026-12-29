@@ -24,6 +24,33 @@ rows.
    original files again and package them under a fresh name using the
    successful export receipt. Bundling does no manifest check of its own.
 
+### Lost connection during a staged delivery
+
+If the source disappears while [`report deliver`](report-deliver.md)
+is reading, let the command finish cleanup. It attempts to remove the
+reserved ZIP, temporary documents and manifest. Treat a surviving ZIP
+without a successful receipt as unconfirmed. A recognized connection
+failure reports `connection_failed` and `reconnect`. A bare end of
+stream can report `operation_failed` and `stop`. A cancelled read reports
+`cancelled` and `stop`. None authorizes an automatic retry.
+
+Check the source and review the template, parameters and masks. Choose
+a fresh ZIP path and run the same delivery with `--dry-run` first.
+This checks the plan offline. Remove `--dry-run` for a new read and
+require exit 0, a verified receipt, complete counts and the expected
+mask positions before inspecting both documents.
+
+Reproduce this from a checkout with a synthetic PostgreSQL peer on
+loopback. It waits for 256 masked rows in both staged documents, with
+row 257 still pending, then sends a fatal error, drops the connection or
+stalls for cancellation. Each case checks cleanup and a reviewed retry
+to a new ZIP containing all 257 rows.
+
+```sh
+GOFLAGS=-p=2 GOMAXPROCS=2 go test -race ./internal/cli ./internal/mcpserver \
+  -run '^TestReport(Deliver)?ConnectionLoss$' -count=10 -timeout 3m
+```
+
 ### Try a rejected export and retry
 
 Run this in a Unix shell. The first export deliberately fails with
