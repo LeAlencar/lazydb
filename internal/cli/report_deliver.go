@@ -149,7 +149,7 @@ func (p printer) deliverReport(ctx context.Context, pool db.Backend, t *boundRep
 		return err
 	})
 	if err != nil {
-		return report(p.err, p.machine, 1, err)
+		return p.exportError(1, err)
 	}
 	return 0
 }

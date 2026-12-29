@@ -175,6 +175,11 @@ func TestBatchReportCLI(t *testing.T) {
 		got.Targets[0].Receipt.RowCount != 7 || got.Targets[1].ErrorCode != "invalid_input" || got.Targets[1].Receipt != nil {
 		t.Fatal(out.String(), err)
 	}
+	checkCLIRecovery(t, stderr.String(), "inspect_batch")
+	raw, err := os.ReadFile(got.Manifest)
+	if err != nil || bytes.Contains(raw, []byte(`"recovery"`)) || bytes.Contains(out.Bytes(), []byte(`"recovery"`)) {
+		t.Fatal("recovery must not change the batch receipt or canonical manifest")
+	}
 }
 
 // A completed integrity check has a result even when the delivery fails.
@@ -193,6 +198,7 @@ func TestReportVerifyCLI(t *testing.T) {
 	checkHelpSchema(t, doc.Forms[0].Result, strings.Replace(out.String(), `"status":"match"`, `"status":"unknown"`, 1), false)
 	checkHelpSchema(t, doc.ErrorSchema, stderr.String(), true)
 	var v export.Verification
+	checkCLIRecovery(t, stderr.String(), "inspect_verification")
 	if err := json.Unmarshal(out.Bytes(), &v); err != nil || v.OK || !v.Observed.OK || v.Declared.Completeness != "incomplete" ||
 		v.Declared.RowCount != 2 || !slices.Equal(v.Declared.MaskedColumns, []int{1}) || len(v.MissingMasks) != 0 {
 		t.Fatal(out.String(), err)
@@ -931,6 +937,7 @@ func TestErrorCodes(t *testing.T) {
 		t.Fatal("expected cancelled command with empty stdout")
 	}
 	checkErrorCode(t, stderr.String(), "cancelled", "stop")
+	checkCLIRecovery(t, stderr.String(), "stop")
 
 	_, msg := run(t, "", 2, "query", "--format", "table", "--limit", "0")
 	if msg != "lazydb: --timeout and --limit must be positive\n" {
@@ -999,11 +1006,13 @@ func TestReportBrokenStdout(t *testing.T) {
 		t.Fatal("expected failure after a partial stdout write")
 	}
 	checkErrorCode(t, stderr.String(), "operation_failed", "stop")
+	checkCLIRecovery(t, stderr.String(), "inspect_outputs")
 
 	// Receipt delivery happens after the completed file is closed. A retry
 	// must still treat that path as occupied.
 	_, msg := run(t, "SELECT 2 AS id", 1, args...)
 	checkErrorCode(t, msg, "export_conflict", "choose_new_file")
+	checkCLIRecovery(t, msg, "inspect_outputs")
 	if data, err := os.ReadFile(path); err != nil || string(data) != "\"id\"\n\"1\"\n" {
 		t.Fatal("lost the completed file after a receipt error or retry")
 	}

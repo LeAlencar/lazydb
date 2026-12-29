@@ -12,7 +12,8 @@ rows.
    to remove the whole new set, including the reserved manifest. A hard
    stop can leave a readable CSV and an empty or partial manifest. If the
    [export receipt](receipts.md#interrupted-reports) is missing or cut
-   short, set the files aside and export again to fresh paths.
+   short, stop and reconcile the files and any saved receipts privately
+   with the operator. See [recovery hints](errors.md#recovery-hints).
 2. If only [verification](report-verify.md) was interrupted, repeat it
    against the trusted manifest and the same files. Require exit 0 and
    `ok: true`. A mismatch can produce JSON on stdout and exit 1. Review the
@@ -20,9 +21,9 @@ rows.
    make a mismatch pass.
 3. A failed [bundle](report-bundle.md) attempts to remove its unfinished
    ZIP. A hard stop can leave a partial ZIP, and losing stdout after close
-   can leave a complete one. Set an unconfirmed archive aside. Verify the
-   original files again and package them under a fresh name using the
-   successful export receipt. Bundling does no manifest check of its own.
+   can leave a complete one. Set an unconfirmed archive aside and check
+   the outcome with the operator. Verify the original files before any
+   new bundle. Bundling does no manifest check of its own.
 
 ### Try a rejected export and retry
 

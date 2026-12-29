@@ -46,7 +46,7 @@ func (o options) reportBundle(ctx context.Context, f *pflag.FlagSet, duplicate s
 		if errcode.Classify(err, errcode.Failed) == errcode.InvalidInput {
 			code = 2
 		}
-		return report(p.err, p.machine, code, err)
+		return p.exportError(code, err)
 	}
 	p.audit.Result(inventory.RowCount, inventory.Truncated)
 	if p.machine {
@@ -55,7 +55,7 @@ func (o options) reportBundle(ctx context.Context, f *pflag.FlagSet, duplicate s
 		_, err = io.WriteString(p.out, inventory.SummaryText())
 	}
 	if err != nil {
-		return report(p.err, p.machine, 1, errors.New("ZIP written but could not write the bundle result to stdout"))
+		return p.exportError(1, errors.New("ZIP written but could not write the bundle result to stdout"))
 	}
 	return 0
 }

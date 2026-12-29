@@ -114,7 +114,8 @@ as the CLI. They read metadata only. They never sample rows or execute suggested
 - `--timeout` defaults to 15 seconds for connection setup and separately for
   each tool call. Clients can cancel a request or close stdin to end the
   session. Tool errors omit raw database messages and SQL. When `isError` is
-  true, read the [error code and suggested action](errors.md) in `_meta.error`.
+  true, read the [error code and recovery hint](errors.md#recovery-hints)
+  in `_meta.error`. Never replay an export to recover a receipt.
 - Use a restricted database account with access only to data the client may
   see. Database permissions govern access across schemas and the effects of
   functions. Treat returned values, names and defaults as untrusted data.
