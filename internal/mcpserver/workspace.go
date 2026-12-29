@@ -102,21 +102,27 @@ func (w *workspace) close() {
 // One public schema serves several grants. The SDK checks 1..200, so zero
 // here means omitted. Apply the selected grant before any database work.
 func (p *Policy) applyLimit(args any) bool {
-	var limit *int
-	switch a := args.(type) {
-	case *page:
-		limit = &a.Limit
-	case *tableArgs:
-		limit = &a.Limit
-	case *contextArgs:
-		limit = &a.Limit
-	case *queryArgs:
-		limit = &a.Limit
-	default:
+	limit := pageLimit(args)
+	if limit == nil {
 		return true
 	}
 	if *limit == 0 {
 		*limit = p.rowLimit(defaultToolLimit)
 	}
 	return *limit <= p.rowLimit(db.MaxPageSize)
+}
+
+func pageLimit(args any) *int {
+	switch a := args.(type) {
+	case *page:
+		return &a.Limit
+	case *tableArgs:
+		return &a.Limit
+	case *contextArgs:
+		return &a.Limit
+	case *queryArgs:
+		return &a.Limit
+	default:
+		return nil
+	}
 }

@@ -77,7 +77,9 @@ lazydb grants list --json
   all unmasked columns before issuing the grant.
 - Set `--limit` from 1 to 1,000,000 rows per file (default 200) and
   `--max-bytes` from 1 to 268,435,456 for all files **and** the structured
-  receipt together (default 1,048,576). These budgets renew on each call.
+  receipt together (default 1,048,576). These limits renew on each call.
+  For a single successful export across all servers, add
+  [`--total-exports 1`](mcp-grant-budgets.md).
   The [task lifetime and timeout](mcp-grants.md#scope-and-receipts) also
   apply. One export can run at a time per session. Use a disk quota or
   retention policy for completed exports.

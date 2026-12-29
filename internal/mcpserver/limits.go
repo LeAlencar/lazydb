@@ -96,6 +96,9 @@ func (p *Policy) rowLimit(n int) int {
 // The SDK and a driver may finish work after a deadline, even before the
 // timer goroutine has run. Check the actual time on admission and on return.
 func (p *Policy) interrupted(ctx context.Context) *mcp.CallToolResult {
+	if p.HasTaskBudget() && !time.Now().Before(*p.expiresAt) {
+		return grantBudgetFailure("time_exhausted")
+	}
 	if err := p.CheckExpiry(); err == errGrant {
 		return failure(errInactive, errcode.PermissionDenied)
 	} else if err != nil {
