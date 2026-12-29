@@ -48,11 +48,87 @@ also set `snapshot` to true.
 {"schema":"main","table":"orders","since":"ID_FROM_PREVIOUS_RESULT","snapshot":true}
 ```
 
-Each connection in a stdio session keeps one baseline in memory. A successful
+By default each connection in a stdio session keeps one baseline in memory. A successful
 save replaces its prior handle. Using `since` alone leaves it available for
 another comparison. Discovery clients must repeat the public `connection`
 name. The server applies the current grant and catalog filter on every call.
 A client cannot read or write a local snapshot file through MCP.
+
+## Reuse a baseline after an MCP restart
+
+An operator can set `context_ttl_seconds` to an integer from 1 to 86400 at
+the top level of a [policy](mcp-policy.md) or directly in one
+[discovery entry](mcp-discovery.md). That grant must include `context`.
+Omit the setting for session-only handles. Direct targets and temporary
+task grants always use memory. A client cannot enable persistence, set
+the lifetime or supply a path.
+
+Try two separate server processes on Linux with Python 3 and `lazydb` on
+PATH. Run in a fresh shell. The example creates only synthetic metadata.
+
+```sh
+export XDG_CONFIG_HOME="$(mktemp -d)"
+db="$XDG_CONFIG_HOME/shop.sqlite"
+python3 -c 'import sqlite3, sys; sqlite3.connect(sys.argv[1]).execute("CREATE TABLE items(id INTEGER PRIMARY KEY)")' "$db"
+lazydb connections add shop --sqlite "$db"
+cat > "$XDG_CONFIG_HOME/shop.toml" <<'TOML'
+profile = "shop"
+mode = "catalog"
+tools = ["context"]
+catalog = [{schema = "main", table = "items"}]
+context_ttl_seconds = 3600
+TOML
+python3 - "$db" <<'PYTHON'
+import json, os, sqlite3, subprocess, sys
+
+def context(args):
+    policy = os.path.join(os.environ["XDG_CONFIG_HOME"], "shop.toml")
+    with subprocess.Popen(["lazydb", "mcp", "--policy", policy],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as server:
+        def send(message):
+            print(json.dumps({"jsonrpc": "2.0", **message}), file=server.stdin, flush=True)
+        send({"id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-06-18", "capabilities": {},
+            "clientInfo": {"name": "fixture", "version": "1"}}})
+        assert "result" in json.loads(server.stdout.readline())
+        send({"method": "notifications/initialized"})
+        send({"id": 2, "method": "tools/call", "params": {"name": "context", "arguments": args}})
+        return json.loads(server.stdout.readline())["result"]["structuredContent"]
+
+baseline = context({"snapshot": True})
+with sqlite3.connect(sys.argv[1]) as conn:
+    conn.execute("ALTER TABLE items ADD COLUMN qty INT")
+delta = context({"since": baseline["snapshot_id"], "snapshot": True})
+print(delta["state"], delta["changed"][0]["columns"]["added"][0]["name"])
+PYTHON
+```
+
+Expect `changed qty`. Keep the second handle for the next comparison. Each
+refresh still reads the live catalog and checks permissions, the current
+grant and saved profile. Persistence adds local policy, profile and cache
+I/O. It saves response bytes when little has changed.
+
+- Use the same policy path, discovery name, grant settings, saved profile,
+  resolved target and catalog selection. Restart after configuration changes.
+  A rejected, lost, expired or evicted handle requires a fresh request with
+  `snapshot: true` and no `since`. A partial or truncated first result has
+  no persistent handle. It leaves the previous baseline intact.
+- Each policy path and public connection name shares one baseline across
+  processes. A fresh save replaces it. Only one concurrent advance from a
+  given handle can succeed. Use separate policy files for independent clients.
+  Reading a delta alone leaves the original expiry unchanged. Each save
+  starts a new lifetime capped by the grant's `expires_at`.
+- The private `mcp-context/` directory beside `config.json` holds at most
+  32 encrypted baselines across all policies, each up to 1 MiB plus overhead.
+  Saves prune expired entries and evict the oldest saves first. Expired
+  entries are unusable even before cleanup. The cache excludes application
+  rows, credentials, SQL and annotations. Keep the directory and the separate
+  `mcp-context.key` private. Use a local filesystem with SQLite locking
+  and hard links.
+- To clear all persisted MCP handles, stop the servers and remove
+  `mcp-context/` and `mcp-context.key` beside `config.json`. Use
+  `lazydb config path` to locate it. Removing just the key invalidates all
+  cached entries. CLI snapshots use a different key.
 
 ## Apply a version 1 delta
 
@@ -112,4 +188,4 @@ row values. Avoid concurrent schema edits during catalog inspection.
   Standard output contains readable metadata.
 - To reset, omit `since` and request a new snapshot. Remove obsolete files
   when finished. Removing `context.key` invalidates all saved CLI baselines.
-  Closing an MCP session discards its snapshots.
+  Closing an MCP session discards its in-memory snapshots.

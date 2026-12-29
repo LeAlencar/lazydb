@@ -1370,6 +1370,10 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "mcp" {
 		cancel()
+		policy, err = policy.WithContextTarget(pool, cfg.ActiveConnection(), o.dsn)
+		if err != nil {
+			return fail(1, err)
+		}
 		parent, closeActivity := o.startActivity(op.Context(session), stderr)
 		defer closeActivity()
 		if err := mcpserver.Serve(parent, pool, version, o.timeout, in, out, policy); err != nil && session.Err() == nil {

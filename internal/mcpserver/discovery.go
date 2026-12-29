@@ -43,7 +43,7 @@ func LoadDiscovery(path string) (*Discovery, error) {
 		if !publicName.MatchString(entry.Name) || names[key] || profiles[entry.Profile] {
 			return nil, errPolicy
 		}
-		p, err := entry.compile()
+		p, err := entry.compileAt(path, entry.Name)
 		if err != nil {
 			return nil, err
 		}
