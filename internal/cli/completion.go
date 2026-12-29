@@ -62,7 +62,8 @@ func completion(shell string) (string, error) {
 			case "metrics":
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(statsMetrics, " "))
 			case "tool":
-				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(grantToolNames(), " "))
+				fmt.Fprintf(&fishFlags, " -n '__lazydb_commands agent' -x -a '%s'\n", strings.Join(mcpserver.GrantTools(), " "))
+				fmt.Fprintf(&fishFlags, "complete -c lazydb -l tool -n 'not __lazydb_commands agent' -x -a '%s'", strings.Join(grantToolNames(), " "))
 			case "format":
 				fishFlags.WriteString(" -n 'not __lazydb_commands capabilities' -x -a 'table json csv'\ncomplete -c lazydb -l format -n '__lazydb_commands capabilities' -x -a json\ncomplete -c lazydb -l format -n 'contains -- context (commandline -opc)' -x -a markdown")
 			case "output-dir", "require-approval", "approvals":
@@ -100,7 +101,7 @@ func completion(shell string) (string, error) {
 			start, files, dirs, end = zshStart, "_files", "_files -/", zshEnd
 		}
 		return start + fmt.Sprintf(completionBody, strings.Join(values, "|"), strings.Join(opDrivers, " "), strings.Join(statsMetrics, " "),
-			strings.Join(grantToolNames(), " "), strings.Join(mcpserver.ReportFormats(), " "), strings.Join(reportFormats, " "), dirs, files,
+			strings.Join(mcpserver.GrantTools(), " "), strings.Join(grantToolNames(), " "), strings.Join(mcpserver.ReportFormats(), " "), strings.Join(reportFormats, " "), dirs, files,
 			strings.Join(flags, " "), strings.Join(names, " "), cases.String()) + end, nil
 	default:
 		return "", errors.New("usage: lazydb completion bash|zsh|fish")
@@ -160,7 +161,7 @@ const completionBody = `    local word cmd='' pending='' first=''
     elif [[ $pending == --metrics ]]; then
         candidates=(%s)
     elif [[ $pending == --tool ]]; then
-        candidates=(%s)
+        if [[ $first == agent ]]; then candidates=(%s); else candidates=(%s); fi
     elif [[ $pending == --format ]]; then
         candidates=(table json)
         if [[ $cmd == capabilities ]]; then candidates=(json); fi
