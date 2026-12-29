@@ -36,28 +36,33 @@ func GrantTools() []string {
 }
 
 type GrantScope struct {
-	Profile   string   `json:"profile"`
-	Task      string   `json:"task"`
-	Tools     []string `json:"tools"`
-	AllowSQL  bool     `json:"allow_sql,omitempty"`
-	TimeoutMS int64    `json:"timeout_ms"`
-	MaxRows   int      `json:"max_rows"`
-	MaxBytes  int64    `json:"max_bytes"`
+	Profile   string       `json:"profile"`
+	Task      string       `json:"task"`
+	Tools     []string     `json:"tools"`
+	AllowSQL  bool         `json:"allow_sql,omitempty"`
+	TimeoutMS int64        `json:"timeout_ms"`
+	MaxRows   int          `json:"max_rows"`
+	MaxBytes  int64        `json:"max_bytes"`
+	Budget    *GrantBudget `json:"budget,omitempty"`
 }
 
 // Grant is also the local operator receipt. Never include connection settings.
 type Grant struct {
 	ID string `json:"id"`
 	GrantScope
-	Report    string    `json:"report,omitempty"`
-	Formats   []string  `json:"formats,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	ExpiresAt time.Time `json:"expires_at"`
-	Status    string    `json:"status"`
+	Report    string          `json:"report,omitempty"`
+	Formats   []string        `json:"formats,omitempty"`
+	CreatedAt time.Time       `json:"created_at"`
+	ExpiresAt time.Time       `json:"expires_at"`
+	Status    string          `json:"status"`
+	Remaining *GrantRemaining `json:"remaining,omitempty"`
 }
 
 func (g grantFile) compile() (*Policy, error) {
 	ttl := g.ExpiresAt.Sub(g.CreatedAt)
+	if g.Remaining != nil || !g.Budget.valid(g.Output != nil) {
+		return nil, errcode.InvalidInput.New("use positive task totals and set total exports only for an export grant")
+	}
 	if !grantID.MatchString(g.ID) || !publicName.MatchString(g.Task) || g.CreatedAt.IsZero() ||
 		ttl < time.Second || ttl > maxGrantTTL || len(g.Tools) == 0 ||
 		g.Status != "active" && g.Status != "revoked" {
@@ -127,7 +132,20 @@ func (g grantFile) create() (Grant, error) {
 		return Grant{}, errGrantStore
 	}
 	defer root.Close()
-	return saveGrant(root, g)
+	account := g.account()
+	if account == nil {
+		return saveGrant(root, g)
+	}
+	if err := account.create(root); err != nil {
+		return Grant{}, err
+	}
+	receipt, err := saveGrant(root, g)
+	if err != nil {
+		root.Remove(account.name)
+		return Grant{}, err
+	}
+	receipt.Remaining = account.remaining(account.limits)
+	return receipt, nil
 }
 
 func RevokeGrant(id string) (Grant, error) {
@@ -144,7 +162,12 @@ func RevokeGrant(id string) (Grant, error) {
 	if g.Output != nil {
 		g.Output.ScopeHash = g.scopeHash()
 	}
-	return saveGrant(root, g.grantFile)
+	receipt, err := saveGrant(root, g.grantFile)
+	// Missing accounting must never prevent revocation.
+	if err == nil {
+		_ = receipt.readRemaining()
+	}
+	return receipt, err
 }
 
 func grantProfile(profile string) (config.Connection, bool) {
@@ -173,6 +196,7 @@ func grantProfile(profile string) (config.Connection, bool) {
 type grantBinding struct {
 	id, profile, task, report string
 	output                    *grantOutput
+	account                   *grantAccount
 	record                    []byte
 	ctx                       context.Context
 	cancel                    context.CancelFunc
@@ -205,6 +229,12 @@ func loadGrant(session context.Context, id string, reviews *reviewSession) (*Pol
 		return nil, err
 	}
 	b := &grantBinding{id: id, profile: g.Profile, task: g.Task, report: g.Report, output: g.Output, record: g.data}
+	b.account = g.account()
+	if b.account != nil {
+		if _, err := b.account.update(session, nil); err != nil {
+			return nil, errGrant
+		}
+	}
 	c, ok := b.checkedProfile()
 	if !ok {
 		return nil, errGrantProfile

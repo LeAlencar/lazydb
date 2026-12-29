@@ -93,8 +93,10 @@ in milliseconds or KiB. Change divides that delta by the baseline.
 Positive numbers mean slower responses or higher memory use.
 
 Repeat in reverse order before investigating small changes. A single
-slow launch can move the tail. There are no pass/fail thresholds for
-performance. Ordinary tests check the saved capture's format, then use
+slow launch can move the tail. `latency compare` has no pass/fail thresholds.
+For an opt-in comparison with thresholds and Go benchmarks, see the
+[release performance guide](release-performance.md).
+Ordinary tests check the saved capture's format, then use
 synthetic numbers and screen cues for the calculations and error cases.
 
 ## Observed baseline

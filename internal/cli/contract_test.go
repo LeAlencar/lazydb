@@ -74,11 +74,13 @@ func TestContractStreamRollback(t *testing.T) {
 	const series = `WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<300) SELECT `
 	const tail = ` AS private_id, 'private-cell' AS private_note FROM seq`
 	sql := series + fmt.Sprintf("CASE WHEN n=257 THEN lazydb_report_fault('%s') ELSE n END", t.Name()) + tail
+	unique := strings.Replace(spec, `"version":1`, `"version":2,"unique":[[1,2]]`, 1)
 	for _, tc := range []struct {
 		sql, definition, rule string
 		ordinal, row          int
 	}{
 		{sql, spec, "type", 1, 257},
+		{series + "(n-1)%256+1" + tail, unique, "unique", 1, 257},
 		{series + "n" + tail, strings.Replace(spec, `"version"`, `"min_rows":301,"version"`, 1), "min_rows", 301, 0},
 		{series + "n" + tail, strings.Replace(spec, `"version"`, `"max_rows":256,"version"`, 1), "max_rows", 257, 0},
 	} {
@@ -96,6 +98,37 @@ func TestContractStreamRollback(t *testing.T) {
 	var receipt export.Summary
 	if err := json.Unmarshal([]byte(out), &receipt); err != nil || receipt.RowCount != 300 || len(receipt.Files) != len(reportFormats) {
 		t.Fatal("cannot reuse destinations", err, out)
+	}
+}
+
+func TestContractRulesMasked(t *testing.T) {
+	reportMaskProfiles(t)
+	t.Chdir(t.TempDir())
+	const sql = `SELECT 'private-a' AS email, 'private-b' AS email UNION ALL SELECT 'private-c', 'private-d'`
+	saveReportSQL(t, "orders", sql)
+	const input = `{"columns":["email","email"],"rows":[["private-a","private-b"],["private-c","private-d"]]}`
+	path := saveContract(t, `{"version":2,"columns":[
+		{"label":"email","types":["text"],"nullable":false,"allowed":["[REDACTED]"]},
+		{"label":"email","types":["text"],"nullable":false}],
+		"comparisons":[{"left":1,"op":"=","right":2}],"unique":[[2]]}`)
+	for _, tc := range []struct {
+		cmd, input string
+		args       []string
+	}{
+		{"report", sql, []string{"--demo", "report", "--mask", "email", "--csv", "private.csv", "--html", "private.html", "--manifest", "private.json"}},
+		{"report run", "", []string{"--conn", "reader", "report", "run", "orders", "--csv", "private.csv", "--html", "private.html"}},
+		{"render", input, []string{"render", "--mask", "email"}},
+		{"render", input, []string{"render", "--mask", "email", "--csv", "private.csv", "--html", "private.html"}},
+	} {
+		_, msg := run(t, tc.input, 1, append(tc.args, "--contract", path, "--json")...)
+		checkContractFailure(t, tc.cmd, msg, "unique", 2, 2)
+		if files, err := os.ReadDir("."); err != nil || len(files) != 0 {
+			t.Fatal("partial delivery", files, err)
+		}
+	}
+	out, _ := run(t, input, 0, "render", "--mask", "email", "--contract", path, "--limit", "1", "--json")
+	if strings.Contains(out, "private") || !strings.Contains(out, `"truncated":true`) || strings.Count(out, "[REDACTED]") != 2 {
+		t.Fatal("masked local limit", out)
 	}
 }
 
