@@ -31,6 +31,9 @@ func (w *workspace) open(ctx context.Context) (tools, error) {
 	if w.closed || ctx.Err() != nil || w.policy.CheckExpiry() != nil {
 		return tools{}, errcode.PermissionDenied.Wrap(errDenied)
 	}
+	if call := trackedExport(ctx); call != nil && call.record.Receipt != nil {
+		return tools{policy: call.bound, reports: w.reports}, nil
+	}
 	if w.target.pool != nil {
 		return w.target, nil
 	}

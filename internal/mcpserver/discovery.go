@@ -47,6 +47,9 @@ func LoadDiscovery(path string) (*Discovery, error) {
 		if err != nil {
 			return nil, err
 		}
+		if p.writesFiles() {
+			p.source = policySource{Path: path, Public: entry.Name, Digest: fingerprint(entry.policyFile)}
+		}
 		d.grants[entry.Name] = p
 		names[key], profiles[entry.Profile] = true, true
 	}

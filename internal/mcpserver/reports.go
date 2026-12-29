@@ -8,8 +8,10 @@ import (
 	"os"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/lealencar/lazydb/internal/activity"
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/reporttemplate"
 )
@@ -105,6 +107,7 @@ func (t tools) describeReport(_ context.Context, in reportName) (reportDescripti
 
 type runReportArgs struct {
 	reportName
+	exportRequest
 	Params []string `json:"params,omitempty" jsonschema:"One NAME=VALUE string per required parameter. Use the types returned by describe_report."`
 }
 
@@ -112,6 +115,9 @@ type runReportArgs struct {
 type reportKey struct{}
 
 func (t tools) runReport(ctx context.Context, in runReportArgs) (export.Summary, error) {
+	if receipt := recoveredExport(ctx); receipt != nil {
+		return *receipt, nil
+	}
 	template := t.reports.templates[in.Name]
 	mask, approved := t.policy.masks[in.Name]
 	if template == nil || !approved {
@@ -138,6 +144,15 @@ func (t tools) writeReport(ctx context.Context, sql string, args []any, mask exp
 	o := t.policy.output
 	opts := export.Options{Root: s.root, Mask: mask, Limit: o.MaxRows, MaxBytes: o.MaxBytes, Args: args, Pending: pending}
 	id := rand.Text()
+	if call := trackedExport(ctx); call != nil {
+		if call.bound.targetHash != t.policy.targetHash || !call.current(ctx) {
+			return export.Summary{}, errcode.PermissionDenied.Wrap(errDenied)
+		}
+		if !time.Now().Before(call.record.ExpiresAt) {
+			return export.Summary{}, errcode.Failed.Wrap(errExportUnknown)
+		}
+		id, opts.Sync = call.record.FileID, true
+	}
 	for _, format := range o.Formats {
 		switch format {
 		case "csv":

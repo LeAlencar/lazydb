@@ -89,6 +89,9 @@ provide a download tool. The [receipt metadata](receipts.md) shows the
 policy bounds and confirms that the second column was masked in both files.
 Neither the text nor the structured receipt includes column labels, SQL,
 parameters, row values or a directory path.
+For [receipt recovery](mcp-export-recovery.md), include a unique
+`request_id` before starting the export. After a lost response, repeat
+the same inputs with `recover_only: true`.
 
 ## Operator controls
 

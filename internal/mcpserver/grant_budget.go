@@ -95,18 +95,23 @@ func taskReservation(ctx context.Context) *grantReservation {
 // Do not debit a call if any applicable allowance is already spoken for.
 func (r *grantReservation) reserve(ctx context.Context, p *Policy, args any) error {
 	limit := pageLimit(args)
-	var rows int64
+	var rows, exports int64
 	if limit != nil {
 		rows = int64(*limit)
 	} else if p.writesFiles() {
-		rows = int64(p.output.MaxRows)
+		// Explicit recovery cannot execute SQL or publish new files.
+		// It needs call and response bytes even after the last export.
+		request, ok := args.(interface{ receiptOnly() bool })
+		if !ok || !request.receiptOnly() {
+			rows, exports = int64(p.output.MaxRows), 1
+		}
 	}
 	caps := r.account.limits
 	left, err := r.account.update(ctx, func(left *GrantBudget) error {
 		switch {
 		case caps.Calls > 0 && left.Calls == 0:
 			r.reason = "calls_exhausted"
-		case caps.Exports > 0 && left.Exports == 0:
+		case caps.Exports > 0 && exports > 0 && left.Exports == 0:
 			r.reason = "exports_exhausted"
 		case caps.Rows > 0 && rows > 0 && left.Rows == 0:
 			r.reason = "rows_exhausted"
@@ -114,7 +119,7 @@ func (r *grantReservation) reserve(ctx context.Context, p *Policy, args any) err
 			r.reason = "bytes_exhausted"
 		default:
 			r.held = GrantBudget{
-				Calls: min(1, left.Calls), Exports: min(1, left.Exports),
+				Calls: min(1, left.Calls), Exports: min(exports, left.Exports),
 				Rows: min(rows, left.Rows), Bytes: min(*p.limits.MaxBytes, left.Bytes),
 			}
 			*left = left.minus(r.held)
@@ -179,11 +184,16 @@ func (r *grantReservation) settle(ctx context.Context, p *Policy, result *mcp.Ca
 		refund := r.held
 		if !result.IsError {
 			data, ok := result.StructuredContent.(json.RawMessage)
-			if !ok || r.rows < 0 || r.rows > r.held.Rows || pending.Bytes < 0 {
+			if !ok || pending.Bytes < 0 {
 				return grantBudgetFailure("accounting_unavailable")
 			}
-			refund.Rows -= r.rows
-			refund.Exports = 0
+			if recoveredExport(ctx) == nil {
+				if r.rows < 0 || r.rows > r.held.Rows {
+					return grantBudgetFailure("accounting_unavailable")
+				}
+				refund.Rows -= r.rows
+				refund.Exports = 0
+			}
 			if r.held.Bytes > 0 {
 				refund.Bytes -= pending.Bytes + int64(len(data))
 				if refund.Bytes < 0 {

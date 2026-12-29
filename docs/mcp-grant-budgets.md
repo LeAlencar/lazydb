@@ -60,6 +60,13 @@ masking rules still apply.
 | `--total-bytes` | UTF-8 bytes of the encoded `structuredContent` once, including JSON escaping and page tokens, plus all encoded export files. Excludes duplicate text, protocol framing, metadata outside the structured result, requests, discovery and errors. |
 | `--total-exports` | One per successful `run_report` or `propose_export`, even for multiple formats, truncated results or zero rows. Available only on export grants. |
 
+[Receipt recovery](mcp-export-recovery.md) with `recover_only: true` spends
+one call and the returned receipt bytes, even when the original delivery
+exhausted the export or row allowance. A duplicate without this flag needs
+the usual reservation. If it returns a prior receipt, the server refunds the
+reserved rows and export. A failure to settle the budget blocks receipt
+publication. An uncertain receipt commit after settlement retains the charge.
+
 Before approval, provider lookup or execution, the server reserves a call,
 the requested page or export row limit, the per-call byte limit and one
 export when applicable. Each reservation is capped at the remaining total.

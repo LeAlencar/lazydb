@@ -64,8 +64,9 @@ lazydb grants list --json
 - Choose either `--report NAME` or one or more `--tool` flags. A report grant
   requires the exact template name without `.sql`. It never grants arbitrary
   SQL, catalog access, `list_reports` or `describe_report`. The agent can
-  supply only that name and one `NAME=VALUE` string per required typed input.
-  Omit `params` when the template has no inputs.
+  supply that name and one `NAME=VALUE` string per required typed input.
+  Omit `params` when the template has no inputs. Add a unique `request_id`
+  to [recover a lost receipt](mcp-export-recovery.md) during the grant.
 - Use an existing, trusted directory with a clean absolute path. Use mode
   `0700` on Unix and private ACLs on Windows. The final component cannot be a
   symlink. Repeat `--output-format` for distinct choices of `csv`, `html` and

@@ -200,6 +200,14 @@ func (w *workspace) forCall(ctx context.Context, name string, args any) (tools, 
 	}
 	activity.PendingReview(ctx, true)
 	review := op
+	if call := trackedExport(ctx); call != nil {
+		if call.owner {
+			review.Scope += " / new export "
+		} else {
+			review.Scope += " / recover receipt only "
+		}
+		review.Scope += call.id
+	}
 	review.ActivityID = activity.CallID(ctx)
 	approved := w.review.Approve(ctx, review)
 	activity.PendingReview(ctx, false)

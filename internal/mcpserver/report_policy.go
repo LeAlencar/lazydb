@@ -29,6 +29,10 @@ func (p *Policy) WithProfile(c config.Connection) (*Policy, error) {
 		return p, nil
 	}
 	bound := *p
+	if p.writesFiles() {
+		c.Password = ""
+		bound.targetHash = fingerprint(c)
+	}
 	bound.masks = maps.Clone(p.masks)
 	for name, mask := range p.masks {
 		bound.masks[name] = mask.WithRequired(c.RequiredReportMasks(name))
