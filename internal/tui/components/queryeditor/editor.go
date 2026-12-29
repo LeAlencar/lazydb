@@ -36,6 +36,7 @@ type listingKey struct {
 	width, line, column int
 	passive             bool
 	selection           render.SQLSelection
+	cursors             *cursorSet
 	theme               uint64
 }
 
@@ -58,7 +59,8 @@ type resultSet struct {
 type Model struct {
 	listing                    *listing
 	menu                       *completionMenu
-	undoFormat                 *FormatEdit
+	undo                       *draftEdit
+	cursors                    *cursorSet
 	textarea                   textarea.Model
 	spinner                    spinner.Model
 	focused, loading, browsing bool
@@ -186,7 +188,7 @@ func (m *Model) SetQuery(sql string) {
 
 func (m *Model) resetDraft() {
 	m.DismissCompletion()
-	m.undoFormat = nil
+	m.undo, m.cursors = nil, nil
 	m.notice = ""
 	m.edit()
 	m.historyIdx, m.draft = -1, ""
@@ -195,16 +197,24 @@ func (m *Model) resetDraft() {
 // ReplaceDraft refuses a partial or sanitized external edit. Check a fresh
 // buffer before dismissing completion or clearing the original selection.
 func (m *Model) ReplaceDraft(sql string) bool {
-	if !m.setExactText(sql) {
+	if !m.setExactText(sql, len(sql)) {
 		return false
 	}
 	m.resetDraft()
 	return true
 }
 
-func (m *Model) setExactText(sql string) bool {
+func (m *Model) setExactText(sql string, caret int) bool {
 	next := m.textarea
-	next.SetValue(sql)
+	// Prepending the prefix places the caret directly, avoiding a walk
+	// through thousands of visual rows on every simultaneous keystroke.
+	if caret == len(sql) {
+		next.SetValue(sql)
+	} else {
+		next.SetValue(sql[caret:])
+		next.MoveToBegin()
+		next.InsertString(sql[:caret])
+	}
 	if next.Value() != sql {
 		return false
 	}
@@ -215,6 +225,11 @@ func (m *Model) setExactText(sql string) bool {
 // InsertSQL keeps the draft on both sides of the caret, even when the
 // snippet was selected from the palette while browsing query results.
 func (m *Model) InsertSQL(sql string) {
+	if m.cursors != nil {
+		m.edit()
+		m.editCursors(sql, 0)
+		return
+	}
 	m.resetDraft()
 	m.textarea.ClearSelection()
 	m.textarea.InsertString(sql)
@@ -242,6 +257,10 @@ func (m *Model) Run() tea.Cmd {
 
 func (m *Model) run(query, draft string) tea.Cmd {
 	m.notice = ""
+	if m.cursors != nil {
+		m.notice = "Press Esc to return to one cursor before running SQL."
+		return nil
+	}
 	query = strings.TrimSpace(query)
 	if query == "" || m.loading {
 		return nil
@@ -273,6 +292,19 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	case tea.PasteMsg:
 		m.notice = ""
 		m.DismissCompletion()
+		if m.cursors != nil && m.focused && !m.browsing {
+			m.editCursors(msg.Content, 0)
+			return m, nil
+		}
+	case cursorPaste:
+		if m.cursors != nil && m.cursors == msg.owner && m.focused && !m.browsing {
+			if msg.err != nil {
+				m.notice = "Clipboard unavailable."
+			} else {
+				m.editCursors(msg.text, 0)
+			}
+		}
+		return m, nil
 	case spinner.TickMsg:
 		if !m.loading {
 			return m, nil
@@ -312,14 +344,17 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, cmd
 		}
 		switch key {
+		case "alt+n":
+			m.SelectNextOccurrence()
+			return m, nil
 		case "ctrl+enter", "f5":
 			cmd := m.Run()
 			return m, cmd
 		case "ctrl+z":
-			m.restoreFormat()
+			m.undoEdit()
 			return m, nil
 		case "ctrl+r":
-			m.undoFormat = nil
+			m.undo, m.cursors = nil, nil
 			m.textarea.Reset()
 			m.historyIdx, m.draft = -1, ""
 			return m, nil
@@ -327,7 +362,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			if len(m.history) == 0 {
 				return m, nil
 			}
-			m.undoFormat = nil
+			m.undo, m.cursors = nil, nil
 			if m.historyIdx == -1 {
 				m.draft = m.textarea.Value()
 				m.historyIdx = len(m.history) - 1
@@ -340,7 +375,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			if m.historyIdx == -1 {
 				return m, nil
 			}
-			m.undoFormat = nil
+			m.undo, m.cursors = nil, nil
 			if m.historyIdx < len(m.history)-1 {
 				m.historyIdx++
 				m.textarea.SetValue(m.history[m.historyIdx])
@@ -350,14 +385,18 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			}
 			return m, nil
 		}
+		if m.cursors != nil && m.focused {
+			cmd := m.cursorInput(msg)
+			return m, cmd
+		}
 	}
-	if m.browsing {
+	if m.browsing || m.cursors != nil {
 		return m, nil
 	}
 	var cmd tea.Cmd
 	m.textarea, cmd = m.textarea.Update(msg)
-	if m.undoFormat != nil && m.SQL() != m.undoFormat.after {
-		m.undoFormat = nil
+	if m.undo != nil && m.SQL() != m.undo.after {
+		m.undo = nil
 	}
 	return m, cmd
 }
@@ -374,16 +413,20 @@ func (m Model) sqlWindow() ([]string, int) {
 	h := m.editorHeight()
 	key := listingKey{source: m.SQL(), width: max(1, m.width-1), line: m.cursorLine(), column: m.textarea.Column(), theme: theme.Revision()}
 	key.passive = m.pane != "" && (!m.focused || m.browsing)
-	if start, end, ok := m.textarea.Selection(); ok && key.line >= 0 && !key.passive {
+	if m.cursors != nil && key.line >= 0 {
+		key.cursors = m.cursors
+		key.line, key.column = lineColumn(key.source[:m.cursors.latest().Start])
+	} else if start, end, ok := m.textarea.Selection(); ok && key.line >= 0 && !key.passive {
 		key.selection = render.SQLSelection{StartLine: start.Row, StartCol: start.Col, EndLine: end.Row, EndCol: end.Col}
 	}
 	cache := m.listing
 	if cache.lines == nil || cache.key != key {
 		cache.key = key
+		ranges := key.ranges()
 		if key.passive {
-			cache.lines, cache.caret = render.PassiveEditorSQL(key.source, key.width, key.line, key.column)
+			cache.lines, cache.caret = render.PassiveEditorSQL(key.source, key.width, key.line, key.column, ranges...)
 		} else {
-			cache.lines, cache.caret = render.EditorSQLSelection(key.source, key.width, key.line, key.column, key.selection)
+			cache.lines, cache.caret = render.EditorSQLSelection(key.source, key.width, key.line, key.column, key.selection, ranges...)
 		}
 		if key.source == "" {
 			cache.lines[0] += components.Muted("SELECT …")
@@ -436,12 +479,14 @@ func (m Model) SelectedCell() (*db.QueryResult, int, int) {
 
 func (m *Model) clickSQL(x, y int) {
 	lines, start := m.sqlWindow()
+	key := m.listing.key
+	m.ClearCursors()
 	m.textarea.ClearSelection()
 	if y >= len(lines) {
 		m.textarea.MoveToEnd()
 		return
 	}
-	line, col := render.SQLPosition(m.textarea.Value(), m.width-1, m.cursorLine(), m.textarea.Column(), x, start+y)
+	line, col := render.SQLPosition(key.source, key.width, key.line, key.column, x, start+y, key.ranges()...)
 	m.setCursor(line, col)
 }
 
@@ -516,6 +561,9 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 		label += " " + m.pane
 	}
 	left, right := title(label, !m.browsing), m.target
+	if m.cursors != nil {
+		left += components.Title(fmt.Sprintf("  %d cursors", len(m.cursors.ranges)))
+	}
 	if name != "" {
 		// Reserve room for the target before adding the filename. On a
 		// narrow screen a selection still needs its complete F6 hint.
@@ -529,7 +577,7 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 		left += " " + ansi.Truncate(name, room, "…")
 		right = ansi.Truncate(right, max(1, w-3-ansi.StringWidth(left)), "…")
 	}
-	if m.focused && !m.browsing {
+	if m.focused && !m.browsing && m.cursors == nil {
 		pos := fmt.Sprintf("Ln %d  Col %d", m.textarea.Line()+1, m.textarea.Column()+1)
 		if m.textarea.HasSelection() {
 			left += components.Muted("  F6 selection")
@@ -577,6 +625,11 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 			body = m.results.View(w, max(1, m.height-h-2))
 		} else {
 			body = m.results.UnfocusedView(w, max(1, m.height-h-2))
+		}
+	case m.cursors != nil:
+		body = components.Muted("  esc clear  ·  ctrl+z undo")
+		if m.cursors.selecting() {
+			body = components.Muted("  esc clear  ·  alt+n next")
 		}
 	default:
 		message := "  F5 or ctrl+enter to run all  ·  F6 selection or statement"

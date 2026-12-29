@@ -178,6 +178,48 @@ func TestExternalEditorFocus(t *testing.T) {
 	}
 }
 
+func TestSQLCursorFocusAndWidths(t *testing.T) {
+	m, drive := plainApp(t, &config.Config{}, db.DemoDSN)
+	key := bookmarkKeys(m, drive)
+	const draft = "SELECT city, city FROM customers ORDER BY city"
+	m.queryeditor.SetQuery(draft)
+	m.production = true
+	key(":", controlKey('k'), "select next occurrence", tea.KeyEnter)
+	checkCues(t, m, panelQuery, "2 cursors", "esc one cursor")
+	key(tea.KeyPressMsg{Code: 'n', Mod: tea.ModAlt})
+	checkCues(t, m, panelQuery, "3 cursors")
+	previous := m.queryeditor.Results()
+	for _, k := range []tea.KeyPressMsg{
+		{Code: tea.KeyF2}, controlKey(' '), {Code: tea.KeyF5}, controlKey(tea.KeyEnter),
+		{Code: tea.KeyF6}, {Code: tea.KeyF10}, controlKey('g'),
+	} {
+		if step(m, k) != nil || m.dialog != nil || m.editor != nil || m.queryeditor.Completing() ||
+			m.queryeditor.Running() || !m.queryeditor.MultiCursor() || m.queryeditor.SQL() != draft {
+			t.Fatalf("%s escaped simultaneous editing", k.String())
+		}
+	}
+	key(controlKey('k'))
+	for _, e := range m.matches() {
+		switch e.action {
+		case "statement", "complete", "external-editor", "format":
+			t.Fatalf("unsafe palette action %q", e.action)
+		}
+	}
+	key(tea.KeyEscape, tea.PasteMsg{Content: "東京"}, tea.KeyEscape)
+	if m.queryeditor.MultiCursor() || m.queryeditor.SQL() != strings.ReplaceAll(draft, "city", "東京") || m.queryeditor.Results() != previous {
+		t.Fatal("paste or Esc changed results or edited the wrong matches")
+	}
+	checkCues(t, m, panelQuery, "undo multiple edits")
+	key(controlKey('z'), tea.KeyF5)
+	if m.dialog == nil || m.dialog.mode != runDialog || m.dialog.sql != draft {
+		t.Fatal("undo or production confirmation lost the original SQL")
+	}
+	key(tea.KeyEscape, tea.KeyEscape)
+	if m.activePanel == panelQuery || m.showQuery {
+		t.Fatal("ordinary Esc did not close the editor")
+	}
+}
+
 func TestFormatSQLPreviewFocus(t *testing.T) {
 	m, _ := demoApp(t)
 	m.production = true

@@ -379,6 +379,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule("--grant requires an active local task grant. Only --timeout and --require-approval may accompany it. No fallback to LAZYDB_DSN.")
 		rule("A propose_export grant requires --require-approval DIR. The caller supplies only sql and receives only a receipt.")
 		rule("--discovery enables offline list_connections. Pass an exact public name as connection on every other call. Neither policy falls back to LAZYDB_DSN.")
+		rule("Context snapshots are session-only by default. In a --policy or --discovery grant with context, set context_ttl_seconds from 1 to 86400 to reuse one baseline across sessions.")
 		rule("--require-approval DIR works with --demo, --conn, --grant, --policy or --discovery. Run lazydb approvals DIR or lazydb activity --approvals DIR in a separate operator terminal on Linux or macOS.")
 		form.Outputs = []string{"mcp_stdio"}
 		form.Example = "lazydb --demo mcp"

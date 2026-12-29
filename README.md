@@ -308,6 +308,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | SQL | `Ctrl+S` | [Save the active SQL buffer](docs/sql-buffers.md). An asterisk marks unsaved changes |
 | SQL | `Ctrl+G` | [Edit the draft in `VISUAL` or `EDITOR`](docs/external-editor.md). Saving leaves execution to you |
 | SQL | `Ctrl+O` / `Ctrl+F` | Browse results / expand editor |
+| SQL | `Alt+N` / `Esc` | [Edit repeated names with multiple cursors](docs/sql-cursors.md) / return to one cursor. Ctrl+Z undoes the group |
 | SQL | `F8` / `F9` | [Previous or next result](docs/result-history.md) in this buffer. Press `V` while browsing to see its SQL |
 | SQL | `F11` | [Compare two retained results](docs/compare-results.md) by one or more key columns. Also available in Ctrl+K |
 | SQL | `Ctrl+P / Ctrl+N` / `Ctrl+R` | Previous or next query / clear input |
@@ -448,7 +449,7 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 
 Add [`--dry-run`](docs/report-dry-run.md) to `report` or `report run` to check inputs and plan the export offline. For example, `lazydb report -f orders.sql --csv orders.csv --dry-run --json` lists the formats and deferred checks without opening a database or creating files.
 
-Review a [daily saved report schedule](docs/report-schedules.md) offline with `lazydb schedule plan dispatch -f daily.toml`. After explicit enablement, `lazydb schedule run dispatch` checks once and exits. No timer is installed.
+Review a [daily, weekly, monthly or cron report schedule](docs/report-schedules.md) offline with `lazydb schedule plan dispatch -f daily.toml`. After explicit enablement, `lazydb schedule run dispatch` checks once and exits. Use `lazydb schedule list` for the last success and failure. No timer is installed.
 
 For a [saved report](docs/report-templates.md), inspect parameters offline with `lazydb report describe NAME`. Then [preview a masked sample](docs/report-preview.md) with `lazydb --conn acme report preview NAME --mask email --limit 5`. Preview runs a read-only query and creates no files.
 
@@ -548,6 +549,8 @@ For a release, run `ACCEPT_EULA=Y make ci VERSION=vX.Y.Z` from the clean release
 ```sh
 make -j2 verify-dist VERSION=vX.Y.Z
 ```
+
+Optionally [compare the candidate's performance](docs/release-performance.md) with saved captures from the previous release and keep the JSON report with the release checks.
 
 The build creates archives for Linux, macOS and Windows on amd64 and arm64 in `dist/`. Hosted workflows only run on manual dispatch. To opt in to a hosted draft, dispatch the release workflow against a version tag. Review the uploaded packages before publishing. See the [release checklist](TODO.md) and [MIT license](LICENSE).
 

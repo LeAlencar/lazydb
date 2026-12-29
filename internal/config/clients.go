@@ -16,6 +16,7 @@ import (
 type Client struct {
 	Name        string            `json:"name"`
 	Profiles    []string          `json:"profiles"`
+	Favorite    bool              `json:"favorite,omitempty"`
 	Aliases     ClientAliases     `json:"aliases,omitempty"`
 	Queries     []ClientResource  `json:"queries,omitempty"`
 	Reports     []ClientResource  `json:"reports,omitempty"`
@@ -86,7 +87,7 @@ func (c *Client) UnmarshalJSON(data []byte) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if dec.Decode((*definition)(c)) != nil {
-		return errors.New("invalid client definition, use name, profiles and optional aliases, queries, reports and report_theme (NAME.json)")
+		return errors.New("invalid client definition, use name, profiles and optional favorite, aliases, queries, reports and report_theme (NAME.json)")
 	}
 	return nil
 }

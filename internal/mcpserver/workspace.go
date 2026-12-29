@@ -58,6 +58,11 @@ func (w *workspace) open(ctx context.Context) (tools, error) {
 		pool.Close()
 		return tools{}, errcode.PermissionDenied.Wrap(errDenied)
 	}
+	bound, err = bound.WithContextTarget(pool, &c, dsn)
+	if err != nil {
+		pool.Close()
+		return tools{}, errcode.PermissionDenied.Wrap(errDenied)
+	}
 	w.target = newTools(pool, bound, w.reports)
 	return w.target, nil
 }

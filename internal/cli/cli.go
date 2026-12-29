@@ -75,14 +75,14 @@ var commands = []command{
 	{"receipts list", "[TERM]", "Search private report history by profile, target or template. Filter by --output-format"},
 	{"receipts paths", "ID", "Reveal the recorded local paths for one report receipt without opening any file"},
 	{"receipts clear", "--yes", "Clear all saved receipts and keep the report files"},
-	{"schedule plan", "NAME [-f JOB.toml]", "Review a daily saved report, target, masks, directory and next runs offline"},
+	{"schedule plan", "NAME [-f JOB.toml]", "Review a daily, weekly, monthly or cron report and its next runs offline"},
 	{"schedule enable", "NAME -f JOB.toml", "Save a new local schedule without installing a timer"},
-	{"schedule list", "", "List local schedule names and states"},
+	{"schedule list", "", "List local schedules with their last success and failure"},
 	{"schedule pause", "NAME", "Stop future runs of a local schedule"},
 	{"schedule resume", "NAME", "Resume from the next scheduled time"},
 	{"schedule remove", "NAME", "Delete a schedule and its receipts, keeping exported files"},
-	{"schedule run", "NAME", "Run today's report once if due, then exit"},
-	{"schedule receipts", "NAME", "Show up to 30 recent attempts, newest first"},
+	{"schedule run", "NAME", "Check the latest occurrence due today once, then exit"},
+	{"schedule receipts", "NAME", "Show up to 30 recent attempts and missed windows, newest first"},
 	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
 	batchReportCommand,
 	{"report list", "", "List saved report names offline"},
@@ -1370,6 +1370,10 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "mcp" {
 		cancel()
+		policy, err = policy.WithContextTarget(pool, cfg.ActiveConnection(), o.dsn)
+		if err != nil {
+			return fail(1, err)
+		}
 		parent, closeActivity := o.startActivity(op.Context(session), stderr)
 		defer closeActivity()
 		if err := mcpserver.Serve(parent, pool, version, o.timeout, in, out, policy); err != nil && session.Err() == nil {

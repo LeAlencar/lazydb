@@ -259,6 +259,13 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		m.openJSON()
 	case "statement":
 		return m.runStatement()
+	case "next-occurrence":
+		cmd := m.move("j")
+		m.queryeditor.SelectNextOccurrence()
+		return cmd
+	case "clear-cursors":
+		m.queryeditor.ClearCursors()
+		return m.move("j")
 	case "format":
 		return m.previewFormat()
 	case "external-editor":
@@ -385,11 +392,18 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	if m.pool != nil {
 		entries = append(entries, paletteEntry{title: "Complete SQL", detail: "F2", action: "complete"})
 	}
+	if m.queryeditor.CanSelectNext() {
+		entries = append(entries, paletteEntry{title: "Select next occurrence", detail: "alt+n", action: "next-occurrence"})
+	}
+	if m.queryeditor.MultiCursor() {
+		entries = slices.DeleteFunc(entries, func(e paletteEntry) bool { return e.action == "complete" || e.action == "external-editor" })
+		entries = append(entries, paletteEntry{title: "Clear secondary cursors", detail: "esc", action: "clear-cursors"})
+	}
 	if m.pool != nil && strings.TrimSpace(m.queryeditor.SQL()) != "" {
 		if !m.isCockroachDB() {
 			entries = append(entries, paletteEntry{title: "Explain query plan", detail: "F4", action: "plan"})
 		}
-		if !m.queryeditor.Browsing() && !m.queryeditor.Running() && !m.queryeditor.Completing() {
+		if !m.queryeditor.MultiCursor() && !m.queryeditor.Browsing() && !m.queryeditor.Running() && !m.queryeditor.Completing() {
 			entries = append(entries, paletteEntry{title: "Run selection or current statement", detail: "F6", action: "statement"})
 		}
 		if m.queryeditor.CanFormat() {
@@ -538,6 +552,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " production guard"
 		case "edit-theme":
 			labels[i] += " editor preview appearance"
+		case "next-occurrence", "clear-cursors":
+			labels[i] += " SQL multiple cursors"
 		case "preset":
 			labels[i] += " " + e.detail + " " + e.value
 		case "relationships":
