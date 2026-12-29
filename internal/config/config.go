@@ -201,6 +201,7 @@ type Session struct {
 // Config is the top-level application configuration.
 type Config struct {
 	Home               bool                  `json:"home,omitempty"`
+	HomeReceipts       bool                  `json:"home_receipts,omitempty"`
 	Clients            []Client              `json:"clients,omitempty"`
 	Session            Session               `json:"session,omitzero"`
 	RememberLayouts    bool                  `json:"remember_layouts,omitempty"`
