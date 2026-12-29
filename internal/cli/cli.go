@@ -202,6 +202,7 @@ type options struct {
 	manifestPath                         string
 	requiredMasks                        []string
 	deliveryMasks                        []int
+	reviewDelivery                       bool
 	reportTheme                          *export.ReportTheme
 	contractPath                         string
 	contract                             *contract.Contract
@@ -281,6 +282,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.contractPath, "contract", "", "Validate masked rows with a local version 1 or 2 JSON contract on report, report run, report deliver or render")
 	f.StringVar(&o.manifestPath, "manifest", "", "New delivery manifest beside all report or report run files for offline verification")
 	f.StringArrayVar(&o.requiredMasks, "require-mask", nil, "Require a declared zero-based masked column index in report verify or report deliver (repeatable)")
+	f.BoolVar(&o.reviewDelivery, "review", false, "Inspect the staged masked CSV or HTML in a terminal before confirming report deliver")
 	f.StringVar(&o.format, "format", "", "table, json, csv (query) or markdown (context with --budget)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
 	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows or catalog results (1–10000 unless otherwise specified)")
@@ -784,6 +786,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return fail(2, errActivityUsage)
 	}
 	if !o.help && !o.version && cmd != "help" {
+		if f.Changed("review") && (!isReportDeliver(f) || !o.reviewDelivery || !o.dryRun && (!isTerminal(in) || !isTerminal(stderr))) {
+			return fail(2, errors.New("use --review with report deliver and terminal stdin and stderr, or add --dry-run to plan offline"))
+		}
 		if problem := o.validateRequireComplete(f, args, duplicate); problem != nil {
 			return fail(2, problem)
 		}
@@ -1401,7 +1406,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return p.compareReport(ctx, pool, template, o, cfg.ActiveConnection())
 		}
 		if isReportDeliver(f) {
-			return p.deliverReport(ctx, pool, template, o)
+			return p.deliverReport(ctx, pool, template, o, in)
 		}
 		var reportArgs []any
 		if template != nil {
