@@ -1359,6 +1359,41 @@ func TestResultFormats(t *testing.T) {
 	}
 }
 
+func TestQueryBudgetCLI(t *testing.T) {
+	isolatedCLI(t)
+	const sql = `SELECT '東京' AS "é", NULL AS "é", '' AS x, 'NULL' AS y
+		UNION ALL SELECT printf('%500s',''), NULL, '', 'NULL'
+		UNION ALL SELECT 'small', NULL, '', 'NULL'`
+	raw, _ := run(t, sql, 0, "--demo", "query", "--budget", "200", "--json")
+	var result export.QueryJSON
+	if json.Unmarshal([]byte(raw), &result) != nil || result.Budget != 200 || result.Estimated != len(raw) || len(raw) > 200 ||
+		!result.Truncated || result.LimitedBy != "budget" || result.RowCount != 1 || result.NextPageToken != "" ||
+		!slices.Equal(result.Columns, []string{"é", "é", "x", "y"}) || !strings.Contains(raw, `"rows":[["東京",null,"","NULL"]]`) {
+		t.Fatal(raw)
+	}
+	// The metadata must not hide truncation from an offline consumer.
+	rendered, _ := run(t, raw, 0, "render", "--json")
+	if rendered != "{\"columns\":[\"é\",\"é\",\"x\",\"y\"],\"row_count\":1,\"rows\":[[\"東京\",null,\"\",\"NULL\"]],\"truncated\":true}\n" {
+		t.Fatal(rendered)
+	}
+	form := readCommandHelp(t, "query").Forms[0]
+	if b := form.Flags["budget"]; b == nil || b.Minimum == nil || *b.Minimum != 1 || b.Default != "" {
+		t.Fatal("missing opt-in query budget")
+	}
+	checkHelpSchema(t, form.Result, raw, true)
+	checkHelpSchema(t, form.Result, strings.Replace(raw, `"truncated":true`, `"truncated":false`, 1), false)
+	checkHelpSchema(t, form.Result, strings.Replace(raw, `"rows":`, `"next_page_token":"x","rows":`, 1), false)
+	guide, _ := run(t, "", 0, "--help", "--json")
+	if !strings.Contains(guide, `"query_budget":`) || !strings.Contains(guide, "limited_by") {
+		t.Fatal("missing query budget in global guide")
+	}
+	_, msg := run(t, "SELECT 'private_value' AS private_name", 1, "--demo", "query", "--budget", "1", "--json")
+	if !strings.Contains(msg, "invalid_input") || !strings.Contains(msg, "increase the budget") || strings.Contains(msg, "private") {
+		t.Fatal(msg)
+	}
+	checkHelpSchema(t, readCommandHelp(t, "query").ErrorSchema, msg, true)
+}
+
 func TestQueryPagingCLI(t *testing.T) {
 	isolatedCLI(t)
 	const sql = "SELECT status, id FROM orders ORDER BY status, id"
