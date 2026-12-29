@@ -164,6 +164,8 @@ func (w *workspace) close() <-chan struct{} {
 }
 
 func (m Model) Close() {
+	m.inbox.hide()
+	m.inbox.stop()
 	m.connmanager.SetActive(false)
 	var pending []<-chan struct{}
 	for _, tab := range m.tabs {

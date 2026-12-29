@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
@@ -195,6 +196,9 @@ func (m Model) shortHelp() string {
 			keys = append([]key.Binding{hint("F12", "reconnect")}, keys...)
 		}
 	}
+	if m.inbox.listener != nil && !m.prefix && !m.sidebar.Filtering() {
+		keys = append([]key.Binding{hint("^K", "Inbox "+strconv.Itoa(len(m.inbox.pending)))}, keys...)
+	}
 	return " " + ansi.Truncate(h.ShortHelpView(keys), m.width-2, "…")
 }
 
@@ -230,6 +234,7 @@ func (m Model) helpLines() []string {
 	left += "\n\n" + group("Quick Look", []key.Binding{
 		hint("space", "Explorer, Data or results"), hint("F2", "Explorer filter or reports"), hint("esc", "return to selection"),
 	})
+	left += "\n\n" + group("Agent Inbox", []key.Binding{hint("ctrl+k", "search inbox for MCP reviews")})
 	left += "\n\n" + group("Open record", []key.Binding{
 		hint("←/→ or h/l", "previous/next row"), hint("↑/↓ or j/k", "scroll lines"),
 		hint("/", "find field"), hint("n/N", "next/previous match"), hint("enter", "return to grid"),
