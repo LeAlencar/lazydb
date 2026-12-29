@@ -136,7 +136,7 @@ func TestHomeOverviewReceiptsAndLateReplies(t *testing.T) {
 		result := export.Summary{Files: []string{file}, Truncated: truncated, Metadata: &export.Metadata{
 			Scope: "query_result", Completeness: status, MaskedColumns: []int{}, OutputTruncated: truncated,
 		}}
-		if err := receipts.Save(t.Context(), 10, name, false, name+"-sales", result, map[string]string{file: "csv"}); err != nil {
+		if err := receipts.Save(t.Context(), 10, name, false, name+"-sales", result, map[string]string{file: "csv"}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}

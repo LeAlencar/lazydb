@@ -28,7 +28,7 @@ func keepCenterReceipt(t *testing.T, profile, report string, rows int) string {
 	result := export.Summary{Files: []string{file}, RowCount: rows, Truncated: true, Metadata: &export.Metadata{
 		Scope: "query_result", Completeness: "incomplete", OutputTruncated: true, MaskedColumns: []int{0, 2},
 	}}
-	if err := receipts.Save(t.Context(), 20, profile, profile == "", report, result, map[string]string{file: "csv"}); err != nil {
+	if err := receipts.Save(t.Context(), 20, profile, profile == "", report, result, map[string]string{file: "csv"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	return file

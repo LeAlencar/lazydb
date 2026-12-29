@@ -543,6 +543,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	case tableview.EditExpiredMsg:
 		m.tableview.ExpireEdit(msg)
 	case tableMsg:
+		m.invalidateCommands()
 		edit := m.pendingEdit
 		move := m.recordMove
 		m.finishPage()
@@ -577,6 +578,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 		cmd = tea.Batch(cmd, m.advanceRecordMove(move))
 	case metadataMsg:
+		m.invalidateCommands()
 		m.finishWork(metadataWork, msg.indexErr != nil || msg.linkErr != nil)
 		m.tableview.SetIndexes(msg.indexes)
 		m.focusObject("index")
@@ -612,6 +614,9 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	case queryeditor.ExecuteQueryMsg:
 		return m.takeSubmission(msg)
 	case queryMsg:
+		if msg.buffer == m.sqlBuffer && msg.next == nil {
+			m.invalidateCommands()
+		}
 		return m.receiveSQL(msg)
 	case sqlFileResult:
 		return m.finishSQLFile(msg)

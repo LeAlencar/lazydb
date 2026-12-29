@@ -74,6 +74,7 @@ var commands = []command{
 	{"mcp", "[--policy FILE | --discovery FILE | --grant ID] [--require-approval DIR]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"receipts list", "[TERM]", "Search private report history by profile, target or template. Filter by --output-format"},
+	{"receipts trend", "NAME --conn PROFILE", "Compare saved report row counts offline using --delivery-id history and a rolling median"},
 	{"receipts paths", "ID", "Reveal the recorded local paths for one report receipt without opening any file"},
 	{"receipts clear", "--yes", "Clear all saved receipts and keep the report files"},
 	{"schedule plan", "NAME [-f JOB.toml]", "Review a daily, weekly, monthly or cron report and its next runs offline"},
@@ -790,7 +791,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(2, errActivityUsage)
 		}
 		if cmd == "receipts" || cmd == "" && slices.Contains(args, "receipts") {
-			return fail(2, errReceiptsUsage)
+			return report(stderr, machine || !tty && o.format == "", 2, errReceiptsUsage)
 		}
 		if cmd == "update" || cmd == "" && slices.Contains(args, "update") {
 			return fail(2, errUpdateUsage)
@@ -1242,6 +1243,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		cfg.ActiveConnIndex = index
 		c := cfg.ActiveConnection()
 		o.name = c.Name
+		if o.receipts.deliveryID != "" && (!config.ValidPublicName(c.Name) || cfg.ValidateClients() != nil) {
+			return fail(2, errors.New("--delivery-id requires a public profile name and valid client settings"))
+		}
 		op.Target(c.Name, false)
 		if policy != nil {
 			policy, err = policy.WithProfile(*c)
@@ -1379,7 +1383,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		var reportArgs []any
 		if template != nil {
 			sql, reportArgs = template.SQL(pool.Driver()), template.args
-			o.receipts.report = template.Name
+			o.bindReceiptSource(template, cfg, pool)
 		}
 		if o.suggestions.review {
 			return p.reportMaskReview(ctx, pool, sql, o.mask, reportArgs...)

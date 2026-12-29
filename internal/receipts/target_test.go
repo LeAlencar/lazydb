@@ -29,7 +29,7 @@ func TestReportCenterForTarget(t *testing.T) {
 	result := export.Summary{Files: []string{file}, Metadata: &export.Metadata{
 		Scope: "query_result", Completeness: "complete", MaskedColumns: []int{},
 	}}
-	if err := Save(t.Context(), MaxKeep, "", true, "", result, map[string]string{file: "csv"}); err != nil {
+	if err := Save(t.Context(), MaxKeep, "", true, "", result, map[string]string{file: "csv"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(file); err != nil {

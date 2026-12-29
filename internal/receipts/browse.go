@@ -110,83 +110,66 @@ func (ref reference) file() File {
 
 func decode(data []byte) (record, error) {
 	var r record
+	r.RowCount = -1 // A missing count is not a measured zero.
 	if len(data) > maxRecordBytes || json.Unmarshal(data, &r) != nil || !r.valid() {
 		return record{}, errStore
 	}
 	return r, nil
 }
 
-// List checks only files on the requested page. Release the SQLite reader
-// before touching potentially slow report volumes.
-func List(ctx context.Context, f Filter) (Page, error) {
-	if f.Limit < 1 || f.Limit > MaxLimit || f.Before < 0 {
-		return Page{}, errStore
-	}
-	return list(ctx, f, nil)
-}
-
-// ForTarget reads the bounded history once, without touching any output
-// volume. Direct connections and withheld profile names have no stable
-// identity. A saved profile named "demo" is distinct from the built-in demo.
-func ForTarget(ctx context.Context, profile string, demo bool) ([]Entry, error) {
-	if profile == "" && !demo || profile != "" && !config.ValidPublicName(profile) {
-		return nil, nil
-	}
-	page, err := list(ctx, Filter{Limit: MaxKeep}, func(d Details) bool {
-		if profile != "" {
-			return d.Target == "saved" && d.Profile == profile
-		}
-		return d.Target == "demo" && d.Profile == ""
-	})
-	return page.Receipts, err
-}
-
-func list(ctx context.Context, f Filter, scope func(Details) bool) (Page, error) {
-	page := Page{Receipts: []Entry{}}
+// Scan one bounded snapshot in commit order, newest first. A visitor can
+// stop early by returning false. Never inspect recorded paths here.
+func scan(ctx context.Context, before int64, visit func(int64, record) bool) error {
 	db, err := open(ctx, false)
 	if err != nil || db == nil {
-		return page, err
+		return err
 	}
 	defer db.Close()
 	rows, err := db.QueryContext(ctx, `SELECT id, substr(data, 1, ?) FROM receipts
-		WHERE ? = 0 OR id < ? ORDER BY id DESC LIMIT ?`, maxRecordBytes+1, f.Before, f.Before, MaxKeep)
+		WHERE ? = 0 OR id < ? ORDER BY id DESC LIMIT ?`, maxRecordBytes+1, before, before, MaxKeep)
 	if err != nil {
-		return Page{}, err
+		return err
 	}
 	defer rows.Close()
-	f.Term = strings.ToLower(f.Term)
-	var refs [][]reference
 	for rows.Next() {
 		var id int64
 		var data []byte
 		if err := rows.Scan(&id, &data); err != nil {
-			return Page{}, err
+			return err
 		}
 		r, err := decode(data)
 		if err != nil {
-			return Page{}, err
+			return err
 		}
-		if !r.matches(f) || scope != nil && !scope(r.Details) {
-			continue
+		if !visit(id, r) {
+			break
+		}
+	}
+	return errors.Join(rows.Close(), rows.Err(), ctx.Err())
+}
+
+// List checks only files on the requested page. Release the SQLite reader
+// before touching potentially slow report volumes.
+func List(ctx context.Context, f Filter) (Page, error) {
+	page := Page{Receipts: []Entry{}}
+	if f.Limit < 1 || f.Limit > MaxLimit || f.Before < 0 {
+		return Page{}, errStore
+	}
+	f.Term = strings.ToLower(f.Term)
+	var refs [][]reference
+	err := scan(ctx, f.Before, func(id int64, r record) bool {
+		if !r.matches(f) {
+			return true
 		}
 		if len(page.Receipts) == f.Limit {
 			page.Truncated = true
-			break
+			return false
 		}
-		entry := Entry{ID: id, Details: r.Details}
-		if scope == nil {
-			refs = append(refs, r.Files)
-		} else {
-			for _, ref := range r.Files {
-				entry.Files = append(entry.Files, File{Format: ref.Format})
-			}
-		}
-		page.Receipts = append(page.Receipts, entry)
-	}
-	if err := rows.Close(); err != nil {
-		return Page{}, err
-	}
-	if err := rows.Err(); err != nil {
+		page.Receipts = append(page.Receipts, Entry{ID: id, Details: r.Details})
+		refs = append(refs, r.Files)
+		return true
+	})
+	if err != nil {
 		return Page{}, err
 	}
 	for i, files := range refs {
@@ -198,6 +181,35 @@ func list(ctx context.Context, f Filter, scope func(Details) bool) (Page, error)
 		}
 	}
 	return page, ctx.Err()
+}
+
+// ForTarget reads the bounded history once, without touching any output
+// volume. Direct connections and withheld profile names have no stable
+// identity. A saved profile named "demo" is distinct from the built-in demo.
+func ForTarget(ctx context.Context, profile string, demo bool) ([]Entry, error) {
+	if profile == "" && !demo || profile != "" && !config.ValidPublicName(profile) {
+		return nil, nil
+	}
+	var entries []Entry
+	err := scan(ctx, 0, func(id int64, r record) bool {
+		if profile != "" {
+			if r.Target != "saved" || r.Profile != profile {
+				return true
+			}
+		} else if r.Target != "demo" || r.Profile != "" {
+			return true
+		}
+		entry := Entry{ID: id, Details: r.Details}
+		for _, ref := range r.Files {
+			entry.Files = append(entry.Files, File{Format: ref.Format})
+		}
+		entries = append(entries, entry)
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	return entries, nil
 }
 
 // Reveal returns the recorded locations for one explicitly selected receipt.
