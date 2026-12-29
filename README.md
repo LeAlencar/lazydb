@@ -111,6 +111,8 @@ Use [`lazydb workbook`](docs/workbook.md) to combine reviewed local files in nam
 
 Use [`lazydb stats`](docs/stats.md) to check NULLs, exact totals and distributions before opening a wide result. It accepts the same in-memory inputs as `render`. For a live report, try `lazydb --demo stats query 'SELECT total FROM orders' --metrics sum,mean --format table`.
 
+To [keep a result for offline reuse](docs/saved-analysis.md), pipe trusted positional JSON into `lazydb analysis save --mask email --json`. Inspect the private ID with `lazydb analysis inspect ID --json` or pipe `lazydb analysis read ID --json` into `render` or `stats`. IDs expire after 15 minutes by default.
+
 For a grid you can navigate, pipe a result into `lazydb render --interactive`. Try the demo, press **/** to find a value, **Enter** to inspect a row and **q** to quit.
 
 ```sh

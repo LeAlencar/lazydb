@@ -105,6 +105,11 @@ var commands = []command{
 	{"explain", "[SQL]", "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)"},
 	{"report", "[SQL]", "Stream all rows to any combination of --csv, --pdf, --html, --xlsx and --parquet. Use --limit to cap rows"},
 	{"render", "", "Display or export JSON, JSON Lines or CSV from stdin or --file offline, browse large files including Parquet with --paged"},
+	{"analysis save", "[--mask LABEL] [--ttl DURATION]", "Save stdin privately"},
+	{"analysis inspect", "ID", "Show metadata"},
+	{"analysis read", "ID", "Read saved rows"},
+	{"analysis delete", "ID", "Delete by ID"},
+	{"analysis prune", "", "Purge expired results"},
 	{"workbook", "-f PLAN --xlsx FILE", "Combine local results in TOML [[sheets]] order with optional column types and masks"},
 	{"stats", "", "Summarize columns from stdin or --file offline with --column and --metrics"},
 	{"stats query", "[SQL]", "Stream column statistics from one read-only statement, optionally capped by --limit"},
@@ -138,6 +143,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"batch":        batchGuide(),
 		"file_receipt": receiptGuide(),
 		"render":       renderGuide(),
+		"analysis":     analysisGuide(),
 		"chart":        chartGuide(),
 		"workbook":     workbookGuide(),
 		"stats":        statsGuide(),
@@ -247,7 +253,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
 	f.StringVar(&o.chart.Y, "y", "", "Exact numeric column for --chart line or bar")
 	f.StringVar(&o.chart.Unit, "unit", "", "Display unit for --chart values")
-	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in diff query, report, batch report, grants create, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
+	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in diff query, report, batch report, grants create, render, analysis save or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name or explicit CLIENT/ALIAS from lazydb clients --json")
 	f.StringArrayVar(&o.clientProfiles, "profile", []string{}, "Exact ungrouped connection name for clients add (repeatable)")
 	f.StringVar(&o.discoveryPath, "discovery", "", "TOML allowlist of public connection names and separate grants for each saved profile in mcp, capabilities or agent init")
@@ -777,6 +783,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		machine = false
 	}
 	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
+	if err != nil && (cmd == "analysis" || cmd == "" && slices.Contains(args, "analysis")) {
+		return fail(2, errAnalysisUsage)
+	}
+	if cmd == "analysis" && !o.help && !o.version {
+		return o.analysis(ctx, f, duplicate, in, printer{out: out, err: stderr, machine: machine, audit: op, width: 100})
+	}
 	if !o.help && !o.version && cmd == "mcp" && f.Arg(1) == "receipt" {
 		return o.mcpReceipt(ctx, f, duplicate, err, printer{out: out, err: stderr, machine: machine})
 	}
@@ -951,7 +963,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if len(o.maskArgs) > 0 && cmd != "workbook" && cmd != "grants" {
 		if cmd != "report" && cmd != "render" && cmd != "stats" && cmd != "batch" && !isQueryDiff(f) {
-			return fail(2, errors.New("--mask requires diff query, report, batch report, render, workbook or stats"))
+			return fail(2, errors.New("--mask requires diff query, report, batch report, render, analysis save, workbook or stats"))
 		}
 		o.mask, err = export.ParseMask(o.maskArgs)
 		if err != nil {
