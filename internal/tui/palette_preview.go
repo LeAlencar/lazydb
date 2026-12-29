@@ -265,6 +265,8 @@ func (m Model) workspaceAction(e paletteEntry) (target, effect, shortcut string)
 		return grid, "Set chart order column", ""
 	case "record", "record-field":
 		return grid, e.title, e.detail
+	case "inspect-cell":
+		return grid, "Inspect loaded cell locally", e.detail
 	case "json":
 		return grid, "Show JSON in selected cell", e.detail
 	case "explorer", "zoom", "reset":

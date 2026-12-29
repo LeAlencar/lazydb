@@ -28,7 +28,7 @@ var (
 )
 
 func (m Model) resultKeys() []key.Binding {
-	return m.labels(slices.Concat([]key.Binding{columnKeyHint}, gridKeys, []key.Binding{hint("J", "inspect JSON"), hint(m.motionKey("i"), "inspect cell")}))
+	return m.labels(slices.Concat([]key.Binding{columnKeyHint}, gridKeys, []key.Binding{hint("J", "inspect JSON")}))
 }
 
 func (m Model) isCockroachDB() bool {
@@ -233,6 +233,10 @@ func (m Model) helpLines() []string {
 	left += "\n\n" + group("Open record", []key.Binding{
 		hint("←/→ or h/l", "previous/next row"), hint("↑/↓ or j/k", "scroll lines"),
 		hint("/", "find field"), hint("n/N", "next/previous match"), hint("enter", "return to grid"),
+	})
+	left += "\n\n" + group("Cell viewer", []key.Binding{
+		hint(m.motionKey("i"), "inspect loaded cell"), hint("t", "text or formatted"),
+		hint("/", "find text"), hint("n/N", "next/previous match"), hint("esc/q", "return to grid"),
 	})
 	left += "\n\n" + group("Sample overview", []key.Binding{
 		hint("overview", "histograms in palette"), hint("p", "open from export masks"),
