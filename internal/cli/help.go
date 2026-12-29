@@ -172,7 +172,7 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule(fmt.Sprintf("In-memory inputs allow %d bytes, %d rows, %d columns and %d cells.", rowdata.MaxBytes, rowdata.MaxRows, rowdata.MaxColumns, rowdata.MaxCells))
 	}
 	switch cmd.Name {
-	case "watch", "mcp", "completion", "approvals", "activity":
+	case "watch", "draft", "mcp", "completion", "approvals", "activity":
 		// These commands have no CLI JSON success mode.
 	default:
 		add("format", "json")
@@ -518,6 +518,14 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule("Read SQL from --file or stdin. Requires terminal output, unique keys, --interval 1s to 1h and --timeout up to 5m.")
 		form.Outputs = []string{"terminal"}
 		form.Example = "lazydb --demo watch --interval 5s --key id -f orders.sql"
+	case "draft":
+		add("demo", "conn", "file")
+		form.ExactlyOne = []string{"demo", "conn"}
+		flags["file"].Description = "Local SQL file. Omit or use - for piped stdin."
+		rule("Requires terminal output and a keyboard terminal. No implicit target. Opens an unsaved copy and loads the catalog without executing the draft.")
+		rule("Use nonempty UTF-8 SQL with spaces for indentation, up to 1 MiB and 10,000 lines.")
+		form.Outputs = []string{"terminal"}
+		form.Example = "lazydb --demo draft -f orders.sql"
 	case "query":
 		target(false)
 		sql()

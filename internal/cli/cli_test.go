@@ -62,6 +62,44 @@ func TestOfflineCLI(t *testing.T) {
 	}
 }
 
+func TestDraftCLI(t *testing.T) {
+	isolatedCLI(t)
+	doc := readCommandHelp(t, "draft")
+	form := doc.Forms[0]
+	if !slices.Equal(form.ExactlyOne, []string{"demo", "conn"}) || !slices.Equal(form.Outputs, []string{"terminal"}) ||
+		len(form.Flags) != 3 || form.Flags["file"].Shorthand != "f" || form.Result != nil {
+		t.Fatal("draft must describe only the editor's explicit targets and input")
+	}
+	out, _ := run(t, "", 0, "--help")
+	if !strings.Contains(out, "draft (--demo | --conn NAME) [-f PATH]") {
+		t.Fatal("draft missing from terminal help")
+	}
+	for _, args := range [][]string{
+		{"draft"}, {"draft", "--demo=false"}, {"--conn=", "draft"}, {"draft", "--conn", " "},
+		{"draft", "--dsn", "private"}, {"draft", "--sqlite", "private"},
+		{"draft", "--demo", "--conn", "private"}, {"draft", "--demo=false", "--conn", "private"},
+		{"--demo", "draft", "--demo"}, {"draft", "--conn", "one", "--conn", "two"},
+		{"draft", "--demo", "--file="}, {"draft", "--demo", "-f", "-", "--file", "private"},
+		{"draft", "--demo", "SELECT 'private'"}, {"draft", "--demo", "--yes"},
+		{"draft", "--demo", "--format", "table"}, {"draft", "--demo", "--json"},
+		{"draft", "--demo=private"}, {"--demo=private", "draft"}, {"draft", "--private"},
+	} {
+		_, diagnostic := run(t, "SELECT 'private'", 2, args...)
+		checkHelpSchema(t, doc.ErrorSchema, diagnostic, true)
+		if !strings.Contains(diagnostic, errDraftUsage.Error()) || strings.Contains(diagnostic, "private") {
+			t.Fatalf("%v: unsafe or unexpected usage error %s", args, diagnostic)
+		}
+	}
+	for _, args := range [][]string{{"--demo", "draft"}, {"draft", "--demo", "-f", "-"}, {"draft", "--conn", "private", "-f", "private"}} {
+		var stdout, stderr bytes.Buffer
+		in := strings.NewReader("SELECT 'private'")
+		if code := Run(t.Context(), "test", args, in, &stdout, &stderr); code != 2 || stdout.Len() != 0 || in.Size() != int64(in.Len()) ||
+			!strings.Contains(stderr.String(), "terminal output") || strings.Contains(stderr.String(), "private") {
+			t.Fatalf("non-interactive draft with %v: %d %q %q", args, code, &stdout, &stderr)
+		}
+	}
+}
+
 // A partial batch is a result and an error. Keep the receipt parseable on
 // stdout even though the command returns 1 and a diagnostic on stderr.
 func TestBatchReportCLI(t *testing.T) {

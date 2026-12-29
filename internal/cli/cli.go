@@ -96,6 +96,7 @@ var commands = []command{
 	bundleCommand,
 	{"report verify", "MANIFEST [NAME ...]", "Check files offline against a trusted local manifest. Optionally --require-mask INDEX"},
 	{"watch", "--interval DURATION --key COLUMN [-f PATH]", "Review and watch a read-only query from a file or stdin in a terminal"},
+	{"draft", "(--demo | --conn NAME) [-f PATH]", "Open SQL from a local file or stdin in a fresh terminal editor without running it"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"explain", "[SQL]", "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)"},
 	{"report", "[SQL]", "Stream all rows to any combination of --csv, --pdf, --html, --xlsx and --parquet. Use --limit to cap rows"},
@@ -693,6 +694,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "setup" && !o.help && !o.version {
 		return o.setup(ctx, f, duplicate, in, out, stderr)
+	}
+	// Like the browser, draft gives Bubble Tea ownership of SIGINT and
+	// never enters the CLI query or audit paths.
+	if err != nil && (cmd == "draft" || cmd == "" && slices.Contains(args, "draft")) {
+		return report(stderr, o.json || o.format == "json" || !isTerminal(out), 2, errDraftUsage)
+	}
+	if cmd == "draft" && !o.help && !o.version {
+		return o.draft(ctx, f, duplicate, in, out, stderr)
 	}
 	if cmd == "help" && err != nil {
 		// Even a malformed path or flag can contain credentials. Parsing may
