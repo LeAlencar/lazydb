@@ -44,6 +44,9 @@ database rows. Omit `--json` for interactive use or specify `--format table`.
 
 ## Create a template
 
+In the terminal browser, choose **Ctrl+K** → [Report template editor](report-template-editor.md)
+to save a copy of your SQL draft or edit an existing definition offline.
+
 Run `lazydb config path` to locate `config.json`. Create a directory named
 `reports` beside it and save the following as `reports/sales.sql` for a
 database with a text `sale_month` column in `YYYY-MM` format.

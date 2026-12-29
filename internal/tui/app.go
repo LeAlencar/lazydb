@@ -601,6 +601,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.finishQuickLookReport(msg)
 	case reportResult:
 		return m.finishReport(msg)
+	case templateEditResult:
+		m.finishTemplateEdit(msg)
 	case historyResult:
 		return m.finishHistory(msg)
 	case favoritesResult:
@@ -884,6 +886,8 @@ func (m Model) View() tea.View {
 		v.Content = m.reportView()
 	case m.picker != nil && m.picker.center != nil:
 		v.Content = m.reportCenterView()
+	case m.dialog.editingTemplate():
+		v.Content = m.templateView()
 	case m.dialog != nil && m.dialog.plan != nil:
 		if m.mouseEnabled {
 			v.MouseMode = tea.MouseModeCellMotion

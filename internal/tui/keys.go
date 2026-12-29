@@ -243,7 +243,7 @@ func (m Model) helpLines() []string {
 		hint("F3", "visible/all fields"), hint("F4", "mask fields"),
 		hint("enter", "review"), hint("ctrl+y", "confirm"), hint("ctrl+x", "cancel export"),
 	})
-	right := group("Rows and columns", m.resultKeys()) + "\n\n" + group("Query Editor", append(m.sqlKeys(), hint("esc", "clear extra cursors"), hint("ctrl+z", "undo format or multi-edit"))) + "\n\n" + group("Table", m.labels(tableKeys))
+	right := group("Rows and columns", m.resultKeys()) + "\n\n" + group("Query Editor", append(m.sqlKeys(), hint("esc", "clear extra cursors"), hint("ctrl+z", "undo format or multi-edit"), hint("ctrl+k", "report template editor"))) + "\n\n" + group("Table", m.labels(tableKeys))
 	files := []key.Binding{hint("[ / ]", "prev/next SQL buffer")}
 	for _, a := range bufferActions {
 		files = append(files, hint(a.key, a.title))
