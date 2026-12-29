@@ -34,7 +34,15 @@ func TestPlainSQLMarkerDemo(t *testing.T) {
 	key(controlKey('b'), "[")
 	checkCues(t, m, panelQuery, "^ SQL syntax error", "line 1, column 8", "alt+e jump")
 	t.Log("\n" + checkFrame(t, m, 32, 12))
-	key(controlKey('k'), "jump to sql error", tea.KeyEnter)
+	key(controlKey('k'), "jump to sql error")
+	entries := m.matches()
+	if len(entries) == 0 || entries[0].action != "jump-error" {
+		t.Fatal("missing jump action")
+	}
+	if p := m.palettePreview(entries[0]); p.target != m.label() || p.shortcut != "alt+e" || p.effect != "Reveal SQL error marker" {
+		t.Fatal("missing buffer-specific palette preview")
+	}
+	key(tea.KeyEnter)
 	if frame := checkFrame(t, m, 80, 24); !strings.Contains(frame, "Col 8") || strings.Contains(frame, "private") || m.hasRunningSQL() {
 		t.Fatal(frame)
 	}
