@@ -18,6 +18,7 @@ import (
 	"github.com/lealencar/lazydb/internal/tui/components"
 	"github.com/lealencar/lazydb/internal/tui/components/grid"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
+	"github.com/lealencar/lazydb/internal/tui/components/reportbuilder"
 	"github.com/lealencar/lazydb/internal/tui/components/reporteditor"
 )
 
@@ -65,6 +66,7 @@ type dialog struct {
 	session       *savedSession
 	report        *reportFlow
 	template      *reporteditor.Model
+	builder       *reportbuilder.Model
 	plan          *planViewer
 	bookmark      *bookmarkDialog
 	file          *sqlFilePrompt
