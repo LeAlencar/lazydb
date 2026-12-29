@@ -549,6 +549,8 @@ For a release, run `ACCEPT_EULA=Y make ci VERSION=vX.Y.Z` from the clean release
 make -j2 verify-dist VERSION=vX.Y.Z
 ```
 
+Optionally [compare the candidate's performance](docs/release-performance.md) with saved captures from the previous release and keep the JSON report with the release checks.
+
 The build creates archives for Linux, macOS and Windows on amd64 and arm64 in `dist/`. Hosted workflows only run on manual dispatch. To opt in to a hosted draft, dispatch the release workflow against a version tag. Review the uploaded packages before publishing. See the [release checklist](TODO.md) and [MIT license](LICENSE).
 
 Maintainers can [prepare Homebrew, AUR, Scoop and WinGet manifests offline](docs/packages.md) from the six stable release archives and their checksums. Channel submission is manual.

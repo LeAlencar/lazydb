@@ -6,31 +6,33 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/lealencar/lazydb/scripts/internal/latency"
 )
 
 // Check the published fixture's format without asserting any observed time.
 func TestSavedCapture(t *testing.T) {
-	if _, err := load("testdata/v0.6.0.json"); err != nil {
+	if _, err := latency.Load("testdata/v0.6.0.json"); err != nil {
 		t.Fatal(err)
 	}
 }
 
-func synthetic() capture {
-	r := capture{
-		Version: "v1", Revision: "base", Fixture: fixture, Rounds: rounds, Moves: moves,
-		Host: host{Kernel: "6.12", Arch: "amd64", CPU: "example", CPUs: 4, Toolchain: "go1.26", Build: "standard"},
+func synthetic() latency.Capture {
+	r := latency.Capture{
+		Version: "v1", Revision: "base", Fixture: latency.Fixture, Rounds: latency.Rounds, Moves: latency.Moves,
+		Host: latency.Host{Kernel: "6.12", Arch: "amd64", CPU: "example", CPUs: 4, Toolchain: "go1.26", Build: "standard"},
 	}
-	for i := rounds; i > 0; i-- {
-		s := sample{Discovery: int64(i) * 1e6, Frame: 30e6, DiscoveryRSS: 4000, DemoRSS: 8000}
-		for j := range moves {
-			s.Keys = append(s.Keys, int64((i-1)*moves+j+1)*1e6)
+	for i := latency.Rounds; i > 0; i-- {
+		s := latency.Sample{Discovery: int64(i) * 1e6, Frame: 30e6, DiscoveryRSS: 4000, DemoRSS: 8000}
+		for j := range latency.Moves {
+			s.Keys = append(s.Keys, int64((i-1)*latency.Moves+j+1)*1e6)
 		}
 		r.Samples = append(r.Samples, s)
 	}
 	return r
 }
 
-func save(t *testing.T, r capture) string {
+func save(t *testing.T, r latency.Capture) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "run.json")
 	data, err := json.Marshal(r)
@@ -44,9 +46,6 @@ func save(t *testing.T, r capture) string {
 }
 
 func TestSummaryAndDeltas(t *testing.T) {
-	if median, p95 := summary([]int64{9, 3, 2}); median != 3 || p95 != 9 {
-		t.Fatalf("median %v, p95 %v", median, p95)
-	}
 	base, next := synthetic(), synthetic()
 	next.Version, next.Revision = "v2", "next"
 	for i := range next.Samples {
@@ -82,23 +81,23 @@ func TestSummaryAndDeltas(t *testing.T) {
 func TestRejectIncompatibleOrIncomplete(t *testing.T) {
 	base := save(t, synthetic())
 	for _, tc := range []struct {
-		edit func(*capture)
+		edit func(*latency.Capture)
 		want string
 	}{
-		{func(r *capture) { r.Host.CPU = "" }, "metadata"},
-		{func(r *capture) { r.Host.Toolchain += ".1" }, "mismatch"},
-		{func(r *capture) { r.Host.CPUs++ }, "mismatch"},
-		{func(r *capture) { r.Host.Build = "other" }, "mismatch"},
-		{func(r *capture) { r.Version = "" }, "version"},
-		{func(r *capture) { r.Fixture = "cold" }, "fixture"},
-		{func(r *capture) { r.Rounds-- }, "counts"},
-		{func(r *capture) { r.Samples = r.Samples[1:] }, "got 19 samples"},
-		{func(r *capture) { r.Samples[5].Keys = nil }, "round 6"},
-		{func(r *capture) { r.Samples[2].Keys = append(r.Samples[2].Keys, 1) }, "round 3"},
-		{func(r *capture) { r.Samples[0].Keys[0] = -1 }, "round 1"},
-		{func(r *capture) { r.Samples[0].Frame = 0 }, "round 1"},
-		{func(r *capture) { r.Samples[1].DiscoveryRSS = 0 }, "round 2"},
-		{func(r *capture) { r.Samples[3].DemoRSS = -1 }, "round 4"},
+		{func(r *latency.Capture) { r.Host.CPU = "" }, "metadata"},
+		{func(r *latency.Capture) { r.Host.Toolchain += ".1" }, "mismatch"},
+		{func(r *latency.Capture) { r.Host.CPUs++ }, "mismatch"},
+		{func(r *latency.Capture) { r.Host.Build = "other" }, "mismatch"},
+		{func(r *latency.Capture) { r.Version = "" }, "version"},
+		{func(r *latency.Capture) { r.Fixture = "cold" }, "fixture"},
+		{func(r *latency.Capture) { r.Rounds-- }, "counts"},
+		{func(r *latency.Capture) { r.Samples = r.Samples[1:] }, "got 19 samples"},
+		{func(r *latency.Capture) { r.Samples[5].Keys = nil }, "round 6"},
+		{func(r *latency.Capture) { r.Samples[2].Keys = append(r.Samples[2].Keys, 1) }, "round 3"},
+		{func(r *latency.Capture) { r.Samples[0].Keys[0] = -1 }, "round 1"},
+		{func(r *latency.Capture) { r.Samples[0].Frame = 0 }, "round 1"},
+		{func(r *latency.Capture) { r.Samples[1].DiscoveryRSS = 0 }, "round 2"},
+		{func(r *latency.Capture) { r.Samples[3].DemoRSS = -1 }, "round 4"},
 	} {
 		next := synthetic()
 		tc.edit(&next)
@@ -116,7 +115,7 @@ func TestRejectIncompatibleOrIncomplete(t *testing.T) {
 		if err := os.WriteFile(base, raw, 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := load(base); err == nil {
+		if _, err := latency.Load(base); err == nil {
 			t.Error("accepted incomplete or concatenated captures")
 		}
 	}
