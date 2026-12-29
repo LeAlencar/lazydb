@@ -397,6 +397,11 @@ func TestFoldAndRetention(t *testing.T) {
 	if err != nil || len(items) != maxReceipts || !items[len(items)-1].ScheduledAt.Equal(first.Add(time.Hour).AddDate(0, 0, 1)) {
 		t.Fatalf("bad retention: %d records, %v", len(items), err)
 	}
+	list, err := List()
+	if err != nil || len(list) != 1 || list[0].LastSuccess == nil || !list[0].LastSuccess.Equal(first) ||
+		list[0].LastFailure == nil || !list[0].LastFailure.ScheduledAt.Equal(*items[0].ScheduledAt) {
+		t.Fatal("lost outcomes after receipt rotation", list, err)
+	}
 	if files, err := os.ReadDir(f.out); err != nil || len(files) != 2 {
 		t.Fatal("unexpected duplicate exports", files, err)
 	}

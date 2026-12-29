@@ -79,7 +79,19 @@ func edit(name string, create bool, fn func(*os.Root, *state) error) error {
 	return fn(root, s)
 }
 
+// EnabledAt advances on resume. A clock rollback must not put an already
+// claimed occurrence back in the plan.
+func (s *state) since() time.Time {
+	if len(s.Receipts) > 0 && s.Receipts[0].ScheduledAt.After(s.EnabledAt) {
+		return *s.Receipts[0].ScheduledAt
+	}
+	return s.EnabledAt
+}
+
 func (s *state) prepare(now time.Time) (*prepared, error) {
+	if since := s.since(); since.After(now) {
+		now = since
+	}
 	p, err := s.Definition.prepare(s.Name, now)
 	if err != nil {
 		return nil, err
@@ -98,7 +110,7 @@ func Change(name, action string, now time.Time) (Status, error) {
 			if root.Remove(name+".json") != nil {
 				return errStore
 			}
-			result = Status{name, "removed"}
+			result = Status{Name: name, Status: "removed"}
 			return nil
 		case "pause":
 			s.Paused = true
