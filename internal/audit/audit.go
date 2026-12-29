@@ -47,7 +47,7 @@ func StartCLI(stderr io.Writer, action string) *Operation {
 		return nil
 	}
 	switch action {
-	case "analysis save", "analysis inspect", "analysis read", "analysis delete", "analysis prune":
+	case "analysis save", "analysis inspect", "analysis read", "analysis delete", "analysis prune", "open":
 	case "receipts list", "receipts trend", "receipts paths", "receipts clear", "report verify", "mcp receipt":
 	case "report bundle", "report deliver":
 	case "schedule enable", "schedule list", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":

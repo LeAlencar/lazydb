@@ -161,6 +161,8 @@ func TestCommandHelpExamples(t *testing.T) {
 						input = analysisFixture
 					case "analysis inspect", "analysis read", "analysis delete":
 						args[3] = saveAnalysisFixture(t)
+					case "open":
+						args[2] = saveAnalysisFixture(t)
 					}
 					out, _ := run(t, input, 0, args[1:]...)
 					checkHelpSchema(t, form.Result, out, true)

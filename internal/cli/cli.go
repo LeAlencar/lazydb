@@ -110,6 +110,7 @@ var commands = []command{
 	{"analysis read", "ID", "Read saved rows"},
 	{"analysis delete", "ID", "Delete by ID"},
 	{"analysis prune", "", "Purge expired results"},
+	{"open", "ID", "Browse saved rows offline"},
 	{"workbook", "-f PLAN --xlsx FILE", "Combine local results in TOML [[sheets]] order with optional column types and masks"},
 	{"stats", "", "Summarize columns from stdin or --file offline with --column and --metrics"},
 	{"stats query", "[SQL]", "Stream column statistics from one read-only statement, optionally capped by --limit"},
@@ -788,6 +789,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "analysis" && !o.help && !o.version {
 		return o.analysis(ctx, f, duplicate, in, printer{out: out, err: stderr, machine: machine, audit: op, width: 100})
+	}
+	if err != nil && (cmd == "open" || cmd == "" && slices.Contains(args, "open")) {
+		return fail(2, errOpenUsage)
+	}
+	if cmd == "open" && !o.help && !o.version {
+		return o.openAnalysis(ctx, f, duplicate, in, printer{out: out, err: stderr, machine: machine, audit: op})
 	}
 	if !o.help && !o.version && cmd == "mcp" && f.Arg(1) == "receipt" {
 		return o.mcpReceipt(ctx, f, duplicate, err, printer{out: out, err: stderr, machine: machine})
