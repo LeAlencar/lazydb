@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -30,7 +31,7 @@ type DeliveryOptions struct {
 	Keys, Values  []string
 }
 
-// DeliveryReceipt extends the public inventory only on private stdout.
+// DeliveryReceipt extends the public inventory with private local details.
 type DeliveryReceipt struct {
 	BundleInventory
 	ZIP        string                    `json:"zip"`
@@ -78,6 +79,60 @@ func Deliver(ctx context.Context, b db.Backend, sql string, d DeliveryOptions, e
 		return errcode.Redact(err, "choose an existing local ZIP directory without symbolic links")
 	}
 	defer root.Close()
+	return deliver(ctx, b, sql, d, root, emit)
+}
+
+// DeliverFiles uses a dedicated, pinned directory for one batch target.
+// Reserve the private receipt alongside the ZIP before running the query.
+// Roll back both files on failure without removing replacements.
+func DeliverFiles(ctx context.Context, b db.Backend, sql string, d DeliveryOptions, root *os.Root) (receipt DeliveryReceipt, err error) {
+	if err := ctx.Err(); err != nil {
+		return DeliveryReceipt{}, err
+	}
+	if !sameDirectory(root) {
+		return DeliveryReceipt{}, errcode.ExportUnverified.Wrap(errDeliveryChanged)
+	}
+	d.ZIP = filepath.Join(root.Name(), "report.zip")
+	file, err := createPrivate(root, "receipt.json")
+	if err != nil {
+		return DeliveryReceipt{}, errcode.Redact(err, "cannot reserve the private delivery receipt")
+	}
+	closed := false
+	defer func() {
+		if err != nil {
+			if !closed {
+				file.Close()
+			}
+			if file.discard() != nil {
+				err = errcode.Redact(err, "delivery failed, check for a partial or replaced receipt")
+			}
+		}
+	}()
+	err = deliver(ctx, b, sql, d, root, func(r DeliveryReceipt) error {
+		data, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		n, writeErr := file.Write(append(data, '\n'))
+		closeErr := file.Close()
+		closed = true
+		if err := errors.Join(writeErr, closeErr); err != nil {
+			return err
+		}
+		current, err := root.Lstat(file.path)
+		if err != nil || !os.SameFile(file.original, current) || current.Size() != int64(n) || !sameDirectory(root) {
+			return errcode.ExportUnverified.Wrap(errDeliveryChanged)
+		}
+		receipt = r
+		return nil
+	})
+	if err != nil {
+		return DeliveryReceipt{}, err
+	}
+	return receipt, nil
+}
+
+func deliver(ctx context.Context, b db.Backend, sql string, d DeliveryOptions, root *os.Root, emit func(DeliveryReceipt) error) (err error) {
 	out, err := createPrivate(root, filepath.Base(d.ZIP))
 	if err != nil {
 		return errcode.Redact(err, "cannot create the ZIP, choose a new file in a writable directory")

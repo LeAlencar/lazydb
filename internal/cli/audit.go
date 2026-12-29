@@ -27,8 +27,8 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 			action = "mcp receipt"
 		}
 	case "batch":
-		if f.Arg(1) == "report" {
-			action = "batch report"
+		if sub := f.Arg(1); sub == "report" || sub == "deliver" {
+			action += " " + sub
 		}
 	case "diff":
 		if isQueryDiff(f) {

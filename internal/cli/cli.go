@@ -89,6 +89,7 @@ var commands = []command{
 	{"schedule receipts", "NAME", "Show up to 30 recent attempts and missed windows, newest first"},
 	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
 	batchReportCommand,
+	batchDeliverCommand,
 	{"report list", "", "List saved report names offline"},
 	{"report presets", "", "List saved report preset names offline"},
 	{"report describe", "NAME | --preset NAME", "Show parameter types and requirements offline"},
@@ -247,7 +248,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
 	f.StringVar(&o.chart.Y, "y", "", "Exact numeric column for --chart line or bar")
 	f.StringVar(&o.chart.Unit, "unit", "", "Display unit for --chart values")
-	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in diff query, report, batch report, grants create, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
+	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in diff query, report, batch, grants create, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name or explicit CLIENT/ALIAS from lazydb clients --json")
 	f.StringArrayVar(&o.clientProfiles, "profile", []string{}, "Exact ungrouped connection name for clients add (repeatable)")
 	f.StringVar(&o.discoveryPath, "discovery", "", "TOML allowlist of public connection names and separate grants for each saved profile in mcp, capabilities or agent init")
@@ -275,12 +276,12 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.htmlPath, "html", "", "New standalone HTML file for report, render or dashboard")
 	f.StringVar(&o.xlsxPath, "xlsx", "", "New XLSX file for report, render or workbook (literal text by default)")
 	f.StringVar(&o.parquetPath, "parquet", "", "New Parquet file with nullable text and binary columns for report or render")
-	f.BoolVar(&o.requireComplete, "require-complete", false, "Reject incomplete or unknown results with report, report run, batch report or render. Always enabled for report deliver")
+	f.BoolVar(&o.requireComplete, "require-complete", false, "Reject incomplete or unknown results with report, report run, batch report or render. Always enabled for report deliver and batch deliver")
 	f.StringVar(&o.title, "title", "", "Title for --pdf and --html")
-	f.StringVar(&o.reportThemePath, "report-theme", "", "Local version 1 JSON theme for HTML from report, batch report or render. Overrides preset and client themes")
+	f.StringVar(&o.reportThemePath, "report-theme", "", "Local version 1 JSON theme for HTML from report, batch or render. Overrides preset and client themes")
 	f.StringVar(&o.contractPath, "contract", "", "Validate masked rows with a local version 1 or 2 JSON contract on report, report run, report deliver or render")
 	f.StringVar(&o.manifestPath, "manifest", "", "New delivery manifest beside all report or report run files for offline verification")
-	f.StringArrayVar(&o.requiredMasks, "require-mask", nil, "Require a declared zero-based masked column index in report verify or report deliver (repeatable)")
+	f.StringArrayVar(&o.requiredMasks, "require-mask", nil, "Require a declared zero-based masked column index in report verify, report deliver or batch deliver (repeatable)")
 	f.StringVar(&o.format, "format", "", "table, json, csv (query) or markdown (context with --budget)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
 	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows or catalog results (1–10000 unless otherwise specified)")
@@ -304,12 +305,12 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.brief, "brief", false, "Index commands with lazydb help --brief --json")
 	f.Lookup("brief").Hidden = true // Keep this help-only switch out of both global guides.
 	f.BoolVar(&o.version, "version", false, "Show build version")
-	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, batch report, report incremental, report deliver, report or report run offline without connecting or writing files. Use report preview for a live sample")
+	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, batch, report incremental, report deliver, report or report run offline without connecting or writing files. Use report preview for a live sample")
 	f.BoolVar(&o.apply, "apply", false, "Save a validated profile import, write agent init files or install a verified standalone update")
-	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report compare, report run, report deliver, report incremental, batch report or dashboard (repeat once per name)")
+	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report compare, report run, report deliver, report incremental, batch or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
-	f.StringVar(&o.outputDir, "output-dir", "", "Existing project directory for agent init, or directory for report run or batch report with --preset or --output-format. For grants create use a private absolute directory")
-	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report deliver, report run or batch report --output-dir or receipts list ("+strings.Join(reportFormats, ", ")+") or grants create ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
+	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for agent init, report run, batch report or batch deliver. For grants create use a private absolute directory")
+	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report deliver, report run, batch report, batch deliver or receipts list ("+strings.Join(reportFormats, ", ")+") or grants create ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
 	return f
 }
 
@@ -381,7 +382,7 @@ func (o *options) validate(f *pflag.FlagSet, interactive bool) error {
 		return o.validateOPList(f)
 	}
 	if f.Changed("dry-run") && (cmd != "report" || f.Arg(1) == "preview") {
-		return errors.New("--dry-run requires connections import, connections import-op, report, report run, report deliver, report incremental or batch report")
+		return errors.New("--dry-run requires connections import, connections import-op, report, report run, report deliver, report incremental, batch report or batch deliver")
 	}
 	if f.Changed("discovery") && (cmd != "mcp" || o.discoveryPath == "" || o.discoveryPath == "-" ||
 		f.Changed("policy") || f.Changed("conn") || f.Changed("dsn") || f.Changed("sqlite") || f.Changed("demo")) {
@@ -539,7 +540,7 @@ func (o *options) validate(f *pflag.FlagSet, interactive bool) error {
 		return errors.New("--file requires sql, query, explain, report, render, workbook, dashboard, stats or watch")
 	}
 	if f.Changed("param") && !executesTemplate(f) {
-		return errors.New("--param requires report preview, report compare, report run, report deliver, report incremental, dashboard or batch report")
+		return errors.New("--param requires report preview, report compare, report run, report deliver, report incremental, dashboard, batch report or batch deliver")
 	}
 	switch cmd {
 	case "":
@@ -951,7 +952,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if len(o.maskArgs) > 0 && cmd != "workbook" && cmd != "grants" {
 		if cmd != "report" && cmd != "render" && cmd != "stats" && cmd != "batch" && !isQueryDiff(f) {
-			return fail(2, errors.New("--mask requires diff query, report, batch report, render, workbook or stats"))
+			return fail(2, errors.New("--mask requires diff query, report, batch, render, workbook or stats"))
 		}
 		o.mask, err = export.ParseMask(o.maskArgs)
 		if err != nil {
@@ -975,7 +976,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if f.Changed("report-theme") {
 		if (o.htmlPath == "" && !slices.Contains(o.outputFormats, "html")) || o.reportThemePath == "" || o.reportThemePath == "-" {
-			return fail(2, errors.New("use --report-theme FILE with HTML output from report, batch report or render"))
+			return fail(2, errors.New("use --report-theme FILE with HTML output from report, batch or render"))
 		}
 		o.reportTheme, err = export.LoadReportTheme(o.reportThemePath)
 		if err != nil {

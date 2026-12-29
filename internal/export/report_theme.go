@@ -2,6 +2,7 @@ package export
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -26,10 +27,20 @@ const (
 // ReportTheme contains only validated presentation data. No file paths,
 // profile settings or SQL definitions are needed while streaming rows.
 type ReportTheme struct {
+	sourceHash                     [sha256.Size]byte
 	brand, title, subtitle, footer string
 	primary, accent, onPrimary     string
 	logoPNG                        string
 	locale                         reportLocale
+}
+
+// SourceHash includes the validated theme file and its optional embedded
+// logo so a retry can detect a change to either without reopening them.
+func (t *ReportTheme) SourceHash() string {
+	if t == nil {
+		return ""
+	}
+	return hex.EncodeToString(t.sourceHash[:])
 }
 
 // LoadReportTheme validates the complete theme before opening any output.
@@ -74,6 +85,7 @@ func LoadReportTheme(path string) (*ReportTheme, error) {
 			return nil, fmt.Errorf("report theme logo: %w", err)
 		}
 	}
+	t.sourceHash = sha256.Sum256(append(raw, t.logoPNG...))
 	return t, nil
 }
 

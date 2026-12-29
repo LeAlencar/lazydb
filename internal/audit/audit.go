@@ -50,7 +50,7 @@ func StartCLI(stderr io.Writer, action string) *Operation {
 	case "receipts list", "receipts trend", "receipts paths", "receipts clear", "report verify", "mcp receipt":
 	case "report bundle", "report deliver":
 	case "schedule enable", "schedule list", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
-	case "batch report", "grants create", "grants list", "grants revoke", "activity":
+	case "batch report", "batch deliver", "grants create", "grants list", "grants revoke", "activity":
 	case "config path", "config check", "clients", "clients add", "connections", "connections add", "connections import", "connections import-op", "connections op-list", "connections migrate", "connections remove",
 		"diff", "diff query", "drivers", "completion", "databases", "search", "mcp", "report", "report list", "report presets", "report describe", "report run", "report incremental", "render", "sql",
 		"stats", "stats query", "workbook", "dashboard", "explain", "doctor", "watch", "report preview", "report compare", "update":

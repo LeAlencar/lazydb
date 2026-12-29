@@ -97,8 +97,17 @@ func (o Options) ValidateManifestPaths(outputDir string) error {
 // pathname again before reporting success in case the directory was moved.
 func openDelivery(path string) (*os.Root, error) {
 	dir, name := filepath.Split(path)
+	if !validDeliveryName(name, nil) {
+		return nil, errManifestPaths
+	}
+	return OpenDeliveryDirectory(dir)
+}
+
+// OpenDeliveryDirectory pins a local directory without following links,
+// including when a batch needs to create private subdirectories first.
+func OpenDeliveryDirectory(dir string) (*os.Root, error) {
 	dir, err := deliveryDir(dir)
-	if err != nil || !validDeliveryName(name, nil) {
+	if err != nil {
 		return nil, errManifestPaths
 	}
 	info, err := deliveryDirectoryInfo(dir)
