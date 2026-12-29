@@ -1549,6 +1549,28 @@ func TestInvalidRequiredReportMasks(t *testing.T) {
 	}
 }
 
+func TestAgentInitCLI(t *testing.T) {
+	isolatedCLI(t)
+	doc := readCommandHelp(t, "agent init")
+	form := doc.Forms[0]
+	if !form.Flags["client"].Required || !form.Flags["output-dir"].Required || form.Flags["dsn"] != nil ||
+		!slices.Equal(form.Flags["client"].Enum, []string{"codex", "claude"}) || len(form.ExactlyOne) != 4 {
+		t.Fatal("incorrect agent init discovery")
+	}
+	dir := t.TempDir()
+	out, _ := run(t, "", 0, "agent", "init", "--client", "codex", "--output-dir", dir, "--demo", "--format", "table")
+	for _, part := range []string{"Preview", "--apply", dir, ".agents/skills/lazydb/SKILL.md", ".codex/config.toml", "query", "[mcp_servers.lazydb]", "To remove"} {
+		if !strings.Contains(out, part) {
+			t.Fatal("missing agent preview detail", part)
+		}
+	}
+	_, msg := run(t, "", 2, "agent", "init", "--client", "do_not_emit", "--demo", "--output-dir", dir, "--json")
+	checkHelpSchema(t, doc.ErrorSchema, msg, true)
+	if strings.Contains(msg, "do_not_emit") {
+		t.Fatal("leaked invalid client value")
+	}
+}
+
 func TestMCPReportGuideAndStartup(t *testing.T) {
 	isolatedCLI(t)
 	guide, _ := run(t, "", 0, "--help", "--json")

@@ -71,6 +71,7 @@ var commands = []command{
 	{"grants revoke", "ID", "Cancel an MCP task grant including live calls"},
 	{"activity", "[--approvals DIR]", "Monitor local MCP tasks with LAZYDB_ACTIVITY=1 and optionally host a private review inbox"},
 	{"approvals", "DIR", "Review individual MCP queries and exports in a private terminal inbox"},
+	{"agent init", agentInitArgs, "Preview the project skill and MCP setup for Codex or Claude Code. Write new files only with --apply"},
 	{"mcp", "[--policy FILE | --discovery FILE | --grant ID] [--require-approval DIR]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"receipts list", "[TERM]", "Search private report history by profile, target or template. Filter by --output-format"},
@@ -245,8 +246,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in diff query, report, batch report, grants create, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name or explicit CLIENT/ALIAS from lazydb clients --json")
 	f.StringArrayVar(&o.clientProfiles, "profile", []string{}, "Exact ungrouped connection name for clients add (repeatable)")
-	f.StringVar(&o.discoveryPath, "discovery", "", "TOML allowlist of public connection names and separate grants for each saved profile in mcp or capabilities")
-	f.StringVar(&o.policyPath, "policy", "", "TOML policy fixing the saved profile, tools, catalog and report names for mcp or capabilities")
+	f.StringVar(&o.discoveryPath, "discovery", "", "TOML allowlist of public connection names and separate grants for each saved profile in mcp, capabilities or agent init")
+	f.StringVar(&o.policyPath, "policy", "", "TOML policy fixing the saved profile, tools, catalog and report names for mcp, capabilities or agent init")
 	f.StringVar(&o.dsn, "dsn", "", "Database URL (or set LAZYDB_DSN)")
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
@@ -254,7 +255,7 @@ func (o *options) flags() *pflag.FlagSet {
 	o.opFlags(f)
 	f.StringVar(&o.reviewID, "review-id", "", "ID from the offline connections import-op dry run, required with --apply")
 	f.StringVar(&o.secretRef, "secret-ref", "", "Public reference to a server URL for connections add ("+strings.Join(secretref.Formats(), ", ")+")")
-	f.StringVar(&o.client, "client", "", "Existing client name for connections add or an offline theme preview with render --html")
+	f.StringVar(&o.client, "client", "", "Existing client name for connections add or render --html. For agent init choose codex or claude")
 	f.StringVar(&o.env, "env", "", "Variable name for connections add")
 	f.StringVar(&o.sshEndpoint, "ssh", "", "SSH agent jump host USER@HOST[:PORT] for connections add")
 	f.StringVar(&o.knownHosts, "ssh-known-hosts", "", "Absolute known_hosts file for --ssh (default ~/.ssh/known_hosts)")
@@ -300,10 +301,10 @@ func (o *options) flags() *pflag.FlagSet {
 	f.Lookup("brief").Hidden = true // Keep this help-only switch out of both global guides.
 	f.BoolVar(&o.version, "version", false, "Show build version")
 	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, batch report, report incremental, report or report run offline without connecting or writing files. Use report preview for a live sample")
-	f.BoolVar(&o.apply, "apply", false, "Save a validated profile import or install a verified standalone update")
+	f.BoolVar(&o.apply, "apply", false, "Save a validated profile import, write agent init files or install a verified standalone update")
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report compare, report run, report incremental, batch report or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
-	f.StringVar(&o.outputDir, "output-dir", "", "Existing directory for report run or batch report with --preset or --output-format. For grants create use a private absolute directory")
+	f.StringVar(&o.outputDir, "output-dir", "", "Existing project directory for agent init, or directory for report run or batch report with --preset or --output-format. For grants create use a private absolute directory")
 	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report run or batch report --output-dir or receipts list ("+strings.Join(reportFormats, ", ")+") or grants create ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
 	return f
 }
@@ -696,6 +697,15 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if cmd == "setup" && !o.help && !o.version {
 		return o.setup(ctx, f, duplicate, in, out, stderr)
 	}
+	// Agent setup is offline and a preview must not create even an audit file.
+	if err != nil && (cmd == "agent" || cmd == "" && slices.Contains(args, "agent")) {
+		return report(stderr, o.json || o.format == "json" || !isTerminal(out), 2, errAgentInitUsage)
+	}
+	if cmd == "agent" && !o.help && !o.version {
+		ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+		defer stop()
+		return o.agentInit(ctx, f, duplicate, out, stderr)
+	}
 	// Like the browser, draft gives Bubble Tea ownership of SIGINT and
 	// never enters the CLI query or audit paths.
 	if err != nil && (cmd == "draft" || cmd == "" && slices.Contains(args, "draft")) {
@@ -780,7 +790,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	// A misplaced --apply must not fall through to implicit help and exit 0.
 	if f.Changed("apply") && !o.help && !o.version && cmd != "help" && cmd != "update" {
 		if !importing {
-			return fail(2, errors.New("--apply requires connections import, connections import-op or update"))
+			return fail(2, errors.New("--apply requires connections import, connections import-op, agent init or update"))
 		}
 		if duplicate != "" {
 			return fail(2, errProfileImportUsage)
