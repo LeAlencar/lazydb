@@ -33,9 +33,10 @@ type Options struct {
 	XLSX             string
 	Parquet          string
 	Limit            int
-	RequireComplete  bool      // discard all outputs unless receipt metadata confirms completeness
-	Progress         func(int) // cumulative row count after each batch
-	Args             []any     // bound by the driver for live reports
+	RequireComplete  bool           // discard all outputs unless receipt metadata confirms completeness
+	Progress         func(int)      // cumulative row count after each batch
+	Args             []any          // bound by the driver for live reports
+	stage            *deliveryStage // retain the trusted declaration and file identities through packaging
 
 	// Snapshot received an explicit producer flag, including false.
 	InputTruncationKnown bool
@@ -164,7 +165,9 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 			return Summary{}, err
 		}
 		opts.Root = delivery.file.root
-		defer opts.Root.Close()
+		if opts.stage == nil {
+			defer opts.Root.Close()
+		}
 		summary.Manifest = opts.Manifest
 	}
 	defer func() {
@@ -187,6 +190,9 @@ func writeReport(ctx context.Context, opts Options, meta Metadata, stream func(f
 			summary = Summary{}
 		} else if opts.Pending != nil {
 			*opts.Pending = pending
+		} else if opts.stage != nil {
+			opts.stage.pending = pending
+			opts.stage.declared = delivery.declared
 		}
 	}()
 

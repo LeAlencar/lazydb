@@ -109,7 +109,7 @@ func Bundle(ctx context.Context, opts BundleOptions) (BundleInventory, error) {
 		return BundleInventory{}, errcode.Redact(err, "cannot create the ZIP, choose a new file in a writable directory")
 	}
 	inventory := BundleInventory{Version: 1, RowCount: s.RowCount, Truncated: s.Truncated, Metadata: *s.Metadata}
-	err = inventory.write(ctx, out, inputs)
+	err = inventory.write(ctx, out, inputs, "")
 	err = errors.Join(err, out.Close(), ctx.Err())
 	if err != nil {
 		message := "could not finish the ZIP, check the input files and available space"
@@ -123,7 +123,7 @@ func Bundle(ctx context.Context, opts BundleOptions) (BundleInventory, error) {
 	return inventory, nil
 }
 
-func (b *BundleInventory) write(ctx context.Context, out io.Writer, inputs []bundleInput) error {
+func (b *BundleInventory) write(ctx context.Context, out io.Writer, inputs []bundleInput, comparison string) error {
 	archive := zip.NewWriter(out)
 	for _, input := range inputs {
 		entry, err := addBundleFile(ctx, archive, "report."+input.format, input.format, io.LimitReader(input.file, input.info.Size()))
@@ -136,7 +136,7 @@ func (b *BundleInventory) write(ctx context.Context, out io.Writer, inputs []bun
 		}
 		b.Files = append(b.Files, entry)
 	}
-	summary, err := addBundleFile(ctx, archive, "summary.txt", "txt", strings.NewReader(b.SummaryText()))
+	summary, err := addBundleFile(ctx, archive, "summary.txt", "txt", strings.NewReader(b.SummaryText()+comparison))
 	if err != nil {
 		return err
 	}

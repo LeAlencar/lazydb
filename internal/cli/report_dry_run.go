@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -53,6 +54,7 @@ type reportPlan struct {
 	Limit          int      `json:"limit"`
 	MaskCount      int      `json:"mask_count"`
 	ParameterCount int      `json:"parameter_count"`
+	ReadTiming     string   `json:"read_timing,omitempty"`
 	Verified       []string `json:"verified"`
 	Deferred       []string `json:"deferred"`
 }
@@ -92,6 +94,9 @@ func (p printer) planReport(o options, f *pflag.FlagSet, template *boundReport) 
 		if o.requireComplete {
 			plan.Deferred = append(plan.Deferred, "completeness")
 		}
+		if isReportDeliver(f) {
+			plan.planDelivery(o)
+		}
 	} else {
 		plan.Destination = "stdout"
 		plan.Formats = []string{"chart"}
@@ -119,6 +124,9 @@ func (p printer) planReport(o options, f *pflag.FlagSet, template *boundReport) 
 		err = json.NewEncoder(p.out).Encode(plan)
 	} else {
 		err = p.table(plan.table())
+		if err == nil && plan.ReadTiming != "" {
+			_, err = fmt.Fprintln(p.out, plan.ReadTiming)
+		}
 	}
 	if err != nil {
 		return report(p.err, p.machine, 1, errors.New("cannot write report plan to stdout"))
