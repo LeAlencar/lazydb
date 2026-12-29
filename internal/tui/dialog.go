@@ -33,6 +33,7 @@ const (
 	savingDialog
 	formatDialog
 	reportDialog
+	reportCenterDialog
 	bookmarkMode
 	sqlPathDialog
 	sqlOverwriteDialog
@@ -212,6 +213,9 @@ func (m *Model) finishDialog(result dialogResult) tea.Cmd {
 		} else {
 			m.statusbar.SetStatus("Bookmark saved")
 		}
+		return nil
+	case d.mode == reportCenterDialog:
+		d.lines, d.offset = result.lines, 0
 		return nil
 	case d.mode == planDialog:
 		d.mode, d.plan, d.lines = messageDialog, result.plan, nil

@@ -151,5 +151,6 @@ func (m *Model) SelectNextOccurrence() {
 	} else {
 		next.ranges = append(next.ranges, match)
 	}
+	m.scopes = nil
 	m.cursors, m.notice = &next, ""
 }

@@ -115,6 +115,8 @@ func (m Model) workspaceAction(e paletteEntry) (target, effect, shortcut string)
 		return m.label(), "Review local bookmark", ""
 	case "reports":
 		return "Saved reports", "List report templates", ""
+	case "report-center":
+		return "Report Center", "Browse local outcomes", ""
 	case "report":
 		return e.title, "Review inputs and masks", ""
 	case "statement":
@@ -122,6 +124,10 @@ func (m Model) workspaceAction(e paletteEntry) (target, effect, shortcut string)
 			return "Selection or statement", "Review SQL before running", e.detail
 		}
 		return "Selection or statement", "Run SQL in this tab", e.detail
+	case "expand-selection":
+		return m.label(), "Select enclosing SQL", e.detail
+	case "shrink-selection":
+		return m.label(), "Restore prior selection", e.detail
 	case "page", "results":
 		target = "Loaded SQL results"
 		if e.action == "page" {

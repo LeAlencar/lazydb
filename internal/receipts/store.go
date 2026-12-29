@@ -37,7 +37,8 @@ type Details struct {
 
 type record struct {
 	Details
-	Files []reference `json:"files"`
+	Files      []reference `json:"files"`
+	Provenance *Provenance `json:"provenance,omitempty"`
 }
 
 type reference struct {
@@ -111,16 +112,19 @@ func capture(path, format string) (reference, error) {
 	return reference{format, absolute, info.Size(), info.ModTime().UnixNano(), identity(info)}, nil
 }
 
-// Save accepts only the public source identifiers and completed receipt. The
-// caller supplies the selected formats by path, independent of file suffix.
-func Save(ctx context.Context, keep int, profile string, demo bool, report string, result export.Summary, formats map[string]string) error {
+// Save accepts only public source identifiers, a completed receipt and optional
+// opaque trend tags. File formats are independent of the path suffix.
+func Save(ctx context.Context, keep int, profile string, demo bool, report string, result export.Summary, formats map[string]string, provenance *Provenance) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if keep < 1 || keep > MaxKeep || result.Metadata == nil || len(result.Files) == 0 {
 		return errStore
 	}
-	r := record{Details: Details{
+	if provenance != nil && (!provenance.known() || !config.ValidPublicName(profile) || !config.ValidReportName(report)) {
+		return errStore
+	}
+	r := record{Provenance: provenance, Details: Details{
 		Time: time.Now().UTC(), Report: report, Target: "direct",
 		RowCount: result.RowCount, Truncated: result.Truncated, Metadata: *result.Metadata,
 	}}

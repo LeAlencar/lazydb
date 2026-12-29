@@ -110,10 +110,42 @@ func (ref reference) file() File {
 
 func decode(data []byte) (record, error) {
 	var r record
+	r.RowCount = -1 // A missing count is not a measured zero.
 	if len(data) > maxRecordBytes || json.Unmarshal(data, &r) != nil || !r.valid() {
 		return record{}, errStore
 	}
 	return r, nil
+}
+
+// Scan one bounded snapshot in commit order, newest first. A visitor can
+// stop early by returning false. Never inspect recorded paths here.
+func scan(ctx context.Context, before int64, visit func(int64, record) bool) error {
+	db, err := open(ctx, false)
+	if err != nil || db == nil {
+		return err
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(ctx, `SELECT id, substr(data, 1, ?) FROM receipts
+		WHERE ? = 0 OR id < ? ORDER BY id DESC LIMIT ?`, maxRecordBytes+1, before, before, MaxKeep)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var data []byte
+		if err := rows.Scan(&id, &data); err != nil {
+			return err
+		}
+		r, err := decode(data)
+		if err != nil {
+			return err
+		}
+		if !visit(id, r) {
+			break
+		}
+	}
+	return errors.Join(rows.Close(), rows.Err(), ctx.Err())
 }
 
 // List checks only files on the requested page. Release the SQLite reader
@@ -123,43 +155,21 @@ func List(ctx context.Context, f Filter) (Page, error) {
 	if f.Limit < 1 || f.Limit > MaxLimit || f.Before < 0 {
 		return Page{}, errStore
 	}
-	db, err := open(ctx, false)
-	if err != nil || db == nil {
-		return page, err
-	}
-	defer db.Close()
-	rows, err := db.QueryContext(ctx, `SELECT id, substr(data, 1, ?) FROM receipts
-		WHERE ? = 0 OR id < ? ORDER BY id DESC LIMIT ?`, maxRecordBytes+1, f.Before, f.Before, MaxKeep)
-	if err != nil {
-		return Page{}, err
-	}
-	defer rows.Close()
 	f.Term = strings.ToLower(f.Term)
 	var refs [][]reference
-	for rows.Next() {
-		var id int64
-		var data []byte
-		if err := rows.Scan(&id, &data); err != nil {
-			return Page{}, err
-		}
-		r, err := decode(data)
-		if err != nil {
-			return Page{}, err
-		}
+	err := scan(ctx, f.Before, func(id int64, r record) bool {
 		if !r.matches(f) {
-			continue
+			return true
 		}
 		if len(page.Receipts) == f.Limit {
 			page.Truncated = true
-			break
+			return false
 		}
 		page.Receipts = append(page.Receipts, Entry{ID: id, Details: r.Details})
 		refs = append(refs, r.Files)
-	}
-	if err := rows.Close(); err != nil {
-		return Page{}, err
-	}
-	if err := rows.Err(); err != nil {
+		return true
+	})
+	if err != nil {
 		return Page{}, err
 	}
 	for i, files := range refs {
@@ -173,9 +183,48 @@ func List(ctx context.Context, f Filter) (Page, error) {
 	return page, ctx.Err()
 }
 
+// ForTarget reads the bounded history once, without touching any output
+// volume. Direct connections and withheld profile names have no stable
+// identity. A saved profile named "demo" is distinct from the built-in demo.
+func ForTarget(ctx context.Context, profile string, demo bool) ([]Entry, error) {
+	if profile == "" && !demo || profile != "" && !config.ValidPublicName(profile) {
+		return nil, nil
+	}
+	var entries []Entry
+	err := scan(ctx, 0, func(id int64, r record) bool {
+		if profile != "" {
+			if r.Target != "saved" || r.Profile != profile {
+				return true
+			}
+		} else if r.Target != "demo" || r.Profile != "" {
+			return true
+		}
+		entry := Entry{ID: id, Details: r.Details}
+		for _, ref := range r.Files {
+			entry.Files = append(entry.Files, File{Format: ref.Format})
+		}
+		entries = append(entries, entry)
+		return true
+	})
+	if err != nil {
+		return nil, err
+	}
+	return entries, nil
+}
+
 // Reveal returns the recorded locations for one explicitly selected receipt.
 // It never opens a report or searches the filesystem for a replacement.
 func Reveal(ctx context.Context, id int64) (Paths, error) {
+	return reveal(ctx, id, nil)
+}
+
+// Reveal rechecks the selected identity before looking up any file. Even
+// replacing the entire history database can leave the same ID in use.
+func (e Entry) Reveal(ctx context.Context) (Paths, error) {
+	return reveal(ctx, e.ID, &e.Details)
+}
+
+func reveal(ctx context.Context, id int64, selected *Details) (Paths, error) {
 	db, err := open(ctx, false)
 	if err != nil {
 		return Paths{}, err
@@ -195,6 +244,10 @@ func Reveal(ctx context.Context, id int64) (Paths, error) {
 	r, err := decode(data)
 	if err != nil {
 		return Paths{}, err
+	}
+	if selected != nil && (selected.Target != r.Target || selected.Profile != r.Profile ||
+		selected.Report != r.Report || !selected.Time.Equal(r.Time)) {
+		return Paths{}, ErrNotFound
 	}
 	paths := Paths{ID: id}
 	for _, ref := range r.Files {

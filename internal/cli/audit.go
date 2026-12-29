@@ -35,7 +35,7 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 			action = "diff query"
 		}
 	case "receipts":
-		if sub := f.Arg(1); sub == "list" || sub == "paths" || sub == "clear" {
+		if sub := f.Arg(1); sub == "list" || sub == "trend" || sub == "paths" || sub == "clear" {
 			action += " " + sub
 		}
 	case "schedule":
@@ -78,7 +78,7 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 		return op // Only individual tool calls have a target.
 	}
 	switch action {
-	case "databases", "ping", "schemas", "tables", "describe", "search", "context", "join", "mcp", "report", "report run", "report incremental", "query", "report preview", "report compare", "dashboard", "stats query", "explain", "watch":
+	case "databases", "ping", "schemas", "tables", "describe", "search", "context", "join", "mcp", "report", "report run", "report deliver", "report incremental", "query", "report preview", "report compare", "dashboard", "stats query", "explain", "watch":
 		op.Target(o.name, o.demo)
 	case "doctor":
 		if !o.ping {

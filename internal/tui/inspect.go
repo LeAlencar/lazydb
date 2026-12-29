@@ -16,6 +16,18 @@ func (m *Model) runStatement() tea.Cmd {
 	return tea.Batch(m.move("j"), m.queryeditor.RunStatement(m.pool.Driver()))
 }
 
+func (m *Model) selectSQLScope(expand bool) {
+	if !expand {
+		m.queryeditor.ShrinkSelection()
+		return
+	}
+	driver := ""
+	if m.pool != nil {
+		driver = m.pool.Driver()
+	}
+	m.queryeditor.ExpandSelection(driver)
+}
+
 func (m *Model) openJSON() {
 	var data *db.QueryResult
 	var row, col int

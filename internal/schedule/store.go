@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -196,28 +197,47 @@ func (s *state) status() Status {
 
 func List() ([]Status, error) {
 	list := []Status{}
-	root, err := schedules(false)
-	if errors.Is(err, errMissing) {
-		return list, nil
-	}
+	err := visit(context.Background(), func(s *state) error {
+		list = append(list, s.status())
+		return nil
+	})
 	if err != nil {
 		return nil, err
+	}
+	return list, nil
+}
+
+func visit(ctx context.Context, fn func(*state) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	root, err := schedules(false)
+	if errors.Is(err, errMissing) {
+		return nil
+	}
+	if err != nil {
+		return err
 	}
 	defer root.Close()
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
-		return nil, errStore
+		return errStore
 	}
 	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		name, ok := strings.CutSuffix(e.Name(), ".json")
 		if !ok || !config.ValidReportName(name) {
 			continue
 		}
 		s, err := load(root, name)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		list = append(list, s.status())
+		if err := fn(s); err != nil {
+			return err
+		}
 	}
-	return list, nil
+	return ctx.Err()
 }

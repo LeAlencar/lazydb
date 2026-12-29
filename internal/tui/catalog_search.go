@@ -37,6 +37,9 @@ func (m *Model) filterPicker(term string) tea.Cmd {
 		return m.openFavorites(term)
 	}
 	m.picker.filter, m.picker.row = term, 0
+	if m.picker.commands() && term == "" {
+		m.picker.row = m.current
+	}
 	return nil
 }
 

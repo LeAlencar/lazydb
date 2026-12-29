@@ -532,6 +532,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.tableview.SetRelated(msg.result)
 	case pickerResult:
 		m.finishPicker(msg)
+	case reportCenterResult:
+		m.finishReportCenter(msg)
 	case globalNamesMsg, globalMatches, globalBookmarkMsg:
 		return m.finishGlobalSearch(msg)
 	case slowTableMsg:
@@ -541,6 +543,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	case tableview.EditExpiredMsg:
 		m.tableview.ExpireEdit(msg)
 	case tableMsg:
+		m.invalidateCommands()
 		edit := m.pendingEdit
 		move := m.recordMove
 		m.finishPage()
@@ -575,6 +578,7 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		}
 		cmd = tea.Batch(cmd, m.advanceRecordMove(move))
 	case metadataMsg:
+		m.invalidateCommands()
 		m.finishWork(metadataWork, msg.indexErr != nil || msg.linkErr != nil)
 		m.tableview.SetIndexes(msg.indexes)
 		m.focusObject("index")
@@ -610,6 +614,9 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 	case queryeditor.ExecuteQueryMsg:
 		return m.takeSubmission(msg)
 	case queryMsg:
+		if msg.buffer == m.sqlBuffer && msg.next == nil {
+			m.invalidateCommands()
+		}
 		return m.receiveSQL(msg)
 	case sqlFileResult:
 		return m.finishSQLFile(msg)
@@ -694,6 +701,11 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 	}
 	if isKey && m.activePanel == panelQuery {
 		switch k {
+		case "alt+up", "alt+down":
+			if !m.queryeditor.Browsing() {
+				m.selectSQLScope(k == "alt+up")
+				return nil
+			}
 		case "ctrl+s":
 			return m.bufferAction("buffer-save")
 		case "ctrl+r":
@@ -860,6 +872,8 @@ func (m Model) View() tea.View {
 		v.Content = m.globalSearchView()
 	case m.dialog != nil && m.dialog.mode == reportDialog:
 		v.Content = m.reportView()
+	case m.picker != nil && m.picker.center != nil:
+		v.Content = m.reportCenterView()
 	case m.dialog != nil && m.dialog.plan != nil:
 		if m.mouseEnabled {
 			v.MouseMode = tea.MouseModeCellMotion
