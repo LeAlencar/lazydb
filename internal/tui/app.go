@@ -113,6 +113,7 @@ type workspace struct {
 	tableview                                  tableview.Model
 	statusbar                                  statusbar.Model
 	back                                       []location
+	locationBack                               *locationFocus
 	recordMove                                 *recordMove
 	customWidth, customHeight                  int
 	explorerWidth, explorerVelocity            float64
@@ -196,6 +197,7 @@ func (m *Model) startBrowser() {
 
 func (m *Model) focus(p panel) {
 	if p != m.activePanel {
+		m.locationBack = nil
 		m.zoomed = false
 	}
 	m.activePanel = p
@@ -331,6 +333,7 @@ func (m *Model) loadView(schema, table string, view tableview.Bookmark, recount 
 	if m.picker != nil && m.picker.relationships != nil && (schema != m.tableview.Schema() || table != m.tableview.TableName()) {
 		m.closePicker()
 	}
+	m.locationBack = nil
 	m.restoreTable = nil
 	m.jump = objectFocus{}
 	if m.pool == nil {
@@ -828,6 +831,11 @@ func (m *Model) input(msg tea.Msg) tea.Cmd {
 				m.sidebar, cmd = m.sidebar.Update(msg)
 				return tea.Batch(cmd, m.transition())
 			case "backspace":
+				if f := m.locationBack; f != nil {
+					m.locationBack = nil
+					m.setLocationFocus(*f)
+					return m.transition()
+				}
 				return m.goBack(len(m.back) - 1)
 			case "c":
 				return m.connections()

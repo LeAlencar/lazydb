@@ -150,6 +150,8 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		m.helpOffset = 0
 	case "w", "g":
 		m.picker = &switcher{row: m.current}
+	case ".":
+		m.showLocation()
 	case "s":
 		m.showClients(m.clientName)
 	case "0":
@@ -195,6 +197,9 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.checkFavorite(e.object())
 	}
 	m.closePicker()
+	if strings.HasPrefix(e.action, "location-") {
+		return m.chooseLocation(e)
+	}
 	if e.action == "buffer-select" {
 		return m.selectBuffer(m.buffers[e.tab])
 	}
@@ -205,6 +210,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.bufferAction(e.action)
 	}
 	switch e.action {
+	case "location":
+		m.showLocation()
 	case "home":
 		m.showHome()
 	case "snippet", "restore":
@@ -379,6 +386,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	}
 	entries = append(entries,
 		paletteEntry{title: "Home", detail: "ctrl+b 0", action: "home", keyword: "home"},
+		paletteEntry{title: "Location bar", action: "location", keyword: "location", detail: "ctrl+b ."},
 		paletteEntry{title: "Client workspaces", detail: "ctrl+b s", action: "client-list", keyword: "clients"},
 		paletteEntry{title: "Manage clients and environments", action: "client-manage", keyword: "manage"},
 		paletteEntry{title: "Open SQL editor", detail: ":", action: "sql", keyword: "sql"},
