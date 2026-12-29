@@ -57,22 +57,24 @@ type reportMask struct {
 func ReportFormats() []string { return []string{"csv", "html", "xlsx"} }
 
 func (p *Policy) configureReports(output *reportOutput) error {
-	if p.tools["list_reports"] || p.tools["describe_report"] || p.tools["run_report"] {
-		if len(p.reports) == 0 || len(p.reports) > 32 {
-			return errPolicy
-		}
-	}
 	if !p.tools["run_report"] {
 		if output != nil {
 			return errPolicy
 		}
 		return nil
 	}
-	if output == nil || len(output.Masks) != len(p.reports) {
+	if output == nil || p.configureMasks(output.Masks) != nil {
+		return errPolicy
+	}
+	return p.configureOutput(output)
+}
+
+func (p *Policy) configureMasks(masks []reportMask) error {
+	if len(masks) != len(p.reports) {
 		return errPolicy
 	}
 	p.masks = make(map[string]export.Mask)
-	for _, entry := range output.Masks {
+	for _, entry := range masks {
 		if _, seen := p.masks[entry.Report]; seen || !p.reports[entry.Report] || len(entry.Columns) == 0 {
 			return errPolicy
 		}
@@ -82,7 +84,7 @@ func (p *Policy) configureReports(output *reportOutput) error {
 		}
 		p.masks[entry.Report] = mask
 	}
-	return p.configureOutput(output)
+	return nil
 }
 
 func (p *Policy) configureOutput(output *reportOutput) error {

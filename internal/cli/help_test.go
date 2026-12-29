@@ -191,6 +191,14 @@ func prepareHelpExample(t *testing.T, path string) {
 		prepareScheduleExample(t, path)
 	case "update":
 		fakeUpdate(t)
+	case "mcp restrict":
+		run(t, "", 0, "connections", "add", "reader", "--env", "RESTRICT_FIXTURE")
+		run(t, "", 0, "clients", "add", "North", "--profile", "reader")
+		write("approved.toml", "[[connections]]\nname='test'\nprofile='reader'\nmode='database-role'\ntools=['tables','query']")
+		write("recipe.toml", "version=1\nmode='catalog'\ntools=['tables']\ncatalog=[{schema='main',table='orders'}]")
+		if err := os.Mkdir("reviewed", 0700); err != nil {
+			t.Fatal(err)
+		}
 	case "grants create", "grants revoke":
 		run(t, "", 0, "connections", "add", "reader", "--env", "LAZYDB_GRANT_FIXTURE")
 	case "connections add":

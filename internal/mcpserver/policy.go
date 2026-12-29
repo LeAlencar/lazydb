@@ -80,7 +80,14 @@ func decodePolicy(path string, file any) error {
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
-	if err != nil || len(data) > maxBytes {
+	if err != nil {
+		return errPolicy
+	}
+	return decodePolicyBytes(data, file)
+}
+
+func decodePolicyBytes(data []byte, file any) error {
+	if len(data) > maxBytes {
 		return errPolicy
 	}
 	meta, err := toml.NewDecoder(bytes.NewReader(data)).Decode(file)
@@ -102,6 +109,19 @@ func decodePolicy(path string, file any) error {
 // Validate each grant independently. TOML metadata paths cannot distinguish
 // array elements, so use nil slices and pointers to detect omitted fields.
 func (file policyFile) compile() (*Policy, error) {
+	p, err := file.compileScope()
+	if err != nil {
+		return nil, err
+	}
+	if err := p.configureReports(file.Output); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// A client recipe and a saved grant share the same scope checks. Only an
+// approved profile policy can supply a report output destination.
+func (file policyFile) compileScope() (*Policy, error) {
 	if config.ValidateConnectionName(file.Profile) != nil || file.Tools == nil {
 		return nil, errPolicy
 	}
@@ -161,8 +181,10 @@ func (file policyFile) compile() (*Policy, error) {
 		}
 		p.reports[name] = true
 	}
-	if err := p.configureReports(file.Output); err != nil {
-		return nil, err
+	if p.tools["list_reports"] || p.tools["describe_report"] || p.tools["run_report"] {
+		if len(p.reports) == 0 || len(p.reports) > 32 {
+			return nil, errPolicy
+		}
 	}
 	return p, nil
 }

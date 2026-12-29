@@ -386,6 +386,8 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule("Operator terminal only. Use an existing private absolute directory owned by your user on Linux or macOS.")
 	case "receipts list", "receipts trend", "receipts paths", "receipts clear":
 		describeReceipts(&form, add, schemas)
+	case "mcp restrict":
+		describeMCPRestrict(&form, add, schemas)
 	case "mcp receipt":
 		describeMCPReceipt(&form, schemas)
 	case "schedule plan", "schedule enable", "schedule list", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
