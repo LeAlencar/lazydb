@@ -15,10 +15,14 @@ import (
 type tabHit struct{ start, end, index int }
 
 func (m Model) engineName() string {
-	if m.pool.Driver() == "duckdb" {
+	return engineName(m.pool.Driver())
+}
+
+func engineName(driver string) string {
+	if driver == "duckdb" {
 		return "DuckDB"
 	}
-	return config.Connection{Driver: m.pool.Driver()}.Engine().Name
+	return config.Connection{Driver: driver}.Engine().Name
 }
 
 func (m Model) readOnly() bool {
