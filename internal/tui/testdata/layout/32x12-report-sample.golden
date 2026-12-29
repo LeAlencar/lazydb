@@ -1,0 +1,12 @@
+ ▞ lazydb  ●  North / first  +
+────────────────────────────────
+  Sample  orders
+  Target  North / first · SQL…
+  Masks   required: email
+  5/5 rows · truncated
+        › id   email
+         102   [REDACTED]
+  ›      103   [REDACTED]
+  Export reruns for all rows
+  e export  tab edit  esc
+────────────────────────────────

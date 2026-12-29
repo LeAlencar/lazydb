@@ -32,6 +32,47 @@ selects the second pair of a composite key. The other two show the next key
 before and after resizing. Use the same test name with `-args -update-layout`
 to refresh just these frames.
 
+## Review report and agent screens
+
+[`TestOperatorLayout`](../internal/tui/operator_layout_test.go) resizes each
+screen from 120×25 to 32×12 and back. The dark profile supplies the text
+snapshots. The test checks styled cells in dark, light with reduced motion
+and `NO_COLOR` with reduced motion and plain markers.
+
+```sh
+GOFLAGS=-p=2 GOMAXPROCS=2 go test ./internal/tui -run '^TestOperatorLayout$' -count=1
+```
+
+Use these checkpoints when reviewing a change.
+
+| Screen | What to check |
+| --- | --- |
+| [Quick Look](quick-look.md) | The selected route clips at a grapheme boundary. **Truncated** describes the result. **Esc** restores the original row and column. |
+| [Template review](report-template-editor.md) | The relative filename, required parameter count and replace action identify the offline change. **Esc** leaves the SQL draft intact. |
+| [Report Center](report-center.md) | **North / first** owns the selected **Orders 東京** template. The filter and selection return after closing the sample. |
+| [Report review and sample](browser-reports.md) | Review the required email mask before approving the sample. Starting at order 102 leaves six matches. Five rows fit the sample limit, so **truncated** must stay visible beside the masked result. |
+| [Pending MCP approval](mcp-approvals.md) | **Tab** selects the second synthetic request. Resizing after **a** must clear confirmation, preserve that request and show the read-more hint when space is short. |
+
+The approval model receives in-memory events with a fixed deadline, displayed
+in UTC in the snapshot. It opens no socket and sends no decision. The report
+uses the in-memory demo and a temporary template. No desktop, clipboard or
+saved credentials are needed.
+
+For example, a longer action hint could push **esc back** off the narrow
+Quick Look panel. Check both sizes and the plain marker before accepting
+an intentional change. Refresh just that screen's text, inspect the diff,
+then rerun all profiles.
+
+```sh
+GOFLAGS=-p=2 GOMAXPROCS=2 go test ./internal/tui -run '^TestOperatorLayout$/^dark$/^quick-look$' -count=1 -args -update-layout
+git diff -- internal/tui/testdata/layout/*-quick-look.golden
+GOFLAGS=-p=2 GOMAXPROCS=2 go test ./internal/tui -run '^TestOperatorLayout$' -count=1
+```
+
+Keep the blank rows below centered dialogs. They count toward terminal
+height. The flag leaves the cell assertions unchanged. Update a position
+or style only after checking the corresponding selection and action.
+
 ## Review styled cells
 
 [`TestTerminalCells`](../internal/tui/layout_cells_test.go) draws the demo's
