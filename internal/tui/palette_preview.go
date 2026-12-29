@@ -215,6 +215,8 @@ func (m Model) workspaceAction(e paletteEntry) (target, effect, shortcut string)
 		return table, "Show SQL and parameters", e.detail
 	case "result-sql":
 		return "SQL results", "Show the submitted SQL", m.keyLabel["V"]
+	case "compare-drafts":
+		return "SQL drafts", "Compare text and captured rows", ""
 	case "compare-results":
 		return "SQL results", "Compare loaded results", e.detail
 	case "filter":

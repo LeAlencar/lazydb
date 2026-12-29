@@ -112,6 +112,15 @@ func (m Model) ComparisonResults() []QueryResultMsg {
 	if !m.CanCompareResults() {
 		return nil
 	}
+	return m.RetainedResults()
+}
+
+// PartialResult reports an unfinished grid without exposing provisional rows.
+func (m Model) PartialResult() bool { return m.partial }
+
+// RetainedResults borrows only completed, budgeted runs, even when a draft
+// has a single result. A new in-flight grid is never a retained run.
+func (m Model) RetainedResults() []QueryResultMsg {
 	results := make([]QueryResultMsg, len(m.recent))
 	for i, r := range m.recent {
 		results[i] = QueryResultMsg{Query: r.query, Result: r.results.Data}

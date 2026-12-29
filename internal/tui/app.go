@@ -603,6 +603,8 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		return m.finishReport(msg)
 	case templateEditResult:
 		m.finishTemplateEdit(msg)
+	case draftHistoryMsg:
+		m.receiveDraftHistory(msg)
 	case historyResult:
 		return m.finishHistory(msg)
 	case favoritesResult:
