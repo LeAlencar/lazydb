@@ -13,6 +13,7 @@ import (
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/export"
+	"github.com/lealencar/lazydb/internal/privatefile"
 	"github.com/lealencar/lazydb/internal/receipts"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/spf13/pflag"
@@ -121,7 +122,7 @@ func (o options) browseReceipts(ctx context.Context, f *pflag.FlagSet, duplicate
 			return report(p.err, p.machine, 2, errors.New("choose one saved profile with a public name or its client alias"))
 		}
 		profile := cfg.Connections[index].Name
-		key, _ := privateKey(receiptKey, false)
+		key, _ := privatefile.Key(receiptKey, false)
 		var trend receipts.Trend
 		trend, err = receipts.Compare(ctx, profile, f.Arg(2), receiptOwner(key, cfg, profile), o.receipts.trend)
 		if err == nil {

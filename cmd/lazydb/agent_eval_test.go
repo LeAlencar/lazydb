@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,8 +19,8 @@ func TestAgentEvaluation(t *testing.T) {
 	d := skillDemo{home: t.TempDir()}
 	t.Run("discovery", func(t *testing.T) {
 		var guide struct{ Commands []skillField }
-		if json.Unmarshal(d.run(t, nil, "--help"), &guide) != nil {
-			t.Fatal("invalid command guide")
+		if json.Unmarshal(d.run(t, nil, "help", "--brief"), &guide) != nil {
+			t.Fatal("invalid command index")
 		}
 		requireSkillNames(t, "command", guide.Commands, "ping", "tables")
 		checkSkillJSON(t, d.run(t, nil, "--demo", "ping"),
@@ -51,18 +49,14 @@ func TestAgentEvaluation(t *testing.T) {
 	})
 	t.Run("export", func(t *testing.T) {
 		const file = "masked.csv"
-		sql := []byte("SELECT name FROM customers ORDER BY customer_id")
-		data := d.run(t, sql, "--demo", "report", "--mask", "name", "--csv", file)
+		data := d.run(t, []byte(skillCustomerSQL), "--demo", "report", "--mask", "name", "--require-complete", "--csv", file)
 		var receipt export.Summary
 		if json.Unmarshal(data, &receipt) != nil || receipt.RowCount != 5 || receipt.Truncated ||
 			!slices.Equal(receipt.Files, []string{file}) || receipt.Metadata == nil ||
 			receipt.Metadata.Completeness != "complete" || !slices.Equal(receipt.Metadata.MaskedColumns, []int{0}) {
 			t.Fatal("expected a complete masked CSV receipt")
 		}
-		csv, err := os.ReadFile(filepath.Join(d.home, file))
-		if err != nil || string(csv) != "\"name\"\n"+strings.Repeat("\"[REDACTED]\"\n", 5) {
-			t.Fatal("expected only the header and five redactions")
-		}
+		d.checkMaskedCustomers(t, file)
 	})
 
 	for _, profile := range []string{"inventory_reader", "sales_reader"} {

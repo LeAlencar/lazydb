@@ -78,6 +78,8 @@ connection, SQL and session.
   uses the smaller of 20 and the grant's maximum. Expiry cancels that grant's
   work and removes its tools from subsequent lists unless another grant
   still allows them.
+- Set `context_ttl_seconds` directly on an entry with `context` to opt that
+  connection into [cross-session snapshots](context-incremental.md#reuse-a-baseline-after-an-mcp-restart).
 - For [approved reports](mcp-reports.md), set `reports` on the entry and use
   `[connections.output]` and `[[connections.output.masks]]` for `run_report`.
   Give each exporting profile a separate private output directory. Templates

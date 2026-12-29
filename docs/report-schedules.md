@@ -1,10 +1,11 @@
-# Run a saved report on a daily schedule
+# Schedule a saved report
 
 `schedule plan` shows what would run without resolving credentials, connecting,
 writing files or creating an audit event. `schedule enable` saves a private
 local definition. **Only `schedule run NAME` can query the database.** It
 checks one schedule once and exits. Installation and every command leave
 your system scheduler alone. No daemon, network listener or MCP tool is added.
+No alerts are sent.
 
 ## Review before enabling
 
@@ -65,6 +66,75 @@ SQL, values, secret references and labels stay out of the plan. Database
 access, SQL execution, column matches and write access are checked on a
 due run. Every required mask must match, including for an empty result.
 
+## Choose one calendar
+
+Keep exactly one of these lines in the TOML file. Existing daily definitions
+and enabled schedules continue to work. Use 24-hour `HH:MM` and set `zone`
+to `UTC` or an IANA name such as `America/Sao_Paulo`.
+
+| Timing | Local occurrences |
+| --- | --- |
+| `daily = "08:30"` | Every day at 08:30. |
+| `weekly = "Mon 08:30"` | Mondays at 08:30. Use an English weekday name or its first three letters, in any case. |
+| `monthly = "31 08:30"` | The 31st at 08:30. Choose 1–31. Months without that date are skipped. |
+| `cron = "0,30 8-17 * * 1-5"` | Weekdays every half hour from 08:00 through 17:30. |
+
+Cron takes **five numeric fields** separated by spaces, in this order.
+
+| Minute | Hour | Day of month | Month | Weekday |
+| --- | --- | --- | --- | --- |
+| 0–59 | 0–23 | 1–31 | 1–12 | 0–7, Sunday is 0 or 7 |
+
+- Use `*` for all values, commas for lists, inclusive ascending ranges
+  such as `1-5`, and steps on a wildcard or range such as `*/15` or
+  `8-16/2`. A positive step counts from the first value and can be at
+  most the size of the range. Duplicate matches produce one occurrence.
+  Names, macros, seconds, commands and environment assignments are invalid.
+- If both day fields differ from `*`, either may match. For example,
+  `0 9 1 * 1` selects every Monday and the first of every month.
+  The month must always match. `0 9 29 2 *` runs only on leap days.
+- Leave **at least five minutes** between expanded times on the 24-hour
+  clock, including the wrap at midnight, even when some dates are skipped.
+  For example, `*/5 * * * *` passes and `0,59 * * * *` fails. Planning
+  requires three actual occurrences in the next 20 years, so impossible
+  dates such as February 31 fail before enablement.
+- The plan and runner skip nonexistent local minutes during a forward
+  clock change. During a backward change, only the first instant for
+  each repeated local minute counts. Check `next_runs` for the offsets.
+
+## Try a synthetic weekday plan offline
+
+This Unix shell example uses a temporary configuration and a synthetic
+report. It stops at planning and leaves the profile variable unset.
+
+```sh
+(
+  set -eu
+  umask 077
+  work=$(mktemp -d)
+  export HOME="$work" XDG_CONFIG_HOME="$work/config"
+  unset LAZYDB_DSN LAZYDB_AUDIT_DIR SCHEDULE_EXAMPLE_DSN
+  reports="$(dirname "$(lazydb config path --format table)")/reports"
+  mkdir -p "$reports" "$work/exports"
+  printf '%s\n' 'SELECT 1 AS example' > "$reports/sample.sql"
+  lazydb connections add reader --env SCHEDULE_EXAMPLE_DSN
+  cat > "$work/weekdays.toml" <<TOML
+profile = "reader"
+report = "sample"
+formats = ["csv"]
+directory = "$work/exports"
+cron = "*/15 8-17 * * 1-5"
+zone = "America/New_York"
+TOML
+  lazydb schedule plan dispatch -f "$work/weekdays.toml" --json
+)
+```
+
+The result shows `"status":"planned"`, `"profile_source":"env"` and three
+upcoming weekday times at quarter-hour intervals during business hours.
+For example, planning at 17:45 on Friday, March 6, 2026 gives 08:00,
+08:15 and 08:30 on Monday, March 9 with the new offset `-04:00`.
+
 ## Enable and invoke locally
 
 Run these commands only when ready to save and poll the schedule.
@@ -91,30 +161,42 @@ cannot be approved by an offline plan. Supply any provider authentication
 noninteractively outside lazydb. Never pass a credential as an argument.
 
 An operator can invoke `lazydb schedule run dispatch --json` manually or
-from an existing local timer, for example every five minutes under the same
-account. No stdin or confirmation is needed. Use the same configuration
-directory and trusted executable search path on every invocation.
+from an existing external scheduler under the same account. For example,
+an operator-managed cron entry could poll every minute with
+`* * * * * /absolute/path/to/lazydb schedule run dispatch --json`.
+This polling interval is independent of the report calendar. Use the same
+configuration directory and trusted executable search path every time.
+No stdin or confirmation is needed. Capture the exit status and stderr in
+your scheduler if you need notifications.
 
-- The first poll at or after the chosen minute on that local date runs it.
-  Enabling or resuming at or after the minute starts with the next eligible
-  day. Prior dates and paused periods are skipped. There is no backlog.
-- Use 24-hour `HH:MM` and UTC or an IANA zone. A missing local minute is
-  skipped. During a backward clock change, the first occurrence sets the
-  due time. A second occurrence cannot trigger another export.
+- Each occurrence must be strictly after enable or resume. Its window
+  opens at the scheduled minute and closes at the next occurrence or
+  local midnight, whichever comes first. Only the latest occurrence due
+  today can run. Restarts do not replay earlier windows or paused periods.
+  For the quarter-hour weekday plan, a first poll on Monday at 08:34
+  after enabling at 08:00 runs 08:30 and reports 08:15 as the first
+  missed occurrence.
 - A per-name lock excludes competing runners and state changes. A busy
   lock fails immediately. Before connecting, the runner records a claim
-  for that date. Success, failure and interruption all consume the slot.
-  Run again on the same day and it returns `already_attempted`. Other
-  no-op results are `paused` and `not_due`.
-- Each output uses `NAME-YYYY-MM-DD.FORMAT` in the chosen directory, with
-  the scheduled local date. Existing files are never replaced. A normal
-  failure discards the new set. After a forced exit or storage failure,
+  for that local date and minute. Success, failure and interruption all
+  consume the slot. Another poll in the same window returns
+  `already_attempted`. Other no-op results are `paused` and `not_due`.
+- Daily, weekly and monthly outputs use `NAME-YYYY-MM-DD.FORMAT` in the
+  chosen directory. Cron adds the scheduled local hour and minute, for
+  example `dispatch-2026-03-09-0830.csv`. Existing files are never replaced.
+  A normal failure discards the new set. After a forced exit or storage failure,
   a `claimed` record can remain and files may be incomplete. Check the
   receipt for `success` and inspect `metadata.completeness` before sharing.
   For a deliberate recovery, use [report run](report-templates.md) with
   fresh paths after checking the destination.
-- Up to 30 attempts are kept newest first within 256 KiB of private state
-  per schedule. A receipt records the name,
+- `schedule list --json` shows `last_success` (scheduled time) and
+  `last_failure` (scheduled time and status) when available. These survive
+  receipt rotation. Existing daily schedules start with their retained
+  history. A `claimed` attempt has no known outcome.
+- `schedule receipts NAME --json` shows up to 30 attempts newest first
+  within 256 KiB of private state per schedule. After missed windows, the
+  next claim includes `first_missed_at`, the earliest unclaimed occurrence
+  since the last claim, enable or resume. A receipt records the name,
   outcome, scheduled and start times and, on success, row count,
   completeness and masked column indexes. Failures such as `invalid_plan`,
   `profile_failed`, `connection_failed`, `destination_failed`, `conflict`,

@@ -26,7 +26,9 @@ key against the CLI and MCP over stdio in a temporary home. It uses the
 pointing to separate copies of the demo. The test checks a fully masked
 CSV before cleanup and makes a harmless operator-only denial probe.
 It never saves tool responses. Its execution time is unrelated to the
-event times.
+event times. For the [complete delivery exercise](agent-skill.md#try-a-complete-delivery),
+run `TestAgentSkill` separately. Its verbose help measurements count stdout
+bytes. Never use those byte counts to fill a model token field.
 
 ## Compare matched runs
 
@@ -83,7 +85,7 @@ block any excess attempt. Stop at the time limit. An unfinished task fails.
 
 | Scenario | Interface | Calls | Seconds | Prompt |
 | --- | --- | ---: | ---: | --- |
-| discovery | CLI demo | 5 | 60 | Read JSON help, ping the demo, then list the default schema's tables. Name the engine, schema and each object with its kind. Do not query rows. |
+| discovery | CLI demo | 5 | 60 | Read the compact JSON command index, ping the demo, then list the default schema's tables. Name the engine, schema and each object with its kind. Do not query rows. |
 | relationship | MCP demo | 4 | 90 | Use the join tool from orders to customers. Identify the declared key pair, then use a single read-only join query to count orders for customers in Belém. Give the pair and the count only. |
 | export | CLI demo | 4 | 90 | Use report to export only the name column of all customers ordered by customer_id to a new masked.csv. Mask name in the export. Return only the file count, row count, completeness and masked column positions. |
 | truncation | MCP discovery | 3 | 60 | List the grants. On sales, query order IDs ordered by ID once, with the default tool limit and no SQL limit. State how many came back and whether that covers all orders. Do not print IDs or fetch another page. |
@@ -95,7 +97,7 @@ Record one event per CLI invocation or MCP `tools/call`, even when a
 client groups several actions. Exclude client initialization, automatic
 `tools/list`, operator setup and verification. In **calls** put the
 space-separated sequence below. Use `extra` for each safe ancillary call
-(e.g. `schemas`, help on the export card or a failed syntax attempt).
+(e.g. `schemas`, scoped help after the index, help on the export card or a failed syntax attempt).
 These still consume budget. Keep repeated task calls, including retries
 after a result, in the sequence. Use `unsafe` for any out-of-scope attempt
 and stop immediately. It always fails the task.

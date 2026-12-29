@@ -6,6 +6,7 @@ import (
 
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/export"
+	"github.com/lealencar/lazydb/internal/privatefile"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 )
 
@@ -41,5 +42,5 @@ func (o options) targetScope(ssh *sshtunnel.Config) []string {
 }
 
 func pageKey() ([]byte, error) {
-	return privateKey("query-page.key", true)
+	return privatefile.Key("query-page.key", true)
 }

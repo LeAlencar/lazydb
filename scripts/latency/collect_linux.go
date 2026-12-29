@@ -17,36 +17,38 @@ import (
 
 	"charm.land/cvt"
 	"github.com/creack/pty"
+
+	"github.com/lealencar/lazydb/scripts/internal/latency"
 )
 
-func identify(binary string) (capture, error) {
+func identify(binary string) (latency.Capture, error) {
 	info, err := buildinfo.ReadFile(binary)
 	if err != nil {
-		return capture{}, err
+		return latency.Capture{}, err
 	}
 	if info.Path != "github.com/lealencar/lazydb/cmd/lazydb" {
-		return capture{}, errors.New("expected a lazydb executable")
+		return latency.Capture{}, errors.New("expected a lazydb executable")
 	}
 	settings := make(map[string]string)
 	for _, s := range info.Settings {
 		settings[s.Key] = s.Value
 	}
 	if settings["vcs.revision"] == "" || settings["vcs.modified"] != "false" {
-		return capture{}, errors.New("build from a clean checkout with -buildvcs=true")
+		return latency.Capture{}, errors.New("build from a clean checkout with -buildvcs=true")
 	}
 	if settings["GOOS"] != "linux" || settings["GOARCH"] != runtime.GOARCH ||
 		settings["CGO_ENABLED"] != "0" || settings["-trimpath"] != "true" {
-		return capture{}, errors.New("use a native Linux build with CGO_ENABLED=0 and -trimpath")
+		return latency.Capture{}, errors.New("use a native Linux build with CGO_ENABLED=0 and -trimpath")
 	}
 	kernel, err := os.ReadFile("/proc/sys/kernel/osrelease")
 	if err != nil {
-		return capture{}, err
+		return latency.Capture{}, err
 	}
 	cpu, err := os.ReadFile("/proc/cpuinfo")
 	if err != nil {
-		return capture{}, err
+		return latency.Capture{}, err
 	}
-	h := host{
+	h := latency.Host{
 		Kernel: strings.TrimSpace(string(kernel)), Arch: runtime.GOARCH,
 		CPUs: runtime.NumCPU(), Toolchain: info.GoVersion,
 		Build: fmt.Sprintf("CGO_ENABLED=0 -trimpath %s %s, collector %s", settings["-compiler"],
@@ -60,42 +62,42 @@ func identify(binary string) (capture, error) {
 		}
 	}
 	if h.CPU == "" {
-		return capture{}, errors.New("no CPU model or hardware label in /proc/cpuinfo")
+		return latency.Capture{}, errors.New("no CPU model or hardware label in /proc/cpuinfo")
 	}
-	return capture{Revision: settings["vcs.revision"], Host: h, Fixture: fixture, Rounds: rounds, Moves: moves}, nil
+	return latency.Capture{Revision: settings["vcs.revision"], Host: h, Fixture: latency.Fixture, Rounds: latency.Rounds, Moves: latency.Moves}, nil
 }
 
-func collect(path string) (capture, error) {
+func collect(path string) (latency.Capture, error) {
 	binary, err := filepath.Abs(path)
 	if err != nil {
-		return capture{}, err
+		return latency.Capture{}, err
 	}
 	r, err := identify(binary)
 	if err != nil {
-		return capture{}, err
+		return latency.Capture{}, err
 	}
 	runtime.GOMAXPROCS(2)
-	for i := 0; i <= rounds; i++ {
+	for i := 0; i <= latency.Rounds; i++ {
 		s, version, err := pair(binary)
 		if err != nil {
-			return capture{}, fmt.Errorf("round %d (0 is warm-up): %w", i, err)
+			return latency.Capture{}, fmt.Errorf("round %d (0 is warm-up): %w", i, err)
 		}
 		if i == 0 {
 			r.Version = version
 			continue
 		}
 		if version != r.Version {
-			return capture{}, errors.New("CLI version changed during collection")
+			return latency.Capture{}, errors.New("CLI version changed during collection")
 		}
 		r.Samples = append(r.Samples, s)
 	}
-	return r, r.validate()
+	return r, r.Validate()
 }
 
-func pair(binary string) (sample, string, error) {
+func pair(binary string) (latency.Sample, string, error) {
 	dir, err := os.MkdirTemp("", "lazydb-latency-")
 	if err != nil {
-		return sample{}, "", err
+		return latency.Sample{}, "", err
 	}
 	defer os.RemoveAll(dir)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -113,7 +115,7 @@ func pair(binary string) (sample, string, error) {
 	cmd := command("--help", "--json")
 	start := time.Now()
 	output, err := cmd.Output()
-	s := sample{Discovery: time.Since(start).Nanoseconds()}
+	s := latency.Sample{Discovery: time.Since(start).Nanoseconds()}
 	if err != nil {
 		return s, "", fmt.Errorf("CLI discovery: %w", err)
 	}
@@ -149,7 +151,7 @@ func selected(frame string, row int) bool {
 		strings.Contains(line, "ctrl+k palette")
 }
 
-func demo(cmd *exec.Cmd, s *sample) error {
+func demo(cmd *exec.Cmd, s *latency.Sample) error {
 	screen := cvt.NewEmulator(80, 24)
 	// Drain terminal probe replies without injecting any keys.
 	done := make(chan struct{})
@@ -193,10 +195,10 @@ func demo(cmd *exec.Cmd, s *sample) error {
 		return err
 	}
 	s.Frame = time.Since(start).Nanoseconds()
-	for i := range moves {
+	for i := range latency.Moves {
 		key, row := "\x1b[B", i+2
-		if i >= moves/2 {
-			key, row = "\x1b[A", moves-i
+		if i >= latency.Moves/2 {
+			key, row = "\x1b[A", latency.Moves-i
 		}
 		start = time.Now()
 		if _, err := master.WriteString(key); err != nil {

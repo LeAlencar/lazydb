@@ -146,7 +146,7 @@ func ListGrants() ([]Grant, error) {
 			continue
 		}
 		g, err := readGrant(root, id)
-		if err != nil {
+		if err != nil || g.readRemaining() != nil {
 			return nil, errGrantStore
 		}
 		if g.Status == "active" && !now.Before(g.ExpiresAt) {

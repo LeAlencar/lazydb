@@ -43,6 +43,7 @@ var commands = []command{
 	schemaDiffCommand,
 	{"diff query", "--from NAME --to NAME --key COLUMN [-f PATH]", "Compare one bounded read-only query from a file or stdin on two saved connections"},
 	{"drivers", "", "List database engines and URL examples"},
+	{"capabilities", "[--conn NAME | --demo | --policy FILE | --discovery FILE | --grant ID] [--require-approval DIR] [--timeout DURATION] [--json]", "Inspect built-in CLI support and MCP tools, limits and approvals offline"},
 	{"setup", "[--json]", "Guide connection setup in a terminal, or list sources and local provider CLIs offline with --json"},
 	{"update", "[--apply]", "Check GitHub for a stable standalone release. Only --apply installs it"},
 	{"config path", "", "Locate config.json without opening it"},
@@ -76,14 +77,14 @@ var commands = []command{
 	{"receipts trend", "NAME --conn PROFILE", "Compare saved report row counts offline using --delivery-id history and a rolling median"},
 	{"receipts paths", "ID", "Reveal the recorded local paths for one report receipt without opening any file"},
 	{"receipts clear", "--yes", "Clear all saved receipts and keep the report files"},
-	{"schedule plan", "NAME [-f JOB.toml]", "Review a daily saved report, target, masks, directory and next runs offline"},
+	{"schedule plan", "NAME [-f JOB.toml]", "Review a daily, weekly, monthly or cron report and its next runs offline"},
 	{"schedule enable", "NAME -f JOB.toml", "Save a new local schedule without installing a timer"},
-	{"schedule list", "", "List local schedule names and states"},
+	{"schedule list", "", "List local schedules with their last success and failure"},
 	{"schedule pause", "NAME", "Stop future runs of a local schedule"},
 	{"schedule resume", "NAME", "Resume from the next scheduled time"},
 	{"schedule remove", "NAME", "Delete a schedule and its receipts, keeping exported files"},
-	{"schedule run", "NAME", "Run today's report once if due, then exit"},
-	{"schedule receipts", "NAME", "Show up to 30 recent attempts, newest first"},
+	{"schedule run", "NAME", "Check the latest occurrence due today once, then exit"},
+	{"schedule receipts", "NAME", "Show up to 30 recent attempts and missed windows, newest first"},
 	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
 	batchReportCommand,
 	{"report list", "", "List saved report names offline"},
@@ -96,6 +97,7 @@ var commands = []command{
 	bundleCommand,
 	{"report verify", "MANIFEST [NAME ...]", "Check files offline against a trusted local manifest. Optionally --require-mask INDEX"},
 	{"watch", "--interval DURATION --key COLUMN [-f PATH]", "Review and watch a read-only query from a file or stdin in a terminal"},
+	{"draft", "(--demo | --conn NAME) [-f PATH]", "Open SQL from a local file or stdin in a fresh terminal editor without running it"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"explain", "[SQL]", "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)"},
 	{"report", "[SQL]", "Stream all rows to any combination of --csv, --pdf, --html, --xlsx and --parquet. Use --limit to cap rows"},
@@ -122,6 +124,7 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": driverInfo(),
 		"query_read_only": true, "default_limit": defaultLimit, "mask_suggestions": maskSuggestionGuide(),
+		"capabilities": "Use capabilities --json offline. Pass --conn NAME for driver support or match the MCP launch flags for tool grants. Database privileges remain unknown.",
 		"setup":        setupGuide(),
 		"schedule":     scheduleGuide(),
 		"doctor":       doctorGuide(),
@@ -152,7 +155,7 @@ func guide(f *pflag.FlagSet, version string) any {
 		"mcp": map[string]any{
 			"activity":            activityHelp,
 			"approvals":           "Operator only. Start lazydb approvals DIR in a separate terminal and add --require-approval DIR to mcp to gate query and run_report. Required for propose_export. Each call needs a fresh decision.",
-			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and the chosen tools or export scope until expiry or revocation.",
+			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and the chosen tools or export scope. Optional --total-calls, --total-rows, --total-bytes and --total-exports are shared until expiry or revocation.",
 			"policy":              "mcp --policy FILE requires an exact saved profile name and explicit tool grants. Client aliases are not expanded.",
 			"discovery":           "mcp --discovery FILE enables offline list_connections. Pass an exact public name as connection on every other call and use only its listed tools.",
 			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report", mcpserver.SQLExportTool},
@@ -233,7 +236,7 @@ func (o *options) flags() *pflag.FlagSet {
 	o.batch.flags(f)
 	o.compare.flags(f)
 	o.suggestions.flags(f)
-	f.StringVar(&o.approvalDir, "require-approval", "", "MCP only: require one terminal decision per query, run_report or propose_export via the operator inbox")
+	f.StringVar(&o.approvalDir, "require-approval", "", "Require a terminal decision per query, run_report or propose_export in mcp, or inspect that requirement with capabilities")
 	f.StringVar(&o.inboxDir, "approvals", "", "Activity only: host the approval inbox in an existing private absolute directory on Linux or macOS")
 	f.StringVar(&o.chart.Kind, "chart", "", "Plot render or report rows in terminal or --html (line, bar or auto, 200 rows by default, 500 max)")
 	f.StringVar(&o.chart.X, "x", "", "Exact label column for --chart line or bar")
@@ -242,8 +245,8 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in diff query, report, batch report, grants create, render or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name or explicit CLIENT/ALIAS from lazydb clients --json")
 	f.StringArrayVar(&o.clientProfiles, "profile", []string{}, "Exact ungrouped connection name for clients add (repeatable)")
-	f.StringVar(&o.discoveryPath, "discovery", "", "MCP only: TOML allowlist of public connection names and separate grants for each saved profile")
-	f.StringVar(&o.policyPath, "policy", "", "MCP only: TOML policy fixing the saved profile, tools, catalog and report names")
+	f.StringVar(&o.discoveryPath, "discovery", "", "TOML allowlist of public connection names and separate grants for each saved profile in mcp or capabilities")
+	f.StringVar(&o.policyPath, "policy", "", "TOML policy fixing the saved profile, tools, catalog and report names for mcp or capabilities")
 	f.StringVar(&o.dsn, "dsn", "", "Database URL (or set LAZYDB_DSN)")
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
@@ -270,7 +273,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.requireComplete, "require-complete", false, "Reject incomplete or unknown results for file exports with report, report run, batch report or render")
 	f.StringVar(&o.title, "title", "", "Title for --pdf and --html")
 	f.StringVar(&o.reportThemePath, "report-theme", "", "Local version 1 JSON theme for HTML from report, batch report or render. Overrides preset and client themes")
-	f.StringVar(&o.contractPath, "contract", "", "Validate masked rows with a local version 1 JSON contract on report, report run or render")
+	f.StringVar(&o.contractPath, "contract", "", "Validate masked rows with a local version 1 or 2 JSON contract on report, report run or render")
 	f.StringVar(&o.manifestPath, "manifest", "", "New delivery manifest beside all report or report run files for offline verification")
 	f.StringArrayVar(&o.requiredMasks, "require-mask", nil, "Require a declared zero-based masked column index in report verify (repeatable)")
 	f.StringVar(&o.format, "format", "", "table, json, csv (query) or markdown (context with --budget)")
@@ -670,6 +673,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		return output(out, stderr, briefGuide(version))
 	}
+	// Keep inspection outside audit and target setup, even when flag parsing
+	// stops on a value containing a path or credential before the command.
+	if err != nil && (cmd == "capabilities" || cmd == "" && slices.Contains(args, "capabilities")) {
+		return report(stderr, true, 2, errCapabilitiesUsage)
+	}
+	if cmd == "capabilities" && !o.help && !o.version {
+		return o.capabilities(ctx, f, duplicate, version, out, stderr)
+	}
 	contextSnapshot := f.Changed("snapshot") || f.Changed("since")
 	if contextSnapshot && !o.help && !o.version && cmd != "help" && (err != nil || o.invalidContextSnapshot(f, duplicate)) {
 		return report(stderr, o.json || o.format == "json" || !isTerminal(out), 2, errContextUsage)
@@ -684,6 +695,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "setup" && !o.help && !o.version {
 		return o.setup(ctx, f, duplicate, in, out, stderr)
+	}
+	// Like the browser, draft gives Bubble Tea ownership of SIGINT and
+	// never enters the CLI query or audit paths.
+	if err != nil && (cmd == "draft" || cmd == "" && slices.Contains(args, "draft")) {
+		return report(stderr, o.json || o.format == "json" || !isTerminal(out), 2, errDraftUsage)
+	}
+	if cmd == "draft" && !o.help && !o.version {
+		return o.draft(ctx, f, duplicate, in, out, stderr)
 	}
 	if cmd == "help" && err != nil {
 		// Even a malformed path or flag can contain credentials. Parsing may
@@ -778,7 +797,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return fail(2, errUpdateUsage)
 		}
 		if slices.Contains(args, "grants") || slices.ContainsFunc(args, func(a string) bool {
-			return a == "--grant" || strings.HasPrefix(a, "--grant=") || strings.HasPrefix(a, "--allow-sql=")
+			return a == "--grant" || strings.HasPrefix(a, "--grant=") || strings.HasPrefix(a, "--allow-sql=") || strings.HasPrefix(a, "--total-")
 		}) {
 			return fail(2, errors.New("invalid task grant flag or missing value, see lazydb --help"))
 		}
@@ -1168,6 +1187,14 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		}
 		o.name = policy.Profile()
 		op.Target(o.name, false)
+		if policy.HasTaskBudget() {
+			parent, closeActivity := o.startActivity(op.Context(session), stderr)
+			defer closeActivity()
+			if err := mcpserver.Serve(parent, nil, version, o.timeout, in, out, policy); err != nil && session.Err() == nil {
+				return fail(1, err)
+			}
+			return 0
+		}
 		failTarget = func(code int, err error) int {
 			if expired := policy.CheckExpiry(); expired != nil {
 				return fail(1, expired)
@@ -1374,6 +1401,10 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	if cmd == "mcp" {
 		cancel()
+		policy, err = policy.WithContextTarget(pool, cfg.ActiveConnection(), o.dsn)
+		if err != nil {
+			return fail(1, err)
+		}
 		parent, closeActivity := o.startActivity(op.Context(session), stderr)
 		defer closeActivity()
 		if err := mcpserver.Serve(parent, pool, version, o.timeout, in, out, policy); err != nil && session.Err() == nil {

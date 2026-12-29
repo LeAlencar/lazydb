@@ -13,6 +13,7 @@ import (
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/export"
+	"github.com/lealencar/lazydb/internal/privatefile"
 	"github.com/lealencar/lazydb/internal/receipts"
 	"github.com/lealencar/lazydb/internal/render"
 )
@@ -53,7 +54,7 @@ func (o options) receiptProvenance(t *boundReport, cfg *config.Config, pool db.B
 	if err != nil {
 		return nil
 	}
-	key, err := privateKey(receiptKey, true)
+	key, err := privatefile.Key(receiptKey, true)
 	if err != nil {
 		return nil
 	}

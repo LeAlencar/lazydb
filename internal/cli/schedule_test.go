@@ -122,3 +122,76 @@ func TestScheduleReceiptCLI(t *testing.T) {
 		t.Fatal(human)
 	}
 }
+
+func TestScheduleCalendarCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(t.TempDir())
+	prepareScheduleExample(t, "schedule plan")
+	daily, err := os.ReadFile("daily.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTiming := func(timing string) {
+		t.Helper()
+		if err := os.WriteFile("calendar.toml", []byte(strings.Replace(string(daily), "daily='08:30'", timing, 1)), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	global, _ := run(t, "", 0, "--help", "--json")
+	form := readCommandHelp(t, "schedule plan").Forms[0]
+	for _, tc := range []struct{ key, value string }{
+		{"weekly", "Fri 09:00"}, {"monthly", "31 09:00"}, {"cron", "*/15 8-17 * * 1-5"},
+	} {
+		if !strings.Contains(global, tc.key) || !strings.Contains(strings.Join(form.Constraints, " "), tc.key) {
+			t.Fatal("missing calendar in discovery", tc.key)
+		}
+		writeTiming(fmt.Sprintf("%s=%q", tc.key, tc.value))
+		out, _ := run(t, "", 0, "schedule", "plan", "dispatch", "-f", "calendar.toml", "--json")
+		checkHelpSchema(t, form.Result, out, true)
+		checkHelpSchema(t, form.Result, strings.Replace(out, "{", `{"daily":"08:30",`, 1), false)
+		var plan schedule.Plan
+		if err := json.Unmarshal([]byte(out), &plan); err != nil || len(plan.NextRuns) != 3 || strings.Contains(out, `"daily"`) || !strings.Contains(out, fmt.Sprintf("%q:%q", tc.key, tc.value)) {
+			t.Fatal(out, err)
+		}
+		human, _ := run(t, "", 0, "schedule", "plan", "dispatch", "-f", "calendar.toml", "--format", "table")
+		if !strings.Contains(human, tc.key+" "+tc.value+" UTC") || strings.Count(human, "Next ") != 3 {
+			t.Fatal(human)
+		}
+	}
+	writeTiming("cron='*/15 8-17 * * 1-5'")
+	t.Setenv("SCHEDULE_TEST_ONLY", db.DemoDSN)
+	now := time.Date(2026, 3, 6, 8, 0, 0, 0, time.UTC)
+	if _, err := schedule.Review("dispatch", "calendar.toml", now, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := schedule.Run(t.Context(), "dispatch", now.Add(30*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SCHEDULE_TEST_ONLY", "")
+	if _, err := schedule.Run(t.Context(), "dispatch", now.Add(45*time.Minute)); err == nil {
+		t.Fatal("expected failed profile resolution")
+	}
+	for _, tc := range []struct{ action, json, human string }{
+		{"list", `"last_success":"2026-03-06T08:30:00Z"`, "last success 2026-03-06T08:30:00Z"},
+		{"list", `"last_failure":{"scheduled_at":"2026-03-06T08:45:00Z","status":"profile_failed"}`, "last failure profile_failed 2026-03-06T08:45:00Z"},
+		{"receipts", `"first_missed_at":"2026-03-06T08:15:00Z"`, "first missed 2026-03-06T08:15:00Z"},
+	} {
+		args := []string{"schedule", tc.action}
+		if tc.action == "receipts" {
+			args = append(args, "dispatch")
+		}
+		out, _ := run(t, "", 0, append(args, "--json")...)
+		checkHelpSchema(t, readCommandHelp(t, "schedule "+tc.action).Forms[0].Result, out, true)
+		human, _ := run(t, "", 0, append(args, "--format", "table")...)
+		if !strings.Contains(out, tc.json) || !strings.Contains(human, tc.human) || strings.Contains(out+human, "SCHEDULE_TEST_ONLY") {
+			t.Fatal(out, human)
+		}
+	}
+	for timing, hint := range map[string]string{"cron='* * * * *'": "5 minutes", "cron='private_input'": "five", "monthly='2 08:30'\nweekly='Sun 09:00'": "exactly one"} {
+		writeTiming(timing)
+		out, msg := run(t, "", 2, "schedule", "enable", "invalid", "-f", "calendar.toml", "--json")
+		if out != "" || !json.Valid([]byte(msg)) || !strings.Contains(msg, hint) || strings.Contains(msg, "private_input") {
+			t.Fatal(out, msg)
+		}
+	}
+}
