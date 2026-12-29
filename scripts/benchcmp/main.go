@@ -1,4 +1,4 @@
-// Command benchcmp compares two local captures from scripts/bench.sh.
+// Command benchcmp compares local benchmark logs or release capture directories.
 package main
 
 import (
@@ -150,23 +150,28 @@ type tolerances struct {
 	time, alloc, heap float64
 }
 
-func compare(out io.Writer, base, next run, t tolerances) error {
-	for _, v := range []float64{t.time, t.alloc, t.heap} {
+func validateTolerances(limits ...float64) error {
+	for _, v := range limits {
 		if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
 			return errors.New("tolerances must be finite, nonnegative percentages")
 		}
 	}
+	return nil
+}
+
+func benchmarkMetrics(base, next run, t tolerances) ([]metric, error) {
+	if err := validateTolerances(t.time, t.alloc, t.heap); err != nil {
+		return nil, err
+	}
 	if base.info["stream"] != next.info["stream"] {
-		return errors.New("missing streaming benchmarks: use the same --stream setting for both runs")
+		return nil, errors.New("missing streaming benchmarks: use the same --stream setting for both runs")
 	}
 	for _, key := range []string{"toolchain", "settings", "goos", "goarch", "cpu"} {
 		if base.info[key] != next.info[key] {
-			return fmt.Errorf("%s mismatch (%q vs %q): collect a matching baseline", key, base.info[key], next.info[key])
+			return nil, fmt.Errorf("%s mismatch (%q vs %q): collect a matching baseline", key, base.info[key], next.info[key])
 		}
 	}
-	fmt.Fprintf(out, "Medians of 3   %s -> %s\n", base.info["commit"], next.info["commit"])
-	fmt.Fprintf(out, "%-29s %-14s %12s %12s %9s %8s  %s\n", "Case", "Metric", "Baseline", "Candidate", "Change", "Limit", "Result")
-	regressions := 0
+	var rows []metric
 	for _, name := range base.cases() {
 		units := [3]string{"ns/op", "B/op", "allocs/op"}
 		limits := [3]float64{t.time, t.alloc, t.alloc}
@@ -176,24 +181,29 @@ func compare(out io.Writer, base, next run, t tolerances) error {
 		}
 		for i, unit := range units {
 			a, b := median(base.samples[name], i), median(next.samples[name], i)
-			change := 0.0
-			if a != 0 {
-				change = (b - a) * 100 / a
+			m := measure(name, "median", unit, 3, a, b, limits[i])
+			if m.Change != nil && math.IsInf(*m.Change, 0) {
+				return nil, fmt.Errorf("%s %s: percentage change out of range", name, unit)
 			}
-			delta, result := fmt.Sprintf("%+.2f%%", change), "noise"
-			switch {
-			case a == 0 && b > 0:
-				delta, result = "new", "regression"
-			case change > limits[i]:
-				result = "regression"
-			case change < -limits[i]:
-				result = "improvement"
-			}
-			if result == "regression" {
-				regressions++
-			}
-			fmt.Fprintf(out, "%-29s %-14s %12.12g %12.12g %9s %7g%%  %s\n", name, unit, a, b, delta, limits[i], result)
+			rows = append(rows, m)
 		}
+	}
+	return rows, nil
+}
+
+func compare(out io.Writer, base, next run, t tolerances) error {
+	rows, err := benchmarkMetrics(base, next, t)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "Medians of 3   %s -> %s\n", base.info["commit"], next.info["commit"])
+	fmt.Fprintf(out, "%-29s %-14s %12s %12s %9s %8s  %s\n", "Case", "Metric", "Baseline", "Candidate", "Change", "Limit", "Result")
+	regressions := 0
+	for _, m := range rows {
+		if m.Result == "regression" {
+			regressions++
+		}
+		fmt.Fprintf(out, "%-29s %-14s %12.12g %12.12g %9s %7g%%  %s\n", m.Case, m.Unit, m.Baseline, m.Candidate, m.changeText(), m.Tolerance, m.Result)
 	}
 	if regressions == 1 {
 		return errors.New("1 metric exceeded tolerance")
@@ -204,13 +214,21 @@ func compare(out io.Writer, base, next run, t tolerances) error {
 	return nil
 }
 
+func (t *tolerances) flags(f *flag.FlagSet) {
+	f.Float64Var(&t.time, "time", 15, "tolerance for time (%)")
+	f.Float64Var(&t.alloc, "alloc", 5, "tolerance for allocated bytes and allocation counts (%)")
+	f.Float64Var(&t.heap, "heap", 25, "tolerance for sampled peak heap (%)")
+}
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "release" {
+		os.Exit(release(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	var t tolerances
-	flag.Float64Var(&t.time, "time", 15, "tolerance for time (%)")
-	flag.Float64Var(&t.alloc, "alloc", 5, "tolerance for allocated bytes and allocation counts (%)")
-	flag.Float64Var(&t.heap, "heap", 25, "tolerance for sampled peak heap (%)")
+	t.flags(flag.CommandLine)
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: benchcmp [flags] BASELINE CANDIDATE")
+		fmt.Fprintln(os.Stderr, "       benchcmp release [flags] BASELINE_DIR CANDIDATE_DIR (see release -h)")
 		flag.PrintDefaults()
 	}
 	flag.Parse()

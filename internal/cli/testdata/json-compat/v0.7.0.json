@@ -1,0 +1,833 @@
+{
+  "brief": {
+    "exit": 0,
+    "stderr": null,
+    "stdout": {
+      "commands": [
+        {
+          "description": "Compare offline results by key, use - for one input on stdin",
+          "id": "rows",
+          "name": "diff"
+        },
+        {
+          "description": "Compare default schema metadata on two saved connections, read-only",
+          "id": "schema",
+          "name": "diff"
+        },
+        {
+          "description": "Compare one bounded read-only query from a file or stdin on two saved connections",
+          "name": "diff query"
+        },
+        {
+          "description": "List database engines and URL examples",
+          "name": "drivers"
+        },
+        {
+          "description": "Guide connection setup in a terminal, or list sources and local provider CLIs offline with --json",
+          "name": "setup"
+        },
+        {
+          "description": "Check GitHub for a stable standalone release. Only --apply installs it",
+          "name": "update"
+        },
+        {
+          "description": "Locate config.json without opening it",
+          "name": "config path"
+        },
+        {
+          "description": "Check JSON, appearance, client references, required report masks, secret references and SSH settings offline",
+          "name": "config check"
+        },
+        {
+          "description": "List client workspaces, profiles, aliases, snippets and saved reports offline",
+          "name": "clients"
+        },
+        {
+          "description": "Create a client workspace offline, optionally grouping saved profiles",
+          "name": "clients add"
+        },
+        {
+          "description": "Check configuration offline. To ping, choose --conn, --dsn, --sqlite or --demo",
+          "name": "doctor"
+        },
+        {
+          "aliases": [
+            "connections list"
+          ],
+          "description": "List names without credentials",
+          "name": "connections"
+        },
+        {
+          "description": "Save a --keyring, --secret-ref, --op-item, --env or --sqlite connection, optional --ssh for servers",
+          "name": "connections add"
+        },
+        {
+          "description": "Move a saved server profile into the OS keyring",
+          "name": "connections migrate"
+        },
+        {
+          "description": "Remove a saved profile and its keyring entry",
+          "name": "connections remove"
+        },
+        {
+          "description": "Plan or save new profiles from a version 1 JSON manifest offline. Use - for stdin",
+          "name": "connections import"
+        },
+        {
+          "description": "List 1Password database items or field choices for selected items",
+          "name": "connections op-list"
+        },
+        {
+          "description": "Review or save selected 1Password profiles from one vault offline",
+          "name": "connections import-op"
+        },
+        {
+          "description": "Verify the target and show its default schema",
+          "name": "ping"
+        },
+        {
+          "description": "List databases accessible to the current role",
+          "name": "databases"
+        },
+        {
+          "description": "List user schemas",
+          "name": "schemas"
+        },
+        {
+          "description": "List tables and views, optionally limited to one schema",
+          "name": "tables"
+        },
+        {
+          "description": "Inspect columns, indexes and foreign keys",
+          "name": "describe"
+        },
+        {
+          "description": "Find tables, views, columns and indexes",
+          "name": "search"
+        },
+        {
+          "description": "Explore schema keys, focus --table NAME with --depth N or search --glossary TERM with --budget N, or refresh with --snapshot NEW and --since FILE",
+          "name": "context"
+        },
+        {
+          "description": "Find shortest paths over declared foreign keys",
+          "name": "join"
+        },
+        {
+          "description": "Grant read-only tools, a masked report or reviewed SQL exports on a non-production profile",
+          "name": "grants create"
+        },
+        {
+          "description": "List local MCP task grants and their status",
+          "name": "grants list"
+        },
+        {
+          "description": "Cancel an MCP task grant including live calls",
+          "name": "grants revoke"
+        },
+        {
+          "description": "Monitor local MCP tasks with LAZYDB_ACTIVITY=1 and optionally host a private review inbox",
+          "name": "activity"
+        },
+        {
+          "description": "Review individual MCP queries and exports in a private terminal inbox",
+          "name": "approvals"
+        },
+        {
+          "description": "Serve read-only MCP tools and optionally export approved reports",
+          "name": "mcp"
+        },
+        {
+          "description": "Print a shell completion script offline",
+          "name": "completion"
+        },
+        {
+          "description": "Search private report history by profile, target or template. Filter by --output-format",
+          "name": "receipts list"
+        },
+        {
+          "description": "Reveal the recorded local paths for one report receipt without opening any file",
+          "name": "receipts paths"
+        },
+        {
+          "description": "Clear all saved receipts and keep the report files",
+          "name": "receipts clear"
+        },
+        {
+          "description": "Review a daily saved report, target, masks, directory and next runs offline",
+          "name": "schedule plan"
+        },
+        {
+          "description": "Save a new local schedule without installing a timer",
+          "name": "schedule enable"
+        },
+        {
+          "description": "List local schedule names and states",
+          "name": "schedule list"
+        },
+        {
+          "description": "Stop future runs of a local schedule",
+          "name": "schedule pause"
+        },
+        {
+          "description": "Resume from the next scheduled time",
+          "name": "schedule resume"
+        },
+        {
+          "description": "Delete a schedule and its receipts, keeping exported files",
+          "name": "schedule remove"
+        },
+        {
+          "description": "Run today's report once if due, then exit",
+          "name": "schedule run"
+        },
+        {
+          "description": "Show up to 30 recent attempts, newest first",
+          "name": "schedule receipts"
+        },
+        {
+          "description": "Combine bounded saved reports with --param and one explicit database target",
+          "name": "dashboard"
+        },
+        {
+          "description": "Run a saved report separately for --clients A,B or repeated --target PROFILE. Use --dry-run to review",
+          "name": "batch report"
+        },
+        {
+          "description": "List saved report names offline",
+          "name": "report list"
+        },
+        {
+          "description": "List saved report preset names offline",
+          "name": "report presets"
+        },
+        {
+          "description": "Show parameter types and requirements offline",
+          "name": "report describe"
+        },
+        {
+          "description": "Show a read-only sample on an explicit target, no files (--limit 1–100, default 20)",
+          "name": "report preview"
+        },
+        {
+          "description": "Compare two periods of one saved report by key, returning counts and numeric totals without rows",
+          "name": "report compare"
+        },
+        {
+          "description": "Run a saved report with --param NAME=VALUE. Choose new files or --output-dir DIR with preset formats or --output-format",
+          "name": "report run"
+        },
+        {
+          "description": "Export [lower, upper) to a new --csv FILE on --conn PROFILE. Supply --upper each time and --lower on the first run",
+          "name": "report incremental"
+        },
+        {
+          "description": "Package selected exports offline with a summary and SHA-256 inventory. Repeat --include for each file",
+          "name": "report bundle"
+        },
+        {
+          "description": "Check files offline against a trusted local manifest. Optionally --require-mask INDEX",
+          "name": "report verify"
+        },
+        {
+          "description": "Review and watch a read-only query from a file or stdin in a terminal",
+          "name": "watch"
+        },
+        {
+          "description": "Run one read-only statement from an argument, --file or stdin",
+          "name": "query"
+        },
+        {
+          "description": "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)",
+          "name": "explain"
+        },
+        {
+          "description": "Stream all rows to any combination of --csv, --pdf, --html, --xlsx and --parquet. Use --limit to cap rows",
+          "name": "report"
+        },
+        {
+          "description": "Display or export JSON, JSON Lines or CSV from stdin or --file offline, browse large files including Parquet with --paged",
+          "name": "render"
+        },
+        {
+          "description": "Combine local results in TOML [[sheets]] order with optional column types and masks",
+          "name": "workbook"
+        },
+        {
+          "description": "Summarize columns from stdin or --file offline with --column and --metrics",
+          "name": "stats"
+        },
+        {
+          "description": "Stream column statistics from one read-only statement, optionally capped by --limit",
+          "name": "stats query"
+        },
+        {
+          "description": "Read SQL with highlighting and line numbers, without connecting",
+          "name": "sql"
+        }
+      ],
+      "schema_version": 1,
+      "scoped_help": "lazydb help COMMAND [SUBCOMMAND] --json",
+      "version": "test"
+    }
+  },
+  "context": {
+    "exit": 0,
+    "stderr": null,
+    "stdout": {
+      "driver": "sqlite",
+      "schema": "main",
+      "scope": {
+        "depth": 0,
+        "table": "orders"
+      },
+      "tables": [
+        {
+          "columns": [
+            {
+              "name": "id",
+              "nullable": false,
+              "primary_key": true,
+              "type": "INTEGER"
+            },
+            {
+              "name": "customer_id",
+              "nullable": false,
+              "type": "INTEGER"
+            },
+            {
+              "name": "total",
+              "nullable": true,
+              "type": "NUMERIC"
+            },
+            {
+              "name": "status",
+              "nullable": true,
+              "type": "TEXT"
+            }
+          ],
+          "foreign_keys": [
+            {
+              "columns": [
+                "customer_id"
+              ],
+              "name": "fk_0",
+              "target_columns": [
+                "customer_id"
+              ],
+              "target_schema": "main",
+              "target_table": "customers"
+            }
+          ],
+          "schema": "main",
+          "table": "orders"
+        }
+      ],
+      "total_tables": 1,
+      "truncated": false
+    }
+  },
+  "failure": {
+    "exit": 1,
+    "stderr": {
+      "error": {
+        "action": "stop",
+        "category": "unknown",
+        "code": "operation_failed",
+        "hint": "Check the statement, object names and types. Review database logs if available.",
+        "message": "Query failed"
+      }
+    },
+    "stdout": null
+  },
+  "missing_mask": {
+    "exit": 1,
+    "stderr": {
+      "error": {
+        "action": "stop",
+        "code": "operation_failed",
+        "message": "report verification failed, review file integrity, declared completeness and required masks"
+      }
+    },
+    "stdout": {
+      "declared": {
+        "column_count": 2,
+        "completeness": "complete",
+        "files": [
+          {
+            "format": "csv",
+            "name": "orders.csv",
+            "sha256": "2458e56a8c32366212759c2d2f5392eadb8f4f8b140e9626d7cb2d1d3ab042b4",
+            "size": 57
+          }
+        ],
+        "masked_columns": [
+          1
+        ],
+        "row_count": 2,
+        "version": 1
+      },
+      "missing_masks": [
+        0
+      ],
+      "observed": {
+        "extra_files": 0,
+        "files": [
+          {
+            "name": "orders.csv",
+            "status": "match"
+          }
+        ],
+        "ok": true
+      },
+      "ok": false
+    }
+  },
+  "query": {
+    "exit": 0,
+    "stderr": null,
+    "stdout": {
+      "columns": [
+        "id",
+        "value",
+        "value",
+        "value",
+        "label"
+      ],
+      "row_count": 1,
+      "rows": [
+        [
+          "42",
+          null,
+          "",
+          "NULL",
+          "東京"
+        ]
+      ],
+      "truncated": false
+    }
+  },
+  "report": {
+    "exit": 0,
+    "stderr": null,
+    "stdout": {
+      "files": [
+        "orders.csv"
+      ],
+      "manifest": "delivery.json",
+      "metadata": {
+        "completeness": "complete",
+        "limit": 0,
+        "masked_columns": [
+          1
+        ],
+        "output_truncated": false,
+        "scope": "query_result"
+      },
+      "row_count": 2,
+      "truncated": false
+    }
+  },
+  "scoped": {
+    "exit": 0,
+    "stderr": null,
+    "stdout": {
+      "error_schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "additionalProperties": false,
+            "oneOf": [
+              {
+                "properties": {
+                  "action": {
+                    "const": "retry"
+                  },
+                  "code": {
+                    "const": "busy"
+                  }
+                },
+                "required": [
+                  "retryable"
+                ]
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "stop"
+                  },
+                  "code": {
+                    "const": "cancelled"
+                  },
+                  "retryable": false
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "reconnect"
+                  },
+                  "code": {
+                    "const": "connection_failed"
+                  },
+                  "retryable": false
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "choose_new_file"
+                  },
+                  "code": {
+                    "const": "export_conflict"
+                  },
+                  "retryable": false
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "review_completeness"
+                  },
+                  "code": {
+                    "const": "export_incomplete"
+                  },
+                  "retryable": false
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "review_completeness"
+                  },
+                  "code": {
+                    "const": "export_unverified"
+                  },
+                  "retryable": false
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "correct_input"
+                  },
+                  "code": {
+                    "const": "invalid_input"
+                  },
+                  "retryable": false
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "check_profile"
+                  },
+                  "code": {
+                    "const": "invalid_profile"
+                  },
+                  "retryable": false
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "stop"
+                  },
+                  "code": {
+                    "const": "operation_failed"
+                  },
+                  "retryable": false
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "check_permissions"
+                  },
+                  "code": {
+                    "const": "permission_denied"
+                  },
+                  "retryable": false
+                }
+              },
+              {
+                "properties": {
+                  "action": {
+                    "const": "review_timeout"
+                  },
+                  "code": {
+                    "const": "timeout"
+                  },
+                  "retryable": false
+                }
+              }
+            ],
+            "properties": {
+              "action": {
+                "type": "string"
+              },
+              "category": {
+                "enum": [
+                  "ambiguous_column",
+                  "busy",
+                  "cancelled",
+                  "connection_failed",
+                  "division_by_zero",
+                  "invalid_input",
+                  "missing_object",
+                  "permission_denied",
+                  "syntax",
+                  "timeout",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              "code": {
+                "type": "string"
+              },
+              "column": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "hint": {
+                "type": "string"
+              },
+              "line": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "message": {
+                "type": "string"
+              },
+              "position": {
+                "minimum": 1,
+                "type": "integer"
+              },
+              "retryable": {
+                "const": true
+              },
+              "sqlstate": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "code",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "type": "object"
+      },
+      "forms": [
+        {
+          "arguments": "[SQL]",
+          "at_most_one": [
+            "conn",
+            "dsn",
+            "sqlite",
+            "demo"
+          ],
+          "constraints": [
+            "Supply one target or set LAZYDB_DSN.",
+            "Supply SQL as one argument, --file or stdin.",
+            "Paging requires JSON, --limit up to 200 and a single-table SELECT ordered by columns ending with the full non-null primary key. Only truncated pages include next_page_token.",
+            "ClickHouse accepts SELECT only, without INTO, FORMAT, TOTALS, SETTINGS or token paging.",
+            "--timeout must be positive."
+          ],
+          "description": "Run one read-only statement from an argument, --file or stdin",
+          "example": "lazydb --demo query 'SELECT id FROM orders ORDER BY id' --limit 2 --json",
+          "flags": {
+            "conn": {
+              "description": "Saved connection name or explicit CLIENT/ALIAS from lazydb clients --json",
+              "type": "string"
+            },
+            "demo": {
+              "default": "false",
+              "description": "Use the built-in read-only sample database",
+              "type": "bool"
+            },
+            "dsn": {
+              "description": "Database URL (or set LAZYDB_DSN)",
+              "type": "string"
+            },
+            "file": {
+              "description": "Schedule or workbook plan, SQL, render or stats input, dashboard layout or connections import manifest (stdin via - for SQL, render or import)",
+              "shorthand": "f",
+              "type": "string"
+            },
+            "format": {
+              "description": "Output format. --json requires JSON output.",
+              "enum": [
+                "json",
+                "table",
+                "csv"
+              ],
+              "type": "string"
+            },
+            "json": {
+              "default": "false",
+              "description": "Shorthand for --format json",
+              "type": "bool"
+            },
+            "limit": {
+              "default": "200",
+              "description": "Maximum rows or catalog results",
+              "maximum": 10000,
+              "minimum": 1,
+              "type": "int"
+            },
+            "page": {
+              "default": "false",
+              "description": "Page a single-table SELECT in JSON with ORDER BY ending in the full primary key (--limit 1–200)",
+              "type": "bool"
+            },
+            "page-token": {
+              "description": "Continue query with next_page_token, identical SQL and connection within 15 minutes (implies --page)",
+              "type": "string"
+            },
+            "sqlite": {
+              "description": "Open an existing SQLite file",
+              "type": "string"
+            },
+            "timeout": {
+              "default": "15s",
+              "description": "CLI connection and query deadline",
+              "type": "duration"
+            }
+          },
+          "name": "query",
+          "outputs": [
+            "json",
+            "table",
+            "csv"
+          ],
+          "result_schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "additionalProperties": false,
+            "dependentSchemas": {
+              "next_page_token": {
+                "properties": {
+                  "truncated": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            "properties": {
+              "columns": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "next_page_token": {
+                "description": "Only for truncated pages",
+                "minLength": 1,
+                "type": "string"
+              },
+              "row_count": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "rows": {
+                "items": {
+                  "items": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "truncated": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "columns",
+              "row_count",
+              "rows",
+              "truncated"
+            ],
+            "type": "object"
+          }
+        }
+      ],
+      "path": "query",
+      "version": "test"
+    }
+  },
+  "truncated": {
+    "exit": 0,
+    "stderr": null,
+    "stdout": {
+      "columns": [
+        "id"
+      ],
+      "row_count": 2,
+      "rows": [
+        [
+          "101"
+        ],
+        [
+          "102"
+        ]
+      ],
+      "truncated": true
+    }
+  },
+  "usage": {
+    "exit": 2,
+    "stderr": {
+      "error": {
+        "action": "correct_input",
+        "code": "invalid_input",
+        "message": "--timeout and --limit must be positive"
+      }
+    },
+    "stdout": null
+  },
+  "verify": {
+    "exit": 0,
+    "stderr": null,
+    "stdout": {
+      "declared": {
+        "column_count": 2,
+        "completeness": "complete",
+        "files": [
+          {
+            "format": "csv",
+            "name": "orders.csv",
+            "sha256": "2458e56a8c32366212759c2d2f5392eadb8f4f8b140e9626d7cb2d1d3ab042b4",
+            "size": 57
+          }
+        ],
+        "masked_columns": [
+          1
+        ],
+        "row_count": 2,
+        "version": 1
+      },
+      "missing_masks": [],
+      "observed": {
+        "extra_files": 0,
+        "files": [
+          {
+            "name": "orders.csv",
+            "status": "match"
+          }
+        ],
+        "ok": true
+      },
+      "ok": true
+    }
+  }
+}

@@ -46,9 +46,15 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	previousHome := m.home
 	cmd := m.dispatch(msg)
 	if p := m.picker; p != nil && p.center != nil && !m.centerCurrent() {
 		m.closeReportCenter()
+	}
+	// Connections, session review, the palette and shortcuts all enter
+	// Profiles. Moving within its snapshot must not start another read.
+	if h := m.home; h != nil && h.overview != nil && (previousHome == nil || previousHome.overview != h.overview) {
+		cmd = tea.Batch(cmd, m.loadHomeOverview())
 	}
 	if p := m.picker; p != nil && p.global != nil {
 		// A queued production review can arrive after search was opened.

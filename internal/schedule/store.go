@@ -35,6 +35,30 @@ type state struct {
 	EnabledAt   time.Time  `json:"enabled_at"`
 	Paused      bool       `json:"paused"`
 	Receipts    []Receipt  `json:"receipts"`
+	Outcomes
+}
+
+// Keep just enough information to show the last success and failure even
+// after high-frequency schedules have rotated the detailed receipts.
+type Outcomes struct {
+	LastSuccess *time.Time `json:"last_success,omitempty"`
+	LastFailure *Failure   `json:"last_failure,omitempty"`
+}
+
+type Failure struct {
+	ScheduledAt time.Time `json:"scheduled_at"`
+	Status      string    `json:"status"`
+}
+
+func (o *Outcomes) record(r Receipt) {
+	switch r.Status {
+	case "claimed":
+		// A process might still be running. Its outcome is unknown.
+	case "success":
+		o.LastSuccess = r.ScheduledAt
+	default:
+		o.LastFailure = &Failure{ScheduledAt: *r.ScheduledAt, Status: r.Status}
+	}
 }
 
 func privateRoot(dir string) (*os.Root, error) {
@@ -121,6 +145,14 @@ func load(root *os.Root, name string) (*state, error) {
 	if encoded, err := json.Marshal(s); err != nil || !bytes.Equal(encoded, raw) {
 		return nil, errStore
 	}
+	// Older daily schedules have only receipts. Derive the summaries after
+	// checking the original bytes, without writing during inspection.
+	for i := len(s.Receipts) - 1; i >= 0; i-- {
+		if s.Receipts[i].ScheduledAt == nil {
+			return nil, errStore
+		}
+		s.record(s.Receipts[i])
+	}
 	return &s, nil
 }
 
@@ -152,13 +184,15 @@ func (s *state) save(root *os.Root) error {
 type Status struct {
 	Name   string `json:"name"`
 	Status string `json:"status"`
+	Outcomes
 }
 
 func (s *state) status() Status {
+	status := Status{Name: s.Name, Status: "enabled", Outcomes: s.Outcomes}
 	if s.Paused {
-		return Status{s.Name, "paused"}
+		status.Status = "paused"
 	}
-	return Status{s.Name, "enabled"}
+	return status
 }
 
 func List() ([]Status, error) {

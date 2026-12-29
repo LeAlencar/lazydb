@@ -1,5 +1,8 @@
 # Keyboard journeys in a Linux pseudo-terminal
 
+For repeated tab, query, cancellation and resize cycles in one process,
+see the [terminal soak test](terminal-soak.md).
+
 Run these scenarios from the checkout on Linux with a working `/dev/ptmx`,
 `/bin/sh`, `cp` and `cmp`. No database server, display or desktop clipboard
 is needed. For a single pass, use `-count=1`.

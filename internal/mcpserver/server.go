@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -20,8 +22,13 @@ import (
 
 const maxBytes = 1 << 20
 
+func defaultTools() []string {
+	return []string{"ping", "schemas", "tables", "describe", "context", "join", "query"}
+}
+
 // Serve uses the caller's read-only backend for the entire session. It closes
 // closable input on shutdown to unblock reads. The caller owns pool and out.
+// For budgeted grants a nil pool defers provider lookup until admission.
 func Serve(ctx context.Context, pool db.Backend, version string, timeout time.Duration, in io.Reader, out io.Writer, policy *Policy) error {
 	if err := policy.CheckExpiry(); err != nil {
 		return err
@@ -34,9 +41,13 @@ func Serve(ctx context.Context, pool db.Backend, version string, timeout time.Du
 	if err != nil {
 		return err
 	}
-	defer reports.close()
 	r := registry{server: newServer(version, instructions), fixed: newTools(pool, policy, reports)}
 	r.server.AddReceivingMiddleware(policy.toolCalls(ctx, timeout))
+	if pool == nil && policy.HasTaskBudget() {
+		r.lazy = &workspace{policy: policy, reports: reports, gate: make(chan struct{}, 1)}
+		return r.serveWorkspace(ctx, in, out)
+	}
+	defer reports.close()
 	return r.serve(ctx, in, out)
 }
 
@@ -52,6 +63,19 @@ type registry struct {
 	fixed     tools
 	lazy      *workspace
 	discovery workspaces
+}
+
+func (r registry) serveWorkspace(ctx context.Context, in io.Reader, out io.Writer) error {
+	w := r.lazy
+	closeWorkspace := sync.OnceFunc(w.close)
+	defer closeWorkspace()
+	// Interrupt the pool on shutdown but keep the output directory pinned
+	// through final receipt validation and any rollback.
+	w.exports.RLock()
+	defer w.exports.RUnlock()
+	stop := context.AfterFunc(w.policy.Lifetime(ctx), closeWorkspace)
+	defer stop()
+	return r.serve(ctx, in, out)
 }
 
 func (r registry) serve(ctx context.Context, in io.Reader, out io.Writer) error {
@@ -99,7 +123,7 @@ func addTool[In, Out any](r registry, name, description string, run func(tools, 
 		if !r.discovery.grants(name) {
 			return
 		}
-	} else if p := r.fixed.policy; (p != nil && !p.tools[name]) || (p == nil && report) {
+	} else if p := r.fixed.policy; (p != nil && !p.tools[name]) || (p == nil && !slices.Contains(defaultTools(), name)) {
 		return
 	}
 	// Let the SDK publish and enforce the same limits before any database work.
@@ -118,7 +142,7 @@ func addTool[In, Out any](r registry, name, description string, run func(tools, 
 		maximum := r.fixed.policy.rowLimit(db.MaxPageSize)
 		limit.Minimum, limit.Maximum = new(1.0), new(float64(maximum))
 		if r.discovery == nil {
-			limit.Default = json.RawMessage(strconv.Itoa(min(20, maximum)))
+			limit.Default = json.RawMessage(strconv.Itoa(min(defaultToolLimit, maximum)))
 		} else {
 			limit.Description += " The connection can impose a smaller maximum. Omit for a bounded default."
 		}
@@ -187,12 +211,22 @@ func addTool[In, Out any](r registry, name, description string, run func(tools, 
 				return nil, zero, toolError("limit exceeds the connection grant")
 			}
 		}
+		budget := taskReservation(ctx)
+		if t.policy.HasTaskBudget() && budget == nil {
+			return nil, zero, errInactive
+		}
+		if budget != nil {
+			if err := budget.reserve(ctx, t.policy, &args); err != nil {
+				return nil, zero, err
+			}
+		}
 		if w != nil {
 			t, err = w.forCall(ctx, name, args)
 			if err != nil {
 				return nil, zero, err
 			}
 		}
+		t.policy = budget.effective(t.policy)
 		if !report {
 			t.pool, err = t.policy.scope(ctx, t.pool)
 			if err != nil {
@@ -263,6 +297,16 @@ func (p *Policy) toolCalls(parent context.Context, timeout time.Duration) mcp.Mi
 			if stopped := p.interrupted(ctx); stopped != nil {
 				return stopped, nil
 			}
+			if p.HasTaskBudget() {
+				budget := &grantReservation{account: p.grant.account}
+				ctx = context.WithValue(ctx, grantReservationKey{}, budget)
+				// Settle before the deferred file cleanup and audit outcome.
+				defer func() {
+					if r, ok := response.(*mcp.CallToolResult); ok && r != nil {
+						response = budget.settle(ctx, p, r, &pending)
+					}
+				}()
+			}
 			result, err := next(ctx, method, req)
 			if stopped := p.interrupted(ctx); stopped != nil {
 				return stopped, nil
@@ -289,7 +333,7 @@ func (p *Policy) toolCalls(parent context.Context, timeout time.Duration) mcp.Mi
 			if !ok {
 				return failure("invalid tool output", errcode.Failed), nil
 			}
-			if limit, tooLarge := p.resultLimit(pending.Bytes); int64(len(data)) > limit {
+			if limit, tooLarge := taskReservation(ctx).effective(p).resultLimit(pending.Bytes); int64(len(data)) > limit {
 				return failure(tooLarge, errcode.InvalidInput), nil
 			}
 			return r, nil

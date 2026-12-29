@@ -14,6 +14,7 @@ const (
 	renameClient = "Rename client"
 	moveProfile  = "Assign or move profile"
 	changeGuard  = "Change production guard"
+	starClient   = "Toggle favorite client"
 )
 
 // A change names the exact public metadata reviewed by the user. Never use
@@ -42,11 +43,15 @@ func (c clientChange) proposed(cfg *config.Config) (*config.Config, error) {
 		}
 	}
 
-	if c.action == renameClient {
+	if c.action == renameClient || c.action == starClient {
 		if src < 0 {
 			return nil, errors.New("Client no longer exists")
 		}
-		next.Clients[src].Name = c.to
+		if c.action == starClient {
+			next.Clients[src].Favorite = !next.Clients[src].Favorite
+		} else {
+			next.Clients[src].Name = c.to
+		}
 	} else {
 		i, err := cfg.Find(c.profile)
 		if err != nil || cfg.Connections[i].Validate() != nil {

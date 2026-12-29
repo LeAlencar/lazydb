@@ -27,7 +27,10 @@ type Definition struct {
 	Preset    string   `toml:"preset" json:"preset,omitempty"`
 	Formats   []string `toml:"formats" json:"formats,omitempty"`
 	Directory string   `toml:"directory" json:"directory"`
-	Daily     string   `toml:"daily" json:"daily"`
+	Daily     string   `toml:"daily" json:"daily,omitempty"`
+	Weekly    string   `toml:"weekly" json:"weekly,omitempty"`
+	Monthly   string   `toml:"monthly" json:"monthly,omitempty"`
+	Cron      string   `toml:"cron" json:"cron,omitempty"`
 	Zone      string   `toml:"zone" json:"zone"`
 	Timeout   string   `toml:"timeout" json:"timeout"`
 	Limit     int      `toml:"limit" json:"limit"`
@@ -48,7 +51,7 @@ type Plan struct {
 const maxPlan = 16 << 10
 
 var (
-	errPlan        = errors.New("expected a private schedule TOML file up to 16 KiB with profile, report and formats or preset, directory, daily, zone and optional timeout and limit")
+	errPlan        = errors.New("expected a private schedule TOML file up to 16 KiB with profile, report and formats or preset, directory, exactly one of daily, weekly, monthly or cron, zone and optional timeout and limit")
 	errProfile     = errors.New("choose an exact non-production saved profile using an environment variable, secret reference or absolute SQLite file")
 	errDestination = errors.New("choose an existing private directory with an absolute local path")
 	errFormats     = errors.New("use distinct report formats from csv, html, pdf, xlsx and parquet")
@@ -82,13 +85,19 @@ func readPlan(path string) (Definition, error) {
 		meta.IsDefined("formats") != meta.IsDefined("report") || meta.IsDefined("limit") && d.Limit < 1 {
 		return d, errPlan
 	}
+	calendars := 0
 	for _, k := range meta.Keys() {
 		// TOML's struct decoder also matches field names case-insensitively.
 		switch k[0] {
-		case "profile", "report", "preset", "formats", "directory", "daily", "zone", "timeout", "limit":
+		case "daily", "weekly", "monthly", "cron":
+			calendars++
+		case "profile", "report", "preset", "formats", "directory", "zone", "timeout", "limit":
 		default:
 			return d, errPlan
 		}
+	}
+	if calendars != 1 {
+		return d, errCalendar
 	}
 	return d, nil
 }
@@ -128,6 +137,9 @@ func (d Definition) prepare(name string, now time.Time) (*prepared, error) {
 		return nil, errDestination
 	}
 	p := &prepared{plan: Plan{Definition: d, Name: name, Status: "planned", NextRuns: clock.next(now)}}
+	if len(p.plan.NextRuns) != 3 {
+		return nil, errors.New("choose calendar days and local times with at least three runs in the next 20 years")
+	}
 	var masks []string
 	var themePath string
 	if d.Preset != "" {
