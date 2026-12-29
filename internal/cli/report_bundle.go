@@ -22,7 +22,7 @@ var bundleFlags = []string{"receipt", "include", "zip", "reviewed-status"}
 func (b *bundleOptions) flags(f *pflag.FlagSet) {
 	f.StringVar(&b.Receipt, "receipt", "", "Local JSON file receipt for report bundle (maximum 1 MiB)")
 	f.StringArrayVar(&b.Include, "include", nil, "Existing reviewed export for report bundle, exactly as listed in the receipt (repeat once per format)")
-	f.StringVar(&b.ZIP, "zip", "", "New local ZIP destination for report bundle or report deliver")
+	f.StringVar(&b.ZIP, "zip", "", "New local ZIP destination for report bundle, report deliver or report package")
 	f.StringVar(&b.ReviewedStatus, "reviewed-status", "", "Acknowledge an incomplete or unknown result after review for report bundle")
 }
 

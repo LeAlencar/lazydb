@@ -221,6 +221,41 @@ func TestReportDeliverCLI(t *testing.T) {
 	}
 }
 
+func TestReportPackageCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(testutil.RealTempDir(t))
+	prepareHelpExample(t, "report package")
+	doc := readCommandHelp(t, "report package")
+	form := doc.Forms[0]
+	if !form.Flags["file"].Required || !form.Flags["zip"].Required || !form.Flags["param"].Repeatable ||
+		form.Flags["dry-run"] == nil || form.Flags["report-theme"] == nil || len(form.ExactlyOne) != 4 || form.Flags["output-format"] != nil {
+		t.Fatal("wrong package flags")
+	}
+	args := []string{"report", "package", "-f", "package.json", "--param=minimum=0", "--zip=overview.zip"}
+	for _, flags := range [][]string{
+		nil, {"--demo=false"}, {"--conn=reader", "--demo"}, {"--demo", "--demo"},
+		{"--demo", "--dry-run", "--html=other.html"}, {"--demo", "--output-format=csv"},
+		{"--demo", "--param=minimum=1"}, {"--demo", "--timeout=0s"}, {"--demo", "--mask=email"},
+		{"--demo", "--zip=second.zip"}, {"--demo", "--format=csv"},
+	} {
+		_, message := run(t, "", 2, slices.Concat(args, []string{"--json"}, flags)...)
+		checkHelpSchema(t, doc.ErrorSchema, message, true)
+	}
+	out, _ := run(t, "", 0, append(args, "--conn=unknown", "--dry-run")...)
+	checkHelpSchema(t, form.Result, out, true)
+	if !strings.Contains(out, "required_profile_masks") || strings.Contains(out, "unknown") {
+		t.Fatal(out)
+	}
+	human, _ := run(t, "", 0, append(args, "--demo", "--format=table")...)
+	for _, want := range []string{"Verified local ZIP overview.zip", "section-01.csv", "section-02.csv", "7 rows", "Review overview.html", "separate read-only queries"} {
+		if !strings.Contains(human, want) {
+			t.Fatal(human)
+		}
+	}
+	_, message := run(t, "", 1, append(args, "--demo")...)
+	checkErrorCode(t, message, "export_conflict", "choose_new_file")
+}
+
 func TestReportCompareCLI(t *testing.T) {
 	reportMaskProfiles(t)
 	saveReportSQL(t, "orders", `WITH sales(month, sku, variant, amount, qty) AS (VALUES

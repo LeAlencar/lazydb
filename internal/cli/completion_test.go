@@ -175,6 +175,8 @@ _lazydb
 				{"lazydb report --manifest the", "theme.json"},
 				{"lazydb report bu", "bundle"},
 				{"lazydb report del", "deliver"},
+				{"lazydb report pac", "package"},
+				{"lazydb report package -f the", "theme.json"},
 				{"lazydb report deliver sales --output-format h", "html"},
 				{"lazydb report bundle --reviewed-status u", "unknown"},
 				{"lazydb report bundle --include the", "theme.json"},

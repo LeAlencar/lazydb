@@ -478,6 +478,8 @@ lazydb --conn acme report -f orders.sql --csv orders.csv --html orders.html \
 
 Combine saved reports with shared parameters in a [printable offline dashboard](docs/dashboards.md).
 
+For a [local executive package](docs/report-package.md), run `lazydb --conn acme report package -f package.json --zip orders.zip --dry-run`. Omit `--dry-run` to produce a branded HTML overview, complete CSV files and a SHA-256 inventory in one ZIP.
+
 The [report](docs/reports.md) streams all rows by default. Check the [JSON receipt](docs/receipts.md) for `row_count`, `truncated`, `files` and `metadata` describing completeness, limits and masked columns. The HTML works offline and contains no automatic query or connection details. The CSV preserves raw fields. Import them as text in spreadsheets. Both files contain the data you selected. Review them before sharing.
 
 Use [`--require-complete`](docs/receipts.md#require-a-complete-export) with `report`, `report run`, `batch report` or `render` to discard file exports when rows are missing or completeness is unknown.

@@ -97,6 +97,7 @@ var commands = []command{
 	{"report run", "NAME | --preset NAME", "Run a saved report with --param NAME=VALUE. Choose new files or --output-dir DIR with preset formats or --output-format"},
 	incrementalCommand,
 	deliverCommand,
+	packageCommand,
 	bundleCommand,
 	{"report verify", "MANIFEST [NAME ...]", "Check files offline against a trusted local manifest. Optionally --require-mask INDEX"},
 	{"watch", "--interval DURATION --key COLUMN [-f PATH]", "Review and watch a read-only query from a file or stdin in a terminal"},
@@ -266,7 +267,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.keyring, "keyring", false, "Use the OS keyring for connections add or migrate")
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
 	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal, migration, receipts clear or incremental report reset")
-	f.StringVarP(&o.file, "file", "f", "", "Schedule or workbook plan, SQL, render or stats input, dashboard layout or connections import manifest (stdin via - for SQL, render or import)")
+	f.StringVarP(&o.file, "file", "f", "", "Schedule or workbook plan, SQL, render or stats input, dashboard or report package layout or connections import manifest (stdin via - for SQL, render or import)")
 	f.StringVar(&o.input, "input", "json", "Row format (json, jsonl or csv, also parquet for render --paged)")
 	f.StringArrayVar(&o.stats.columns, "column", nil, "Exact column label for stats or render --paged (repeatable, defaults to all)")
 	f.StringArrayVar(&o.stats.metrics, "metrics", nil, "Comma-separated stats metrics (default all except distribution): "+strings.Join(statsMetrics, ", "))
@@ -304,9 +305,9 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.brief, "brief", false, "Index commands with lazydb help --brief --json")
 	f.Lookup("brief").Hidden = true // Keep this help-only switch out of both global guides.
 	f.BoolVar(&o.version, "version", false, "Show build version")
-	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, batch report, report incremental, report deliver, report or report run offline without connecting or writing files. Use report preview for a live sample")
+	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, batch report, report incremental, report deliver, report package, report or report run offline without connecting or writing files. Use report preview for a live sample")
 	f.BoolVar(&o.apply, "apply", false, "Save a validated profile import, write agent init files or install a verified standalone update")
-	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report compare, report run, report deliver, report incremental, batch report or dashboard (repeat once per name)")
+	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report compare, report run, report deliver, report incremental, report package, batch report or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
 	f.StringVar(&o.outputDir, "output-dir", "", "Existing project directory for agent init, or directory for report run or batch report with --preset or --output-format. For grants create use a private absolute directory")
 	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report deliver, report run or batch report --output-dir or receipts list ("+strings.Join(reportFormats, ", ")+") or grants create ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
@@ -332,6 +333,9 @@ func isTerminal(f any) bool {
 
 func (o *options) validate(f *pflag.FlagSet, interactive bool) error {
 	cmd := f.Arg(0)
+	if isReportPackage(f) {
+		return o.validatePackage(f)
+	}
 	if isReportDeliver(f) {
 		return o.validateDelivery(f)
 	}
@@ -890,7 +894,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if cmd == "report" && f.Arg(1) == "bundle" {
 			return o.reportBundle(ctx, f, duplicate, printer{out: out, err: stderr, machine: machine, audit: op})
 		}
-		if !isReportDeliver(f) && slices.ContainsFunc(bundleFlags, f.Changed) {
+		if !isReportDeliver(f) && !isReportPackage(f) && slices.ContainsFunc(bundleFlags, f.Changed) {
 			return fail(2, errBundleUsage)
 		}
 		if cmd == "receipts" {
@@ -919,7 +923,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		fmt.Fprint(out, usage(f))
 		return 0
 	}
-	if duplicate != "" && (duplicate == "conn" || f.Changed("budget") || f.Changed("annotations") || o.dryRun || f.Changed("client") || f.Changed("from") || f.Changed("to") || f.Changed("policy") || f.Changed("discovery") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || cmd == "batch" || reportDiscovery(f) || executesTemplate(f)) {
+	if duplicate != "" && (duplicate == "conn" || f.Changed("budget") || f.Changed("annotations") || o.dryRun || f.Changed("client") || f.Changed("from") || f.Changed("to") || f.Changed("policy") || f.Changed("discovery") || cmd == "watch" || cmd == "doctor" || cmd == "clients" || cmd == "explain" || cmd == "dashboard" || cmd == "workbook" || cmd == "batch" || reportDiscovery(f) || executesTemplate(f) || isReportPackage(f)) {
 		return fail(2, fmt.Errorf("duplicate --%s flag", duplicate))
 	}
 	if cmd == "update" {
@@ -1111,7 +1115,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	var sql string
 	var template *boundReport
-	if cmd == "query" || cmd == "explain" || cmd == "sql" || cmd == "report" || cmd == "stats" {
+	if cmd == "query" || cmd == "explain" || cmd == "sql" || cmd == "report" && !isReportPackage(f) || cmd == "stats" {
 		if reportDiscovery(f) {
 			if preset != nil {
 				return p.describePreset(o.presetName, preset)
@@ -1162,7 +1166,15 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 
 	var layout *dashboardLayout
-	if cmd == "dashboard" {
+	if isReportPackage(f) {
+		layout, err = loadPackageLayout(o.file, o.params)
+		if err != nil {
+			return fail(2, err)
+		}
+		if o.dryRun {
+			return p.planPackage(layout, o)
+		}
+	} else if cmd == "dashboard" {
 		layout, err = loadDashboard(o.file, o.params)
 		if err != nil {
 			return fail(2, err)
@@ -1386,6 +1398,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		defer stop()
 	}
 	if layout != nil {
+		if isReportPackage(f) {
+			return p.reportPackage(ctx, pool, layout, o)
+		}
 		if err := p.dashboard(ctx, pool, layout, o.htmlPath); err != nil {
 			return fail(1, err)
 		}
