@@ -180,7 +180,9 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	if m.dialog != nil && !m.connmanager.Active() && !m.showHelp {
 		switch msg.(type) {
 		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
-			return bind(m.workspace, m.dialogInput(msg))
+			// A confirmed profile retry replaces the workspace owner.
+			cmd := m.dialogInput(msg)
+			return bind(m.workspace, cmd)
 		}
 	}
 	if m.comparison != nil {

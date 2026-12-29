@@ -201,6 +201,8 @@ To [register several 1Password items from one vault](docs/1password-import.md), 
 
 For [HashiCorp Vault KV](docs/vault.md), use `--secret-ref 'vault://secret/clients/acme/orders#database_url'`. The `vault` CLI reads the named field from a KV v1 or v2 secret.
 
+To [review a failed connection or renamed reference](docs/reconnect.md#review-a-secret-connection), choose **Secret connection guide** in **Ctrl+K**. **Ctrl+R** reviews a saved reference offline. **F12** reads its current value and reconnects the tab.
+
 ### Connect by profile name
 
 Set up the profile once in a trusted terminal. Use a dedicated read-only database role. Enter the database URL at the hidden prompt. The keyring must be available in the session running lazydb.

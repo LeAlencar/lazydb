@@ -307,6 +307,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.openConnection(m.dsn, m.ssh)
 	case "connect":
 		return m.connections()
+	case "secret-guide":
+		m.showSecretGuide()
 	case "reconnect":
 		return m.reconnect()
 	case "sql":
@@ -392,6 +394,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Edit theme", detail: "live preview", action: "edit-theme", keyword: "theme"},
 		paletteEntry{title: "Keyboard shortcuts", detail: "F1", action: "help"},
 	)
+	if m.secretProfile != nil {
+		entries = append(entries, paletteEntry{title: "Secret connection guide", action: "secret-guide", keyword: "secret"})
+	}
 	for _, a := range m.bufferShortcuts() {
 		entries = append(entries, paletteEntry{title: a.title, detail: "ctrl+b " + a.key, action: a.action})
 	}

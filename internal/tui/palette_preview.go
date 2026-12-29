@@ -101,6 +101,8 @@ func (m Model) workspaceAction(e paletteEntry) (target, effect, shortcut string)
 		return target, effect, shortcut
 	case "new":
 		return "New tab", "Open another connection", e.detail
+	case "secret-guide":
+		return "Current tab", "Review secret retry offline", ""
 	case "reconnect":
 		return "Current tab", "Reconnect, clear results", e.detail
 	case "snippet", "client-query":
