@@ -31,7 +31,7 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 			action = "diff query"
 		}
 	case "receipts":
-		if sub := f.Arg(1); sub == "list" || sub == "paths" || sub == "clear" {
+		if sub := f.Arg(1); sub == "list" || sub == "trend" || sub == "paths" || sub == "clear" {
 			action += " " + sub
 		}
 	case "schedule":

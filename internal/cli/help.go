@@ -384,10 +384,12 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Outputs = []string{"interactive"}
 		form.Example = "lazydb approvals /private/reviews"
 		rule("Operator terminal only. Use an existing private absolute directory owned by your user on Linux or macOS.")
-	case "receipts list", "receipts paths", "receipts clear":
+	case "receipts list", "receipts trend", "receipts paths", "receipts clear":
 		describeReceipts(&form, add, schemas)
 	case "schedule plan", "schedule enable", "schedule list", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
 		describeSchedule(&form, add, schemas)
+	case "agent init":
+		describeAgentInit(&form, add, schemas)
 	case "mcp":
 		rule(activityHelp)
 		add(targets...)
@@ -506,7 +508,9 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 			sql()
 			form.Example = "lazydb --demo report 'SELECT id FROM orders' --csv orders.csv --json"
 		} else {
-			add("param", "output-dir", "output-format", "preset")
+			add("param", "output-dir", "output-format", "preset", "delivery-id")
+			flags["delivery-id"].Requires = []string{"conn", "keep-receipts"}
+			rule("For receipts trend, supply a new --delivery-id per logical delivery and reuse it on retries. Use the same naming rules as report names.")
 			flags["output-format"].Enum = reportFormats
 			flags["output-format"].Requires = []string{"output-dir"}
 			rule("--output-dir requires --output-format or --preset. Live presets require an explicit target and fix the formats and masks. Omit --output-format and --chart with --preset. Theme and title overrides require HTML for presets.")

@@ -122,6 +122,8 @@ For [large local CSV, JSON Lines, JSON and Parquet files](docs/paged-render.md),
 
 ## Use an AI assistant
 
+For Codex or Claude Code, [preview a project setup](docs/agent-init.md) with `lazydb agent init --client codex --output-dir . --demo` (or use `--client claude`). Check the file plan and tools, then repeat with `--apply` to create the skill and MCP files.
+
 For clients that load skills, [install the portable lazydb skill and try the demo tasks](docs/agent-skill.md). The [skill](skills/lazydb/SKILL.md) discovers the installed CLI and checks which tools the current MCP server grants.
 
 For clients that support `mcpServers`, add this entry and restart the client. It launches the [read-only MCP server](docs/mcp.md) over stdio with the same sample data. If the client cannot find `lazydb`, use the full path to the binary.
@@ -477,6 +479,8 @@ The [report](docs/reports.md) streams all rows by default. Check the [JSON recei
 Use [`--require-complete`](docs/receipts.md#require-a-complete-export) with `report`, `report run`, `batch report` or `render` to discard file exports when rows are missing or completeness is unknown.
 
 Add `--keep-receipts 100` to a file export with `report` or `report run` to save a [private report history](docs/report-history.md). Search offline with `lazydb receipts list`. Only `lazydb receipts paths ID` reveals stored paths.
+
+For saved reports, also supply `--delivery-id ID` per delivery and reuse it on retries. [Compare row counts offline](docs/receipt-trends.md) with `lazydb receipts trend sales --conn reader --warn-percent 25`.
 
 For one [verified local delivery](docs/report-deliver.md), use `lazydb --conn acme report deliver orders --output-format csv --output-format html --zip orders.zip --json`. Add `--dry-run` to plan offline. Keep the stdout receipt private.
 

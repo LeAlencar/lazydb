@@ -35,6 +35,15 @@ flag for more matches. When true, repeat the search with
 `--before-id` and the last returned ID. Each receipt's own `truncated` flag
 describes its export. Run `lazydb help receipts list --json` for the schema.
 
+## Check row counts over time
+
+For a [saved report](report-templates.md), add `--delivery-id ID` alongside
+`--conn PROFILE` and `--keep-receipts N` on each run. Reuse the ID on retries.
+Use [`receipts trend NAME --conn PROFILE`](receipt-trends.md) to compare
+the latest delivery with previous complete deliveries offline. This reads
+local profile and client settings. Older receipts without delivery tags have
+unknown scope and stay out of comparisons.
+
 ## Locate one export
 
 The list shows an ID, UTC completion time, public source, row count,

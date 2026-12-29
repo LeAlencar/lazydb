@@ -182,6 +182,8 @@ func prepareHelpExample(t *testing.T, path string) {
 	case "report bundle":
 		receipt, _ := run(t, "SELECT id FROM orders", 0, "--demo", "report", "--csv", "orders.csv", "--html", "orders.html", "--json")
 		write("orders.json", receipt)
+	case "receipts trend":
+		run(t, "", 0, "connections", "add", "reader", "--env", "TREND_TEST_ONLY")
 	case "receipts paths":
 		run(t, "SELECT 1", 0, "--demo", "report", "--csv", "sample.csv", "--keep-receipts", "1")
 	case "schedule plan", "schedule enable", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
