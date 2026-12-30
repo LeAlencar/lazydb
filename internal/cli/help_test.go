@@ -155,7 +155,14 @@ func TestCommandHelpExamples(t *testing.T) {
 					if path == "grants revoke" {
 						args[3] = createTestGrant(t).ID
 					}
-					out, _ := run(t, "", 0, args[1:]...)
+					var input string
+					switch path {
+					case "analysis save":
+						input = analysisFixture
+					case "analysis inspect", "analysis read", "analysis delete":
+						args[3] = saveAnalysisFixture(t)
+					}
+					out, _ := run(t, input, 0, args[1:]...)
 					checkHelpSchema(t, form.Result, out, true)
 					checkHelpSchema(t, form.Result, "{}", false)
 					for _, other := range doc.Forms {

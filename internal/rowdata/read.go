@@ -25,11 +25,12 @@ const (
 )
 
 type reader struct {
-	ctx       context.Context
-	result    Input
-	cells     int
-	rowOffset int
-	positions map[string]int
+	ctx            context.Context
+	positionalOnly bool
+	result         Input
+	cells          int
+	rowOffset      int
+	positions      map[string]int
 }
 
 // Read validates the complete input before returning any rows.
@@ -49,6 +50,24 @@ type Input struct {
 }
 
 func ReadInput(ctx context.Context, input io.Reader, format string) (*Input, error) {
+	return readInput(ctx, input, format, false)
+}
+
+// ReadPositional selects only the positional fields of a trusted envelope.
+// Ignore producer-specific metadata and require a definite truncation flag
+// so that serializing the result cannot promote unknown to complete.
+func ReadPositional(ctx context.Context, input io.Reader) (*db.QueryResult, error) {
+	data, err := readInput(ctx, input, "json", true)
+	if err != nil {
+		return nil, err
+	}
+	if !data.TruncationKnown {
+		return nil, errors.New("expected an explicit boolean truncated field")
+	}
+	return &data.QueryResult, nil
+}
+
+func readInput(ctx context.Context, input io.Reader, format string, positionalOnly bool) (*Input, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -63,7 +82,7 @@ func ReadInput(ctx context.Context, input io.Reader, format string) (*Input, err
 		return nil, errors.New("row data must be UTF-8")
 	}
 	raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
-	r := reader{ctx: ctx}
+	r := reader{ctx: ctx, positionalOnly: positionalOnly}
 	switch format {
 	case "csv":
 		err = r.csv(raw)
@@ -190,6 +209,9 @@ func (r *reader) json(raw []byte, lines bool) error {
 	}
 	d := decoder(raw)
 	start, err := d.Token()
+	if r.positionalOnly && start != json.Delim('{') {
+		return errors.New("expected positional JSON with columns, rows and truncated")
+	}
 	if err != nil {
 		return invalidJSON
 	}
@@ -249,6 +271,13 @@ func (e *envelope) fields(r *reader, d *json.Decoder) error {
 		name, ok := key.(string)
 		if err != nil || !ok {
 			return invalidJSON
+		}
+		if r.positionalOnly && name != "columns" && name != "rows" && name != "row_count" && name != "truncated" {
+			var ignored json.RawMessage
+			if d.Decode(&ignored) != nil {
+				return invalidJSON
+			}
+			continue
 		}
 		if e.seen[name] {
 			return errors.New("duplicate result field")

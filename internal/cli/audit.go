@@ -34,6 +34,10 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 		if isQueryDiff(f) {
 			action = "diff query"
 		}
+	case "analysis":
+		if sub := f.Arg(1); sub == "save" || sub == "inspect" || sub == "read" || sub == "delete" || sub == "prune" {
+			action += " " + sub
+		}
 	case "receipts":
 		if sub := f.Arg(1); sub == "list" || sub == "trend" || sub == "paths" || sub == "clear" {
 			action += " " + sub

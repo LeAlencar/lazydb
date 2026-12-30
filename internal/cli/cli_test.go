@@ -1225,6 +1225,126 @@ func TestFileReceiptMetadata(t *testing.T) {
 	}
 }
 
+const analysisFixture = `{"columns":["email","email","city","total"],"rows":[["secret",null,"Belém",1.20],["","secret","",null]],"row_count":2,"truncated":true,"sql":"private","dsn":"private","source":"/private","metadata":{"masked_columns":[2]},"next_page_token":"private"}`
+
+func saveAnalysisFixture(t *testing.T) string {
+	t.Helper()
+	out, _ := run(t, analysisFixture, 0, "analysis", "save", "--mask", "Email", "--json")
+	var m struct{ ID string }
+	if json.Unmarshal([]byte(out), &m) != nil || len(m.ID) != 32 {
+		t.Fatal(out)
+	}
+	return m.ID
+}
+
+func TestAnalysisOfflineCLI(t *testing.T) {
+	isolatedCLI(t)
+	path, err := config.Path()
+	if err != nil || os.MkdirAll(filepath.Dir(path), 0700) != nil || os.WriteFile(path, []byte("private invalid config"), 0600) != nil {
+		t.Fatal("set up unusable config")
+	}
+	run(t, `{"rows":[],"columns":["name"],"truncated":false}`, 0, "render", "--json")
+	run(t, "", 0, "analysis", "prune")
+	_, msg := run(t, "", 1, "analysis", "read", strings.Repeat("0", 32))
+	if !strings.Contains(msg, "not found") {
+		t.Fatal(msg)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "analyses")); !os.IsNotExist(err) {
+		t.Fatal("created storage before save")
+	}
+	out, _ := run(t, analysisFixture, 0, "analysis", "save", "--mask", "email", "--mask", "EMAIL", "--ttl", "3m", "--json")
+	var m struct {
+		ID           string
+		Captured     time.Time `json:"captured_at"`
+		Expires      time.Time `json:"expires_at"`
+		Count        int       `json:"row_count"`
+		Masked       []int     `json:"masked_columns"`
+		Truncated    bool
+		Completeness string
+	}
+	if json.Unmarshal([]byte(out), &m) != nil || len(m.ID) != 32 || m.Count != 2 || !slices.Equal(m.Masked, []int{0, 1}) ||
+		m.Expires.Sub(m.Captured) != 3*time.Minute || !m.Truncated || m.Completeness != "incomplete" {
+		t.Fatal(out)
+	}
+	inspect, _ := run(t, "", 0, "analysis", "inspect", m.ID, "--json")
+	human, _ := run(t, "", 0, "analysis", "inspect", m.ID, "--format", "table")
+	if inspect != out || !strings.Contains(human, "incomplete") || !strings.Contains(human, "[0 1]") {
+		t.Fatal(inspect, human)
+	}
+	rows, _ := run(t, "", 0, "analysis", "read", m.ID, "--json")
+	for _, forbidden := range []string{"private", "secret", "email", "Belém", "rows\":["} {
+		if strings.Contains(inspect+human, forbidden) {
+			t.Fatal("unexpected metadata", forbidden)
+		}
+	}
+	if rows != `{"columns":["email","email","city","total"],"row_count":2,"rows":[["[REDACTED]",null,"Belém","1.20"],["[REDACTED]","[REDACTED]","",null]],"truncated":true}`+"\n" {
+		t.Fatal(rows)
+	}
+	if rendered, _ := run(t, rows, 0, "render", "--json"); rendered != rows {
+		t.Fatal(rendered)
+	}
+	stats, _ := run(t, rows, 0, "stats", "--column", "total", "--metrics", "sum", "--json")
+	if !strings.Contains(stats, `"truncated":true`) || !strings.Contains(stats, `"sum":"1.2"`) {
+		t.Fatal(stats)
+	}
+	table, _ := run(t, "", 0, "analysis", "read", m.ID, "--format", "table")
+	if !strings.Contains(table, "[REDACTED]") || !strings.Contains(table, "truncated") {
+		t.Fatal(table)
+	}
+	run(t, "", 0, "analysis", "delete", m.ID)
+	run(t, "", 1, "analysis", "inspect", m.ID)
+}
+
+func TestAnalysisCLIValidation(t *testing.T) {
+	isolatedCLI(t)
+	for _, args := range [][]string{
+		{"save", "extra"}, {"save", "--ttl", "0s"}, {"save", "--ttl", "2h"}, {"save", "--ttl", "private"},
+		{"save", "--mask", "private"}, {"save", "--mask", ""}, {"save", "--demo"}, {"save", "-f", "private"},
+		{"save", "--conn", "private"}, {"save", "--limit", "10"}, {"save", "--ttl", "3m", "--ttl", "4m"},
+		{"save", "--format", "csv"}, {"inspect"}, {"inspect", "../private"}, {"read", "private", "extra"},
+		{"delete", strings.Repeat("a", 32), "--mask", "private"}, {"prune", "private"}, {"private"},
+	} {
+		_, msg := run(t, analysisFixture, 2, append([]string{"analysis", "--json"}, args...)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") || strings.Contains(msg, "secret") {
+			t.Fatal(msg)
+		}
+	}
+	for _, input := range []string{
+		`[{"email":"secret"}]`, `{"columns":["email"],"rows":[["secret"]]}`,
+		`{"columns":["email"],"rows":[],"truncated":false,"truncated":true}`,
+		`{"columns":["email"],"rows":[["secret",null]],"truncated":false}`,
+		`{"columns":["email"],"rows":[],"truncated":false,"row_count":1}`,
+	} {
+		_, msg := run(t, input, 2, "analysis", "save", "--json")
+		if strings.Contains(msg, "secret") {
+			t.Fatal(msg)
+		}
+	}
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Fatal("created configuration on bad input")
+	}
+}
+
+func TestAnalysisTableLimitPreservesFullJSON(t *testing.T) {
+	isolatedCLI(t)
+	input := `{"columns":["value"],"truncated":false,"rows":[` + strings.Repeat(`["a"],`, defaultLimit) + `["tail"]]}`
+	out, _ := run(t, input, 0, "analysis", "save", "--json")
+	var saved struct{ ID string }
+	if json.Unmarshal([]byte(out), &saved) != nil || !strings.Contains(out, `"masked_columns":[]`) {
+		t.Fatal(out)
+	}
+	table, _ := run(t, "", 0, "analysis", "read", saved.ID, "--format", "table")
+	rows, _ := run(t, "", 0, "analysis", "read", saved.ID, "--json")
+	if !strings.Contains(table, "truncated") || strings.Contains(table, "tail") ||
+		!strings.Contains(rows, "tail") || !strings.Contains(rows, `"truncated":false`) {
+		t.Fatal("table preview changed the saved result")
+	}
+}
+
 func TestRenderFileReceiptError(t *testing.T) {
 	isolatedCLI(t)
 	dir := t.TempDir()
