@@ -257,6 +257,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.inbox.open()
 	case "report-editor":
 		return m.openTemplatePicker()
+	case "report-builder":
+		m.openReportBuilder()
 	case "report":
 		return m.openReport(e.value)
 	case "favorites":
@@ -544,6 +546,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		}
 	}
 	if m.pool != nil && m.tableview.TableName() != "" {
+		if !m.tableview.Blocked() {
+			entries = append(entries, paletteEntry{title: "Report builder", detail: "from table", action: "report-builder", keyword: "builder"})
+		}
 		entries = append(entries,
 			paletteEntry{title: "Relationship map", detail: "foreign keys", action: "relationships", keyword: "map"},
 			paletteEntry{title: "Relationship diagram", detail: "ERD", action: "diagram", keyword: "diagram"})

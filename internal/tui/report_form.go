@@ -41,6 +41,7 @@ func (r *reportFlow) initFields() {
 func (d *dialog) editReport(problem string) tea.Cmd {
 	r := d.report
 	r.stage, r.problem = editingReport, problem
+	r.chart = nil
 	r.plan, r.sample, d.lines = nil, grid.Model{}, nil
 	f := r.fields[r.field]
 	d.input = newInput(f.placeholder)
@@ -164,6 +165,10 @@ func (m *Model) reportInput(msg tea.Msg, key string) (tea.Cmd, bool) {
 		}
 		return nil, true
 	}
+	if r.chart != nil && key == "esc" {
+		r.chart = nil
+		return nil, true
+	}
 	if key == "esc" {
 		m.dialog = nil
 		return nil, true
@@ -178,7 +183,13 @@ func (m *Model) reportInput(msg tea.Msg, key string) (tea.Cmd, bool) {
 		return d.editReport(""), true
 	}
 	if r.stage == reportSample {
+		if r.chart != nil {
+			r.chartInput(key, m.width-4, m.height-9)
+			return nil, true
+		}
 		switch key {
+		case "c":
+			r.chart = r.sampleChart("bar", 0)
 		case "i":
 			m.cell = r.sample.InspectCell()
 		case "e":

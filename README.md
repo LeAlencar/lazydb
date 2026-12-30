@@ -277,6 +277,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | Browser | `Ctrl+K` | Search tabs, tables and commands. Prefix with `*` for [favorites](docs/favorites.md), `#` for [catalog objects](docs/search.md) or `@` for saved SQL |
 | Browser | `Ctrl+K` → Saved reports | [Preview a masked sample and export all matching rows](docs/browser-reports.md) to new CSV and offline HTML files |
 | Browser | `Ctrl+K` → Report Center | [Find templates, retained receipts and schedule outcomes](docs/report-center.md) for this profile |
+| Browser | `Ctrl+K` → Report builder | [Build a template from table columns](docs/report-builder.md) and chart a masked sample |
 | Browser | `Ctrl+K` → Report template editor | [Create a report from a SQL draft or edit a saved template](docs/report-template-editor.md) without running it |
 | Explorer, table or palette | `Ctrl+S` | Star or unstar a table or view for this profile |
 | Browser | `Tab` / `Shift+Tab` | Next / previous pane |

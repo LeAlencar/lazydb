@@ -127,6 +127,8 @@ func (m Model) workspaceAction(e paletteEntry) (target, effect, shortcut string)
 		return m.label(), "Review local bookmark", ""
 	case "reports":
 		return "Saved reports", "List report templates", ""
+	case "report-builder":
+		return table, "Build a template offline", ""
 	case "report-center":
 		return "Report Center", "Browse local outcomes", ""
 	case "report":
