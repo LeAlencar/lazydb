@@ -37,7 +37,7 @@ func (o *options) validateDelivery(f *pflag.FlagSet) error {
 			}
 		case "min-rows", "max-rows", "max-drop-percent", "max-rise-percent", "delivery-id":
 		case "zip", "review", "output-format", "param", "mask", "require-mask", "mask-suggested", "report-theme", "title",
-			"contract", "require-complete", "timeout", "limit", "period", "key", "value", "dry-run", "format", "json":
+			"contract", "require-complete", "timeout", "limit", "period", "key", "value", "dry-run", "format", "json", "keep-receipts":
 		default:
 			invalid = true
 		}
@@ -163,7 +163,9 @@ func (p printer) deliverReport(ctx context.Context, pool db.Backend, t *boundRep
 		d.PreviousArgs, d.Report.Args = t.args, t.afterArgs
 		d.Keys, d.Values = o.keys, o.compare.values
 	}
+	var delivered export.DeliveryReceipt
 	err := export.Deliver(ctx, pool, t.SQL(pool.Driver()), d, func(r export.DeliveryReceipt) error {
+		delivered = r
 		p.audit.Result(r.RowCount, false)
 		if p.machine {
 			return json.NewEncoder(p.out).Encode(r)
@@ -174,12 +176,14 @@ func (p printer) deliverReport(ctx context.Context, pool db.Backend, t *boundRep
 	if err != nil {
 		return p.exportError(1, err)
 	}
+	p.saveDelivery(ctx, o, t.Name, delivered)
 	return 0
 }
 
 func deliveryGuide() any {
 	return map[string]any{
 		"usage": "report deliver " + deliverCommand.Args, "explicit_target": true, "formats": reportFormats,
+		"history":          deliveryHistoryGuide,
 		"require_complete": true, "offline_plan": "--dry-run",
 		"quality":    deliveryQualityGuide,
 		"review":     deliveryReviewRule,
@@ -190,7 +194,7 @@ func deliveryGuide() any {
 
 func describeDelivery(form *helpForm, add func(...string), schemas *schemaBuilder) {
 	add("zip", "output-format", "param", "mask", "require-mask", "mask-suggested", "title", "report-theme",
-		"contract", "require-complete", "period", "key", "value", "dry-run", "review")
+		"contract", "require-complete", "period", "key", "value", "dry-run", "review", "keep-receipts")
 	flags := form.Flags
 	flags["zip"].Required, flags["output-format"].Required = true, true
 	flags["output-format"].Enum = reportFormats
@@ -211,5 +215,7 @@ func describeDelivery(form *helpForm, add func(...string), schemas *schemaBuilde
 	}
 	describeQuality(form, add)
 	form.Result = &schema{OneOf: []*schema{schemas.of(export.DeliveryReceipt{}), schemas.of(reportPlan{})}}
+	describeRetention(form)
+	form.Constraints = append(form.Constraints, deliveryHistoryGuide)
 	form.Example = "lazydb --demo report deliver sales --param month=2026-01 --output-format csv --output-format html --zip sales.zip --json"
 }

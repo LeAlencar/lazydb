@@ -126,6 +126,10 @@ func (t *Trend) collect(ctx context.Context, owner []byte, current *Provenance) 
 		if r.Target != "saved" || r.Profile != t.Profile || r.Report != t.Report {
 			return true
 		}
+		// Exclude summary-only producers from both trends and quality baselines.
+		if len(r.Formats) > 0 {
+			return true
+		}
 		p := r.Provenance
 		if !p.known() || !bytes.Equal(p.Owner, owner) {
 			if scope == nil {

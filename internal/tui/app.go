@@ -38,6 +38,7 @@ const (
 // outstanding database requests and navigation history.
 type Model struct {
 	cfg                 *config.Config
+	deliveries          deliveryHistory
 	open                openBackend
 	sessionPath         string
 	openedProfile       bool

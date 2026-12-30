@@ -501,7 +501,7 @@ The [report](docs/reports.md) streams all rows by default. Check the [JSON recei
 
 Use [`--require-complete`](docs/receipts.md#require-a-complete-export) with `report`, `report run`, `batch report` or `render` to discard file exports when rows are missing or completeness is unknown.
 
-Add `--keep-receipts 100` to a file export with `report` or `report run` to save a [private report history](docs/report-history.md). Search offline with `lazydb receipts list`. Reveal one receipt's paths with `lazydb receipts paths ID` or **Ctrl+P** in [Report Center](docs/report-center.md) → **Receipts**.
+Add `--keep-receipts 100` to a file export with `report` or `report run` to save a [private report history](docs/report-history.md). Search offline with `lazydb receipts list`. Reveal one receipt's paths with `lazydb receipts paths ID` or **Ctrl+P** in [Report Center](docs/report-center.md) → **Receipts**. [Delivery history](docs/delivery-history.md) uses the same opt-in flag for path-free summaries of verified ZIPs, terminal exports and MCP exports.
 
 For saved reports, also supply `--delivery-id ID` per delivery and reuse it on retries. [Compare row counts offline](docs/receipt-trends.md) with `lazydb receipts trend sales --conn reader --warn-percent 25`.
 

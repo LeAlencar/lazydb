@@ -20,16 +20,19 @@ import (
 )
 
 type receiptOptions struct {
-	keep       int
-	before     int64
-	report     string
-	deliveryID string
-	trend      receipts.TrendOptions
-	provenance func(*export.Metadata) *receipts.Provenance
+	keep                 int
+	source, verification string
+	before               int64
+	report               string
+	deliveryID           string
+	trend                receipts.TrendOptions
+	provenance           func(*export.Metadata) *receipts.Provenance
 }
 
 func (r *receiptOptions) flags(f *pflag.FlagSet) {
-	f.IntVar(&r.keep, "keep-receipts", 0, fmt.Sprintf("Save this report or report run receipt privately and keep the newest N across all profiles (1–%d, off by default)", receipts.MaxKeep))
+	f.StringVar(&r.source, "source", "", "Filter receipts list by producer (cli, tui or mcp)")
+	f.StringVar(&r.verification, "verification", "", "Filter receipts list by verification at completion (verified or unchecked)")
+	f.IntVar(&r.keep, "keep-receipts", 0, fmt.Sprintf("Retain the newest N private receipts across profiles for report, report run, report deliver, TUI or MCP exports (1–%d, off by default)", receipts.MaxKeep))
 	f.Int64Var(&r.before, "before-id", 0, "List older receipts before this ID (exclusive)")
 	f.StringVar(&r.deliveryID, "delivery-id", "", "Logical delivery ID for report run with --keep-receipts or report deliver percentage checks. Use --conn and reuse on retries")
 	f.IntVar(&r.trend.Window, "window", receipts.DefaultWindow, "Maximum prior deliveries in the receipts trend median (3–30)")
@@ -38,8 +41,8 @@ func (r *receiptOptions) flags(f *pflag.FlagSet) {
 }
 
 func (o options) validateReceiptFlags(f *pflag.FlagSet, duplicate string) error {
-	if f.Changed("before-id") {
-		return errors.New("--before-id requires receipts list")
+	if f.Changed("before-id") || f.Changed("source") || f.Changed("verification") {
+		return errors.New("--before-id, --source and --verification require receipts list")
 	}
 	if f.Changed("window") || f.Changed("warn-rows") || f.Changed("warn-percent") {
 		return errors.New("--window, --warn-rows and --warn-percent require receipts trend")
@@ -48,9 +51,8 @@ func (o options) validateReceiptFlags(f *pflag.FlagSet, duplicate string) error 
 		o.name == "" || !f.Changed("keep-receipts")) {
 		return errors.New("use --delivery-id ID with report run, --conn and --keep-receipts, using report naming rules for the ID")
 	}
-	if f.Changed("keep-receipts") && (f.Arg(0) != "report" || reportDiscovery(f) || f.Arg(1) == "preview" ||
-		!o.writesFiles() || duplicate != "" || o.receipts.keep < 1 || o.receipts.keep > receipts.MaxKeep) {
-		return fmt.Errorf("use --keep-receipts once with report or report run, file outputs and a count between 1 and %d", receipts.MaxKeep)
+	if f.Changed("keep-receipts") && (!o.retentionAllowed(f) || duplicate != "" || o.receipts.keep < 1 || o.receipts.keep > receipts.MaxKeep) {
+		return fmt.Errorf("use --keep-receipts once with a report file export, TUI or report deliver (--conn or --demo), or mcp (--grant, --policy or --discovery), with a count between 1 and %d", receipts.MaxKeep)
 	}
 	return nil
 }
@@ -72,7 +74,7 @@ func (p printer) saveReceipt(ctx context.Context, o options, result export.Summa
 	}
 }
 
-var errReceiptsUsage = errors.New("use receipts list [TERM] [--limit N] [--before-id ID] [--output-format FORMAT], receipts trend NAME --conn PROFILE [--window N] [--warn-rows N] [--warn-percent N], receipts paths ID or receipts clear --yes")
+var errReceiptsUsage = errors.New("use receipts list [TERM] [--conn PROFILE] [--source cli|tui|mcp] [--verification verified|unchecked] [--limit N] [--before-id ID] [--output-format FORMAT], receipts trend NAME --conn PROFILE [--window N] [--warn-rows N] [--warn-percent N], receipts paths ID or receipts clear --yes")
 
 func (o options) browseReceipts(ctx context.Context, f *pflag.FlagSet, duplicate string, p printer) int {
 	usage := func() int { return report(p.err, p.machine, 2, errReceiptsUsage) }
@@ -94,13 +96,16 @@ func (o options) browseReceipts(ctx context.Context, f *pflag.FlagSet, duplicate
 		if !f.Changed("limit") {
 			o.limit = receipts.DefaultLimit
 		}
-		if !only("limit", "before-id", "output-format") || f.NArg() > 3 || f.NArg() == 3 && strings.TrimSpace(f.Arg(2)) == "" ||
-			o.limit < 1 || o.limit > receipts.MaxLimit || f.Changed("before-id") && o.receipts.before < 1 ||
-			f.Changed("output-format") && !validReportFormats(o.outputFormats) {
+		if !only("limit", "before-id", "output-format", "conn", "source", "verification") || f.NArg() > 3 || f.NArg() == 3 && strings.TrimSpace(f.Arg(2)) == "" ||
+			o.limit < 1 || o.limit > receipts.MaxLimit || f.Changed("before-id") && o.receipts.before < 1 {
 			return usage()
 		}
+		filter, problem := o.historyFilter(f)
+		if problem != nil {
+			return report(p.err, p.machine, 2, problem)
+		}
 		var page receipts.Page
-		page, err = receipts.List(ctx, receipts.Filter{Term: f.Arg(2), Formats: o.outputFormats, Limit: o.limit, Before: o.receipts.before})
+		page, err = receipts.List(ctx, filter)
 		if err == nil {
 			p.audit.Result(len(page.Receipts), page.Truncated)
 			if p.machine {
@@ -167,7 +172,7 @@ func (o options) browseReceipts(ctx context.Context, f *pflag.FlagSet, duplicate
 	if err != nil {
 		if ctx.Err() != nil {
 			err = ctx.Err()
-		} else if !errors.Is(err, receipts.ErrNotFound) {
+		} else if !errors.Is(err, receipts.ErrNotFound) && !errors.Is(err, receipts.ErrNoPaths) {
 			err = errors.New("cannot access private report history or write the result")
 		}
 		return report(p.err, p.machine, 1, err)
@@ -194,6 +199,7 @@ func printReceipts(out io.Writer, page receipts.Page) error {
 			fmt.Fprintf(&b, " %s (%s)", file.Format, file.Status)
 		}
 		b.WriteByte('\n')
+		fmt.Fprintf(&b, "  %s · %s · %s\n", strings.ToUpper(r.Source), r.Metadata.Scope, r.Verification)
 	}
 	if page.Truncated {
 		fmt.Fprintf(&b, "More matches. Continue with --before-id %d\n", page.Receipts[len(page.Receipts)-1].ID)
@@ -204,8 +210,9 @@ func printReceipts(out io.Writer, page receipts.Page) error {
 
 func receiptHistoryGuide() any {
 	return map[string]any{
-		"opt_in":   "--keep-receipts N on report or report run with files. Retains the newest N receipts across profiles.",
-		"max_keep": receipts.MaxKeep, "default_limit": receipts.DefaultLimit, "max_limit": receipts.MaxLimit,
+		"opt_in":    "--keep-receipts N on report or report run with files. Retains the newest N receipts across profiles.",
+		"summaries": deliveryHistoryGuide,
+		"max_keep":  receipts.MaxKeep, "default_limit": receipts.DefaultLimit, "max_limit": receipts.MaxLimit,
 		"offline": []string{"receipts list [TERM]", "receipts trend NAME --conn PROFILE", "receipts paths ID", "receipts clear --yes"},
 		"trend":   "Add --delivery-id ID per logical report run with --conn and --keep-receipts. Reuse on retries. Compare the latest delivery against the previous one and a rolling median with --window, --warn-rows and --warn-percent.",
 	}
@@ -225,8 +232,7 @@ func describeReceipts(form *helpForm, add func(...string), schemas *schemaBuilde
 		l.Description = "Maximum matching receipts per page"
 		l.Default, l.Minimum, l.Maximum = strconv.Itoa(receipts.DefaultLimit), new(1), new(receipts.MaxLimit)
 		form.Flags["before-id"].Default, form.Flags["before-id"].Minimum = "", new(1)
-		form.Flags["output-format"].Enum = reportFormats
-		form.Constraints = []string{"Case-insensitive substring of profile, target or template. Require every requested format once. To continue a truncated page, pass its last ID to --before-id. Paths are withheld."}
+		describeHistoryFilters(form, add)
 		form.Result = schemas.of(receipts.Page{})
 		form.Example = "lazydb receipts list --output-format csv --limit 5 --json"
 	case "receipts trend":

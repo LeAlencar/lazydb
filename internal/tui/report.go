@@ -100,13 +100,14 @@ type reportPlan struct {
 }
 
 type reportResult struct {
-	job       context.Context
-	template  *reporttemplate.Template
-	sample    grid.Model
-	summary   export.Summary
-	failure   string
-	changed   bool
-	cancelled bool
+	job            context.Context
+	template       *reporttemplate.Template
+	sample         grid.Model
+	summary        export.Summary
+	failure        string
+	historyWarning string
+	changed        bool
+	cancelled      bool
 }
 
 // A profile can share its database with a less restricted profile. Never
@@ -186,6 +187,10 @@ func (m *Model) startReport(stage reportStage) tea.Cmd {
 	r.job, d.cancel = ctx, cancel
 	name, pool, template, plan := r.name, r.target.pool, r.template, r.plan
 	profile, required := r.target.profile, r.required
+	var history deliveryHistory
+	if stage == writingReport {
+		history = m.deliveryHistory()
+	}
 	return func() tea.Msg {
 		defer cancel()
 		result := reportResult{job: ctx}
@@ -223,6 +228,8 @@ func (m *Model) startReport(stage reportStage) tea.Cmd {
 					result.failure = "File already exists. Choose new paths and preview again."
 				} else if err != nil {
 					result.failure = "Export failed. Check paths, masks and read-only SQL."
+				} else {
+					result.historyWarning = history.report(ctx, name, plan.options, result.summary)
 				}
 			}
 		}
@@ -282,6 +289,9 @@ func (m *Model) finishReport(result reportResult) tea.Cmd {
 		}
 		for _, path := range result.summary.Files {
 			lines = append(lines, render.Cell(path))
+		}
+		if result.historyWarning != "" {
+			lines = append(lines, result.historyWarning)
 		}
 		m.dialog = &dialog{title: "Report exported", lines: lines}
 	}

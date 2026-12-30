@@ -54,6 +54,10 @@ func completion(shell string) (string, error) {
 			switch f.Name {
 			case "file", "policy", "discovery", "sqlite", "pdf", "html", "csv", "xlsx", "parquet", "report-theme", "annotations", "snapshot", "since", "retry-failed", "contract", "receipt", "include", "zip", "manifest":
 				fishFlags.WriteString(" -r -F")
+			case "source":
+				fishFlags.WriteString(" -x -a 'cli tui mcp'")
+			case "verification":
+				fishFlags.WriteString(" -x -a 'verified unchecked'")
 			case "reviewed-status":
 				fishFlags.WriteString(" -x -a 'incomplete unknown'")
 			case "op-driver":
@@ -75,7 +79,8 @@ func completion(shell string) (string, error) {
 				fishFlags.WriteString(" -x -a '(__fish_complete_directories)'")
 			case "output-format":
 				fmt.Fprintf(&fishFlags, " -n '__lazydb_commands grants' -x -a '%s'\n", strings.Join(mcpserver.ReportFormats(), " "))
-				fmt.Fprintf(&fishFlags, fishFlag+"output-format -n 'not __lazydb_commands grants' -x -a '%s'", strings.Join(reportFormats, " "))
+				fmt.Fprintf(&fishFlags, fishFlag+"output-format -n '__lazydb_commands receipts' -x -a '%s'\n", strings.Join(historyFormats, " "))
+				fmt.Fprintf(&fishFlags, fishFlag+"output-format -n 'not __lazydb_commands grants; and not __lazydb_commands receipts' -x -a '%s'", strings.Join(reportFormats, " "))
 			case "ssh-known-hosts":
 				fishFlags.WriteString(" -r -F -d 'OpenSSH known_hosts file'")
 			default:
@@ -162,6 +167,10 @@ const completionBody = `    local word cmd='' pending='' first=''
         candidates=(line bar auto)
     elif [[ $pending == --client && $first == agent ]]; then
         candidates=(codex claude)
+    elif [[ $pending == --source ]]; then
+        candidates=(cli tui mcp)
+    elif [[ $pending == --verification ]]; then
+        candidates=(verified unchecked)
     elif [[ $pending == --reviewed-status ]]; then
         candidates=(incomplete unknown)
     elif [[ $pending == --op-driver ]]; then
@@ -177,6 +186,7 @@ const completionBody = `    local word cmd='' pending='' first=''
         if [[ $cmd == context || -z $cmd ]]; then candidates+=(markdown); fi
     elif [[ $pending == --output-format ]]; then
         if [[ $first == grants ]]; then candidates=(%s); else candidates=(%s); fi
+        if [[ $first == receipts ]]; then candidates+=(markdown json zip); fi
     elif [[ $pending == --output-dir || $pending == --require-approval || $pending == --approvals || ( -z $pending && $cmd == approvals && $cur != -* ) ]]; then
         %s
         return 0

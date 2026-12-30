@@ -77,7 +77,7 @@ var commands = []command{
 	mcpRestrictCommand,
 	{"mcp receipt", "REQUEST_ID", "Check an MCP export outcome offline"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
-	{"receipts list", "[TERM]", "Search private report history"},
+	{"receipts list", "[TERM]", "Search private history by profile, source, verification or format"},
 	{"receipts trend", "NAME --conn PROFILE", "Compare past row counts with a rolling median"},
 	{"receipts paths", "ID", "Show recorded report paths offline"},
 	{"receipts clear", "--yes", "Clear receipts, keeping report files"},
@@ -332,7 +332,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report compare, report run, report deliver, report incremental, report package, batch report or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
 	f.StringVar(&o.outputDir, "output-dir", "", "Existing private directory for mcp restrict, project directory for agent init, or directory for report run or batch report with --preset or --output-format. For grants create use a private absolute directory")
-	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report deliver, report run or batch report --output-dir or receipts list ("+strings.Join(reportFormats, ", ")+") or grants create ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
+	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report deliver, report run or batch report --output-dir ("+strings.Join(reportFormats, ", ")+"), receipts list (also json, markdown and zip) or grants create ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
 	return f
 }
 
@@ -812,6 +812,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	op := o.startAudit(stderr, f, err != nil)
 	session := ctx
+	if cmd == "mcp" {
+		session = o.mcpHistory(session, stderr)
+	}
 	defer func() {
 		// Only the caller can cancel the session. Cleanup also cancels
 		// the shorter database context, but preserves a fired deadline.
@@ -1414,6 +1417,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			m = tui.New(cfg)
 		} else {
 			m = tui.NewWithDSN(cfg, o.dsn)
+		}
+		if o.receipts.keep > 0 {
+			m.KeepReceipts(o.receipts.keep)
 		}
 		final, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithFilter(tui.FilterEditorInterrupt)).Run()
 		if model, ok := final.(tui.Model); ok {

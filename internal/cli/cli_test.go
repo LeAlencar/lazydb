@@ -3635,6 +3635,32 @@ func TestClientsAddRejectsPartialChanges(t *testing.T) {
 	}
 }
 
+func TestDeliveryHistoryCLI(t *testing.T) {
+	isolatedCLI(t)
+	for _, cmd := range []string{"report deliver", "mcp"} {
+		f := readCommandHelp(t, cmd).Forms[0].Flags["keep-receipts"]
+		if f == nil || *f.Minimum != 1 || *f.Maximum != 1000 {
+			t.Fatal(cmd, f)
+		}
+	}
+	flags := readCommandHelp(t, "receipts list").Forms[0].Flags
+	if flags["conn"] == nil || !slices.Equal(flags["source"].Enum, historySources) || !slices.Equal(flags["verification"].Enum, historyVerification) || !slices.Equal(flags["output-format"].Enum, historyFormats) {
+		t.Fatal(flags)
+	}
+	for _, args := range [][]string{
+		{"receipts", "list", "--source=private_value"}, {"receipts", "list", "--verification=private_value"},
+		{"receipts", "list", "--source="}, {"receipts", "list", "--output-format=zip", "--output-format=zip"},
+		{"query", "--demo", "--source=tui"}, {"receipts", "clear", "--yes", "--verification=unchecked"},
+		{"report", "deliver", "orders", "--sqlite=private_value", "--keep-receipts=2", "--zip=private_value.zip", "--output-format=csv"},
+		{"mcp", "--grant=private_value", "--keep-receipts=0"},
+	} {
+		_, msg := run(t, "", 2, append(args, "--json")...)
+		if strings.Contains(msg, "private_value") {
+			t.Fatal(msg)
+		}
+	}
+}
+
 func TestMCPDiscoveryCLI(t *testing.T) {
 	isolatedCLI(t)
 	t.Setenv("LAZYDB_DSN", db.DemoDSN)

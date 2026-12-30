@@ -19,14 +19,21 @@ at zero and include required profile and preset masks. See
 [receipt fields](receipts.md) for the exact meanings. The original export
 still returns its usual receipt, including the paths you requested.
 
+For verified ZIPs, terminal exports and MCP sessions, see
+[delivery history](delivery-history.md). These opt-in summaries use the
+same timeline and retention controls and keep no file locations.
+
 ## Search offline
 
 `lazydb receipts list [TERM]` searches public saved profile names, template
-names and target kinds (`saved`, `demo`, `direct`) by case-insensitive
+names, result scopes and target kinds (`saved`, `demo`, `direct`) by case-insensitive
 substring. A client alias records the resolved profile. A preset records the
 underlying template. For example, use `lazydb receipts list acme --output-format html`.
 Repeat `--output-format` to require all the specified formats. Search never
-matches stored paths. Browsing needs no profile, database connection or
+matches stored paths. Add `--conn PROFILE` for an exact saved name or client alias,
+`--source cli|tui|mcp` for a producer and `--verification verified|unchecked`
+for the verification status at completion. Only the exact profile filter
+needs local settings. Browsing never needs a database connection or
 credential provider.
 
 Results are newest first. The default page holds 20 receipts and `--limit`
@@ -48,7 +55,8 @@ unknown scope and stay out of comparisons.
 
 The list shows an ID, UTC completion time, public source, row count,
 completeness, mask indexes and file formats with current status. Use the ID
-from your list to reveal the recorded absolute paths for one receipt.
+from your list to reveal the recorded absolute paths for one ordinary CLI
+report receipt. A summary with status `not_recorded` has no paths to reveal.
 
 ```sh
 lazydb receipts paths 1 --json
@@ -72,9 +80,9 @@ Each successful opted-in export keeps the newest N receipts **across all
 profiles** (1–1000). A smaller value prunes older entries immediately.
 Concurrent writers apply their limits in commit order. Omitting the flag
 leaves history alone. Failed exports, previews, dry runs, terminal-only charts,
-`render`, TUI exports and MCP tools never add receipts. A history write
-failure produces a fixed JSON warning on stderr. The completed files, stdout
-receipt and successful export status are preserved.
+`render` and MCP recovery calls never add receipts. A history write
+failure produces a fixed warning on stderr or in the terminal dialog.
+The completed files, stdout receipt and successful export status are preserved.
 
 ```sh
 lazydb receipts clear --yes --json

@@ -327,6 +327,7 @@ func (p *Policy) toolCalls(parent context.Context, timeout time.Duration) mcp.Mi
 			var pending export.PendingReport
 			var call exportCall
 			if p.writesFiles() {
+				ctx = beginHistory(ctx, parent)
 				ctx = context.WithValue(ctx, reportKey{}, &pending)
 				ctx = context.WithValue(ctx, exportCallKey{}, &call)
 			}
@@ -346,6 +347,9 @@ func (p *Policy) toolCalls(parent context.Context, timeout time.Duration) mcp.Mi
 				}
 				finishCall(ctx, response, failed)
 				op.Finish(ctx.Err(), failed)
+				if !failed {
+					finishHistory(ctx, parent, p)
+				}
 			}()
 
 			if stopped := p.interrupted(ctx); stopped != nil {
