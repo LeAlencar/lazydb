@@ -539,7 +539,7 @@ Use a restricted database account for automation. The `query` command is intende
 - [DuckDB](docs/duckdb.md) accepts bounded `SELECT`, `WITH` or `VALUES` queries on one trusted file with external access and extension downloads disabled.
 - MySQL and MariaDB use a read-only transaction, restrict statement types and reject file exports and executable comments.
 - SQL Server runs a single `SELECT` as a derived table and rolls the transaction back. Paging generates a catalog-checked `SELECT` with an outermost `ORDER BY` in the same rollback mode. Leading CTEs, `INTO`, remote rowsets and sequence calls are unsupported. Use a login limited to the required reads.
-- Oracle requires a `SELECT` in a read-only transaction. The CLI rejects `SYS`, leading `WITH`, locking reads, `INTO` and `NEXTVAL`.
+- Oracle requires a `SELECT` in a read-only transaction. The CLI rejects `SYS`, leading `WITH`, locking reads, `INTO` and `NEXTVAL`. Cancelling a read or truncating a streamed export retires that Oracle session so a delayed cancellation cannot interrupt the next query.
 - [ClickHouse](docs/clickhouse.md) accepts one `SELECT` with `readonly=1` across the CLI, TUI and MCP. Restrict table access, external sources and resource usage on the server. Token paging and cell editing are unavailable.
 
 </details>
