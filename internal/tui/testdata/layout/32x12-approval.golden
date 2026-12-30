@@ -1,0 +1,12 @@
+MCP  run_report  2 pending
+| Target  "North / first"
+| Environment  "demo"
+| Scope  "reports"
+| Limits  "5 rows, 4096 JSON byt
+| es"
+| Report  "orders"
+| Bind  "first=102"
+| Mask  "email"
+| New files  "out"
+j/k scroll   Tab next   q quit
+More below   PgDn read  r reject

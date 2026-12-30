@@ -1,0 +1,25 @@
+ ▞ lazydb  ●  North / first / main.orders  +                                                         SQLite   READ ONLY
+
+
+
+                ────────────────────────────────────────────────────────────────────────────────────────
+                  Replace template?
+
+                  History off · h to keep the old SQL in plain text
+                  Presets  none found
+                  Schedules  none found
+                  reports/orders.sql
+                  Shared by all profiles. No SQL will run.
+                  Required parameters (1)
+                    first (int)
+                  SQL · plain text
+                  SELECT id, 'contact-' || id AS email
+                  FROM orders WHERE id >= {{first:int}}
+                  ORDER BY id
+
+                  ^Y replace  h keep  tab edit
+                ────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+
