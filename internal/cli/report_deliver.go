@@ -25,6 +25,16 @@ func isReportDeliver(f *pflag.FlagSet) bool {
 	return f.Arg(0) == "report" && f.Arg(1) == "deliver"
 }
 
+// Never consume a missing value's next flag as a title, path or
+// selector, silently dropping a mask or changing the target.
+func missingDeliveryValue(flag *pflag.Flag) bool {
+	values := []string{flag.Value.String()}
+	if list, ok := flag.Value.(pflag.SliceValue); ok {
+		values = list.GetSlice()
+	}
+	return slices.ContainsFunc(values, func(value string) bool { return strings.HasPrefix(value, "--") })
+}
+
 func (o *options) validateDelivery(f *pflag.FlagSet) error {
 	targets := 0
 	invalid := false
@@ -41,16 +51,8 @@ func (o *options) validateDelivery(f *pflag.FlagSet) error {
 		default:
 			invalid = true
 		}
-		// Never consume a missing value's next flag as a title, path or
-		// selector, silently dropping a mask or changing the target.
-		values := []string{flag.Value.String()}
-		if list, ok := flag.Value.(pflag.SliceValue); ok {
-			values = list.GetSlice()
-		}
-		for _, value := range values {
-			if strings.HasPrefix(value, "--") {
-				invalid = true
-			}
+		if missingDeliveryValue(flag) {
+			invalid = true
 		}
 	})
 	if invalid || f.NArg() != 3 || targets != 1 || f.Changed("demo") && !o.demo ||

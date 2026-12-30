@@ -3,7 +3,8 @@
 Use `report deliver` to run one [saved report](report-templates.md) on an
 explicit target and package its complete result locally. Lazydb writes one
 new ZIP and prints a **private receipt**. It never uploads or sends files.
-For existing exports, see [report bundle](report-bundle.md).
+For several clients, use [batch deliver](batch-deliver.md). For existing
+exports, see [report bundle](report-bundle.md).
 
 ## Try a synthetic monthly delivery
 

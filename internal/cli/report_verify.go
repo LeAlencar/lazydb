@@ -20,8 +20,8 @@ import (
 const verifyRule = "observed.ok checks the file set, sizes and SHA-256. ok also requires declared complete coverage and all requested mask positions. A mismatch returns the result and exits 1. Verification cannot establish data quality or inspect masking."
 
 func (o options) validateManifestFlags(f *pflag.FlagSet, duplicate string) error {
-	if f.Changed("require-mask") && !isReportDeliver(f) {
-		return errors.New("--require-mask requires report verify or report deliver")
+	if f.Changed("require-mask") && !isReportDeliver(f) && !(f.Arg(0) == "batch" && f.Arg(1) == "deliver") {
+		return errors.New("--require-mask requires report verify, report deliver or batch deliver")
 	}
 	if !f.Changed("manifest") {
 		return nil

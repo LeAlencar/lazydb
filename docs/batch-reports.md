@@ -6,6 +6,8 @@ Each query runs read-only on its own connection. The results have separate
 files, [masks](masking.md) and [receipts](receipts.md). There is no shared
 database snapshot.
 
+For a complete verified ZIP per profile, see [batch deliver](batch-deliver.md).
+
 ## Try CSV, HTML and a retry
 
 This Unix shell example needs Python 3 with SQLite. It creates two synthetic

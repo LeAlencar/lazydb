@@ -518,6 +518,8 @@ Use [`lazydb batch check sales --clients north,south --json`](docs/batch-check.m
 
 To [run one report for several clients](docs/batch-reports.md), start with `lazydb batch report sales --clients north,south --param month=2026-01 --output-dir exports --output-format csv --output-format html --dry-run --json`. Each target gets separate files and a receipt. Add `--retry-failed MANIFEST` to retry only unsuccessful targets.
 
+For [one verified ZIP per client](docs/batch-deliver.md), use `lazydb batch deliver sales --clients north,south --param month=2026-01 --output-dir exports --output-format csv --output-format html --dry-run --json`. Remove `--dry-run` to create complete deliveries with separate private receipts.
+
 Set [a client theme](docs/report-themes.md#set-a-client-default) once to reuse a logo, colors, language, dates and currency in HTML reports. Preview it offline with `render --client NAME --html NEW.html` or override it with `--report-theme FILE`.
 
 For columnar analysis, use [`--parquet FILE`](docs/parquet.md) alone or alongside the other report formats. It preserves exact decimal text, binary values and NULLs.

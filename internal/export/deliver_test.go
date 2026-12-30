@@ -13,8 +13,61 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/testutil"
 )
+
+func TestDeliverFilesCollision(t *testing.T) {
+	b := demoBackend(t)
+	for _, name := range []string{"report.zip", "receipt.json"} {
+		t.Run(name, func(t *testing.T) {
+			dir := testutil.RealTempDir(t)
+			root, err := OpenDeliveryDirectory(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
+			path := filepath.Join(dir, name)
+			bundleFixture(t, path, []byte("keep"))
+			d := DeliveryOptions{Formats: []string{"csv"}}
+			d.Report.Progress = func(int) { t.Fatal("read rows for an occupied destination") }
+			r, err := DeliverFiles(t.Context(), b, "SELECT 1", d, root)
+			if r.Verified || errcode.Classify(err, errcode.Failed) != errcode.ExportConflict || readReport(t, path) != "keep" {
+				t.Fatal("unexpected conflict result", r, err)
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+				t.Fatal("failed delivery left files", entries, err)
+			}
+		})
+	}
+}
+
+func TestDeliverFilesReplacedReceipt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("cannot remove an open file on Windows")
+	}
+	dir := testutil.RealTempDir(t)
+	root, err := OpenDeliveryDirectory(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	path := filepath.Join(dir, "receipt.json")
+	d := DeliveryOptions{Formats: []string{"csv"}}
+	d.Report.Progress = func(int) {
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		bundleFixture(t, path, []byte("keep"))
+	}
+	r, err := DeliverFiles(t.Context(), demoBackend(t), "SELECT 1", d, root)
+	if r.Verified || errcode.Classify(err, errcode.Failed) != errcode.ExportUnverified || readReport(t, path) != "keep" {
+		t.Fatal("accepted or removed a replacement receipt", r, err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+		t.Fatal("failed receipt left a ZIP", entries, err)
+	}
+}
 
 func TestDeliverChecksCopiedBytes(t *testing.T) {
 	b := demoBackend(t)

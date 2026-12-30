@@ -275,13 +275,13 @@ func TestBatchScheduling(t *testing.T) {
 			r.Targets[i].Status = "planned"
 		}
 		start := time.Now()
-		r.run(t.Context(), time.Second, func(ctx context.Context, i int) (export.Summary, string, error) {
+		r.run(t.Context(), time.Second, func(ctx context.Context, i int) (batchOutput, string, error) {
 			if i == 0 {
 				<-ctx.Done()
-				return export.Summary{}, "export", ctx.Err()
+				return batchOutput{}, "export", ctx.Err()
 			}
 			time.Sleep(time.Second / 2)
-			return export.Summary{RowCount: i}, "", ctx.Err()
+			return batchOutput{Receipt: &export.Summary{RowCount: i}}, "", ctx.Err()
 		})
 		if elapsed := time.Since(start); elapsed != 1500*time.Millisecond || r.Failed != 1 || r.Succeeded != 4 ||
 			r.Targets[0].ErrorCode != "timeout" || r.Targets[4].Receipt.RowCount != 4 {

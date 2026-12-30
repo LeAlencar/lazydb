@@ -25,8 +25,8 @@ func validReportFormats(formats []string) bool {
 }
 
 func (o options) validateReportDirectory(f *pflag.FlagSet) error {
-	if !(f.Arg(0) == "report" && f.Arg(1) == "run" || f.Arg(0) == "batch" && f.Arg(1) == "report") {
-		return errors.New("--output-dir and --output-format require report run or batch report")
+	if !(f.Arg(0) == "report" && f.Arg(1) == "run" || f.Arg(0) == "batch" && (f.Arg(1) == "report" || f.Arg(1) == "deliver")) {
+		return errors.New("--output-dir and --output-format require report run, batch report or batch deliver")
 	}
 	if o.outputDir == "" || o.outputDir == "-" || !utf8.ValidString(o.outputDir) || strings.ContainsRune(o.outputDir, 0) {
 		return errors.New("choose an existing directory with --output-dir")

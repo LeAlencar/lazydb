@@ -273,6 +273,34 @@ func TestBatchCheckCLI(t *testing.T) {
 	}
 }
 
+func TestBatchDeliverCLI(t *testing.T) {
+	reportMaskProfiles(t)
+	saveReportSQL(t, "orders", "SELECT id, {{note:text}} AS email FROM orders")
+	args := []string{"batch", "deliver", "orders", "--clients", "acme,beta", "--param", "note=private_value",
+		"--output-dir", testutil.RealTempDir(t), "--output-format", "csv"}
+	var out, stderr bytes.Buffer
+	code := Run(t.Context(), "test", append(args, "--json"), nil, &out, &stderr)
+	if code != 1 || strings.Contains(out.String()+stderr.String(), "private_value") {
+		t.Fatalf("unexpected partial delivery %d: %s %s", code, out.String(), stderr.String())
+	}
+	doc := readCommandHelp(t, "batch deliver")
+	checkHelpSchema(t, doc.Forms[0].Result, out.String(), true)
+	checkHelpSchema(t, doc.ErrorSchema, stderr.String(), true)
+	got := batchReceipt(t, out.String())
+	if got.Succeeded != 1 || got.Failed != 1 || !got.Deliver || !got.RequireComplete ||
+		got.Targets[0].Delivery == nil || !got.Targets[0].Delivery.Verified || got.Targets[0].ReceiptPath == "" ||
+		got.Targets[1].ErrorCode != "invalid_input" || got.Targets[1].batchOutput != (batchOutput{}) {
+		t.Fatal(out.String())
+	}
+	if entries, err := os.ReadDir(filepath.Dir(got.Manifest)); err != nil || len(entries) != 2 {
+		t.Fatal("missing profile mask left delivery files", entries, err)
+	}
+	human, _ := run(t, "", 0, append(args, "--format=table", "--dry-run")...)
+	if !strings.Contains(human, "one verified ZIP per target") || !strings.Contains(human, "complete results required") {
+		t.Fatal(human)
+	}
+}
+
 // A completed integrity check has a result even when the delivery fails.
 func TestReportVerifyCLI(t *testing.T) {
 	isolatedCLI(t)

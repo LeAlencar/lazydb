@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -19,9 +21,13 @@ import (
 )
 
 func (p printer) executeBatch(ctx context.Context, o options, t *boundReport, result *batchResult, jobs []batchJob) error {
-	parent, err := os.OpenRoot(o.outputDir)
+	open := os.OpenRoot
+	if result.Deliver {
+		open = export.OpenDeliveryDirectory
+	}
+	parent, err := open(o.outputDir)
 	if err != nil {
-		return errors.New("--output-dir must name an existing directory")
+		return errors.New("--output-dir must name an existing directory, without links for delivery")
 	}
 	defer parent.Close()
 	dir := "batch-" + rand.Text()
@@ -45,24 +51,28 @@ func (p printer) executeBatch(ctx context.Context, o options, t *boundReport, re
 	prefix := directoryPrefix(o.outputDir) + directoryPrefix(dir)
 	result.Manifest = prefix + "manifest.json"
 	progress := !p.machine && isTerminal(p.err)
-	result.run(ctx, o.timeout, func(ctx context.Context, i int) (export.Summary, string, error) {
+	result.run(ctx, o.timeout, func(ctx context.Context, i int) (batchOutput, string, error) {
 		if progress {
 			fmt.Fprintf(p.err, "[%d/%d] Exporting %s\n", i+1, len(jobs), render.Cell(jobs[i].profile.Name))
 		}
-		summary, stage, err := jobs[i].export(ctx, root, i, t, o)
-		for n, path := range summary.Files {
-			summary.Files[n] = prefix + path
+		output, stage, err := jobs[i].export(ctx, root, i, t, o)
+		if s := output.Receipt; s != nil {
+			for n, path := range s.Files {
+				s.Files[n] = prefix + path
+			}
 		}
 		if progress {
-			status := db.RowCountLabel(summary.RowCount)
-			if err != nil {
-				status = "failed during " + stage
+			status := "failed during " + stage
+			if s := output.Receipt; s != nil {
+				status = db.RowCountLabel(s.RowCount)
+			} else if d := output.Delivery; d != nil {
+				status = db.RowCountLabel(d.RowCount) + " · ZIP verified"
 			}
 			fmt.Fprintf(p.err, "[%d/%d] %s · %s\n", i+1, len(jobs), render.Cell(jobs[i].profile.Name), status)
 		}
-		return summary, stage, err
+		return output, stage, err
 	})
-	if err := result.writeManifest(file, o.maskArgs); err != nil {
+	if err := result.writeManifest(file, o.maskArgs, jobs); err != nil {
 		root.Remove("manifest.json")
 		result.Manifest = ""
 		return errors.New("cannot save batch manifest, check the returned receipts for completed files")
@@ -99,10 +109,10 @@ func (r *batchResult) eachTarget(ctx context.Context, timeout time.Duration, vis
 	wg.Wait()
 }
 
-func (r *batchResult) run(ctx context.Context, timeout time.Duration, run func(context.Context, int) (export.Summary, string, error)) {
+func (r *batchResult) run(ctx context.Context, timeout time.Duration, run func(context.Context, int) (batchOutput, string, error)) {
 	r.eachTarget(ctx, timeout, func(child context.Context, i int) {
 		item := &r.Targets[i]
-		summary, stage, err := run(child, i)
+		output, stage, err := run(child, i)
 		if err != nil {
 			if child.Err() != nil {
 				err = child.Err()
@@ -113,7 +123,7 @@ func (r *batchResult) run(ctx context.Context, timeout time.Duration, run func(c
 				item.Status = "cancelled"
 			}
 		} else {
-			item.Status, item.Receipt = "succeeded", &summary
+			item.Status, item.batchOutput = "succeeded", output
 		}
 	})
 	for _, item := range r.Targets {
@@ -141,10 +151,10 @@ func (job batchJob) open(ctx context.Context) (db.Backend, string, error) {
 	return pool, "", nil
 }
 
-func (job batchJob) export(ctx context.Context, root *os.Root, index int, t *boundReport, o options) (export.Summary, string, error) {
+func (job batchJob) export(ctx context.Context, root *os.Root, index int, t *boundReport, o options) (batchOutput, string, error) {
 	pool, stage, err := job.open(ctx)
 	if err != nil {
-		return export.Summary{}, stage, err
+		return batchOutput{}, stage, err
 	}
 	defer pool.Close()
 	if job.profile.SSH != nil {
@@ -155,20 +165,44 @@ func (job batchJob) export(ctx context.Context, root *os.Root, index int, t *bou
 	// Client and profile names are display metadata, never path components.
 	dir := fmt.Sprintf("target-%03d", index+1)
 	if err := root.Mkdir(dir, 0700); err != nil {
-		return export.Summary{}, "directory", err
+		return batchOutput{}, "directory", err
 	}
-	o.setReportNames(directoryPrefix(dir), t.Name)
-	opts := o.reportOptions()
-	opts.Theme = job.theme
-	opts.Root, opts.Mask, opts.Args = root, job.mask, t.args
-	summary, err := export.Report(ctx, pool, t.SQL(pool.Driver()), opts)
+	output, err := job.write(ctx, pool, root, dir, t, o)
 	if err != nil {
 		// The exporter discards only its own files. Remove an empty
 		// directory, never recursively remove a replaced destination.
 		root.Remove(dir)
-		return export.Summary{}, "export", templateRunError(ctx, err)
+		return batchOutput{}, "export", templateRunError(ctx, err)
 	}
-	return summary, "", nil
+	return output, "", nil
+}
+
+func (job batchJob) write(ctx context.Context, pool db.Backend, root *os.Root, dir string, t *boundReport, o options) (batchOutput, error) {
+	sql := t.SQL(pool.Driver())
+	if !o.batch.deliver {
+		o.setReportNames(directoryPrefix(dir), t.Name)
+	}
+	opts := o.reportOptions()
+	opts.Theme, opts.Mask, opts.Args = job.theme, job.mask, slices.Clone(t.args)
+	if o.batch.deliver {
+		target, err := root.OpenRoot(dir)
+		if err != nil {
+			return batchOutput{}, err
+		}
+		defer target.Close()
+		d := export.DeliveryOptions{Formats: o.outputFormats, RequiredMasks: o.deliveryMasks, Report: opts}
+		r, err := export.DeliverFiles(ctx, pool, sql, d, target)
+		if err != nil {
+			return batchOutput{}, err
+		}
+		return batchOutput{Delivery: &r, ReceiptPath: filepath.Join(target.Name(), "receipt.json")}, nil
+	}
+	opts.Root = root
+	summary, err := export.Report(ctx, pool, sql, opts)
+	if err != nil {
+		return batchOutput{}, err
+	}
+	return batchOutput{Receipt: &summary}, nil
 }
 
 func (p printer) printBatch(r *batchResult) error {
@@ -183,6 +217,9 @@ func (p printer) printBatch(r *batchResult) error {
 	if r.Limit > 0 {
 		fmt.Fprintf(w, " · limit %d rows per target", r.Limit)
 	}
+	if r.Deliver {
+		fmt.Fprint(w, " · one verified ZIP per target")
+	}
 	if r.RequireComplete {
 		fmt.Fprint(w, " · complete results required")
 	}
@@ -192,6 +229,9 @@ func (p printer) printBatch(r *batchResult) error {
 		fmt.Fprintf(w, "%s · %s · masks %d", label, item.Status, item.MaskCount)
 		if item.ErrorCode != "" {
 			fmt.Fprintf(w, " · %s · %s", item.Stage, item.ErrorCode)
+		}
+		if d := item.Delivery; d != nil {
+			fmt.Fprintf(w, " · %s · verified ZIP · SHA-256 %s\n  %s\n  Private receipt %s", db.RowCountLabel(d.RowCount), d.SHA256, render.Cell(d.ZIP), render.Cell(item.ReceiptPath))
 		}
 		if s := item.Receipt; s != nil {
 			fmt.Fprintf(w, " · %s · %s", db.RowCountLabel(s.RowCount), s.Metadata.Completeness)

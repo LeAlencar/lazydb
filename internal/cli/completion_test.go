@@ -194,6 +194,8 @@ _lazydb
 				{"lazydb report --contract the", "theme.json"},
 				{"lazydb batch rep", "report"},
 				{"lazydb batch ch", "check"},
+				{"lazydb batch del", "deliver"},
+				{"lazydb batch deliver sales --output-format h", "html"},
 				{"lazydb batch report --target ", ""},
 				{"lazydb batch report --retry-failed the", "theme.json"},
 				{"lazydb completion ", "fish"},

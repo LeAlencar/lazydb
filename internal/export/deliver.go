@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -32,6 +33,7 @@ type DeliveryOptions struct {
 	Keys, Values  []string
 }
 
+// DeliveryReceipt extends the public inventory with private local details.
 // QualityViolation carries only a fixed rule identifier across the
 // cleanup boundary. The empty value means all requested checks passed.
 type QualityViolation string
@@ -87,6 +89,60 @@ func Deliver(ctx context.Context, b db.Backend, sql string, d DeliveryOptions, e
 		return errcode.Redact(err, "choose an existing local ZIP directory without symbolic links")
 	}
 	defer root.Close()
+	return deliver(ctx, b, sql, d, root, emit)
+}
+
+// DeliverFiles uses a dedicated, pinned directory for one batch target.
+// Reserve the private receipt alongside the ZIP before running the query.
+// Roll back both files on failure without removing replacements.
+func DeliverFiles(ctx context.Context, b db.Backend, sql string, d DeliveryOptions, root *os.Root) (receipt DeliveryReceipt, err error) {
+	if err := ctx.Err(); err != nil {
+		return DeliveryReceipt{}, err
+	}
+	if !sameDirectory(root) {
+		return DeliveryReceipt{}, errcode.ExportUnverified.Wrap(errDeliveryChanged)
+	}
+	d.ZIP = filepath.Join(root.Name(), "report.zip")
+	file, err := createPrivate(root, "receipt.json")
+	if err != nil {
+		return DeliveryReceipt{}, errcode.Redact(err, "cannot reserve the private delivery receipt")
+	}
+	closed := false
+	defer func() {
+		if err != nil {
+			if !closed {
+				file.Close()
+			}
+			if file.discard() != nil {
+				err = errcode.Redact(err, "delivery failed, check for a partial or replaced receipt")
+			}
+		}
+	}()
+	err = deliver(ctx, b, sql, d, root, func(r DeliveryReceipt) error {
+		data, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		n, writeErr := file.Write(append(data, '\n'))
+		closeErr := file.Close()
+		closed = true
+		if err := errors.Join(writeErr, closeErr); err != nil {
+			return err
+		}
+		current, err := root.Lstat(file.path)
+		if err != nil || !os.SameFile(file.original, current) || current.Size() != int64(n) || !sameDirectory(root) {
+			return errcode.ExportUnverified.Wrap(errDeliveryChanged)
+		}
+		receipt = r
+		return nil
+	})
+	if err != nil {
+		return DeliveryReceipt{}, err
+	}
+	return receipt, nil
+}
+
+func deliver(ctx context.Context, b db.Backend, sql string, d DeliveryOptions, root *os.Root, emit func(DeliveryReceipt) error) (err error) {
 	name := filepath.Base(d.ZIP)
 	if d.Review != nil {
 		if err := checkReviewDestination(root, name); err != nil {

@@ -37,9 +37,9 @@ func (o options) validateRequireComplete(f *pflag.FlagSet, args []string, duplic
 		return nil
 	}
 	supported := f.Arg(0) == "render" || f.Arg(0) == "report" && !reportDiscovery(f) && f.Arg(1) != "preview" ||
-		f.Arg(0) == "batch" && f.Arg(1) == "report"
+		f.Arg(0) == "batch" && (f.Arg(1) == "report" || f.Arg(1) == "deliver")
 	if !supported || !o.writesFiles() || duplicate != "" {
-		return errors.New("use --require-complete once with report, report run, report deliver, batch report or render and file destinations")
+		return errors.New("use --require-complete once with report, report run, report deliver, batch report, batch deliver or render and file destinations")
 	}
 	return nil
 }
@@ -86,7 +86,7 @@ func reportGuide() any {
 
 func reportThemeGuide() any {
 	return map[string]any{
-		"usage":         "--report-theme FILE with HTML output on report, report run, report deliver, report package, batch report or render",
+		"usage":         "--report-theme FILE with HTML output on report, report run, report deliver, report package, batch report, batch deliver or render",
 		"client":        "Set clients[].report_theme to a local NAME.json in the reports directory beside config.json.",
 		"preview":       "Pipe sample rows to render --client NAME --html NEW.html",
 		"precedence":    "--report-theme replaces the preset theme, which replaces the client theme. A nonempty --title overrides the selected title.",
