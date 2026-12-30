@@ -247,8 +247,10 @@ func decoder(raw []byte) *json.Decoder {
 // The order of envelope fields is immaterial. Read each row separately so
 // limits apply even when a producer sends rows before the column definitions.
 type envelope struct {
-	seen  map[string]bool
-	count int
+	seen              map[string]bool
+	count             int
+	budget, estimated int
+	limitedBy         string
 }
 
 func (r *reader) envelope(d *json.Decoder) error {
@@ -314,16 +316,31 @@ func (e *envelope) fields(r *reader, d *json.Decoder) error {
 			}
 			r.result.Truncated = b
 			r.result.TruncationKnown = true
-		case "row_count":
+		case "row_count", "budget", "estimated_tokens":
 			v, err := d.Token()
 			n, ok := v.(json.Number)
 			if err != nil || !ok {
 				return invalidJSON
 			}
-			e.count, err = strconv.Atoi(n.String())
-			if err != nil || e.count < 0 {
+			value, err := strconv.Atoi(n.String())
+			if err != nil || value < 0 || name != "row_count" && value == 0 {
 				return invalidJSON
 			}
+			switch name {
+			case "row_count":
+				e.count = value
+			case "budget":
+				e.budget = value
+			case "estimated_tokens":
+				e.estimated = value
+			}
+		case "limited_by":
+			v, err := d.Token()
+			by, ok := v.(string)
+			if err != nil || !ok || by != "none" && by != "budget" && by != "bytes" && by != "rows" {
+				return invalidJSON
+			}
+			e.limitedBy = by
 		default:
 			return errors.New("unrecognized result field")
 		}
@@ -346,6 +363,14 @@ func (e *envelope) finish(r *reader, d *json.Decoder, rows int) error {
 	}
 	if e.count >= 0 && e.count != rows {
 		return errors.New("row_count does not match rows")
+	}
+	// A budgeted preview must explicitly declare whether it is partial.
+	// Never let inconsistent metadata pass as a complete export input.
+	if e.budget > 0 || e.estimated > 0 || e.limitedBy != "" {
+		if e.estimated == 0 || e.estimated > e.budget || e.limitedBy == "" || e.count < 0 ||
+			!e.seen["truncated"] || r.result.Truncated != (e.limitedBy != "none") {
+			return errors.New("inconsistent query budget metadata")
+		}
 	}
 	return nil
 }

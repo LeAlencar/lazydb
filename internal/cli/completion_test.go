@@ -131,6 +131,7 @@ _lazydb
 				{"lazydb capabilities --policy the", "theme.json"},
 				{"lazydb help query --brie", ""},
 				{"lazydb query --brie", ""},
+				{"lazydb query --bu", "--budget"},
 				{"lazydb --demo qu", "query"},
 				{"lazydb --demo exp", "explain"},
 				{"lazydb --conn config con", "context"},

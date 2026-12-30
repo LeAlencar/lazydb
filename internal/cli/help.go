@@ -23,6 +23,9 @@ import (
 var schemaDiffCommand = command{"diff", "--from NAME --to NAME", "Compare default schema metadata on two saved connections, read-only"}
 var errHelpUsage = errors.New("expected lazydb help COMMAND [SUBCOMMAND] --json, see lazydb --help --json for commands")
 
+const queryBudgetHelp = "--budget N implies JSON and excludes --page and --page-token. Fit whole rows within --limit and N estimated tokens, counting one per UTF-8 byte including escaping, metadata and the final newline."
+const queryBudgetResult = "With --budget, check estimated_tokens and limited_by (none, rows or budget). Zero rows with truncated=true means the first row did not fit. Select fewer columns or filter the query."
+
 type commandHelp struct {
 	Version     string     `json:"version"`
 	Path        string     `json:"path"`
@@ -542,11 +545,14 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 	case "query":
 		target(false)
 		sql()
-		add("page", "page-token")
+		add("page", "page-token", "budget")
+		flags["budget"].Minimum, flags["budget"].Default = new(1), ""
 		limit(defaultLimit, maxQueryLimit)
 		form.Outputs = append(form.Outputs, "csv")
 		flags["format"].Enum = form.Outputs
 		rule(fmt.Sprintf("Paging requires JSON, --limit up to %d and a single-table SELECT ordered by columns ending with the full non-null primary key. Only truncated pages include next_page_token.", db.MaxPageSize))
+		rule(queryBudgetHelp)
+		rule(queryBudgetResult)
 		rule("ClickHouse accepts SELECT only, without INTO, FORMAT, TOTALS, SETTINGS or token paging.")
 		form.Result = rowsSchema(true)
 		form.Example = "lazydb --demo query 'SELECT id FROM orders ORDER BY id' --limit 2 --json"

@@ -96,6 +96,9 @@ to fail and discard its files.
 - **JSON** also accepts the positional `query --json` envelope. Supply
   `columns` and `rows`, with optional `row_count` and `truncated`. Use this
   form for duplicate labels, an empty result or incomplete upstream data.
+  A [budgeted query](query-budget.md) also includes `budget`,
+  `estimated_tokens` and `limited_by`. Render preserves the truncation
+  flag and drops the size metadata when reformatting the result.
 - **JSON Lines** (`--input jsonl`) takes one flat object per nonblank line.
 - **CSV** (`--input csv`) uses a header row and a comma delimiter. All fields
   are text, including empty fields and literal `\N`. Use JSON to carry NULLs.

@@ -101,7 +101,7 @@ var commands = []command{
 	{"report verify", "MANIFEST [NAME ...]", "Verify files against a trusted manifest offline"},
 	{"watch", "--interval DURATION --key COLUMN [-f PATH]", "Watch a read-only query in the terminal"},
 	{"draft", "(--demo | --conn NAME) [-f PATH]", "Open SQL from a local file or stdin in a fresh terminal editor without running it"},
-	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
+	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin. Use --budget N for a bounded JSON preview"},
 	{"explain", "[SQL]", "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)"},
 	{"report", "[SQL]", "Stream query results to CSV, PDF, HTML, XLSX or Parquet"},
 	{"render", "", "View or export local rows, with --paged for large files"},
@@ -154,6 +154,10 @@ func guide(f *pflag.FlagSet, version string) any {
 		"workflow":     []string{"ping", "schemas", "tables SCHEMA", "describe SCHEMA TABLE", "query --limit 20"},
 		"foreign_keys": "Pair columns with target_columns by index. Preserve object names and case from the catalog.",
 		"query_result": map[string]string{"columns": "ordered names", "rows": "arrays of text or null", "row_count": "returned rows", "truncated": "more rows exist"},
+		"query_budget": map[string]string{
+			"usage": queryBudgetHelp, "limited_by": queryBudgetResult,
+			"example": "lazydb --demo query 'SELECT id FROM orders ORDER BY id' --budget 150 --json",
+		},
 		"query_paging": map[string]any{
 			"start": "--page", "continue": "--page-token", "result": "next_page_token when truncated",
 			"max_limit": db.MaxPageSize, "lifetime_seconds": int(db.PageLifetime.Seconds()),
@@ -296,7 +300,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringVar(&o.pageToken, "page-token", "", "Continue query with next_page_token, identical SQL and connection within 15 minutes (implies --page)")
 	f.DurationVar(&o.timeout, "timeout", 15*time.Second, "CLI connection and query deadline")
 	f.StringVar(&o.table, "table", "", "Start context at this exact table name")
-	f.IntVar(&o.budget, "budget", 0, "Estimated token limit for context --table or --glossary (one token per UTF-8 byte, JSON or Markdown)")
+	f.IntVar(&o.budget, "budget", 0, "Estimated token limit for query (JSON) or context --table or --glossary (JSON or Markdown), one token per UTF-8 byte")
 	f.StringVar(&o.glossary, "glossary", "", fmt.Sprintf("Search visible business terms with context --annotations FILE --budget N (up to %d characters)", catalog.MaxGlossaryTerm))
 	f.StringVar(&o.annotationsPath, "annotations", "", "Local JSON descriptions, sensitivity labels and business glossary for context --budget (1 MiB maximum)")
 	f.StringVar(&o.snapshotPath, "snapshot", "", "Save a new private context baseline (JSON output, up to 1 MiB of metadata)")
@@ -365,7 +369,7 @@ func (o *options) validate(f *pflag.FlagSet, interactive bool) error {
 	if f.Changed("paged") && cmd != "render" || o.paged && (!o.interactive || o.file == "" || o.file == "-") {
 		return errors.New("use --paged with render --interactive --file PATH and a local regular file")
 	}
-	if err := o.validateFocus(f); err != nil {
+	if err := o.validateBudget(f); err != nil {
 		return err
 	}
 	if isIncremental(f) {
@@ -679,7 +683,11 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		if _, repeatable := flag.Value.(pflag.SliceValue); flag.Changed && !repeatable && duplicate != "conn" {
 			duplicate = flag.Name
 		}
-		return f.Set(flag.Name, value)
+		err := f.Set(flag.Name, value)
+		if flag.Name == "budget" && err != nil {
+			return errors.New("expected a positive integer for --budget")
+		}
+		return err
 	})
 	cmd := f.Arg(0)
 	if f.Changed("brief") || err != nil && slices.ContainsFunc(args, isBriefFlag) {
@@ -787,7 +795,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if f.Changed("page-token") && !f.Changed("page") {
 		o.page = true
 	}
-	machine := o.json || o.format == "json" || o.page && cmd == "query" || contextSnapshot && cmd == "context" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
+	machine := o.json || o.format == "json" || (o.page || f.Changed("budget")) && cmd == "query" || contextSnapshot && cmd == "context" || (!tty && o.format == "" && cmd != "" && cmd != "sql" && !o.help && !o.version)
 	if !o.dryRun && o.chart.Kind != "" && !o.writesFiles() && !o.json && o.format == "" {
 		machine = false
 	}
