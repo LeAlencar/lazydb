@@ -97,13 +97,28 @@ func nextToken(s string) (string, lipgloss.Style) {
 // SQL wraps at grapheme boundaries and returns the visual row of the cursor.
 // Pass -1 as cursorLine for a read-only listing.
 func SQL(src string, width int, colors bool, cursorLine, cursorCol int) ([]string, int) {
-	return drawSQL(src, width, colors, sqlCursor{line: cursorLine, col: cursorCol}, nil, false, SQLSelection{})
+	return drawSQL(src, width, colors, SQLCursor{Line: cursorLine, Col: cursorCol}, nil, false, SQLSelection{})
 }
 
-type sqlCursor struct {
-	line, col int
-	hidden    bool
-	ranges    []SQLRange
+// SQLCursor describes both rendering and hit testing of the same listing.
+// The cursor is zero-based. Marker coordinates follow driver diagnostics.
+type SQLCursor struct {
+	Line, Col int
+	Hidden    bool
+	Ranges    []SQLRange
+	Marker    SQLMarker
+}
+
+// SQLMarker is a one-based logical location with a fixed, display-safe
+// explanation. Its zero value adds no annotation.
+type SQLMarker struct {
+	Line, Column int
+	Message      string
+	Reveal       bool
+}
+
+func (c SQLCursor) Draw(src string, width int, selection SQLSelection) ([]string, int) {
+	return drawSQL(src, width, true, c, nil, true, selection)
 }
 
 type sqlHit struct {
@@ -115,8 +130,12 @@ type sqlHit struct {
 // gutter) to a zero-based logical line and rune column. The current cursor
 // matters because an end-of-line caret can occupy a continuation row.
 func SQLPosition(src string, width, cursorLine, cursorCol, x, y int, ranges ...SQLRange) (int, int) {
+	return SQLCursor{Line: cursorLine, Col: cursorCol, Ranges: ranges}.Position(src, width, x, y)
+}
+
+func (c SQLCursor) Position(src string, width, x, y int) (int, int) {
 	hit := sqlHit{x: x, y: y}
-	drawSQL(src, width, false, sqlCursor{line: cursorLine, col: cursorCol, ranges: ranges}, &hit, true, SQLSelection{})
+	drawSQL(src, width, false, c, &hit, true, SQLSelection{})
 	return hit.line, hit.col
 }
 
@@ -143,18 +162,18 @@ type SQLRange struct{ Start, End int }
 
 // With multiple ranges, the logical cursor is only the scroll anchor.
 func EditorSQLSelection(src string, width, cursorLine, cursorCol int, selection SQLSelection, ranges ...SQLRange) ([]string, int) {
-	return drawSQL(src, width, true, sqlCursor{line: cursorLine, col: cursorCol, ranges: ranges}, nil, true, selection)
+	return SQLCursor{Line: cursorLine, Col: cursorCol, Ranges: ranges}.Draw(src, width, selection)
 }
 
 // PassiveEditorSQL keeps the focused editor's wrapping and scroll anchor,
 // including a caret wrapped onto an empty row, without drawing a second cursor.
 func PassiveEditorSQL(src string, width, cursorLine, cursorCol int, ranges ...SQLRange) ([]string, int) {
-	return drawSQL(src, width, true, sqlCursor{line: cursorLine, col: cursorCol, hidden: true, ranges: ranges}, nil, true, SQLSelection{})
+	return SQLCursor{Line: cursorLine, Col: cursorCol, Hidden: true, Ranges: ranges}.Draw(src, width, SQLSelection{})
 }
 
-func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, flat bool, selection SQLSelection) ([]string, int) {
+func drawSQL(src string, width int, colors bool, cursor SQLCursor, hit *sqlHit, flat bool, selection SQLSelection) ([]string, int) {
 	src = strings.ReplaceAll(src, "\r\n", "\n")
-	length, ranges := len(src), cursor.ranges
+	length, ranges := len(src), cursor.Ranges
 	digits := len(strconv.Itoa(strings.Count(src, "\n") + 1))
 	gutterWidth := digits + 3
 	available := max(2, width-gutterWidth)
@@ -174,13 +193,25 @@ func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, 
 			label = " " + number + "  "
 		}
 		fg := theme.Active.Muted
-		if row == cursor.line && !cursor.hidden {
+		if row == cursor.Line && !cursor.Hidden {
 			fg = theme.Active.Primary
 		}
 		line.WriteString(paint(label, fg, false, colors))
 	}
+	// Record the cell only after deciding whether the grapheme wraps.
+	// The annotation occupies a display row, never a source character.
+	mark := cursor.Marker
+	markX, markRow := -1, -1
 	flush := func() {
 		lines = append(lines, line.String())
+		if markX >= 0 {
+			markRow = len(lines) - 1
+			if hit != nil && hit.y == len(lines) {
+				hit.line, hit.col = mark.Line-1, mark.Column-1
+			}
+			lines = append(lines, paint(mark.annotation(markX, width), theme.Active.Error, false, colors))
+			markX = -1
+		}
 		line.Reset()
 		used = 0
 	}
@@ -202,7 +233,7 @@ func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, 
 				return
 			}
 			if selected {
-				line.WriteString(style.Background(theme.Active.Selected).Underline(len(cursor.ranges) > 0).Render(span.String()))
+				line.WriteString(style.Background(theme.Active.Selected).Underline(len(cursor.Ranges) > 0).Render(span.String()))
 			} else if colors {
 				line.WriteString(style.Render(span.String()))
 			} else {
@@ -218,15 +249,15 @@ func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, 
 			offset := length - len(src)
 			src = src[len(s):]
 			n := utf8.RuneCountInString(s)
-			active := row == cursor.line && col <= cursor.col && cursor.col < col+n
+			active := row == cursor.Line && col <= cursor.Col && cursor.Col < col+n
 			block, covered := active, selection.covers(row, col, n)
-			if len(cursor.ranges) != 0 {
+			if len(cursor.Ranges) != 0 {
 				for len(ranges) > 0 && ranges[0].End <= offset && ranges[0].Start < offset {
 					ranges = ranges[1:]
 				}
 				covered = len(ranges) > 0 && ranges[0].Start <= offset
 				block = covered && (ranges[0].Start == ranges[0].End || s == "\n")
-				covered = covered && !cursor.hidden
+				covered = covered && !cursor.Hidden
 			}
 			if s == "\t" {
 				s, w = "    ", 4
@@ -237,10 +268,14 @@ func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, 
 				s = Cell(s)
 				w = uniseg.StringWidth(s)
 			}
-			if used+w > available && (s != "\n" || block) {
+			marked := row+1 == mark.Line && col < mark.Column && mark.Column <= col+n
+			if used+w > available && (s != "\n" || block || marked) {
 				write()
 				flush()
 				gutter(true)
+			}
+			if marked {
+				markX = gutterWidth + used
 			}
 			// Advance only after a complete grapheme. Either cell of a wide
 			// character places the cursor at the same insertion point.
@@ -250,7 +285,7 @@ func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, 
 			if active {
 				caret = len(lines)
 			}
-			if block && !cursor.hidden {
+			if block && !cursor.Hidden {
 				write()
 				ch := s
 				if ch == "\n" {
@@ -276,8 +311,10 @@ func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, 
 		}
 		write()
 	}
-	atEnd := row == cursor.line && col == cursor.col
-	if atEnd || len(ranges) > 0 && ranges[len(ranges)-1].Start == length {
+	atEnd := row == cursor.Line && col == cursor.Col
+	markedEnd := row+1 == mark.Line && col+1 == mark.Column
+	cursorEnd := atEnd || len(ranges) > 0 && ranges[len(ranges)-1].Start == length
+	if markedEnd || cursorEnd {
 		if used >= available {
 			flush()
 			gutter(true)
@@ -285,10 +322,36 @@ func drawSQL(src string, width int, colors bool, cursor sqlCursor, hit *sqlHit, 
 		if atEnd {
 			caret = len(lines)
 		}
-		if !cursor.hidden {
+		if markedEnd {
+			markX = gutterWidth + used
+		}
+		if !cursor.Hidden && cursorEnd {
 			line.WriteString(lipgloss.NewStyle().Reverse(true).Render(" "))
 		}
 	}
 	flush()
+	if mark.Reveal && markRow >= 0 {
+		caret = markRow
+	}
 	return lines, caret
+}
+
+// Keep the caret at the exact cell even when the explanation only fits on
+// the left. The results pane also contains the full message and guidance.
+func (m SQLMarker) annotation(x, width int) string {
+	label := m.Message
+	size := uniseg.StringWidth(label)
+	if size+2 <= width-x {
+		return strings.Repeat(" ", x) + "^ " + label
+	}
+	if size+1 <= x {
+		return strings.Repeat(" ", x-size-1) + label + " ^"
+	}
+	if x+7 <= width {
+		return strings.Repeat(" ", x) + "^ Error"
+	}
+	if x >= 6 {
+		return strings.Repeat(" ", x-6) + "Error ^"
+	}
+	return strings.Repeat(" ", x) + "^"
 }

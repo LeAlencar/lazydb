@@ -38,7 +38,7 @@ func workloadSize(args []string) (int, error) {
 	phase := args[1]
 	rows, err := strconv.Atoi(args[2])
 	if err != nil || rows < 257 || rows > 1_000_000 ||
-		(phase != "cancel" && phase != "export" && phase != "verify") {
+		(phase != "cancel" && phase != "export" && phase != "verify" && phase != "deliver") {
 		return 0, errors.New("invalid report workload")
 	}
 	return rows, nil
@@ -55,6 +55,9 @@ func run(args []string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
 	defer cancel()
+	if phase == "deliver" {
+		return measureDelivery(ctx, dir, rows)
+	}
 	var elapsed time.Duration
 	var m export.Manifest
 	if phase == "verify" {
@@ -107,20 +110,27 @@ func limitWorker() error {
 		}
 	}
 	// Manifest reports cannot use Options.MaxBytes. Limit each file before
-	// opening SQLite or reserving any of the three output names.
+	// opening SQLite or reserving any document, manifest or ZIP.
 	return unix.Setrlimit(unix.RLIMIT_FSIZE, &unix.Rlimit{Cur: 128 << 20, Max: 128 << 20})
 }
 
-func produce(ctx context.Context, dir string, rows int, interrupt bool) (time.Duration, error) {
+func openReport(ctx context.Context, rows int) (db.Backend, export.Options, error) {
 	rules, err := contract.Load("contract.json")
 	if err != nil {
-		return 0, err
+		return nil, export.Options{}, err
 	}
 	mask, err := export.ParseMask([]string{"contact"})
 	if err != nil {
-		return 0, err
+		return nil, export.Options{}, err
 	}
 	conn, err := db.Open(ctx, db.DemoDSN, true)
+	return conn, export.Options{
+		Mask: mask, Contract: rules, Args: []any{rows}, Limit: rows, RequireComplete: true,
+	}, err
+}
+
+func produce(ctx context.Context, dir string, rows int, interrupt bool) (time.Duration, error) {
+	conn, opts, err := openReport(ctx, rows)
 	if err != nil {
 		return 0, err
 	}
@@ -128,17 +138,15 @@ func produce(ctx context.Context, dir string, rows int, interrupt bool) (time.Du
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	last, largest := 0, 0
-	opts := export.Options{
-		CSV: filepath.Join(dir, "rows.csv"), HTML: filepath.Join(dir, "rows.html"),
-		Manifest: filepath.Join(dir, "delivery.json"), Mask: mask, Contract: rules,
-		Args: []any{rows}, Limit: rows, RequireComplete: true,
-		Progress: func(n int) {
-			largest = max(largest, n-last)
-			last = n
-			if interrupt {
-				cancel()
-			}
-		},
+	opts.CSV = filepath.Join(dir, "rows.csv")
+	opts.HTML = filepath.Join(dir, "rows.html")
+	opts.Manifest = filepath.Join(dir, "delivery.json")
+	opts.Progress = func(n int) {
+		largest = max(largest, n-last)
+		last = n
+		if interrupt {
+			cancel()
+		}
 	}
 	start := time.Now()
 	s, err := export.Report(ctx, conn, query, opts)

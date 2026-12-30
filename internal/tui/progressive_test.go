@@ -15,7 +15,7 @@ import (
 )
 
 // Start the real F5 path but let the test decide when Bubble Tea delivers
-// each reply. The second command in the batch starts the editor spinner.
+// each reply. Optional progress and history commands follow the read.
 func startSQL(t *testing.T, m *Model, statement string) tea.Cmd {
 	t.Helper()
 	m.queryeditor.SetQuery(statement)

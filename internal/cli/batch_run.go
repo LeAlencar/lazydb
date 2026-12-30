@@ -73,7 +73,7 @@ func (p printer) executeBatch(ctx context.Context, o options, t *boundReport, re
 // Each worker owns a distinct item until the wait completes. Queue time
 // never counts against a target's deadline. A cancelled queue still emits a
 // receipt for each unstarted job without touching its credential provider.
-func (r *batchResult) run(ctx context.Context, timeout time.Duration, run func(context.Context, int) (export.Summary, string, error)) {
+func (r *batchResult) eachTarget(ctx context.Context, timeout time.Duration, visit func(context.Context, int)) {
 	queue := make(chan int, len(r.Targets))
 	for i, item := range r.Targets {
 		if item.Status == "planned" {
@@ -91,24 +91,31 @@ func (r *batchResult) run(ctx context.Context, timeout time.Duration, run func(c
 					continue
 				}
 				child, cancel := context.WithTimeout(ctx, timeout)
-				summary, stage, err := run(child, i)
-				if err != nil {
-					if child.Err() != nil {
-						err = child.Err()
-					}
-					item.Status, item.Stage = "failed", stage
-					item.ErrorCode = errcode.Classify(err, errcode.Failed)
-					if item.ErrorCode == errcode.Cancelled {
-						item.Status = "cancelled"
-					}
-				} else {
-					item.Status, item.Receipt = "succeeded", &summary
-				}
+				visit(child, i)
 				cancel()
 			}
 		})
 	}
 	wg.Wait()
+}
+
+func (r *batchResult) run(ctx context.Context, timeout time.Duration, run func(context.Context, int) (export.Summary, string, error)) {
+	r.eachTarget(ctx, timeout, func(child context.Context, i int) {
+		item := &r.Targets[i]
+		summary, stage, err := run(child, i)
+		if err != nil {
+			if child.Err() != nil {
+				err = child.Err()
+			}
+			item.Status, item.Stage = "failed", stage
+			item.ErrorCode = errcode.Classify(err, errcode.Failed)
+			if item.ErrorCode == errcode.Cancelled {
+				item.Status = "cancelled"
+			}
+		} else {
+			item.Status, item.Receipt = "succeeded", &summary
+		}
+	})
 	for _, item := range r.Targets {
 		switch item.Status {
 		case "succeeded":
@@ -119,17 +126,25 @@ func (r *batchResult) run(ctx context.Context, timeout time.Duration, run func(c
 	}
 }
 
-func (job batchJob) export(ctx context.Context, root *os.Root, index int, t *boundReport, o options) (export.Summary, string, error) {
+func (job batchJob) open(ctx context.Context) (db.Backend, string, error) {
 	dsn, err := job.profile.ResolveDSNContext(ctx)
 	if err != nil {
-		return export.Summary{}, "profile", profileError(err)
+		return nil, "profile", profileError(err)
 	}
 	if dsn == "" {
-		return export.Summary{}, "profile", errcode.InvalidProfile.New("missing profile URL")
+		return nil, "profile", errcode.InvalidProfile.New("missing profile URL")
 	}
 	pool, err := db.OpenWithSSH(ctx, dsn, true, job.profile.SSH)
 	if err != nil {
-		return export.Summary{}, "connect", databaseError(ctx, err, errcode.ConnectionFailed)
+		return nil, "connect", databaseError(ctx, err, errcode.ConnectionFailed)
+	}
+	return pool, "", nil
+}
+
+func (job batchJob) export(ctx context.Context, root *os.Root, index int, t *boundReport, o options) (export.Summary, string, error) {
+	pool, stage, err := job.open(ctx)
+	if err != nil {
+		return export.Summary{}, stage, err
 	}
 	defer pool.Close()
 	if job.profile.SSH != nil {
@@ -173,13 +188,7 @@ func (p printer) printBatch(r *batchResult) error {
 	}
 	fmt.Fprintln(w)
 	for _, item := range r.Targets {
-		label := render.Cell(item.Profile)
-		if item.Client != "" {
-			label = render.Cell(item.Client) + " / " + label
-		}
-		if item.Production {
-			label += " (PROD)"
-		}
+		label := batchTargetLabel(item.Client, item.Profile, item.Production)
 		fmt.Fprintf(w, "%s · %s · masks %d", label, item.Status, item.MaskCount)
 		if item.ErrorCode != "" {
 			fmt.Fprintf(w, " · %s · %s", item.Stage, item.ErrorCode)
@@ -199,4 +208,15 @@ func (p printer) printBatch(r *batchResult) error {
 		}
 	}
 	return w.Flush()
+}
+
+func batchTargetLabel(client, profile string, production bool) string {
+	label := render.Cell(profile)
+	if client != "" {
+		label = render.Cell(client) + " / " + label
+	}
+	if production {
+		label += " (PROD)"
+	}
+	return label
 }

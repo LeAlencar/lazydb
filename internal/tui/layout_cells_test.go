@@ -100,6 +100,7 @@ func TestTerminalCells(t *testing.T) {
 			profile, bold := colorprofile.TrueColor, uint8(uv.AttrBold)
 			marker, edge, brand := "›", "─", " ▞ lazydb"
 			a := config.Appearance{Theme: string(tc.palette), ReducedMotion: tc.reduced, RelatedPreview: new(false)}
+			t.Setenv("TERM", "xterm-256color")
 			t.Setenv("NO_COLOR", "")
 			if tc.plain {
 				t.Setenv("NO_COLOR", "1")

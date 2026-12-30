@@ -52,11 +52,19 @@ func (m Model) reportView() string {
 			position = "enter return to grid"
 		}
 		lines = append(lines, "Masks   "+r.plan.masks, components.Across(w, components.Title(scope), components.Muted(position)))
+		if r.chart != nil {
+			lines = append(lines, r.chart.view(w, h-6)...)
+			return bar + "\n" + components.Panel(m.width, m.height-1, true, strings.Join(lines, "\n"))
+		}
 		lines = append(lines, strings.Split(r.sample.View(w, h-6), "\n")...)
 		for len(lines) < h-2 {
 			lines = append(lines, "")
 		}
-		lines = append(lines, "Export reruns for all rows", components.Muted(components.Across(w, "e export  tab edit  esc", "arrows move  enter record")))
+		hint := "e export  tab edit  esc"
+		if r.sampleChart("bar", 0) != nil {
+			hint = "e export  c chart  tab edit"
+		}
+		lines = append(lines, "Export reruns for all rows", components.Muted(components.Across(w, hint, "arrows move  i cell  enter record")))
 	} else {
 		lines = append(lines, m.reportFields(w, h-2)...)
 	}

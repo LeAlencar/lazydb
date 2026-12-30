@@ -12,12 +12,14 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
 	"github.com/lealencar/lazydb/internal/tui/components/grid"
 	"github.com/lealencar/lazydb/internal/tui/components/queryeditor"
+	"github.com/lealencar/lazydb/internal/tui/components/reportbuilder"
 	"github.com/lealencar/lazydb/internal/tui/components/reporteditor"
 )
 
@@ -26,6 +28,7 @@ type dialogMode int
 const (
 	messageDialog dialogMode = iota
 	restoreDialog
+	secretGuideDialog
 	runDialog
 	valueDialog
 	commitDialog
@@ -37,6 +40,7 @@ const (
 	reportCenterDialog
 	templateDialog
 	templateReviewDialog
+	templateHistoryDialog
 	bookmarkMode
 	sqlPathDialog
 	sqlOverwriteDialog
@@ -46,6 +50,7 @@ const (
 )
 
 type dialog struct {
+	interruptSeen bool
 	mode          dialogMode
 	title         string
 	lines         []string
@@ -63,11 +68,16 @@ type dialog struct {
 	schema, table string
 	value         *string
 	session       *savedSession
+	reference     *config.Connection
 	report        *reportFlow
 	template      *reporteditor.Model
+	builder       *reportbuilder.Model
 	plan          *planViewer
 	bookmark      *bookmarkDialog
 	file          *sqlFilePrompt
+	versions      *templateVersions
+	versionRefs   []string
+	keepVersion   bool
 }
 
 type dialogResult struct {
@@ -144,7 +154,20 @@ func (m *Model) executeSQL(b *sqlBuffer, sql string) tea.Cmd {
 			return historyResult{err: store.Add(sql)}
 		})
 	}
-	return tea.Batch(executeUserQueryCmd(ctx, b, sql, m.pool.ExecuteBatches), b.queryeditor.Init(), save)
+	return m.queryBatch(executeUserQueryCmd(ctx, b, sql, m.pool.ExecuteBatches), save)
+}
+
+// Keep the database read first and independently dispatchable even when
+// both the optional history write and progress animation are disabled.
+func (m *Model) queryBatch(read, save tea.Cmd) tea.Cmd {
+	cmds := tea.BatchMsg{read}
+	if progress := m.beginProgress(); progress != nil {
+		cmds = append(cmds, progress)
+	}
+	if save != nil {
+		cmds = append(cmds, save)
+	}
+	return func() tea.Msg { return cmds }
 }
 
 func (m *Model) startEdit() tea.Cmd {
@@ -303,6 +326,9 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 		m.dialog = nil
 		return nil
 	}
+	if d.mode == secretGuideDialog {
+		return m.secretGuideKey(key)
+	}
 	if d.mode == sqlPathDialog {
 		if cmd, handled := m.pathInput(msg, key); handled {
 			return cmd
@@ -425,7 +451,11 @@ func (m Model) renderDialog(d *dialog, background string) string {
 		if d.mode == runDialog && ansi.StringWidth(title)+6 > w-4 {
 			title = components.Title("Run SQL?")
 		}
-		title = lipgloss.NewStyle().Foreground(theme.Active.Error).Bold(true).Render("PROD  ") + title
+		label := "PROD  "
+		if d.mode == secretGuideDialog {
+			label = "PROD "
+		}
+		title = lipgloss.NewStyle().Foreground(theme.Active.Error).Bold(true).Render(label) + title
 	}
 	hint, inputHint := "esc close", ""
 	switch d.mode {
@@ -439,6 +469,12 @@ func (m Model) renderDialog(d *dialog, background string) string {
 		hint = "ctrl+y quit    esc cancel"
 	case bookmarkMode:
 		hint = d.bookmark.hint(w)
+	case secretGuideDialog:
+		hint = "F12 retry  ^R reload  esc"
+		if d.reference == nil {
+			hint = "^R reload   esc close"
+		}
+		background = components.Surface(m.width, m.height, theme.Active.Bg, "")
 	case restoreDialog:
 		hint = "ctrl+y restore   esc skip"
 	case messageDialog:
@@ -477,10 +513,15 @@ func (m Model) renderDialog(d *dialog, background string) string {
 		hint = d.report.hint()
 	case templateDialog:
 		hint = "esc cancel"
+	case templateHistoryDialog:
+		hint = d.versionHint()
 	case templateReviewDialog:
 		hint = "^Y create  tab edit  esc"
 		if d.template.Draft().Replacing() {
-			hint = "^Y replace  tab edit  esc"
+			hint = "^Y replace  h keep  tab edit"
+			if w-4 < len(hint) {
+				hint = "^Y replace h keep tab edit"
+			}
 		}
 	}
 	scroll := ""

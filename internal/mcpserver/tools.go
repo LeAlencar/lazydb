@@ -8,6 +8,7 @@ import (
 
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/errcode"
+	"github.com/lealencar/lazydb/internal/export"
 )
 
 type tools struct {
@@ -125,17 +126,12 @@ func (t tools) describe(ctx context.Context, args describeArgs) (description, er
 type queryArgs struct {
 	SQL       string `json:"sql" jsonschema:"One read-only statement starting with SELECT, WITH or VALUES as supported by the driver. ClickHouse accepts SELECT only, without INTO, FORMAT, TOTALS or SETTINGS."`
 	Limit     int    `json:"limit,omitempty" jsonschema:"Maximum rows to return."`
+	Budget    int    `json:"budget,omitempty" jsonschema:"Fit whole rows into a positive estimated token budget, one per UTF-8 byte of structured JSON. A smaller server byte cap wins. Excludes page and page_token."`
 	Page      bool   `json:"page,omitempty" jsonschema:"Start paging SELECT columns FROM schema.table ORDER BY columns ending with the full non-null primary key. No other clauses. Returns next_page_token if truncated. Unavailable on ClickHouse."`
 	PageToken string `json:"page_token,omitempty" jsonschema:"Continue with next_page_token and identical SQL in this session within 15 minutes. Implies page."`
 }
 
-type queryResult struct {
-	Columns       []string    `json:"columns"`
-	Rows          [][]*string `json:"rows"`
-	RowCount      int         `json:"row_count"`
-	Truncated     bool        `json:"truncated"`
-	NextPageToken string      `json:"next_page_token,omitempty"`
-}
+type queryResult = export.QueryJSON
 
 // Exclude session and transaction commands even on engines where they are
 // legal in read-only transactions. ReadQuery enforces the driver's SQL rules.
@@ -174,8 +170,19 @@ func (t tools) query(ctx context.Context, args queryArgs) (queryResult, error) {
 			return queryResult{}, errcode.Diagnose(err, args.SQL)
 		}
 	}
-	// Reject large cells before the SDK copies and validates the JSON.
 	remaining, tooLarge := t.policy.resultLimit(0)
+	if args.Budget > 0 {
+		b := export.QueryBudget{Tokens: args.Budget, MaxBytes: int(remaining)}
+		result, err := b.Fit(ctx, r)
+		if err == export.ErrQueryBudget {
+			if b.MaxBytes <= b.Tokens {
+				return queryResult{}, tooLarge
+			}
+			return queryResult{}, toolError(err.Error())
+		}
+		return result, err
+	}
+	// Reject large cells before the SDK copies and validates the JSON.
 	rows := make([][]*string, len(r.Rows))
 	for i, row := range r.Rows {
 		rows[i] = make([]*string, len(row))
@@ -189,5 +196,5 @@ func (t tools) query(ctx context.Context, args queryArgs) (queryResult, error) {
 			}
 		}
 	}
-	return queryResult{r.Columns, rows, len(rows), r.Truncated, next}, nil
+	return queryResult{Columns: r.Columns, Rows: rows, RowCount: len(rows), Truncated: r.Truncated, NextPageToken: next}, nil
 }

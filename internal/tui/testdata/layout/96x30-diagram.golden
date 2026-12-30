@@ -1,4 +1,4 @@
- ▞ lazydb  ●  shop.db / main.orders  +                                                   SQLite
+ ▞ lazydb  ●  Temporary / main.orders  +                                                 SQLite
  ──────────────────────────────────────────────────────────────────────────────────────────────
    Relationship diagram                                                                   1/6
    Up to 2 hops · 4 tables                                                  Root  main.orders
