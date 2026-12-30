@@ -29,12 +29,12 @@ func grantToolNames() []string {
 
 func (g *grantOptions) flags(f *pflag.FlagSet) {
 	f.StringVar(&g.id, "grant", "", "Select an active local task grant ID for mcp or capabilities")
-	f.StringVar(&g.task, "task", "", "Public task ID for grants create (1–64 letters, digits, _, . or -)")
+	f.StringVar(&g.task, "task", "", "Public task ID for grants create or agent session (1–64 letters, digits, _, . or -)")
 	f.StringVar(&g.report, "report", "", "Exact reviewed template for grants create. Grants only run_report and requires --output-dir, --output-format and --mask")
-	f.StringArrayVar(&g.tools, "tool", nil, "Tool for grants create (repeatable for read-only tools): "+strings.Join(grantToolNames(), ", "))
+	f.StringArrayVar(&g.tools, "tool", nil, "Read-only tool for agent session or grants create (repeatable): "+strings.Join(mcpserver.GrantTools(), ", ")+". Only grants create accepts propose_export")
 	f.BoolVar(&g.allowSQL, "allow-sql", false, "Allow arbitrary read-only SQL only with grants create --tool propose_export. Requires operator approval for each export")
-	f.DurationVar(&g.ttl, "ttl", 0, "Lifetime for grants create (1s to 1h)")
-	f.Int64Var(&g.maxBytes, "max-bytes", mcpserver.MaxGrantBytes, "Maximum bytes per call for grants create, including both files and structured result")
+	f.DurationVar(&g.ttl, "ttl", 0, "Lifetime for grants create, agent session or analysis save (1s to 1h)")
+	f.Int64Var(&g.maxBytes, "max-bytes", mcpserver.MaxGrantBytes, "Maximum bytes per call for agent session or grants create, including both files and structured result")
 	f.Int64Var(&g.budget.Calls, "total-calls", 0, "Maximum admitted tool calls across all sessions of a new grant, including failures")
 	f.Int64Var(&g.budget.Rows, "total-rows", 0, "Maximum returned rows or paged catalog items across all sessions of a new grant")
 	f.Int64Var(&g.budget.Bytes, "total-bytes", 0, "Maximum structured JSON and file bytes across all sessions of a new grant")
@@ -118,6 +118,17 @@ func (o options) validateGrant(f *pflag.FlagSet) error {
 	return nil
 }
 
+func (o options) grantScope() mcpserver.GrantScope {
+	scope := mcpserver.GrantScope{
+		Profile: o.name, Task: o.grant.task, Tools: o.grant.tools, AllowSQL: o.grant.allowSQL,
+		TimeoutMS: o.timeout.Milliseconds(), MaxRows: o.limit, MaxBytes: o.grant.maxBytes,
+	}
+	if o.grant.budget != (mcpserver.GrantBudget{}) {
+		scope.Budget = &o.grant.budget
+	}
+	return scope
+}
+
 func (p printer) grants(f *pflag.FlagSet, o options) int {
 	var g mcpserver.Grant
 	var grants []mcpserver.Grant
@@ -125,13 +136,7 @@ func (p printer) grants(f *pflag.FlagSet, o options) int {
 	action := f.Arg(1)
 	switch action {
 	case "create":
-		scope := mcpserver.GrantScope{
-			Profile: o.name, Task: o.grant.task, Tools: o.grant.tools, AllowSQL: o.grant.allowSQL,
-			TimeoutMS: o.timeout.Milliseconds(), MaxRows: o.limit, MaxBytes: o.grant.maxBytes,
-		}
-		if o.grant.budget != (mcpserver.GrantBudget{}) {
-			scope.Budget = &o.grant.budget
-		}
+		scope := o.grantScope()
 		if o.grant.allowSQL {
 			g, err = mcpserver.CreateSQLExportGrant(scope, o.grant.ttl, o.outputDir, o.outputFormats, o.maskArgs)
 		} else if o.grant.report != "" {

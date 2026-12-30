@@ -114,7 +114,7 @@ func (m *Model) buildList() list.Model {
 
 	l := list.New(items, list.NewDefaultDelegate(), m.innerWidth(), m.innerHeight())
 	styleList(&l)
-	l.Title = "Connections  ^E clients  H Home"
+	l.Title = "Connections  ^E clients  H Home  ^T health"
 	l.SetShowStatusBar(false)
 	l.AdditionalShortHelpKeys = func() []key.Binding {
 		return []key.Binding{
@@ -376,8 +376,8 @@ func (m Model) View() string {
 			}
 			content = components.Title(title) + "\n\n" + item.Title() + "\n\ny delete   esc cancel"
 		} else {
-			if w < 34 {
-				m.list.Title = "Connect  ^E clients  H Home"
+			if w < 44 {
+				m.list.Title = "^E clients ^T health H Home"
 			}
 			content = m.list.View()
 		}

@@ -15,6 +15,7 @@ import (
 	"github.com/lealencar/lazydb/internal/audit"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/secretref"
 	"github.com/lealencar/lazydb/internal/sshtunnel"
 )
 
@@ -242,6 +243,8 @@ func (r *doctorReport) ping(ctx context.Context, cfg *config.Config, o options, 
 				r.fail("target", "timeout", "Secret lookup timed out.")
 			case errors.Is(err, context.Canceled):
 				r.fail("target", "canceled", "Secret lookup canceled.")
+			case errors.Is(err, secretref.ErrProviderMissing):
+				r.fail("target", "provider_missing", "Install the provider CLI and check PATH in the session running lazydb.")
 			case c.HasSecretRef():
 				r.fail("target", "secret_unavailable", "Check provider access, the reference and the URL or mapped fields.")
 			default:

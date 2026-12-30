@@ -53,7 +53,7 @@ func (m *Model) AddBatch(query string, batch render.Grid, more bool) {
 		m.resultSet = &resultSet{results: grid.Model{Grid: batch}, query: query}
 		m.browsing = false
 	}
-	m.err = ""
+	m.err, m.marker = "", render.SQLMarker{}
 	m.loading, m.partial = more, more
 	if !more {
 		m.origin = nil
@@ -82,10 +82,11 @@ func (m *Model) AddBatch(query string, batch render.Grid, more bool) {
 }
 
 func (m *Model) ClearResults() {
-	m.pending, m.origin = nil, nil
+	m.pending = nil
 	m.resultSet, m.recent = &resultSet{}, nil
 	m.browsing, m.loading, m.partial = false, false, false
-	m.err, m.notice = "", ""
+	m.clearDiagnostic()
+	m.notice = ""
 }
 
 func (m Model) ResultSQL() string {
@@ -112,6 +113,15 @@ func (m Model) ComparisonResults() []QueryResultMsg {
 	if !m.CanCompareResults() {
 		return nil
 	}
+	return m.RetainedResults()
+}
+
+// PartialResult reports an unfinished grid without exposing provisional rows.
+func (m Model) PartialResult() bool { return m.partial }
+
+// RetainedResults borrows only completed, budgeted runs, even when a draft
+// has a single result. A new in-flight grid is never a retained run.
+func (m Model) RetainedResults() []QueryResultMsg {
 	results := make([]QueryResultMsg, len(m.recent))
 	for i, r := range m.recent {
 		results[i] = QueryResultMsg{Query: r.query, Result: r.results.Data}
@@ -134,7 +144,8 @@ func (m *Model) MoveResult(delta int) bool {
 		return false
 	}
 	m.resultSet = m.recent[i]
-	m.err, m.notice = "", ""
+	m.clearDiagnostic()
+	m.notice = ""
 	return true
 }
 

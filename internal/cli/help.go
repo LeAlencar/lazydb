@@ -23,6 +23,9 @@ import (
 var schemaDiffCommand = command{"diff", "--from NAME --to NAME", "Compare default schema metadata on two saved connections, read-only"}
 var errHelpUsage = errors.New("expected lazydb help COMMAND [SUBCOMMAND] --json, see lazydb --help --json for commands")
 
+const queryBudgetHelp = "--budget N implies JSON and excludes --page and --page-token. Fit whole rows within --limit and N estimated tokens, counting one per UTF-8 byte including escaping, metadata and the final newline."
+const queryBudgetResult = "With --budget, check estimated_tokens and limited_by (none, rows or budget). Zero rows with truncated=true means the first row did not fit. Select fewer columns or filter the query."
+
 type commandHelp struct {
 	Version     string     `json:"version"`
 	Path        string     `json:"path"`
@@ -100,6 +103,9 @@ func scopedHelp(f *pflag.FlagSet, version, duplicate string, out, stderr io.Writ
 	}
 	doc.Path = strings.Join(path, " ")
 	doc.ErrorSchema = schemas.errors(doc.Path == "doctor")
+	if doc.Path == "report deliver" {
+		doc.ErrorSchema.Properties["error"].Properties["quality_rule"] = qualityRuleSchema()
+	}
 	switch doc.Path {
 	case "report", "report run", "report deliver", "render":
 		doc.ErrorSchema.Properties["error"].Properties["contract"] = schemas.contractViolation()
@@ -280,8 +286,9 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.ExactlyOne = []string{"dry-run", "apply"}
 		flags["apply"].Requires = []string{"review-id"}
 		flags["review-id"].Requires = []string{"apply"}
-		rule(fmt.Sprintf("Use version 1 JSON with vault (one ID) and profiles (1–%d entries, %d bytes maximum). Use --file - for stdin.", config.MaxImportProfiles, config.MaxImportBytes))
-		rule("Each profile needs name, item ID and either url_field or fields. Optional settings are production and client. Use fields.driver with optional field overrides as for connections add, without a nested item.")
+		rule(fmt.Sprintf("Use version 1 or 2 JSON with vault (one ID) and profiles (1–%d entries, %d bytes maximum). Use --file - for stdin.", config.MaxImportProfiles, config.MaxImportBytes))
+		rule("Each profile needs name, item ID and either url_field or fields. Production is optional. In version 1, client optionally names an existing client. Use fields.driver with optional field overrides as for connections add, without a nested item.")
+		rule("Version 2 requires a top-level client with name and create (true for new, false to extend). Give each profile an alias instead of client and optional required_report_masks mapping report names to nonempty arrays of output labels. Review mask_counts against the private file.")
 		rule("Review conflicts, names, clients, production and drivers offline. from_url means the driver is unknown until connection. Apply the unchanged selection with the review_id from a conflict-free --dry-run.")
 		form.Result = schemas.of(opImportResult{})
 		form.Example = "lazydb connections import-op --file selection.json --dry-run --json"
@@ -371,8 +378,10 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		form.Example = "lazydb --demo join orders customers --json"
 	case "grants create", "grants list", "grants revoke":
 		describeGrant(&form, add, schemas)
-	case "batch report":
-		limit(0, 0)
+	case "batch report", "batch check":
+		if cmd.Name == "batch report" {
+			limit(0, 0)
+		}
 		describeBatch(&form, add, schemas)
 	case "activity":
 		add("approvals")
@@ -386,12 +395,16 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule("Operator terminal only. Use an existing private absolute directory owned by your user on Linux or macOS.")
 	case "receipts list", "receipts trend", "receipts paths", "receipts clear":
 		describeReceipts(&form, add, schemas)
+	case "analysis save", "analysis inspect", "analysis read", "analysis delete", "analysis prune", "open":
+		describeAnalysis(&form, add, schemas)
 	case "mcp receipt":
 		describeMCPReceipt(&form, schemas)
 	case "schedule plan", "schedule enable", "schedule list", "schedule pause", "schedule resume", "schedule remove", "schedule run", "schedule receipts":
 		describeSchedule(&form, add, schemas)
 	case "agent init":
 		describeAgentInit(&form, add, schemas)
+	case "agent session":
+		describeAgentSession(&form, add, schemas)
 	case "mcp":
 		rule(activityHelp)
 		add(targets...)
@@ -432,6 +445,9 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		target(true)
 		limit(0, 0)
 		describeDelivery(&form, add, schemas)
+	case "report package":
+		target(true)
+		describePackage(&form, add, schemas)
 	case "report bundle":
 		describeBundle(&form, add, schemas)
 	case "report preview":
@@ -540,11 +556,14 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 	case "query":
 		target(false)
 		sql()
-		add("page", "page-token")
+		add("page", "page-token", "budget")
+		flags["budget"].Minimum, flags["budget"].Default = new(1), ""
 		limit(defaultLimit, maxQueryLimit)
 		form.Outputs = append(form.Outputs, "csv")
 		flags["format"].Enum = form.Outputs
 		rule(fmt.Sprintf("Paging requires JSON, --limit up to %d and a single-table SELECT ordered by columns ending with the full non-null primary key. Only truncated pages include next_page_token.", db.MaxPageSize))
+		rule(queryBudgetHelp)
+		rule(queryBudgetResult)
 		rule("ClickHouse accepts SELECT only, without INTO, FORMAT, TOTALS, SETTINGS or token paging.")
 		form.Result = rowsSchema(true)
 		form.Example = "lazydb --demo query 'SELECT id FROM orders ORDER BY id' --limit 2 --json"

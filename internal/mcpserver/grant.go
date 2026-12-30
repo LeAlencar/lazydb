@@ -100,6 +100,12 @@ func (g grantFile) compile() (*Policy, error) {
 	return p, nil
 }
 
+// ValidateGrant checks the same scope and saved profile as CreateGrant
+// without opening the grant store or returning a usable ID.
+func ValidateGrant(scope GrantScope, ttl time.Duration) error {
+	return newGrant(scope, ttl).prepare()
+}
+
 // CreateGrant validates the saved name offline. Only MCP startup resolves it.
 func CreateGrant(scope GrantScope, ttl time.Duration) (Grant, error) {
 	return newGrant(scope, ttl).create()
@@ -110,22 +116,29 @@ func newGrant(scope GrantScope, ttl time.Duration) grantFile {
 	return grantFile{Grant: Grant{ID: rand.Text(), GrantScope: scope, CreatedAt: now, ExpiresAt: now.Add(ttl), Status: "active"}}
 }
 
-func (g grantFile) create() (Grant, error) {
+func (g grantFile) prepare() error {
 	p, err := g.compile()
 	if err != nil {
-		return Grant{}, err
+		return err
 	}
 	c, ok := grantProfile(g.Profile)
 	if !ok {
-		return Grant{}, errGrantProfile
+		return errGrantProfile
 	}
 	if g.Output != nil {
 		if err := g.pinReport(p, c); err != nil {
 			if g.AllowSQL {
-				return Grant{}, errGrantSQLExport
+				return errGrantSQLExport
 			}
-			return Grant{}, err
+			return err
 		}
+	}
+	return nil
+}
+
+func (g grantFile) create() (Grant, error) {
+	if err := g.prepare(); err != nil {
+		return Grant{}, err
 	}
 	root, err := grantRoot(true)
 	if err != nil {
