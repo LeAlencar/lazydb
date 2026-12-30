@@ -395,6 +395,8 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		rule("Operator terminal only. Use an existing private absolute directory owned by your user on Linux or macOS.")
 	case "receipts list", "receipts trend", "receipts paths", "receipts clear":
 		describeReceipts(&form, add, schemas)
+	case "mcp restrict":
+		describeMCPRestrict(&form, add, schemas)
 	case "analysis save", "analysis inspect", "analysis read", "analysis delete", "analysis prune", "open":
 		describeAnalysis(&form, add, schemas)
 	case "mcp receipt":

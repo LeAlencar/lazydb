@@ -5,6 +5,8 @@ profiles. Only this mode exposes `list_connections`. For a fixed target,
 keep using [`mcp --conn NAME`](mcp.md) or [`mcp --policy FILE`](mcp-policy.md).
 Use `--discovery` alone, without `--policy`, `--conn`, `--dsn`, `--sqlite` or `--demo`.
 
+To narrow several approved grants for one client, [review and save a shared restriction recipe](mcp-client-restrictions.md) offline.
+
 ## Try two grants
 
 From the repository root on Linux, run this example in a fresh shell with

@@ -2028,6 +2028,26 @@ func TestAgentInitCLI(t *testing.T) {
 	}
 }
 
+func TestMCPRestrictUsage(t *testing.T) {
+	isolatedCLI(t)
+	audit := filepath.Join(t.TempDir(), "audit")
+	t.Setenv("LAZYDB_AUDIT_DIR", audit)
+	for _, flags := range [][]string{
+		{}, {"--apply"}, {"--dry-run", "--apply"}, {"--dry-run", "--review-id", "do_not_emit"},
+		{"--dry-run", "--dry-run"}, {"--dry-run", "--dsn", "do_not_emit"}, {"--demo=false"},
+		{"--file", "do_not_emit", "--bad=do_not_emit"}, {"--apply=do_not_emit"},
+		{"--dry-run", "--format", "csv"}, {"--dry-run", "--allow-production=false"},
+	} {
+		_, msg := run(t, "", 2, append([]string{"mcp", "restrict", "North", "--json"}, flags...)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "do_not_emit") {
+			t.Fatal("unsafe restriction error")
+		}
+	}
+	if _, err := os.Stat(audit); !os.IsNotExist(err) {
+		t.Fatal("invalid restriction created audit files")
+	}
+}
+
 func TestAgentSessionCLI(t *testing.T) {
 	isolatedCLI(t)
 	run(t, "", 0, "connections", "add", "reader", "--env", "AGENT_DEMO")

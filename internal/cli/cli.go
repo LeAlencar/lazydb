@@ -74,6 +74,7 @@ var commands = []command{
 	{"agent init", agentInitArgs, "Preview skill and MCP setup. Write with --apply"},
 	{"agent session", agentSessionArgs, "Preview a limited non-production MCP grant. Create with --apply"},
 	{"mcp", "[--policy FILE | --discovery FILE | --grant ID] [--require-approval DIR]", "Serve read-only MCP tools and optionally export approved reports"},
+	mcpRestrictCommand,
 	{"mcp receipt", "REQUEST_ID", "Check an MCP export outcome offline"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
 	{"receipts list", "[TERM]", "Search private report history"},
@@ -177,6 +178,7 @@ func guide(f *pflag.FlagSet, version string) any {
 			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and the chosen tools or export scope. Optional --total-calls, --total-rows, --total-bytes and --total-exports are shared until expiry or revocation.",
 			"agent_session":       "Preview agent session --conn NAME --task ID --ttl DURATION offline. Defaults to ping with per-call and task limits. Repeat with --apply for stdio launch, status and revoke commands.",
 			"policy":              "mcp --policy FILE requires an exact saved profile name and explicit tool grants. Client aliases are not expanded.",
+			"restrict":            "Use mcp restrict CLIENT with a recipe and an approved --discovery file to intersect grants offline. Review before saving. Catalog scope never restricts raw SQL.",
 			"discovery":           "mcp --discovery FILE enables offline list_connections. Pass an exact public name as connection on every other call and use only its listed tools.",
 			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report", mcpserver.SQLExportTool},
 			"propose_export":      "Grant only --tool propose_export --allow-sql with --output-dir, --output-format and --mask. Submit sql. Each approved export returns a receipt.",
@@ -270,14 +272,14 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringArrayVar(&o.maskArgs, "mask", nil, "Redact columns in diff query, report, batch report, grants create, render, analysis save or every workbook sheet, omit from stats (comma-separated, repeatable, case-insensitive)")
 	f.StringVar(&o.name, "conn", "", "Saved connection name or explicit CLIENT/ALIAS from lazydb clients --json")
 	f.StringArrayVar(&o.clientProfiles, "profile", []string{}, "Exact ungrouped connection name for clients add (repeatable)")
-	f.StringVar(&o.discoveryPath, "discovery", "", "TOML allowlist of public connection names and separate grants for each saved profile in mcp, capabilities or agent init")
+	f.StringVar(&o.discoveryPath, "discovery", "", "TOML allowlist of public connection names and separate grants for each saved profile in mcp, mcp restrict, capabilities or agent init")
 	f.StringVar(&o.policyPath, "policy", "", "TOML policy fixing the saved profile, tools, catalog and report names for mcp, capabilities or agent init")
 	f.StringVar(&o.dsn, "dsn", "", "Database URL (or set LAZYDB_DSN)")
 	f.StringVar(&o.sqlite, "sqlite", "", "Open an existing SQLite file")
 	f.BoolVar(&o.demo, "demo", false, "Use the built-in read-only sample database")
 	f.BoolVar(&o.ping, "ping", false, "Check connectivity with doctor and one explicit target")
 	o.opFlags(f)
-	f.StringVar(&o.reviewID, "review-id", "", "ID from the offline connections import-op dry run, required with --apply")
+	f.StringVar(&o.reviewID, "review-id", "", "ID from the offline connections import-op or mcp restrict dry run, required with --apply")
 	f.StringVar(&o.secretRef, "secret-ref", "", "Public reference to a server URL for connections add ("+strings.Join(secretref.Formats(), ", ")+")")
 	f.StringVar(&o.client, "client", "", "Existing client name for connections add or render --html. For agent init choose codex or claude")
 	f.StringVar(&o.env, "env", "", "Variable name for connections add")
@@ -286,7 +288,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.keyring, "keyring", false, "Use the OS keyring for connections add or migrate")
 	f.BoolVar(&o.production, "production", false, "Require TUI confirmation for a new profile (connections add)")
 	f.BoolVar(&o.yes, "yes", false, "Confirm profile removal, migration, receipts clear or incremental report reset")
-	f.StringVarP(&o.file, "file", "f", "", "Schedule or workbook plan, SQL, render or stats input, dashboard or report package layout or connections import manifest (stdin via - for SQL, render or import)")
+	f.StringVarP(&o.file, "file", "f", "", "MCP restriction recipe, schedule or workbook plan, SQL, render or stats input, dashboard or report package layout or connections import manifest (stdin via - for SQL, render or import)")
 	f.StringVar(&o.input, "input", "json", "Row format (json, jsonl or csv, also parquet for render --paged)")
 	f.StringArrayVar(&o.stats.columns, "column", nil, "Exact column label for stats or render --paged (repeatable, defaults to all)")
 	f.StringArrayVar(&o.stats.metrics, "metrics", nil, "Comma-separated stats metrics (default all except distribution): "+strings.Join(statsMetrics, ", "))
@@ -325,11 +327,11 @@ func (o *options) flags() *pflag.FlagSet {
 	f.BoolVar(&o.brief, "brief", false, "Index commands with lazydb help --brief --json")
 	f.Lookup("brief").Hidden = true // Keep this help-only switch out of both global guides.
 	f.BoolVar(&o.version, "version", false, "Show build version")
-	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, batch report, report incremental, report deliver, report package, report or report run offline without connecting or writing files. Use report preview for a live sample")
-	f.BoolVar(&o.apply, "apply", false, "Save a validated profile import, write agent init files, create an agent session grant or install a verified standalone update")
+	f.BoolVar(&o.dryRun, "dry-run", false, "Plan mcp restrict, connections import, connections import-op, batch report, report incremental, report deliver, report package, report or report run offline without connecting or writing files. Use report preview for a live sample")
+	f.BoolVar(&o.apply, "apply", false, "Save a reviewed MCP restriction or validated profile import, write agent init files, create an agent session grant or install a verified standalone update")
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report compare, report run, report deliver, report incremental, report package, batch report or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
-	f.StringVar(&o.outputDir, "output-dir", "", "Existing project directory for agent init, or directory for report run or batch report with --preset or --output-format. For grants create use a private absolute directory")
+	f.StringVar(&o.outputDir, "output-dir", "", "Existing private directory for mcp restrict, project directory for agent init, or directory for report run or batch report with --preset or --output-format. For grants create use a private absolute directory")
 	f.StringArrayVar(&o.outputFormats, "output-format", nil, "File format for report deliver, report run or batch report --output-dir or receipts list ("+strings.Join(reportFormats, ", ")+") or grants create ("+strings.Join(mcpserver.ReportFormats(), ", ")+"). Repeat once per format")
 	return f
 }
@@ -406,7 +408,7 @@ func (o *options) validate(f *pflag.FlagSet, interactive bool) error {
 		return o.validateOPList(f)
 	}
 	if f.Changed("dry-run") && (cmd != "report" || f.Arg(1) == "preview") {
-		return errors.New("--dry-run requires connections import, connections import-op, report, report run, report deliver, report incremental or batch report")
+		return errors.New("--dry-run requires mcp restrict, connections import, connections import-op, report, report run, report deliver, report incremental or batch report")
 	}
 	if f.Changed("discovery") && (cmd != "mcp" || o.discoveryPath == "" || o.discoveryPath == "-" ||
 		f.Changed("policy") || f.Changed("conn") || f.Changed("dsn") || f.Changed("sqlite") || f.Changed("demo")) {
@@ -724,6 +726,16 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if cmd == "capabilities" && !o.help && !o.version {
 		return o.capabilities(ctx, f, duplicate, version, out, stderr)
 	}
+	// Restriction plans must never reach MCP startup, resolve targets or
+	// create audit files, even if parsing failed before --dry-run.
+	if err != nil && slices.Contains(args, "mcp") && slices.Contains(args, "restrict") {
+		return report(stderr, o.json || o.format == "json" || !isTerminal(out), 2, errMCPRestrictUsage)
+	}
+	if cmd == "mcp" && f.Arg(1) == "restrict" && !o.help && !o.version {
+		ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
+		defer stop()
+		return o.mcpRestrict(ctx, f, duplicate, out, stderr)
+	}
 	contextSnapshot := f.Changed("snapshot") || f.Changed("since")
 	if contextSnapshot && !o.help && !o.version && cmd != "help" && (err != nil || o.invalidContextSnapshot(f, duplicate)) {
 		return report(stderr, o.json || o.format == "json" || !isTerminal(out), 2, errContextUsage)
@@ -861,7 +873,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	// A misplaced --apply must not fall through to implicit help and exit 0.
 	if f.Changed("apply") && !o.help && !o.version && cmd != "help" && cmd != "update" {
 		if !importing {
-			return fail(2, errors.New("--apply requires connections import, connections import-op, agent init, agent session or update"))
+			return fail(2, errors.New("--apply requires mcp restrict, connections import, connections import-op, agent init, agent session or update"))
 		}
 		if duplicate != "" {
 			return fail(2, errProfileImportUsage)

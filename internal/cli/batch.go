@@ -36,7 +36,7 @@ func (b *batchOptions) flags(f *pflag.FlagSet) {
 	f.StringVar(&b.clients, "clients", "", "Comma-separated client names for batch report or check, each with exactly one non-production profile")
 	f.StringArrayVar(&b.targets, "target", nil, "Saved profile name or CLIENT/ALIAS for batch report or check (repeatable)")
 	f.IntVar(&b.concurrency, "concurrency", 1, fmt.Sprintf("Concurrent batch targets (1–%d)", maxBatchConcurrency))
-	f.BoolVar(&b.allowProduction, "allow-production", false, "Allow explicitly named production --target profiles in batch report or check")
+	f.BoolVar(&b.allowProduction, "allow-production", false, "Allow approved production profiles in mcp restrict or explicitly named production --target profiles in batch report or check")
 	f.StringVar(&b.retry, "retry-failed", "", "Only run failed or cancelled selections from a previous batch report manifest")
 }
 

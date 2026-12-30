@@ -153,7 +153,7 @@ For a short task, [preview a temporary session](docs/agent-session.md) with `laz
 
 [Task grants](docs/mcp-grants.md) also support [one masked report](docs/mcp-report-grants.md) for up to one hour. For [ad hoc SQL exports](docs/mcp-sql-export.md), grant only `propose_export` with `--allow-sql` and add `--require-approval DIR` at launch. The operator reviews every statement and the agent receives only a receipt.
 
-For several approved profiles, [`mcp --discovery FILE`](docs/mcp-discovery.md) exposes public names and their granted tools through `list_connections`. Pass the exact `connection` name on every other call.
+For several approved profiles, [`mcp --discovery FILE`](docs/mcp-discovery.md) exposes public names and their granted tools through `list_connections`. Pass the exact `connection` name on every other call. Use [`mcp restrict CLIENT`](docs/mcp-client-restrictions.md) to narrow a client’s approved grants with a shared recipe and review the result offline.
 
 Set `LAZYDB_ACTIVITY=1` on each MCP server and run [`lazydb activity`](docs/activity.md) in another terminal to follow tasks, inspect export summaries, cancel a call or revoke a grant. Use [`lazydb activity --approvals DIR`](docs/activity.md#review-in-the-panel) to host the private review inbox there.
 
