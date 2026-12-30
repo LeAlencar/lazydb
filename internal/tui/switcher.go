@@ -321,6 +321,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.openObject(e)
 	case "new":
 		return m.openConnection(m.dsn, m.ssh)
+	case "compare-environments":
+		m.openEnvironment()
 	case "connect":
 		return m.connections()
 	case "secret-guide":
@@ -401,6 +403,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Home", detail: "ctrl+b 0", action: "home", keyword: "home"},
 		paletteEntry{title: "Client workspaces", detail: "ctrl+b s", action: "client-list", keyword: "clients"},
 		paletteEntry{title: "Manage clients and environments", action: "client-manage", keyword: "manage"},
+		paletteEntry{title: "Compare environments", action: "compare-environments", keyword: "environments"},
 		paletteEntry{title: "Open SQL editor", detail: ":", action: "sql", keyword: "sql"},
 		paletteEntry{title: "New tab", detail: "ctrl+b c", action: "new"},
 		paletteEntry{title: "Connect to database", detail: "c", action: "connect"},
@@ -601,6 +604,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		switch e.action {
 		case "tab":
 			labels[i] += " " + e.detail
+		case "compare-environments":
+			labels[i] += " schema diff keyed data"
 		case "client-manage":
 			labels[i] += " production guard"
 		case "agent-inbox":

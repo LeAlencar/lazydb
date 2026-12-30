@@ -86,6 +86,7 @@ type workspace struct {
 	preview                        previewRequest
 	columns                        *columnPicker
 	comparison                     *resultComparison
+	environments                   *environmentReview
 	filter                         *columnFilter
 	demoCities                     map[string]string
 	*sqlBuffer
@@ -392,7 +393,10 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		cmd = m.openConnection(db.DemoDSN, nil)
 	case connmanager.CancelledMsg:
 		return nil
+	case environmentReply:
+		m.receiveEnvironment(msg)
 	case connectionMsg:
+		m.closeEnvironment()
 		m.finishConnect(msg)
 		m.finishWork(connectionWork, msg.err != nil)
 		if msg.err != nil {
@@ -888,6 +892,8 @@ func (m Model) View() tea.View {
 			v.MouseMode = tea.MouseModeCellMotion
 		}
 		v.Content = m.overviewView()
+	case m.environments != nil && m.dialog == nil:
+		v.Content = m.environmentView()
 	case m.comparison != nil:
 		bar, _ := m.workspaceBar()
 		v.Content = bar + "\n" + m.comparison.view(m.width, m.height-1)

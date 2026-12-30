@@ -217,6 +217,12 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 			return bind(m.workspace, cmd)
 		}
 	}
+	if m.environments != nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return bind(m.workspace, m.environmentInput(msg))
+		}
+	}
 	if m.comparison != nil {
 		switch v := msg.(type) {
 		case tea.KeyPressMsg:
@@ -352,21 +358,27 @@ func (w *workspace) resolvedID() string {
 }
 
 func (m *Model) inheritGuards(w *workspace) {
-	id := w.resolvedID()
+	production, keyring := m.targetGuards(w.resolvedID(), w.secretProfile)
+	w.production = w.production || production
+	w.keyring = w.keyring || keyring
+}
+
+func (m *Model) targetGuards(id string, secret *config.Connection) (production, keyring bool) {
 	for _, profile := range m.cfg.Connections {
-		sameRef := w.secretProfile != nil && profile.SecretRef == w.secretProfile.SecretRef && profile.OPFields == w.secretProfile.OPFields
+		sameRef := secret != nil && secret.HasSecretRef() && profile.SecretRef == secret.SecretRef && profile.OPFields == secret.OPFields
 		if profile.Production && (sameRef || dsnID(profile.DSN()) == id) {
-			w.production = true
+			production = true
 			break
 		}
 	}
 	// A duplicate must preserve the guard even after profile removal.
 	for _, existing := range m.tabs {
 		if existing.resolvedID() == id {
-			w.production = w.production || existing.production
-			w.keyring = w.keyring || existing.keyring
+			production = production || existing.production
+			keyring = keyring || existing.keyring
 		}
 	}
+	return production, keyring
 }
 
 func (w *workspace) initHistory(cfg *config.Config) {

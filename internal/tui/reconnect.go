@@ -137,6 +137,7 @@ func (w *workspace) close() <-chan struct{} {
 	w.stopMotion()
 	w.cancelSession()
 	w.discardCatalog()
+	w.closeEnvironment()
 	w.closeComparison()
 	for _, b := range w.buffers {
 		b.queryeditor.ClearResults()

@@ -34,6 +34,8 @@ func (m Model) palettePreview(e paletteEntry) actionPreview {
 		return actionPreview{target: e.title, scope: "Local files", effect: effect}
 	case "connect":
 		return actionPreview{target: "Connections", scope: "Saved profiles", effect: "Choose a connection", shortcut: e.detail}
+	case "compare-environments":
+		return actionPreview{target: "Compare environments", scope: "Saved profiles", effect: "Choose two profiles offline"}
 	case "client-list":
 		return actionPreview{target: "Clients", scope: "Saved profiles", effect: "Browse client workspaces", shortcut: e.detail}
 	case "client-manage":
