@@ -106,14 +106,17 @@ func TestReportDamage(t *testing.T) {
 func TestReportWorkloadBounds(t *testing.T) {
 	for _, args := range [][]string{nil, {"--full", "export", "10000", "."},
 		{"--full", "export", "256", "/tmp"}, {"--full", "export", "1000001", "/tmp"},
+		{"--full", "deliver", "1000001", "/tmp"}, {"--full", "deliver", "513", "."},
 		{"--full", "other", "513", "/tmp"}} {
 		if _, err := workloadSize(args); err == nil {
 			t.Fatal("accepted", args)
 		}
 	}
 	for _, n := range []string{"513", "10000", "1000000"} {
-		if _, err := workloadSize([]string{"--full", "export", n, "/tmp"}); err != nil {
-			t.Fatal(err)
+		for _, phase := range []string{"export", "deliver"} {
+			if _, err := workloadSize([]string{"--full", phase, n, "/tmp"}); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 }

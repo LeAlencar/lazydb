@@ -255,3 +255,24 @@ func TestReportDeliverFailures(t *testing.T) {
 		t.Fatal("failed receipt left files", entries, err)
 	}
 }
+
+func TestDeliveryReviewDiscovery(t *testing.T) {
+	reportMaskProfiles(t)
+	t.Chdir(testutil.RealTempDir(t))
+	saveReportSQL(t, "orders", "SELECT 'private' AS email")
+	args := []string{"report", "deliver", "orders", "--conn=acme/prod", "--output-format=csv", "--zip=review.zip", "--review", "--json"}
+	run(t, "publish\n", 2, args...)
+	run(t, "", 2, "--demo", "query", "SELECT 1", "--review")
+	run(t, "", 2, append(args, "--dry-run", "--output-format=pdf")...)
+	run(t, "", 2, append(args, "--dry-run", "--review")...)
+	run(t, "", 2, append(args, "--dry-run", "--yes")...)
+	doc := readCommandHelp(t, "report deliver")
+	out, _ := run(t, "", 0, append(args, "--dry-run")...)
+	checkHelpSchema(t, doc.Forms[0].Result, out, true)
+	if doc.Forms[0].Flags["review"] == nil || !strings.Contains(out, "terminal_review") || strings.Contains(out, "private") {
+		t.Fatal("incorrect offline review help", out)
+	}
+	if files, err := os.ReadDir("."); err != nil || len(files) != 0 {
+		t.Fatal("unexpected staging", files, err)
+	}
+}

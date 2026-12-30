@@ -94,6 +94,17 @@ func rowsSchema(paged bool) *schema {
 	if paged {
 		s.Properties["next_page_token"] = &schema{Type: "string", MinLength: new(1), Description: "Only for truncated pages"}
 		s.DependentSchemas = properties{"next_page_token": {Properties: properties{"truncated": constant(true)}}}
+		s.Properties["budget"] = &schema{Type: "integer", Minimum: new(1.0)}
+		s.Properties["estimated_tokens"] = &schema{Type: "integer", Minimum: new(1.0)}
+		s.Properties["limited_by"] = &schema{Type: "string", Enum: []any{"none", "rows", "budget"}}
+		s.DependentRequired = map[string][]string{"estimated_tokens": {"budget"}, "limited_by": {"budget"}}
+		s.DependentSchemas["budget"] = &schema{
+			Required: []string{"estimated_tokens", "limited_by"},
+			Not:      &schema{Required: []string{"next_page_token"}},
+			If:       &schema{Properties: properties{"truncated": constant(false)}},
+			Then:     &schema{Properties: properties{"limited_by": constant("none")}},
+			Else:     &schema{Properties: properties{"limited_by": {Enum: []any{"rows", "budget"}}}},
+		}
 	}
 	return s
 }

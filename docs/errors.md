@@ -133,12 +133,13 @@ and hint with fixed text.
   a generic SQLite failure. SQLite can use the same code for malformed SQL.
   Lazydb never infers a cause or position from message text.
 
-In the [SQL editor](statements.md), a known error location moves the cursor
-in an unchanged, focused draft. An active selection, a moved cursor or an
-open completion menu stays in place. When the draft changes or the submitted
-text occurs more than once, the error shows the line and column within the
-submitted statement. Without a reliable position, the editor shows guidance
-and leaves the cursor where it is.
+In the [SQL editor](statements.md#find-a-query-error), a caret marker
+points to the reported character in the original buffer. Lazydb keeps the
+submitted range even when the same statement occurs twice. Press **Alt+E**
+to jump there. After edits or when the submitted SQL differs from the
+recorded range, coordinates refer only to the submitted statement.
+Without a reliable position, the editor shows guidance and leaves the
+cursor where it is.
 
 ## Small Python client
 

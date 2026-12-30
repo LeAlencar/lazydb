@@ -111,6 +111,10 @@ as the CLI. They read metadata only. They never sample rows or execute suggested
 - The server limits incoming messages and individual structured results to
   1 MiB each. Request fewer rows or smaller columns if a result is too large.
   These limits bound returned data. The database may still scan a large table.
+- For a [budgeted query preview](query-budget.md), send a positive `budget`
+  without paging. The server fits whole rows within the requested estimate
+  and all byte caps. Check `limited_by`. Zero rows with `truncated=true`
+  means the first row did not fit.
 - `--timeout` defaults to 15 seconds for connection setup and separately for
   each tool call. Clients can cancel a request or close stdin to end the
   session. Tool errors omit raw database messages and SQL. When `isError` is
