@@ -39,82 +39,82 @@ type command struct {
 }
 
 var commands = []command{
-	{"diff", "BEFORE AFTER --key COLUMN", "Compare offline results by key, use - for one input on stdin"},
+	{"diff", "BEFORE AFTER --key COLUMN", "Compare local rows by key"},
 	schemaDiffCommand,
-	{"diff query", "--from NAME --to NAME --key COLUMN [-f PATH]", "Compare one bounded read-only query from a file or stdin on two saved connections"},
-	{"drivers", "", "List database engines and URL examples"},
-	{"capabilities", "[--conn NAME | --demo | --policy FILE | --discovery FILE | --grant ID] [--require-approval DIR] [--timeout DURATION] [--json]", "Inspect built-in CLI support and MCP tools, limits and approvals offline"},
-	{"setup", "[--json]", "Guide connection setup in a terminal, or list sources and local provider CLIs offline with --json"},
-	{"update", "[--apply]", "Check GitHub for a stable standalone release. Only --apply installs it"},
-	{"config path", "", "Locate config.json without opening it"},
-	{"config check", "", "Check JSON, appearance, client references, required report masks, secret references and SSH settings offline"},
-	{"clients", "[NAME]", "List client workspaces, profiles, aliases, snippets and saved reports offline"},
-	{"clients add", "NAME [--profile NAME]...", "Create a client workspace offline, optionally grouping saved profiles"},
-	{"doctor", "[--ping TARGET]", "Check configuration offline. To ping, choose --conn, --dsn, --sqlite or --demo"},
+	{"diff query", "--from NAME --to NAME --key COLUMN [-f PATH]", "Compare a read-only query on two profiles"},
+	{"drivers", "", "List engines and URL examples"},
+	{"capabilities", "[--conn NAME | --demo | --policy FILE | --discovery FILE | --grant ID] [--require-approval DIR] [--timeout DURATION] [--json]", "Inspect CLI and MCP support and limits offline"},
+	{"setup", "[--json]", "Guide setup or list local providers with --json"},
+	{"update", "[--apply]", "Check for updates. Install only with --apply"},
+	{"config path", "", "Locate config.json"},
+	{"config check", "", "Validate settings, masks and references offline"},
+	{"clients", "[NAME]", "List client profiles and resources offline"},
+	{"clients add", "NAME [--profile NAME]...", "Group saved profiles in a new workspace"},
+	{"doctor", "[--ping TARGET]", "Check config offline or ping an explicit target"},
 	{"connections", "[list]", "List names without credentials"},
-	{"connections add", "NAME [--client NAME]", "Save a --keyring, --secret-ref, --op-item, --env or --sqlite connection, optional --ssh for servers"},
-	{"connections migrate", "NAME --keyring --yes", "Move a saved server profile into the OS keyring"},
-	{"connections remove", "NAME --yes", "Remove a saved profile and its keyring entry"},
-	{"connections import", "--file FILE (--dry-run | --apply)", "Plan or save new profiles from a version 1 JSON manifest offline. Use - for stdin"},
-	{"connections op-list", "VAULT_ID (databases | fields ITEM_ID...)", "List 1Password database items or field choices for selected items"},
-	{"connections import-op", "--file FILE (--dry-run | --apply --review-id ID)", "Review or save selected 1Password profiles from one vault offline"},
-	{"ping", "", "Verify the target and show its default schema"},
-	{"databases", "", "List databases accessible to the current role"},
+	{"connections add", "NAME [--client NAME]", "Save a connection with optional SSH"},
+	{"connections migrate", "NAME --keyring --yes", "Move a profile to the OS keyring"},
+	{"connections remove", "NAME --yes", "Remove a profile and its keyring entry"},
+	{"connections import", "--file FILE (--dry-run | --apply)", "Review or save profiles from JSON offline"},
+	{"connections op-list", "VAULT_ID (databases | fields ITEM_ID...)", "List 1Password items or fields"},
+	{"connections import-op", "--file FILE (--dry-run | --apply --review-id ID)", "Review or save 1Password profiles offline"},
+	{"ping", "", "Verify target and default schema"},
+	{"databases", "", "List accessible databases"},
 	{"schemas", "", "List user schemas"},
-	{"tables", "[schema]", "List tables and views, optionally limited to one schema"},
+	{"tables", "[schema]", "List tables and views"},
 	{"describe", "[schema] table", "Inspect columns, indexes and foreign keys"},
 	{"search", "[schema] TERM", "Find tables, views, columns and indexes"},
-	{"context", "[schema]", "Explore schema keys, focus --table NAME with --depth N or search --glossary TERM with --budget N, or refresh with --snapshot NEW and --since FILE"},
-	{"join", "[schema] FROM TO", "Find shortest paths over declared foreign keys"},
-	{"grants create", "--conn NAME --task ID --ttl DURATION (--tool NAME ... | (--report NAME | --tool propose_export --allow-sql) --output-dir DIR --output-format FORMAT --mask LABEL)", "Grant read-only tools, a masked report or reviewed SQL exports on a non-production profile"},
-	{"grants list", "", "List local MCP task grants and their status"},
-	{"grants revoke", "ID", "Cancel an MCP task grant including live calls"},
-	{"activity", "[--approvals DIR]", "Monitor local MCP tasks with LAZYDB_ACTIVITY=1 and optionally host a private review inbox"},
-	{"approvals", "DIR", "Review individual MCP queries and exports in a private terminal inbox"},
-	{"agent init", agentInitArgs, "Preview the project skill and MCP setup for Codex or Claude Code. Write new files only with --apply"},
+	{"context", "[schema]", "Explore schema keys, glossary or snapshot changes"},
+	{"join", "[schema] FROM TO", "Find shortest foreign key paths"},
+	{"grants create", "--conn NAME --task ID --ttl DURATION (--tool NAME ... | (--report NAME | --tool propose_export --allow-sql) --output-dir DIR --output-format FORMAT --mask LABEL)", "Grant limited MCP access on a non-production profile"},
+	{"grants list", "", "List MCP task grants and status"},
+	{"grants revoke", "ID", "Revoke a grant and stop live calls"},
+	{"activity", "[--approvals DIR]", "Monitor local MCP tasks and review requests"},
+	{"approvals", "DIR", "Review MCP queries and exports privately"},
+	{"agent init", agentInitArgs, "Preview skill and MCP setup. Write with --apply"},
 	{"mcp", "[--policy FILE | --discovery FILE | --grant ID] [--require-approval DIR]", "Serve read-only MCP tools and optionally export approved reports"},
-	{"mcp receipt", "REQUEST_ID", "Look up a private MCP export outcome offline without running SQL"},
+	{"mcp receipt", "REQUEST_ID", "Check an MCP export outcome offline"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
-	{"receipts list", "[TERM]", "Search private report history by profile, target or template. Filter by --output-format"},
-	{"receipts trend", "NAME --conn PROFILE", "Compare saved report row counts offline using --delivery-id history and a rolling median"},
-	{"receipts paths", "ID", "Reveal the recorded local paths for one report receipt without opening any file"},
-	{"receipts clear", "--yes", "Clear all saved receipts and keep the report files"},
-	{"schedule plan", "NAME [-f JOB.toml]", "Review a daily, weekly, monthly or cron report and its next runs offline"},
-	{"schedule enable", "NAME -f JOB.toml", "Save a new local schedule without installing a timer"},
-	{"schedule list", "", "List local schedules with their last success and failure"},
-	{"schedule pause", "NAME", "Stop future runs of a local schedule"},
-	{"schedule resume", "NAME", "Resume from the next scheduled time"},
-	{"schedule remove", "NAME", "Delete a schedule and its receipts, keeping exported files"},
-	{"schedule run", "NAME", "Check the latest occurrence due today once, then exit"},
-	{"schedule receipts", "NAME", "Show up to 30 recent attempts and missed windows, newest first"},
-	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine bounded saved reports with --param and one explicit database target"},
+	{"receipts list", "[TERM]", "Search private report history"},
+	{"receipts trend", "NAME --conn PROFILE", "Compare past row counts with a rolling median"},
+	{"receipts paths", "ID", "Show recorded report paths offline"},
+	{"receipts clear", "--yes", "Clear receipts, keeping report files"},
+	{"schedule plan", "NAME [-f JOB.toml]", "Preview future report runs offline"},
+	{"schedule enable", "NAME -f JOB.toml", "Save a schedule without installing a timer"},
+	{"schedule list", "", "List schedules and outcomes"},
+	{"schedule pause", "NAME", "Pause scheduled runs"},
+	{"schedule resume", "NAME", "Resume scheduled runs"},
+	{"schedule remove", "NAME", "Delete schedule and receipts, keeping exports"},
+	{"schedule run", "NAME", "Check the latest run due today"},
+	{"schedule receipts", "NAME", "Show recent attempts and missed runs"},
+	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine saved reports on one target"},
 	batchReportCommand,
 	{"report list", "", "List saved report names offline"},
 	{"report presets", "", "List saved report preset names offline"},
 	{"report describe", "NAME | --preset NAME", "Show parameter types and requirements offline"},
 	{"report preview", "NAME | --preset NAME", fmt.Sprintf("Show a read-only sample on an explicit target, no files (--limit 1–%d, default %d)", maxPreviewLimit, defaultPreviewLimit)},
-	{"report compare", reportCompareArgs, "Compare two periods of one saved report by key, returning counts and numeric totals without rows"},
-	{"report run", "NAME | --preset NAME", "Run a saved report with --param NAME=VALUE. Choose new files or --output-dir DIR with preset formats or --output-format"},
+	{"report compare", reportCompareArgs, "Compare two periods by key without returning rows"},
+	{"report run", "NAME | --preset NAME", "Run a saved report with parameters and optional exports"},
 	incrementalCommand,
 	deliverCommand,
 	bundleCommand,
-	{"report verify", "MANIFEST [NAME ...]", "Check files offline against a trusted local manifest. Optionally --require-mask INDEX"},
-	{"watch", "--interval DURATION --key COLUMN [-f PATH]", "Review and watch a read-only query from a file or stdin in a terminal"},
+	{"report verify", "MANIFEST [NAME ...]", "Verify files against a trusted manifest offline"},
+	{"watch", "--interval DURATION --key COLUMN [-f PATH]", "Watch a read-only query in the terminal"},
 	{"draft", "(--demo | --conn NAME) [-f PATH]", "Open SQL from a local file or stdin in a fresh terminal editor without running it"},
 	{"query", "[SQL]", "Run one read-only statement from an argument, --file or stdin"},
 	{"explain", "[SQL]", "Estimate a read-only query plan from an argument, --file or stdin (SQLite and PostgreSQL)"},
-	{"report", "[SQL]", "Stream all rows to any combination of --csv, --pdf, --html, --xlsx and --parquet. Use --limit to cap rows"},
-	{"render", "", "Display or export JSON, JSON Lines or CSV from stdin or --file offline, browse large files including Parquet with --paged"},
+	{"report", "[SQL]", "Stream query results to CSV, PDF, HTML, XLSX or Parquet"},
+	{"render", "", "View or export local rows, with --paged for large files"},
 	{"analysis save", "[--mask LABEL] [--ttl DURATION]", "Save stdin privately"},
 	{"analysis inspect", "ID", "Show metadata"},
 	{"analysis read", "ID", "Read saved rows"},
 	{"analysis delete", "ID", "Delete by ID"},
 	{"analysis prune", "", "Purge expired results"},
 	{"open", "ID", "Browse saved rows offline"},
-	{"workbook", "-f PLAN --xlsx FILE", "Combine local results in TOML [[sheets]] order with optional column types and masks"},
-	{"stats", "", "Summarize columns from stdin or --file offline with --column and --metrics"},
-	{"stats query", "[SQL]", "Stream column statistics from one read-only statement, optionally capped by --limit"},
-	{"sql", "[SQL]", "Read SQL with highlighting and line numbers, without connecting"},
+	{"workbook", "-f PLAN --xlsx FILE", "Combine local results as ordered XLSX sheets"},
+	{"stats", "", "Summarize local columns offline"},
+	{"stats query", "[SQL]", "Stream column statistics from a read-only query"},
+	{"sql", "[SQL]", "Highlight SQL offline with line numbers"},
 }
 
 const defaultLimit = 200
@@ -133,6 +133,7 @@ func guide(f *pflag.FlagSet, version string) any {
 	return map[string]any{
 		"version": version, "commands": commands, "flags": flags, "drivers": driverInfo(),
 		"query_read_only": true, "default_limit": defaultLimit, "mask_suggestions": maskSuggestionGuide(),
+		"task_help":    taskGuide(version),
 		"capabilities": "Use capabilities --json offline. Pass --conn NAME for driver support or match the MCP launch flags for tool grants. Database privileges remain unknown.",
 		"setup":        setupGuide(),
 		"schedule":     scheduleGuide(),
@@ -290,7 +291,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.StringArrayVar(&o.requiredMasks, "require-mask", nil, "Require a declared zero-based masked column index in report verify or report deliver (repeatable)")
 	f.StringVar(&o.format, "format", "", "table, json, csv (query) or markdown (context with --budget)")
 	f.BoolVar(&o.json, "json", false, "Shorthand for --format json")
-	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows or catalog results (1–10000 unless otherwise specified)")
+	f.IntVar(&o.limit, "limit", defaultLimit, "Maximum rows, catalog results or task help matches (1–10000 unless otherwise specified)")
 	f.BoolVar(&o.page, "page", false, "Page a single-table SELECT in JSON with ORDER BY ending in the full primary key (--limit 1–200)")
 	f.StringVar(&o.pageToken, "page-token", "", "Continue query with next_page_token, identical SQL and connection within 15 minutes (implies --page)")
 	f.DurationVar(&o.timeout, "timeout", 15*time.Second, "CLI connection and query deadline")
@@ -326,7 +327,8 @@ func usage(f *pflag.FlagSet) string {
 	for _, cmd := range commands {
 		fmt.Fprintf(&b, "  %-27s %s\n", cmd.Name+" "+cmd.Args, cmd.Description)
 	}
-	b.WriteString("\nUse lazydb help COMMAND [SUBCOMMAND] --json for flags and JSON schemas.\n")
+	b.WriteString("\nUse " + taskHelpSyntax + " to list tasks or find operations offline.\n")
+	b.WriteString("Use " + scopedHelpSyntax + " for flags and JSON schemas.\n")
 	b.WriteString("\n" + f.FlagUsages() + "\n" + auditHelp + "\n")
 	b.WriteString("Use lazydb drivers for URLs. Piped database results default to JSON.\n\n  lazydb --demo\n  lazydb --demo describe orders --json\n  lazydb --demo query 'SELECT * FROM orders' --limit 3\n  lazydb connections add dev --env DATABASE_URL\n  lazydb --conn dev tables --json\n  lazydb sql -f report.sql\n")
 	return b.String()
@@ -687,6 +689,12 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			return report(stderr, true, 2, errors.New("expected lazydb help --brief --json"))
 		}
 		return output(out, stderr, briefGuide(version))
+	}
+	if cmd == "help" && f.Arg(1) == "task" {
+		return o.taskHelp(f, version, err != nil || duplicate != "", out, stderr)
+	}
+	if err != nil && cmd == "" && slices.Contains(args, "help") && slices.Contains(args, "task") {
+		return report(stderr, true, 2, errTaskHelpUsage)
 	}
 	// Keep inspection outside audit and target setup, even when flag parsing
 	// stops on a value containing a path or credential before the command.

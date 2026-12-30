@@ -29,16 +29,21 @@ func completion(shell string) (string, error) {
 			subs[name] = strings.Split(cmd.Args, "|")
 		}
 	}
-	subs["help"] = names
+	subs["help"] = append(slices.Clone(names), "task")
+	for _, task := range helpTasks {
+		subs["help_task"] = append(subs["help_task"], task.Key)
+	}
 	names = append(names, "help")
 
+	// Task keys such as render can otherwise enable unrelated flag completions.
+	const fishFlag = "complete -c lazydb -n 'not __lazydb_task_help' -l "
 	var fishFlags strings.Builder
 	new(options).flags().VisitAll(func(f *pflag.Flag) {
 		if f.Hidden {
 			return
 		}
 		opts := []string{"--" + f.Name}
-		fmt.Fprintf(&fishFlags, "complete -c lazydb -l %s", f.Name)
+		fishFlags.WriteString(fishFlag + f.Name)
 		if f.Shorthand != "" {
 			opts = append(opts, "-"+f.Shorthand)
 			fmt.Fprintf(&fishFlags, " -s %s", f.Shorthand)
@@ -56,20 +61,20 @@ func completion(shell string) (string, error) {
 			case "chart":
 				fishFlags.WriteString(" -x -a 'line bar auto'")
 			case "client":
-				fishFlags.WriteString(" -n '__lazydb_commands agent' -x -a 'codex claude'\ncomplete -c lazydb -l client -n 'not __lazydb_commands agent' -x")
+				fishFlags.WriteString(" -n '__lazydb_commands agent' -x -a 'codex claude'\n" + fishFlag + "client -n 'not __lazydb_commands agent' -x")
 			case "input":
-				fishFlags.WriteString(" -x -a 'json jsonl csv'\ncomplete -c lazydb -l input -n '__fish_seen_subcommand_from render' -x -a 'parquet'")
+				fishFlags.WriteString(" -x -a 'json jsonl csv'\n" + fishFlag + "input -n '__fish_seen_subcommand_from render' -x -a 'parquet'")
 			case "metrics":
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(statsMetrics, " "))
 			case "tool":
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(grantToolNames(), " "))
 			case "format":
-				fishFlags.WriteString(" -n 'not __lazydb_commands capabilities; and not __lazydb_commands open' -x -a 'table json csv'\ncomplete -c lazydb -l format -n '__lazydb_commands capabilities; or __lazydb_commands open' -x -a json\ncomplete -c lazydb -l format -n 'contains -- context (commandline -opc)' -x -a markdown")
+				fishFlags.WriteString(" -n 'not __lazydb_commands capabilities; and not __lazydb_commands open' -x -a 'table json csv'\n" + fishFlag + "format -n '__lazydb_commands capabilities; or __lazydb_commands open' -x -a json\n" + fishFlag + "format -n 'contains -- context (commandline -opc)' -x -a markdown")
 			case "output-dir", "require-approval", "approvals":
 				fishFlags.WriteString(" -x -a '(__fish_complete_directories)'")
 			case "output-format":
 				fmt.Fprintf(&fishFlags, " -n '__lazydb_commands grants' -x -a '%s'\n", strings.Join(mcpserver.ReportFormats(), " "))
-				fmt.Fprintf(&fishFlags, "complete -c lazydb -l output-format -n 'not __lazydb_commands grants' -x -a '%s'", strings.Join(reportFormats, " "))
+				fmt.Fprintf(&fishFlags, fishFlag+"output-format -n 'not __lazydb_commands grants' -x -a '%s'", strings.Join(reportFormats, " "))
 			case "ssh-known-hosts":
 				fishFlags.WriteString(" -r -F -d 'OpenSSH known_hosts file'")
 			default:
@@ -80,7 +85,7 @@ func completion(shell string) (string, error) {
 	})
 
 	var cases strings.Builder
-	for _, name := range names {
+	for _, name := range append(names, "help_task") {
 		if choices := subs[name]; len(choices) != 0 {
 			if shell == "fish" {
 				fmt.Fprintf(&cases, "        case %s\n            printf '%%s\\n' %s\n", name, strings.Join(choices, " "))
@@ -143,7 +148,10 @@ const completionBody = `    local word cmd='' pending='' first=''
             --ssh-known-hosts|--policy|--discovery|--report-theme|--annotations|--snapshot|--since|--retry-failed|--contract|--receipt|--include|--zip|--manifest) pending=--file ;;
             %s) pending=$word ;;
             -*) ;;
-            *) if [[ -z $cmd ]]; then cmd=$word; first=$word; elif [[ $cmd == report && $word == verify ]]; then cmd=verify; elif [[ $cmd != context ]]; then cmd=done; fi ;;
+            *) if [[ -z $cmd ]]; then cmd=$word; first=$word
+               elif [[ $cmd == help && $word == task ]]; then cmd=help_task; first=help_task
+               elif [[ $cmd == report && $word == verify ]]; then cmd=verify
+               elif [[ $cmd != context ]]; then cmd=done; fi ;;
         esac
     done
     if [[ $pending == --input ]]; then
@@ -163,7 +171,7 @@ const completionBody = `    local word cmd='' pending='' first=''
         candidates=(%s)
     elif [[ $pending == --format ]]; then
         candidates=(table json)
-        if [[ $cmd == capabilities || $first == open ]]; then candidates=(json); fi
+        if [[ $cmd == capabilities || $first == open || $first == help_task ]]; then candidates=(json); fi
         if [[ $cmd == query || -z $cmd ]]; then candidates+=(csv); fi
         if [[ $cmd == context || -z $cmd ]]; then candidates+=(markdown); fi
     elif [[ $pending == --output-format ]]; then
@@ -179,6 +187,7 @@ const completionBody = `    local word cmd='' pending='' first=''
     elif [[ $cur == -* ]]; then
         candidates=(%s)
         if [[ $cmd == help ]]; then candidates+=(--brief); fi
+        if [[ $first == help_task ]]; then candidates=(--json --format --limit); fi
     else
         case "$cmd" in
             '') candidates=(%s) ;;
@@ -209,6 +218,10 @@ const fishCompletion = `function __lazydb_commands
                     test "$word" = "$argv[1]"
                     return $status
                 end
+                if test "$cmd" = help; and test "$word" = task
+                    set cmd help_task
+                    continue
+                end
                 test -z "$cmd"; or return
                 set cmd "$word"
         end
@@ -224,7 +237,13 @@ const fishCompletion = `function __lazydb_commands
             printf '%%s\n' %s
 %s    end
 end
+function __lazydb_task_help
+    __lazydb_commands help; and __fish_seen_subcommand_from task
+end
 complete -c lazydb -f -a '(__lazydb_commands)'
+complete -c lazydb -n '__lazydb_task_help' -l json
+complete -c lazydb -n '__lazydb_task_help' -l format -x -a json
+complete -c lazydb -n '__lazydb_task_help' -l limit -x
 complete -c lazydb -n '__lazydb_commands report; and __fish_seen_subcommand_from verify' -F
 complete -c lazydb -n '__lazydb_commands --exact help' -l brief
 complete -c lazydb -n '__fish_seen_subcommand_from approvals' -a '(__fish_complete_directories)'
