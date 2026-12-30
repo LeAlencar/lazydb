@@ -50,6 +50,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	wasLooking := m.looking()
+	wasInspecting := m.cell != nil
 	previousHome := m.home
 	cmd := m.dispatch(msg)
 	if p := m.picker; p != nil && p.center != nil && !m.centerCurrent() {
@@ -86,6 +87,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if g := m.columnGrid(); g == nil || g.Data != m.picker.sparklineSource {
 			m.closePicker()
 		}
+	}
+	// Preserve in-flight batches, but never leave the old cell on a
+	// replacement page or issue a related-row read for viewer input.
+	if m.cell != nil && !m.syncCell() {
+		m.cell = nil
+	}
+	if wasInspecting || m.cell != nil {
+		return m, cmd
 	}
 	// Opening, resizing or dismissing Quick Look must never schedule a
 	// related-row read, even when the inspector would become visible.
@@ -148,6 +157,18 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	if k, ok := msg.(tea.KeyPressMsg); ok && (k.String() == "ctrl+c" ||
 		k.String() == "q" && m.clients == nil && m.connmanager.CanManageClients()) {
 		return m.requestQuit()
+	}
+	if m.cell != nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "ctrl+x" && m.dialog == nil && m.cancelQuery != nil {
+				return bind(m.workspace, m.input(msg))
+			}
+			if m.cell.Input(msg, m.width, m.height-1) {
+				m.cell = nil
+			}
+			return nil
+		}
 	}
 	if m.themeEditor != nil {
 		switch msg.(type) {

@@ -239,6 +239,10 @@ func (m Model) helpLines() []string {
 		hint("←/→ or h/l", "previous/next row"), hint("↑/↓ or j/k", "scroll lines"),
 		hint("/", "find field"), hint("n/N", "next/previous match"), hint("enter", "return to grid"),
 	})
+	left += "\n\n" + group("Cell viewer", []key.Binding{
+		hint(m.motionKey("i"), "inspect loaded cell"), hint("t", "text or formatted"),
+		hint("/", "find text"), hint("n/N", "next/previous match"), hint("esc/q", "return to grid"),
+	})
 	left += "\n\n" + group("Sample overview", []key.Binding{
 		hint("overview", "histograms in palette"), hint("p", "open from export masks"),
 		hint("enter", "column details"), hint("esc/q", "back/close"),

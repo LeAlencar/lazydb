@@ -56,7 +56,7 @@ func (m Model) reportView() string {
 		for len(lines) < h-2 {
 			lines = append(lines, "")
 		}
-		lines = append(lines, "Export reruns for all rows", components.Muted(components.Across(w, "e export  tab edit  esc", "arrows move  enter record")))
+		lines = append(lines, "Export reruns for all rows", components.Muted(components.Across(w, "e export  tab edit  esc", "arrows move  i cell  enter record")))
 	} else {
 		lines = append(lines, m.reportFields(w, h-2)...)
 	}
