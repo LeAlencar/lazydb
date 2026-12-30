@@ -271,6 +271,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		m.openJSON()
 	case "statement":
 		return m.runStatement()
+	case "jump-error":
+		m.queryeditor.JumpToError()
 	case "expand-selection", "shrink-selection":
 		m.selectSQLScope(e.action == "expand-selection")
 	case "next-occurrence":
@@ -412,6 +414,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		entries = append(entries,
 			paletteEntry{title: "Expand SQL selection", detail: "alt+up", action: "expand-selection"},
 			paletteEntry{title: "Shrink SQL selection", detail: "alt+down", action: "shrink-selection"})
+	}
+	if m.activePanel == panelQuery && m.queryeditor.CanJumpToError() {
+		entries = append(entries, paletteEntry{title: "Jump to SQL error", detail: "alt+e", action: "jump-error"})
 	}
 	if m.queryeditor.CanSelectNext() {
 		entries = append(entries, paletteEntry{title: "Select next occurrence", detail: "alt+n", action: "next-occurrence"})

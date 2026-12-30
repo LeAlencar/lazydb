@@ -36,6 +36,7 @@ type listingKey struct {
 	width, line, column int
 	passive             bool
 	selection           render.SQLSelection
+	marker              render.SQLMarker
 	cursors             *cursorSet
 	theme               uint64
 }
@@ -67,6 +68,7 @@ type Model struct {
 	focused, loading, browsing bool
 	pending                    *string
 	origin                     *queryOrigin
+	marker                     render.SQLMarker
 	partial                    bool
 	width, height              int
 	*resultSet
@@ -99,6 +101,10 @@ func (m Model) editorHeight() int {
 	}
 	if m.results.Data == nil && m.err == "" && !m.loading {
 		return max(1, available-2)
+	}
+	if m.marker.Line > 0 && available >= 4 {
+		// Leave room below a centered cursor for the annotation.
+		return min(14, max(3, available*2/5))
 	}
 	return min(14, max(1, available*2/5))
 }
@@ -178,6 +184,7 @@ func (m *Model) BeginRead() bool {
 	m.DismissCompletion()
 	m.edit()
 	m.notice = ""
+	m.clearDiagnostic()
 	m.loading = true
 	m.pending = nil // Invalidate queued submissions from before this read.
 	return true
@@ -189,6 +196,7 @@ func (m *Model) SetQuery(sql string) {
 }
 
 func (m *Model) resetDraft() {
+	m.clearDiagnostic()
 	m.DismissCompletion()
 	m.scopes = nil
 	m.undo, m.cursors = nil, nil
@@ -221,6 +229,7 @@ func (m *Model) setExactText(sql string, caret int) bool {
 	if next.Value() != sql {
 		return false
 	}
+	m.clearDiagnostic()
 	m.textarea = next
 	m.scopes = nil
 	return true
@@ -256,28 +265,28 @@ func (m Model) Init() tea.Cmd  { return m.spinner.Tick }
 func (m *Model) Run() tea.Cmd {
 	m.DismissCompletion()
 	sql := m.SQL()
-	return m.run(sql, sql)
+	return m.run(sql, sqlRange{0, len(sql)}.trim(sql))
 }
 
-func (m *Model) run(query, draft string) tea.Cmd {
+func (m *Model) run(draft string, span sqlRange) tea.Cmd {
 	m.notice = ""
 	if m.cursors != nil {
 		m.notice = "Press Esc to return to one cursor before running SQL."
 		return nil
 	}
-	query = strings.TrimSpace(query)
-	if query == "" || m.loading {
+	if span.lo == span.hi || m.loading {
 		return nil
 	}
+	m.clearDiagnostic()
 	// A statement can be a small substring of a much larger draft.
-	query = strings.Clone(query)
+	query := strings.Clone(draft[span.lo:span.hi])
 	m.loading = true
 	if len(m.history) == 0 || m.history[len(m.history)-1] != query {
 		m.history = append(m.history, query)
 	}
 	m.historyIdx, m.draft = -1, ""
 	// The address identifies this exact submission across all editors.
-	m.origin = &queryOrigin{draft, m.textarea.Line(), m.textarea.Column()}
+	m.origin = &queryOrigin{draft, span, m.textarea.Line(), m.textarea.Column()}
 	m.pending = &query
 	msg := ExecuteQueryMsg{Query: query, token: m.pending}
 	return func() tea.Msg { return msg }
@@ -320,6 +329,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		m.AddBatch(msg.Query, render.NewGrid(msg.Result), false)
 		return m, nil
 	case QueryErrMsg:
+		m.marker = render.SQLMarker{}
 		m.err = m.queryError(msg)
 		m.CancelRun()
 		m.browsing, m.partial = false, false
@@ -327,6 +337,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyPressMsg:
 		m.notice = ""
+		m.marker.Reveal = false
 		key := msg.String()
 		if m.menu != nil && m.completionKey(key) {
 			return m, nil
@@ -348,6 +359,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			return m, cmd
 		}
 		switch key {
+		case "alt+e":
+			m.JumpToError()
+			return m, nil
 		case "alt+n":
 			m.SelectNextOccurrence()
 			return m, nil
@@ -358,6 +372,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			m.undoEdit()
 			return m, nil
 		case "ctrl+r":
+			m.clearDiagnostic()
 			m.scopes = nil
 			m.undo, m.cursors = nil, nil
 			m.textarea.Reset()
@@ -367,6 +382,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			if len(m.history) == 0 {
 				return m, nil
 			}
+			m.clearDiagnostic()
 			m.scopes = nil
 			m.undo, m.cursors = nil, nil
 			if m.historyIdx == -1 {
@@ -381,6 +397,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			if m.historyIdx == -1 {
 				return m, nil
 			}
+			m.clearDiagnostic()
 			m.scopes = nil
 			m.undo, m.cursors = nil, nil
 			if m.historyIdx < len(m.history)-1 {
@@ -400,8 +417,18 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	if m.browsing || m.cursors != nil {
 		return m, nil
 	}
+	// Invalidate the submission on the first change, even if the draft
+	// later returns to identical text before the driver replies.
+	watch := m.origin != nil || m.err != ""
+	var before string
+	if watch {
+		before = m.SQL()
+	}
 	var cmd tea.Cmd
 	m.textarea, cmd = m.textarea.Update(msg)
+	if watch && m.SQL() != before {
+		m.clearDiagnostic()
+	}
 	if _, key := msg.(tea.KeyPressMsg); key || !m.textarea.HasSelection() {
 		m.scopes = nil
 	}
@@ -422,6 +449,7 @@ func (m Model) cursorLine() int {
 func (m Model) sqlWindow() ([]string, int) {
 	h := m.editorHeight()
 	key := listingKey{source: m.SQL(), width: max(1, m.width-1), line: m.cursorLine(), column: m.textarea.Column(), theme: theme.Revision()}
+	key.marker = m.marker
 	key.passive = m.pane != "" && (!m.focused || m.browsing)
 	if m.cursors != nil && key.line >= 0 {
 		key.cursors = m.cursors
@@ -432,12 +460,7 @@ func (m Model) sqlWindow() ([]string, int) {
 	cache := m.listing
 	if cache.lines == nil || cache.key != key {
 		cache.key = key
-		ranges := key.ranges()
-		if key.passive {
-			cache.lines, cache.caret = render.PassiveEditorSQL(key.source, key.width, key.line, key.column, ranges...)
-		} else {
-			cache.lines, cache.caret = render.EditorSQLSelection(key.source, key.width, key.line, key.column, key.selection, ranges...)
-		}
+		cache.lines, cache.caret = key.cursor().Draw(key.source, key.width, key.selection)
 		if key.source == "" {
 			cache.lines[0] += components.Muted("SELECT …")
 		}
@@ -487,17 +510,22 @@ func (m Model) SelectedCell() (*db.QueryResult, int, int) {
 	return m.visibleResults(), row, col
 }
 
+func (key listingKey) cursor() render.SQLCursor {
+	return render.SQLCursor{Line: key.line, Col: key.column, Hidden: key.passive, Ranges: key.ranges(), Marker: key.marker}
+}
+
 func (m *Model) clickSQL(x, y int) {
 	lines, start := m.sqlWindow()
 	m.scopes = nil
 	key := m.listing.key
+	m.marker.Reveal = false
 	m.ClearCursors()
 	m.textarea.ClearSelection()
 	if y >= len(lines) {
 		m.textarea.MoveToEnd()
 		return
 	}
-	line, col := render.SQLPosition(key.source, key.width, key.line, key.column, x, start+y, key.ranges()...)
+	line, col := key.cursor().Position(key.source, key.width, x, start+y)
 	m.setCursor(line, col)
 }
 
@@ -613,8 +641,11 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 		label = lipgloss.NewStyle().Foreground(t.Warning).Render("Warning")
 		body = lipgloss.NewStyle().Foreground(t.Warning).Render(ansi.Hardwrap(m.notice, w, true))
 	case m.err != "":
-		if len(m.recent) > 0 {
-			hint = "F8 last result"
+		if m.CanJumpToError() {
+			hint = "alt+e jump"
+		}
+		if len(m.recent) > 0 && (hint == "" || w >= 38) {
+			hint = strings.TrimSpace(hint + "  F8 last result")
 		}
 		body = lipgloss.NewStyle().Foreground(t.Error).Render(ansi.Hardwrap(m.err, w, true))
 	case m.results.Data != nil:
