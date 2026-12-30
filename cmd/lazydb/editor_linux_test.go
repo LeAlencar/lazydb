@@ -1,25 +1,50 @@
 package main
 
 import (
+	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
+// Wait on a buffered signal channel so an interrupt between printing
+// the prompt and blocking cannot be lost in a shell's read builtin.
+func TestEditorInterruptHelper(t *testing.T) {
+	if os.Getenv("LAZYDB_TEST_PTY") != "1" {
+		return
+	}
+	interrupt := make(chan os.Signal, 1)
+	signal.Notify(interrupt, os.Interrupt)
+	fmt.Println("INTERRUPT_ME")
+	<-interrupt
+	signal.Stop(interrupt)
+	fmt.Println("INTERRUPTED")
+	var reply string
+	if _, err := fmt.Scanln(&reply); err != nil || reply != "return" {
+		t.Fatal("invalid editor handshake")
+	}
+	os.Exit(130)
+}
+
 func TestExternalEditorTerminal(t *testing.T) {
 	p := startTerminal(t, "--demo")
 	// The editor must receive a real SIGINT. Keep the terminal until the
-	// test observes the trap, then exit unsuccessfully with a changed file.
+	// test observes the signal, then exit unsuccessfully with a changed file.
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(executable, filepath.Join(p.cmd.Dir, "interrupt-helper")); err != nil {
+		t.Fatal(err)
+	}
 	const script = `set -eu
 test -t 0 && test -t 1 && test -t 2 || exit 1
 if ! test -f original; then
     cp "$1" original
     echo "SELECT 'discarded'" > "$1"
-    trap 'echo INTERRUPTED; read -r reply; test "$reply" = return; exit 130' INT
-    echo INTERRUPT_ME
-    read -r line
-    exit 1
+    exec ./interrupt-helper -test.run='^TestEditorInterruptHelper$'
 fi
 cmp -s original "$1"
 echo "SELECT 'resumed'" > "$1"

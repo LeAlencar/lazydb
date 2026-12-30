@@ -94,7 +94,7 @@ and terminal restoration. It cannot judge those usability details.
 
 This scenario starts with `--demo`. **:** then **Ctrl+G** hands the
 terminal to a [test editor](../cmd/lazydb/editor_linux_test.go) that changes
-the draft. **Ctrl+C** must trigger its SIGINT trap. The test observes the
+the draft. **Ctrl+C** must reach its buffered SIGINT channel. The test observes the
 acknowledgment before allowing the editor to exit unsuccessfully. It checks
 the cancellation dialog and that the next edit gets the original draft
 byte for byte. The successful retry must show the new draft alongside the
