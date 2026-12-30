@@ -2028,6 +2028,38 @@ func TestAgentInitCLI(t *testing.T) {
 	}
 }
 
+func TestAgentSessionCLI(t *testing.T) {
+	isolatedCLI(t)
+	run(t, "", 0, "connections", "add", "reader", "--env", "AGENT_DEMO")
+	doc := readCommandHelp(t, "agent session")
+	flags := doc.Forms[0].Flags
+	if !flags["conn"].Required || !flags["task"].Required || !flags["ttl"].Required ||
+		!flags["tool"].Repeatable || flags["tool"].Default != "ping" || !slices.Contains(flags["tool"].Enum, "query") ||
+		slices.Contains(flags["tool"].Enum, "propose_export") || flags["demo"] != nil || flags["report"] != nil ||
+		flags["apply"] == nil || flags["total-calls"].Default != "10" || flags["total-rows"].Default != "100" ||
+		flags["total-bytes"].Default != "262144" || *flags["limit"].Maximum != 200 || *flags["max-bytes"].Maximum != 1048576 {
+		t.Fatal("incorrect session discovery")
+	}
+	args := []string{"agent", "session", "--conn", "reader", "--task", "review-42", "--ttl", "2m", "--format", "table"}
+	out, _ := run(t, "", 0, args...)
+	for _, part := range []string{"Preview", "--apply", "reader", "review-42", "2m", "ping", "5000 ms", "20 rows", "65536 bytes", "10 calls", "100 rows", "262144 bytes"} {
+		if !strings.Contains(out, part) {
+			t.Fatal("missing session preview detail", part)
+		}
+	}
+	out, _ = run(t, "", 0, append(args, "--tool", "query", "--apply")...)
+	for _, part := range []string{"active", "expires", "database role", "lazydb mcp --grant ", "lazydb grants list", "lazydb grants revoke "} {
+		if !strings.Contains(out, part) {
+			t.Fatal("missing session receipt detail", part)
+		}
+	}
+	_, msg := run(t, "", 2, "agent", "session", "--ttl", "do_not_emit", "--json")
+	checkHelpSchema(t, doc.ErrorSchema, msg, true)
+	if strings.Contains(msg, "do_not_emit") || !strings.Contains(msg, "agent session") {
+		t.Fatal("unsafe or misleading session diagnostic")
+	}
+}
+
 func TestMCPReceiptLookup(t *testing.T) {
 	isolatedCLI(t)
 	id := strconv.FormatInt(time.Now().Unix(), 10) + "-07f67c11cfa64ae17af2d8bd681b3f94"

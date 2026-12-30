@@ -200,7 +200,7 @@ func prepareHelpExample(t *testing.T, path string) {
 		prepareScheduleExample(t, path)
 	case "update":
 		fakeUpdate(t)
-	case "grants create", "grants revoke":
+	case "grants create", "grants revoke", "agent session":
 		run(t, "", 0, "connections", "add", "reader", "--env", "LAZYDB_GRANT_FIXTURE")
 	case "connections add":
 		if err := config.Save(&config.Config{

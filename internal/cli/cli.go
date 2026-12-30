@@ -72,6 +72,7 @@ var commands = []command{
 	{"activity", "[--approvals DIR]", "Monitor local MCP tasks and review requests"},
 	{"approvals", "DIR", "Review MCP queries and exports privately"},
 	{"agent init", agentInitArgs, "Preview skill and MCP setup. Write with --apply"},
+	{"agent session", agentSessionArgs, "Preview a limited non-production MCP grant. Create with --apply"},
 	{"mcp", "[--policy FILE | --discovery FILE | --grant ID] [--require-approval DIR]", "Serve read-only MCP tools and optionally export approved reports"},
 	{"mcp receipt", "REQUEST_ID", "Check an MCP export outcome offline"},
 	{"completion", "bash|zsh|fish", "Print a shell completion script offline"},
@@ -174,6 +175,7 @@ func guide(f *pflag.FlagSet, version string) any {
 			"activity":            activityHelp,
 			"approvals":           "Operator only. Start lazydb approvals DIR in a separate terminal and add --require-approval DIR to mcp to gate query and run_report. Required for propose_export. Each call needs a fresh decision.",
 			"grant":               "Use grants create, list and revoke locally. mcp --grant ID pins one non-production profile and the chosen tools or export scope. Optional --total-calls, --total-rows, --total-bytes and --total-exports are shared until expiry or revocation.",
+			"agent_session":       "Preview agent session --conn NAME --task ID --ttl DURATION offline. Defaults to ping with per-call and task limits. Repeat with --apply for stdio launch, status and revoke commands.",
 			"policy":              "mcp --policy FILE requires an exact saved profile name and explicit tool grants. Client aliases are not expanded.",
 			"discovery":           "mcp --discovery FILE enables offline list_connections. Pass an exact public name as connection on every other call and use only its listed tools.",
 			"opt_in_report_tools": []string{"list_reports", "describe_report", "run_report", mcpserver.SQLExportTool},
@@ -324,7 +326,7 @@ func (o *options) flags() *pflag.FlagSet {
 	f.Lookup("brief").Hidden = true // Keep this help-only switch out of both global guides.
 	f.BoolVar(&o.version, "version", false, "Show build version")
 	f.BoolVar(&o.dryRun, "dry-run", false, "Plan connections import, connections import-op, batch report, report incremental, report deliver, report package, report or report run offline without connecting or writing files. Use report preview for a live sample")
-	f.BoolVar(&o.apply, "apply", false, "Save a validated profile import, write agent init files or install a verified standalone update")
+	f.BoolVar(&o.apply, "apply", false, "Save a validated profile import, write agent init files, create an agent session grant or install a verified standalone update")
 	f.StringArrayVar(&o.params, "param", nil, "Bind NAME=VALUE for report preview, report compare, report run, report deliver, report incremental, report package, batch report or dashboard (repeat once per name)")
 	f.StringVar(&o.presetName, "preset", "", "Use a named report preset instead of a template name. Preview and run require an explicit target. --mask adds columns")
 	f.StringVar(&o.outputDir, "output-dir", "", "Existing project directory for agent init, or directory for report run or batch report with --preset or --output-format. For grants create use a private absolute directory")
@@ -739,11 +741,17 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	}
 	// Agent setup is offline and a preview must not create even an audit file.
 	if err != nil && (cmd == "agent" || cmd == "" && slices.Contains(args, "agent")) {
+		if f.Arg(1) == "session" || slices.Contains(args, "session") {
+			return report(stderr, o.json || o.format == "json" || !isTerminal(out), 2, errAgentSessionUsage)
+		}
 		return report(stderr, o.json || o.format == "json" || !isTerminal(out), 2, errAgentInitUsage)
 	}
 	if cmd == "agent" && !o.help && !o.version {
 		ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 		defer stop()
+		if f.Arg(1) == "session" {
+			return o.agentSession(ctx, f, duplicate, out, stderr)
+		}
 		return o.agentInit(ctx, f, duplicate, out, stderr)
 	}
 	// Like the browser, draft gives Bubble Tea ownership of SIGINT and
@@ -853,7 +861,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	// A misplaced --apply must not fall through to implicit help and exit 0.
 	if f.Changed("apply") && !o.help && !o.version && cmd != "help" && cmd != "update" {
 		if !importing {
-			return fail(2, errors.New("--apply requires connections import, connections import-op, agent init or update"))
+			return fail(2, errors.New("--apply requires connections import, connections import-op, agent init, agent session or update"))
 		}
 		if duplicate != "" {
 			return fail(2, errProfileImportUsage)

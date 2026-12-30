@@ -403,6 +403,8 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		describeSchedule(&form, add, schemas)
 	case "agent init":
 		describeAgentInit(&form, add, schemas)
+	case "agent session":
+		describeAgentSession(&form, add, schemas)
 	case "mcp":
 		rule(activityHelp)
 		add(targets...)
