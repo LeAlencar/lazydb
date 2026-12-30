@@ -51,12 +51,13 @@ func (m *Model) openTemplatePicker() tea.Cmd {
 type templateEditResult struct {
 	owner *dialog
 	names []string
+	refs  []string
 	draft reporttemplate.Draft
 	err   error
 }
 
 func (d *dialog) editingTemplate() bool {
-	return d != nil && (d.mode == templateDialog || d.mode == templateReviewDialog)
+	return d != nil && (d.mode == templateDialog || d.mode == templateReviewDialog || d.mode == templateHistoryDialog)
 }
 
 func (m *Model) editReportTemplate(name string) tea.Cmd {
@@ -75,9 +76,13 @@ func (m *Model) editReportTemplate(name string) tea.Cmd {
 	}
 	ctx, cancel := context.WithCancel(m.session)
 	d.cancel = cancel
-	return request(ctx, 5*time.Second, func(context.Context) tea.Msg {
+	return request(ctx, 5*time.Second, func(ctx context.Context) tea.Msg {
 		draft, err := reporttemplate.OpenDraft(name)
-		return templateEditResult{owner: d, names: names, draft: draft, err: err}
+		result := templateEditResult{owner: d, names: names, draft: draft, err: err}
+		if err == nil {
+			result.refs = templateReferences(ctx, name)
+		}
+		return result
 	})
 }
 
@@ -93,6 +98,7 @@ func (m *Model) finishTemplateEdit(result templateEditResult) {
 	d.lines, d.offset = nil, 0
 	if d.template == nil {
 		if result.err == nil {
+			d.versionRefs = result.refs
 			d.template, result.err = reporteditor.New(result.draft, result.names)
 		}
 		if result.err != nil {
@@ -110,6 +116,9 @@ func (m *Model) finishTemplateEdit(result templateEditResult) {
 
 func (m *Model) templateInput(msg tea.Msg, key string) tea.Cmd {
 	d := m.dialog
+	if d.mode == templateHistoryDialog {
+		return m.versionKey(key)
+	}
 	if d.cancel != nil {
 		if key == "esc" || key == "ctrl+x" {
 			d.cancel()
@@ -144,6 +153,10 @@ func (m *Model) templateInput(msg tea.Msg, key string) tea.Cmd {
 		switch key {
 		case "tab", "shift+tab":
 			d.mode, d.lines, d.offset = templateDialog, nil, 0
+		case "h":
+			if d.template.Draft().Replacing() {
+				d.toggleVersion()
+			}
 		case "ctrl+y":
 			return m.saveReportTemplate()
 		default:
@@ -164,6 +177,9 @@ func (m *Model) templateInput(msg tea.Msg, key string) tea.Cmd {
 			d.mode, d.title, d.lines = templateReviewDialog, "Create template?", lines
 			if d.template.Draft().Replacing() {
 				d.title = "Replace template?"
+				d.keepVersion = false
+				header := append([]string{d.retentionLabel()}, d.versionRefs...)
+				d.lines = append(header, lines...)
 			}
 		}
 		return nil
@@ -175,11 +191,17 @@ func (m *Model) templateInput(msg tea.Msg, key string) tea.Cmd {
 func (m *Model) saveReportTemplate() tea.Cmd {
 	d := m.dialog
 	draft, owner := d.template.Draft(), m.session
+	keep := draft.Replacing() && d.keepVersion
 	ctx, cancel := context.WithTimeout(owner, 10*time.Second)
 	d.mode, d.title, d.lines, d.offset, d.cancel = templateDialog, "Saving template", []string{draft.Name}, 0, cancel
 	return func() tea.Msg {
 		defer cancel()
-		err := draft.Save(ctx)
+		var err error
+		if keep {
+			err = draft.SaveVersion(ctx)
+		} else {
+			err = draft.Save(ctx)
+		}
 		if errors.Is(err, context.Canceled) {
 			err = errors.New("Save cancelled. Your edits are still here.")
 		}
@@ -191,7 +213,7 @@ func (m *Model) saveReportTemplate() tea.Cmd {
 func (m Model) templateView() string {
 	bar, _ := m.workspaceBar()
 	d := m.dialog
-	if d.cancel != nil || d.mode == templateReviewDialog {
+	if d.cancel != nil || d.mode == templateReviewDialog || d.mode == templateHistoryDialog {
 		return m.dialogView(bar + "\n" + components.Surface(m.width, m.height-1, theme.Active.Bg, ""))
 	}
 	if d.template == nil {

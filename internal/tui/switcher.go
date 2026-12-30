@@ -260,6 +260,10 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.openReports()
 	case "report-center":
 		return m.openReportCenter()
+	case "template-history":
+		return m.openVersionPicker()
+	case "report-versions":
+		return m.openTemplateVersions(e.value)
 	case "agent-inbox":
 		return m.inbox.open()
 	case "report-editor":
@@ -436,6 +440,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Saved reports", detail: "preview / export", action: "reports", keyword: "reports"},
 		paletteEntry{title: "Report Center", detail: "receipts / schedules", action: "report-center", keyword: "report center"},
 		paletteEntry{title: "Report template editor", detail: "create / edit", action: "report-editor", keyword: "template"},
+		paletteEntry{title: "Report template history", detail: "review / restore", action: "template-history", keyword: "versions"},
 		paletteEntry{title: "Edit SQL in external editor", detail: "ctrl+g", action: "external-editor"},
 		paletteEntry{title: "Search SQL history", detail: "F3", action: "history"},
 		paletteEntry{title: "Search query bookmarks", detail: "ctrl+b m", action: "bookmarks", keyword: "bookmarks"},
@@ -624,6 +629,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " editor preview appearance"
 		case "report-editor":
 			labels[i] += " create report template edit report from SQL draft"
+		case "template-history":
+			labels[i] += " versions diff restore"
 		case "next-occurrence", "clear-cursors":
 			labels[i] += " SQL multiple cursors"
 		case "preset":

@@ -40,6 +40,7 @@ const (
 	reportCenterDialog
 	templateDialog
 	templateReviewDialog
+	templateHistoryDialog
 	bookmarkMode
 	sqlPathDialog
 	sqlOverwriteDialog
@@ -74,6 +75,9 @@ type dialog struct {
 	plan          *planViewer
 	bookmark      *bookmarkDialog
 	file          *sqlFilePrompt
+	versions      *templateVersions
+	versionRefs   []string
+	keepVersion   bool
 }
 
 type dialogResult struct {
@@ -509,10 +513,15 @@ func (m Model) renderDialog(d *dialog, background string) string {
 		hint = d.report.hint()
 	case templateDialog:
 		hint = "esc cancel"
+	case templateHistoryDialog:
+		hint = d.versionHint()
 	case templateReviewDialog:
 		hint = "^Y create  tab edit  esc"
 		if d.template.Draft().Replacing() {
-			hint = "^Y replace  tab edit  esc"
+			hint = "^Y replace  h keep  tab edit"
+			if w-4 < len(hint) {
+				hint = "^Y replace h keep tab edit"
+			}
 		}
 	}
 	scroll := ""
