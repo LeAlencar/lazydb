@@ -205,6 +205,9 @@ func TestReportDeliverCLI(t *testing.T) {
 	saveReportSQL(t, "orders", "SELECT id FROM orders ORDER BY id")
 	args := []string{"--demo", "report", "deliver", "orders", "--output-format", "csv", "--zip", "orders.zip"}
 	doc := readCommandHelp(t, "report deliver")
+	_, reviewErr := run(t, "publish\n", 2, append(args, "--review", "--json")...)
+	checkHelpSchema(t, doc.ErrorSchema, reviewErr, true)
+	checkErrorCode(t, reviewErr, "invalid_input", "correct_input")
 	out, _ := run(t, "", 0, append(args, "--format=json")...)
 	checkHelpSchema(t, doc.Forms[0].Result, out, true)
 	var receipt export.DeliveryReceipt

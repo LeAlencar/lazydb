@@ -25,6 +25,7 @@ type DeliveryOptions struct {
 	ZIP           string
 	Formats       []string
 	RequiredMasks []int
+	Review        func(DeliveryReview) error
 	Report        Options
 	PreviousArgs  []any
 	Keys, Values  []string
@@ -64,7 +65,8 @@ func ValidateDeliveryZIP(path string) error {
 	return nil
 }
 
-// Deliver reserves the destination before reading. All temporary names are
+// Deliver reserves the destination before reading unless review defers
+// publication until confirmation. All temporary names are
 // private siblings under the same pinned root, removed by original identity.
 func Deliver(ctx context.Context, b db.Backend, sql string, d DeliveryOptions, emit func(DeliveryReceipt) error) (err error) {
 	if err := ctx.Err(); err != nil {
@@ -78,7 +80,14 @@ func Deliver(ctx context.Context, b db.Backend, sql string, d DeliveryOptions, e
 		return errcode.Redact(err, "choose an existing local ZIP directory without symbolic links")
 	}
 	defer root.Close()
-	out, err := createPrivate(root, filepath.Base(d.ZIP))
+	name := filepath.Base(d.ZIP)
+	if d.Review != nil {
+		if err := checkReviewDestination(root, name); err != nil {
+			return err
+		}
+		name = ".lazydb-review-" + rand.Text() + ".zip"
+	}
+	out, err := createPrivate(root, name)
 	if err != nil {
 		return errcode.Redact(err, "cannot create the ZIP, choose a new file in a writable directory")
 	}
@@ -120,9 +129,16 @@ func Deliver(ctx context.Context, b db.Backend, sql string, d DeliveryOptions, e
 	info := reader.files[out.path]
 	match := os.SameFile(out.original, info) &&
 		checkDigest(ctx, file, info.Size(), ManifestFile{Size: receipt.SizeBytes, SHA256: receipt.SHA256}) == "match"
+	var reviewErr error
+	if d.Review != nil && match {
+		reviewErr = reviewArchive(ctx, reader, file, out, receipt, stage.declared.ColumnCount, d.Review)
+	}
 	closeErr := file.Close()
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if reviewErr != nil {
+		return reviewErr
 	}
 	if !match || closeErr != nil || !reader.unchanged() {
 		return errcode.ExportUnverified.Wrap(errDeliveryChanged)

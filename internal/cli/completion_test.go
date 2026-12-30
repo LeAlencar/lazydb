@@ -196,6 +196,7 @@ _lazydb
 				{"lazydb report bu", "bundle"},
 				{"lazydb report del", "deliver"},
 				{"lazydb report deliver sales --output-format h", "html"},
+				{"lazydb report deliver sales --rev", "--review"},
 				{"lazydb report bundle --reviewed-status u", "unknown"},
 				{"lazydb report bundle --include the", "theme.json"},
 				{"lazydb report bundle --receipt the", "theme.json"},
