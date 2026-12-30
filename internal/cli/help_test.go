@@ -86,7 +86,7 @@ func TestBriefHelpRegistry(t *testing.T) {
 
 func TestCommandHelpSelection(t *testing.T) {
 	for path, want := range map[string][]string{
-		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "compare", "run", "incremental", "deliver", "bundle", "verify"},
+		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "compare", "run", "incremental", "deliver", "package", "bundle", "verify"},
 		"connections": {"list", "add", "migrate", "remove", "import", "op-list", "import-op"}, "stats": {"query"}, "diff": {"query"},
 	} {
 		doc := readCommandHelp(t, path)
@@ -228,6 +228,12 @@ func prepareHelpExample(t *testing.T, path string) {
 		write("items.sql", "SELECT id, qty FROM items ORDER BY id")
 		schemaFile(t, "staging", "CREATE TABLE items(id INT, qty INT); INSERT INTO items VALUES(1,NULL)")
 		schemaFile(t, "production", "CREATE TABLE items(id INT, qty INT); INSERT INTO items VALUES(1,3)")
+	case "report package":
+		write("package.json", `{"version":1,"title":"Orders","sections":[
+			{"id":"count","name":"Order count","report":"count","limit":1,"metric":true},
+			{"id":"details","name":"Order details","report":"details","limit":10}]}`)
+		saveReportSQL(t, "count", "SELECT count(*) AS orders FROM orders WHERE total >= {{minimum:int}}")
+		saveReportSQL(t, "details", "SELECT id, total FROM orders WHERE total >= {{minimum:int}} ORDER BY id")
 	case "dashboard":
 		write("layout.json", `{"title":"Sample","sections":[{"name":"Sales","report":"sales","limit":2}]}`)
 		saveReportSQL(t, "sales", "SELECT id FROM orders")

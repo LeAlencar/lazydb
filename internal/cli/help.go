@@ -440,6 +440,9 @@ func describeForm(f *pflag.FlagSet, cmd command, schemas *schemaBuilder) helpFor
 		target(true)
 		limit(0, 0)
 		describeDelivery(&form, add, schemas)
+	case "report package":
+		target(true)
+		describePackage(&form, add, schemas)
 	case "report bundle":
 		describeBundle(&form, add, schemas)
 	case "report preview":
