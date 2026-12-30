@@ -218,6 +218,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.bufferAction(e.action)
 	}
 	switch e.action {
+	case "health":
+		m.showHealth()
 	case "location":
 		m.showLocation()
 	case "home":
@@ -419,6 +421,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Open SQL editor", detail: ":", action: "sql", keyword: "sql"},
 		paletteEntry{title: "New tab", detail: "ctrl+b c", action: "new"},
 		paletteEntry{title: "Connect to database", detail: "c", action: "connect"},
+		paletteEntry{title: "Connection health", action: "health", keyword: "health"},
 		paletteEntry{title: "Reconnect this tab", detail: "F12", action: "reconnect", keyword: "reconnect"},
 		paletteEntry{title: "Toggle Explorer", detail: "ctrl+b b", action: "explorer"},
 		paletteEntry{title: "Zoom pane", detail: "ctrl+b z", action: "zoom"},

@@ -51,6 +51,7 @@ type Model struct {
 	home                        *homeScreen
 	inbox                       agentInbox
 	clients                     *clientManager
+	health                      healthSession
 	themeEditor                 *themeEditor
 	appearanceProfile           string
 	sessionPalette              theme.Name
@@ -870,6 +871,8 @@ func (m Model) View() tea.View {
 		v.Content = m.homeView()
 	case m.themeEditor != nil:
 		v.Content = m.themeEditorView()
+	case m.health.panel != nil:
+		v.Content = m.healthView()
 	case m.clients != nil:
 		v.Content = m.clientManagerView()
 	case m.connmanager.Active():

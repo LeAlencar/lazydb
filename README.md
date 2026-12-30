@@ -178,6 +178,8 @@ Use `lazydb clients --json` for offline discovery or press **Ctrl+B**, then **s*
 
 Press **Ctrl+E** in Connections or the client browser to [manage clients and environments](docs/clients.md#manage-clients-and-environments). You can also search for `manage` in **Ctrl+K**.
 
+Press **Ctrl+T** in Connections or choose **Connection health** in **Ctrl+K** to [check selected profiles](docs/connection-health.md) without opening tabs. Mark profiles with **Space** and press **Enter** to check them.
+
 Run [`lazydb doctor`](docs/doctor.md) to check configuration, file permissions and saved profiles offline. To test connectivity, use `lazydb doctor --ping --conn staging --json` with your saved name. Doctor never falls back to `LAZYDB_DSN`.
 
 ```sh

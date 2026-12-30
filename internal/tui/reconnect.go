@@ -166,6 +166,7 @@ func (w *workspace) close() <-chan struct{} {
 }
 
 func (m Model) Close() {
+	m.stopHealth()
 	m.inbox.hide()
 	m.inbox.stop()
 	m.connmanager.SetActive(false)

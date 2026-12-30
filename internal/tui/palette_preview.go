@@ -47,6 +47,8 @@ func (m Model) palettePreview(e paletteEntry) actionPreview {
 			effect = "Copy draft without running"
 		}
 		return actionPreview{target: e.title, scope: "Local files", effect: effect}
+	case "health":
+		return actionPreview{target: e.title, scope: "Saved profiles", effect: "Select profiles offline"}
 	case "connect":
 		return actionPreview{target: "Connections", scope: "Saved profiles", effect: "Choose a connection", shortcut: e.detail}
 	case "compare-environments":

@@ -49,6 +49,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	wasLooking := m.looking()
+	wasHealth := m.health.panel != nil
 	wasInspecting := m.cell != nil
 	previousHome := m.home
 	cmd := m.dispatch(msg)
@@ -101,7 +102,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.syncQuickLook()
 		return m, cmd
 	}
-	if m.inbox.panel != nil {
+	if wasHealth || m.health.panel != nil || m.inbox.panel != nil {
 		return m, cmd
 	}
 	return m, tea.Batch(cmd, bind(m.workspace, m.syncPreview()))
@@ -136,6 +137,17 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 				m.scrollDialog(m.quitPrompt, v.String())
 			}
 			return nil
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return nil
+		}
+	}
+	if result, ok := msg.(healthResult); ok {
+		return m.finishHealth(result)
+	}
+	if m.health.panel != nil {
+		switch v := msg.(type) {
+		case tea.KeyPressMsg:
+			return m.healthKey(v)
 		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
 			return nil
 		}
@@ -183,6 +195,9 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	}
 	if k, ok := msg.(tea.KeyPressMsg); ok && m.connmanager.CanManageClients() {
 		switch k.String() {
+		case "ctrl+t":
+			m.showHealth()
+			return nil
 		case "ctrl+e":
 			m.manageClients()
 			return nil
