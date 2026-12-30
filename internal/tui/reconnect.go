@@ -134,6 +134,7 @@ func (w *workspace) close() <-chan struct{} {
 	if d := w.dialog; d != nil && d.report != nil && d.cancel != nil {
 		d.cancel()
 	}
+	w.stopMotion()
 	w.cancelSession()
 	w.discardCatalog()
 	w.closeComparison()

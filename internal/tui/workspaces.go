@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 
-	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/lealencar/lazydb/internal/config"
@@ -36,7 +35,7 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 			for i, c := range v {
 				v[i] = bind(tab, c)
 			}
-		case response, slowTableMsg, animTickMsg, *recordMove, spinner.TickMsg, sidebar.TableSelectedMsg,
+		case response, slowTableMsg, *panelReveal, *recordReveal, *progressCue, *recordMove, sidebar.TableSelectedMsg,
 			tableview.RequestPageMsg, tableview.RefreshMsg, tableview.FollowMsg,
 			tableview.CopiedMsg, tableview.CopyErrMsg, tableview.EditExpiredMsg, queryeditor.ExecuteQueryMsg:
 			return tabMsg{tab, msg}
@@ -115,7 +114,7 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	}
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.WindowSizeMsg:
-		m.recordMove = nil
+		m.interruptCues()
 	}
 	if event, ok := msg.(tabMsg); ok {
 		if event.tab.session.Err() != nil {
@@ -307,6 +306,9 @@ func newWorkspace(dsn string, ssh *sshtunnel.Config) *workspace {
 }
 
 func (m *Model) addWorkspaceFor(dsn string, ssh *sshtunnel.Config, profile *config.Connection) {
+	if m.workspace != nil {
+		m.stopMotion()
+	}
 	w := newWorkspace(dsn, ssh)
 	w.sqlTarget = "offline"
 	w.sqlBuffer = w.addBuffer("")
@@ -437,6 +439,7 @@ func (m *Model) activate(index int) {
 	if index < 0 || index >= len(m.tabs) {
 		return
 	}
+	m.stopMotion()
 	m.current, m.workspace = index, m.tabs[index]
 	m.unread = false
 	m.drag = noDivider

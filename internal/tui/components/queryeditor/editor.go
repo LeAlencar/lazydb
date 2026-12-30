@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -64,7 +63,6 @@ type Model struct {
 	undo                       *draftEdit
 	cursors                    *cursorSet
 	textarea                   textarea.Model
-	spinner                    spinner.Model
 	focused, loading, browsing bool
 	pending                    *string
 	origin                     *queryOrigin
@@ -88,7 +86,7 @@ func New() Model {
 	ta.Prompt = ""
 	ta.MaxHeight = 0
 	ta.MaxWidth = 0
-	return Model{listing: &listing{}, resultSet: &resultSet{}, textarea: ta, spinner: spinner.New(spinner.WithSpinner(spinner.Dot)), historyIdx: -1}
+	return Model{listing: &listing{}, resultSet: &resultSet{}, textarea: ta, historyIdx: -1}
 }
 
 func (m Model) editorHeight() int {
@@ -260,7 +258,6 @@ func (m *Model) ColumnGrid() *grid.Model {
 }
 
 func (m Model) Browsing() bool { return m.browsing }
-func (m Model) Init() tea.Cmd  { return m.spinner.Tick }
 
 func (m *Model) Run() tea.Cmd {
 	m.DismissCompletion()
@@ -318,13 +315,6 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			}
 		}
 		return m, nil
-	case spinner.TickMsg:
-		if !m.loading {
-			return m, nil
-		}
-		var cmd tea.Cmd
-		m.spinner, cmd = m.spinner.Update(msg)
-		return m, cmd
 	case QueryResultMsg:
 		m.AddBatch(msg.Query, render.NewGrid(msg.Result), false)
 		return m, nil
@@ -583,10 +573,10 @@ func (m *Model) Scroll(delta int) {
 func (m Model) View() string { return m.ViewWithHint("") }
 
 func (m Model) ViewWithHint(resultHint string) string {
-	return m.ViewBuffer("", resultHint)
+	return m.ViewBuffer("", resultHint, "◌")
 }
 
-func (m Model) ViewBuffer(name, resultHint string) string {
+func (m Model) ViewBuffer(name, resultHint, progress string) string {
 	w, h := max(1, m.width-1), m.editorHeight()
 	t := theme.Active
 	title := func(label string, active bool) string {
@@ -633,7 +623,7 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 	case m.menu != nil:
 		label, hint, body = m.suggestionView()
 	case m.loading && !m.partial:
-		body = theme.Symbol(m.spinner.View()+" Executing query…", "~ Executing query...")
+		body = theme.Symbol(progress+" Executing query…", "~ Executing query...")
 		if resultHint != "" {
 			body = components.Muted(resultHint)
 		}
@@ -651,7 +641,7 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 	case m.results.Data != nil:
 		result := m.results.Data
 		if m.partial {
-			label += " " + theme.Symbol(m.spinner.View(), "~") + components.Muted(" partial  "+result.Summary())
+			label += " " + theme.Symbol(progress, "~") + components.Muted(" partial  "+result.Summary())
 		}
 		if resultHint != "" {
 			hint = resultHint
