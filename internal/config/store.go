@@ -35,6 +35,10 @@ func LoadFromPath(path string) (*Config, error) {
 
 // SaveToPath writes the config to the given path, creating parent directories if needed.
 func SaveToPath(path string, cfg *Config) error {
+	return saveToPath(path, cfg, nil)
+}
+
+func saveToPath(path string, cfg *Config, beforeReplace func() error) error {
 	// Never persist a secret reference together with inline credentials.
 	for _, c := range cfg.Connections {
 		if c.Keyring != "" || c.HasSecretRef() || c.SSH != nil {
@@ -65,6 +69,11 @@ func SaveToPath(path string, cfg *Config) error {
 	}
 	if closeErr != nil {
 		return closeErr
+	}
+	if beforeReplace != nil {
+		if err := beforeReplace(); err != nil {
+			return err
+		}
 	}
 	return os.Rename(f.Name(), path)
 }
