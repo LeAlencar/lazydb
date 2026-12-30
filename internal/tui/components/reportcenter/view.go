@@ -74,7 +74,7 @@ func (m Model) View(width, height int, identity string, required int, loading bo
 			action = "new review"
 		}
 		hint = "enter " + action + "   esc close"
-		if i.Receipt != nil {
+		if i.Receipt != nil && i.Receipt.HasPaths() {
 			hint = "enter " + action + "  ^P paths  esc"
 		}
 	} else {

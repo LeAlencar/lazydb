@@ -22,7 +22,7 @@ import (
 
 const (
 	maxLayoutBytes = 64 << 10
-	maxSections    = 12
+	maxSections    = export.MaxPackageSections
 )
 
 func dashboardGuide() any {
@@ -81,6 +81,7 @@ type layoutSection struct {
 	Chart  *chart.Spec `json:"chart"`
 	Metric bool        `json:"metric"`
 
+	id    string // Public identifier for report packages only.
 	bound *boundReport
 	mask  export.Mask
 }
@@ -126,26 +127,33 @@ func validHeading(text string) bool {
 	return len(text) <= 256 && strings.TrimSpace(text) != "" && strings.IndexFunc(text, unicode.IsControl) < 0
 }
 
-func loadDashboard(path string, params []string) (*dashboardLayout, error) {
-	unreadable := errors.New("dashboard requires a regular UTF-8 JSON layout up to 64 KiB")
+func readLayout(path string, layout any) error {
+	unreadable := errors.New("expected a regular UTF-8 JSON layout up to 64 KiB")
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > maxLayoutBytes {
-		return nil, unreadable
+		return unreadable
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, unreadable
+		return unreadable
 	}
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, maxLayoutBytes+1))
 	if err != nil || len(raw) > maxLayoutBytes || !utf8.Valid(raw) {
-		return nil, unreadable
+		return unreadable
 	}
-	var layout dashboardLayout
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if !validLayoutValue(json.NewDecoder(bytes.NewReader(raw)), 0) || d.Decode(&layout) != nil || d.Decode(new(any)) != io.EOF {
-		return nil, errors.New("invalid dashboard JSON, use unique lowercase fields and no nulls")
+	if !validLayoutValue(json.NewDecoder(bytes.NewReader(raw)), 0) || d.Decode(layout) != nil || d.Decode(new(any)) != io.EOF {
+		return errors.New("invalid layout JSON, use unique lowercase fields and no nulls")
+	}
+	return nil
+}
+
+func loadDashboard(path string, params []string) (*dashboardLayout, error) {
+	var layout dashboardLayout
+	if err := readLayout(path, &layout); err != nil {
+		return nil, err
 	}
 	if !validHeading(layout.Title) || len(layout.Sections) < 1 || len(layout.Sections) > maxSections {
 		return nil, fmt.Errorf("dashboard requires a title and 1 to %d sections", maxSections)
@@ -161,7 +169,7 @@ func (layout *dashboardLayout) prepare(params []string) error {
 	for _, arg := range params {
 		name, _, ok := strings.Cut(arg, "=")
 		if !ok || name == "" || values[name] != "" {
-			return errors.New("supply each dashboard --param NAME=VALUE once")
+			return errors.New("supply each --param NAME=VALUE once")
 		}
 		values[name] = arg
 	}
@@ -191,6 +199,9 @@ func (layout *dashboardLayout) prepare(params []string) error {
 		t := templates[s.Report]
 		if t == nil {
 			t, err = reporttemplate.Load(s.Report)
+			if err != nil && s.id != "" {
+				return fmt.Errorf("section %d requires a valid local saved report, see report list", i+1)
+			}
 			if err != nil {
 				return fmt.Errorf("section %d: %w", i+1, err)
 			}
@@ -207,6 +218,9 @@ func (layout *dashboardLayout) prepare(params []string) error {
 			}
 		}
 		args, err := t.Args(selected)
+		if err != nil && s.id != "" {
+			return fmt.Errorf("check typed --param values for section %d with report describe", i+1)
+		}
 		if err != nil {
 			return fmt.Errorf("section %d: %w", i+1, err)
 		}
@@ -214,7 +228,7 @@ func (layout *dashboardLayout) prepare(params []string) error {
 	}
 	for name := range values {
 		if _, ok := types[name]; !ok {
-			return errors.New("unknown dashboard --param name")
+			return errors.New("unknown --param name")
 		}
 	}
 	return nil

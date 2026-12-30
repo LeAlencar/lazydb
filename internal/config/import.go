@@ -66,7 +66,8 @@ func validImportValue(d *json.Decoder, manifest bool, depth int, parent string) 
 			if err != nil || !ok || strings.ContainsRune(name, utf8.RuneError) {
 				return false
 			}
-			if manifest && strings.Trim(name, "abcdefghijklmnopqrstuvwxyz_") != "" {
+			// Report names are user keys in version 2 import-op profiles.
+			if manifest && !(depth == 3 && parent == "required_report_masks") && strings.Trim(name, "abcdefghijklmnopqrstuvwxyz_") != "" {
 				return false
 			}
 			// Preserve user labels in maps. Struct fields, by contrast, are

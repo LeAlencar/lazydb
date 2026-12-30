@@ -47,8 +47,10 @@ func (m *Model) mouse(event tea.MouseMsg) tea.Cmd {
 	if _, ok := event.(tea.MouseMotionMsg); ok {
 		switch m.drag {
 		case vertical:
+			m.panes.Explorer = 0
 			m.customWidth = min(m.width-34, max(16, x))
 		case horizontal:
+			m.panes.SQL = 0
 			m.customHeight = min(m.height-8, max(9, m.height-2-y))
 		case sqlVertical:
 			m.resizeSQLSplit(x - m.leftWidth())

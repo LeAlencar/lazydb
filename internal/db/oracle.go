@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"net"
@@ -121,8 +122,8 @@ func (b *oracleBackend) ReadQuery(ctx context.Context, statement string, limit i
 	return b.readQuery(ctx, statement, readOptions{limit: limit})
 }
 
-func (b *oracleBackend) readQuery(ctx context.Context, statement string, out readOptions) (*QueryResult, error) {
-	statement, _, err := oracleStatement(statement, true)
+func (b *oracleBackend) readQuery(ctx context.Context, statement string, out readOptions) (result *QueryResult, err error) {
+	statement, _, err = oracleStatement(statement, true)
 	if err != nil {
 		return nil, errcode.InvalidInput.Wrap(err)
 	}
@@ -131,11 +132,29 @@ func (b *oracleBackend) readQuery(ctx context.Context, statement string, out rea
 	}
 	// go-ora rejects sql.TxOptions.ReadOnly. Disable autocommit and make
 	// SET TRANSACTION the first statement on this transaction's connection.
-	tx, err := b.pool.BeginTx(ctx, nil)
+	conn, err := b.pool.Conn(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer conn.Close()
+	// go-ora retains the BeginTx context for Rollback. A cancelled
+	// context would send a second break while rolling back. BeginTx only
+	// disables autocommit here. Both statements still use the caller's ctx.
+	tx, err := conn.BeginTx(context.WithoutCancel(ctx), nil)
+	if err != nil {
+		return nil, err
+	}
+	// Pin the session through rollback. A cancelled cursor can leave an
+	// Oracle break pending even after Rollback returns. Streaming also
+	// cancels the cursor on early termination, including a row limit.
+	defer func() {
+		rollbackErr := tx.Rollback()
+		interrupted := out.consume != nil && (err != nil || result != nil && result.Truncated)
+		if rollbackErr != nil || ctx.Err() != nil || interrupted {
+			// Discard only this session. Never replay the statement.
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+		}
+	}()
 	if _, err := tx.ExecContext(ctx, "SET TRANSACTION READ ONLY"); err != nil {
 		return nil, err
 	}

@@ -54,6 +54,7 @@ func TestOperatorLayout(t *testing.T) {
 		{"no-color-reduced", theme.Terminal, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("TERM", "xterm-256color")
 			t.Setenv("NO_COLOR", "")
 			a := config.Appearance{Theme: string(tc.palette), ReducedMotion: tc.reduced, RelatedPreview: new(false), Mouse: new(false)}
 			o := operatorLayout{theme.Palette(tc.palette), colorprofile.TrueColor, uv.AttrBold, "›"}
@@ -144,13 +145,20 @@ ORDER BY id`
 	chooseTemplateEdit(t, m, drive, "orders")
 	key(controlKey('p'), operatorWide)
 	check("template-review", func(f cellFrame, small bool) {
-		x, y, action := 18, 6, 17
 		if small {
-			x, y, action = 3, 2, 9
+			f.span(3, 2, "Replace template?", title)
+			f.span(3, 4, "History off", body)
+			f.span(3, 9, "^Y replace h keep tab edit", hint)
+			key(tea.KeyDown)
+			scrolled := drawCells(t, operatorSmall, m.View().Content, o.profile)
+			scrolled.span(3, 7, "reports/orders.sql", body)
+			key(tea.KeyUp)
+			return
 		}
-		f.span(x, y, "Replace template?", title)
-		f.span(x, y+2, "reports/orders.sql", body)
-		f.span(x, action, "^Y replace  tab edit  esc", hint)
+		f.span(18, 5, "Replace template?", title)
+		f.span(18, 7, "History off", body)
+		f.span(18, 10, "reports/orders.sql", body)
+		f.span(18, 19, "^Y replace  h keep  tab edit", hint)
 	})
 	key(tea.KeyEscape)
 	if m.dialog != nil || m.View().Content != editor {
@@ -193,7 +201,7 @@ ORDER BY id`
 		f.span(2, 8, o.marker, selected)
 		f.span(id, 8, "103", uv.Style{Fg: p.Primary, Bg: p.Selected, Attrs: o.bold | uv.AttrReverse})
 		f.span(email, 8, "[REDACTED]", uv.Style{Fg: p.Fg, Bg: p.Selected})
-		f.span(2, f.Height()-2, "e export  tab edit  esc", hint)
+		f.span(2, f.Height()-2, "e export  c chart  tab edit", hint)
 	})
 	key(tea.KeyEscape)
 	if m.dialog != nil || m.View().Content != center {

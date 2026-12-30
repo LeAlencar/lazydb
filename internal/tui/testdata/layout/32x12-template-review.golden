@@ -1,12 +1,12 @@
- ▞ lazydb  ●  North / first  +
+ ▞ lazydb ● Nor…/fir…/orders  +
  ──────────────────────────────
    Replace template?
 
-   reports/orders.sql
-   Shared by all profiles. No
-    SQL will run.
-   Required parameters (1)
-   ↑↓ 1/11
-   ^Y replace  tab edit  esc
+   History off · h to keep th
+   e old SQL in plain text
+   Presets  none found
+   Schedules  none found
+   ↑↓ 1/15
+   ^Y replace h keep tab edit
  ──────────────────────────────
 

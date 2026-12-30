@@ -1,4 +1,4 @@
- ▞ lazydb  ●  North / first · main.orders  +                                                         SQLite   READ ONLY
+ ▞ lazydb  ●  North / first / main.orders  +                                                         SQLite   READ ONLY
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
   Sample  orders
   Target  North / first · SQLite  ·  demo @ local
@@ -21,5 +21,5 @@
 
 
   Export reruns for all rows
-  e export  tab edit  esc                                                                    arrows move  enter record
+  e export  c chart  tab edit                                                        arrows move  i cell  enter record
 ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -264,6 +264,11 @@ func (m *pagedView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
+	// Viewer navigation and search must never load a neighboring page.
+	if m.cell != nil {
+		_, cmd := m.renderView.Update(msg)
+		return m, cmd
+	}
 	if k, ok := msg.(tea.KeyPressMsg); ok && !m.grid.FindingField() {
 		key := k.String()
 		if m.input.Focused() {

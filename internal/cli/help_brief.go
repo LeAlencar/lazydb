@@ -24,6 +24,14 @@ func isBriefFlag(arg string) bool {
 	return arg == "--brief" || strings.HasPrefix(arg, "--brief=")
 }
 
+func (cmd command) indexEntry() indexCommand {
+	entry := indexCommand{Name: cmd.Name, ID: cmd.formID(), Description: cmd.Description}
+	if cmd.Name == "connections" {
+		entry.Aliases = []string{"connections list"}
+	}
+	return entry
+}
+
 // Preserve registry order and the full path without building any schemas.
 func briefGuide(version string) commandIndex {
 	index := commandIndex{
@@ -33,11 +41,7 @@ func briefGuide(version string) commandIndex {
 		Commands:      make([]indexCommand, 0, len(commands)),
 	}
 	for _, cmd := range commands {
-		entry := indexCommand{Name: cmd.Name, ID: cmd.formID(), Description: cmd.Description}
-		if cmd.Name == "connections" {
-			entry.Aliases = []string{"connections list"}
-		}
-		index.Commands = append(index.Commands, entry)
+		index.Commands = append(index.Commands, cmd.indexEntry())
 	}
 	return index
 }

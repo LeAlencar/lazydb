@@ -7,7 +7,7 @@ missing profile exits with 2 and an unreadable profile can exit with 1.
 `lazydb --help --json` lists the installed `error_codes`.
 
 ```json
-{"error":{"action":"correct_input","code":"invalid_input","message":"--timeout and --limit must be positive"}}
+{"error":{"action":"correct_input","code":"invalid_input","message":"--timeout and --limit must be positive","recovery":{"next":"correct_input"}}}
 ```
 
 Branch on `code`. The suggested `action` is a fixed identifier. These fields
@@ -29,11 +29,64 @@ include sensitive display text in `message` and the PostgreSQL `hint`.
 | `busy` | `retry` | A recognized lock, deadlock or serialization conflict interrupted the operation. |
 | `operation_failed` | `stop` | Inspect the failure privately. The cause is uncertain. |
 
-Only `busy` includes `"retryable":true`. Limit retries, wait between attempts
-and replay only operations you know are safe to repeat. An absent hint gives
-no assurance that retrying will help. Stop on unknown codes. Classification
-uses typed errors and driver numbers. For instance, a missing or invisible
-table alone cannot establish a permission denial.
+Only `busy` includes `"retryable":true`. It identifies contention and gives
+no assurance about an earlier operation's outcome. Stop on unknown codes.
+Classification uses typed errors and driver numbers. For instance, a missing
+or invisible table alone cannot establish a permission denial.
+
+## Recovery hints
+
+Read the optional `error.recovery` on CLI stderr or `result._meta.error.recovery`
+on an MCP tool failure. Its required `next` is a fixed identifier. The only
+additional member is `recover_only: true` for MCP receipt lookup. The object
+never echoes arguments, IDs, paths, SQL, values or error text. Lazydb takes
+no action on the hint.
+
+| `next` | What the caller can do |
+| --- | --- |
+| `correct_input` | Supply missing SQL or arguments, or correct the invalid input against the command or tool schema. |
+| `check_profile` | Confirm the intended target and profile with the operator. |
+| `check_permissions` | Stop and check access with the operator. Respect denials, approval requirements and exhausted budgets. |
+| `consider_new_read` | For a read with `busy`, `timeout` or `connection_failed`, wait, review the deadline or reconnect as appropriate. Confirm that a fresh, bounded read is safe and authorized. It can consume budget and return different rows. Check for [functions with side effects](../README.md#read-only-query-limits). |
+| `review_completeness` | Check the producer's truncation flag and the export cap. Keep the completeness requirement and masks. |
+| `inspect_outputs` | Stop and reconcile files, receipts and any checkpoint privately. Preserve conflicting destinations. Never infer completion from a filename. |
+| `inspect_batch` | Check each target's status, stage and receipt on stdout and in the [batch manifest](export-recovery.md#multi-client-batch). Keep successes, even on exit 1. Never replay the whole batch to recover missing targets. |
+| `inspect_verification` | Read the completed [verification](report-verify.md) findings on stdout. Withhold the delivery. |
+| `recover_receipt` | An MCP export is in progress or the server could not confirm a receipt commit. Wait for the original operation, then use only [receipt lookup](mcp-export-recovery.md) with the same tool, arguments, request ID and authorization plus `"recover_only":true`. |
+| `stop` | Respect cancellation or investigate the failure privately. |
+
+**Never automatically retry.** Always honor cancellation, even when there
+are files or a batch to inspect. A missing or partial reply can follow a
+completed export. If the original MCP call supplied a `request_id`, the
+operator can also check `lazydb mcp receipt REQUEST_ID --json` offline.
+If a lookup cannot confirm completion, stop and reconcile with the operator.
+Never drop `recover_only`, invent a new ID or run SQL to find an old receipt.
+
+Clients reading the v0.8.0 fields can ignore `recovery`. Exit codes, stream
+placement, actions, retry flags and receipt formats are unchanged. Strict
+schema validators should fetch [scoped help](command-help.md) from the
+installed binary since older schemas reject extra keys. With an absent or
+unrecognized hint, stop and inspect the existing error and any outputs.
+
+### Try the demo
+
+Run each command once in a Unix shell. The first two fail before returning
+rows. The last two show why an export needs separate handling.
+
+```sh
+work=$(mktemp -d) || exit 1
+lazydb --demo query --json </dev/null
+lazydb --demo ping --timeout 1ns --json
+lazydb --demo report 'SELECT id FROM orders' --limit 1 --require-complete \
+  --csv "$work/orders.csv" --json
+touch "$work/taken.csv"
+lazydb --demo report 'SELECT 1' --csv "$work/taken.csv" --json
+```
+
+Expect `correct_input` (exit 2), then `consider_new_read`,
+`review_completeness` and `inspect_outputs` (exit 1 each). The existing
+file stays untouched. For a lost MCP response, try the
+[two-session demo](mcp-export-recovery.md#try-it-with-synthetic-data).
 
 ## Query diagnostics
 
@@ -58,7 +111,7 @@ The CLI retains the PostgreSQL SQLSTATE and replaces the server's message
 and hint with fixed text.
 
 ```json
-{"error":{"action":"stop","category":"missing_object","code":"operation_failed","column":3,"hint":"Check the schema, spelling and case against the visible catalog.","line":2,"message":"Object not found or not visible","position":16,"sqlstate":"42703"}}
+{"error":{"action":"stop","category":"missing_object","code":"operation_failed","column":3,"hint":"Check the schema, spelling and case against the visible catalog.","line":2,"message":"Object not found or not visible","position":16,"recovery":{"next":"stop"},"sqlstate":"42703"}}
 ```
 
 - `position`, `line` and `column` start at 1 in the submitted statement.
@@ -80,31 +133,30 @@ and hint with fixed text.
   a generic SQLite failure. SQLite can use the same code for malformed SQL.
   Lazydb never infers a cause or position from message text.
 
-In the [SQL editor](statements.md), a known error location moves the cursor
-in an unchanged, focused draft. An active selection, a moved cursor or an
-open completion menu stays in place. When the draft changes or the submitted
-text occurs more than once, the error shows the line and column within the
-submitted statement. Without a reliable position, the editor shows guidance
-and leaves the cursor where it is.
+In the [SQL editor](statements.md#find-a-query-error), a caret marker
+points to the reported character in the original buffer. Lazydb keeps the
+submitted range even when the same statement occurs twice. Press **Alt+E**
+to jump there. After edits or when the submitted SQL differs from the
+recorded range, coordinates refer only to the submitted statement.
+Without a reliable position, the editor shows guidance and leaves the
+cursor where it is.
 
 ## Small Python client
 
-With `lazydb` on PATH, this demo corrects a known bad limit once.
+With `lazydb` on PATH, this demo handles a missing input without resubmitting it.
 
 ```python
 import json
 import subprocess
 
-def query(limit):
-    return subprocess.run(
-        ["lazydb", "--json", "--demo", "query", "--limit", str(limit)],
-        input="SELECT 1", text=True, capture_output=True,
-    )
-
-result = query(0)
-if result.returncode and json.loads(result.stderr)["error"]["code"] == "invalid_input":
-    result = query(1)
+result = subprocess.run(
+    ["lazydb", "--json", "--demo", "query"],
+    input="", text=True, capture_output=True,
+)
 if result.returncode:
+    error = json.loads(result.stderr)["error"]
+    if error["code"] == "invalid_input" and error.get("recovery", {}).get("next") == "correct_input":
+        print("Supply a reviewed read-only query.")
     raise SystemExit(result.returncode)
 print(json.loads(result.stdout)["row_count"])
 ```
@@ -116,9 +168,16 @@ For a failed `tools/call`, check `result.isError` and read the same fields at
 schemas and `structuredContent` are unchanged.
 
 ```json
-{"isError":true,"content":[{"type":"text","text":"database operation timed out"}],"_meta":{"error":{"code":"timeout","action":"review_timeout","category":"timeout","hint":"Narrow the request or review the deadline."}}}
+{"isError":true,"content":[{"type":"text","text":"database operation timed out"}],"_meta":{"error":{"code":"timeout","action":"review_timeout","category":"timeout","hint":"Narrow the request or review the deadline.","recovery":{"next":"consider_new_read"}}}}
 ```
 
-An unknown tool keeps JSON-RPC error number `-32602` and carries the fields
-in `error.data`. Startup failures before a session use CLI stderr. A client
-that cancels a request or closes the transport may receive no response.
+An in-progress tracked export returns this object in `_meta.error`.
+
+```json
+{"code":"operation_failed","action":"stop","recovery":{"next":"recover_receipt","recover_only":true}}
+```
+
+An unknown tool keeps JSON-RPC error number `-32602` and carries only
+`code` and `action` in `error.data`. Startup failures before a session use
+CLI stderr. A client that cancels a request or closes the transport may
+receive no response.

@@ -17,6 +17,7 @@ import (
 // Negative offsets select the extra label lines above the value.
 type recordState struct {
 	open            bool
+	cue             string
 	visible, offset int
 	finding         bool
 	draft           string
@@ -194,6 +195,9 @@ func (m Model) recordView(w, h int) string {
 	return strings.Join(lines, "\n")
 }
 
+// SetRecordCue uses spare heading cells only and never changes the wrapped lines.
+func (m *Model) SetRecordCue(cue string) { m.record.cue = cue }
+
 func (m Model) recordHeading(w int) string {
 	if m.record.finding {
 		prompt := "/ Field  "
@@ -221,6 +225,9 @@ func (m Model) recordHeading(w int) string {
 			}
 		}
 		title = components.Across(w, ansi.Truncate(title, max(1, w-len(status)-2), "…"), status)
+	}
+	if m.record.cue != "" {
+		title = components.Across(w, title, m.record.cue)
 	}
 	return components.Title(ansi.Truncate(title, w, "…"))
 }

@@ -29,6 +29,7 @@ func (w *workspace) sqlPanes() (left, right *sqlBuffer) {
 
 func (m *Model) toggleSQLSplit() tea.Cmd {
 	if m.split.other != nil {
+		m.queryeditor.SetFocusMode(false)
 		m.split.collapsed = !m.split.collapsed
 		return m.move("j")
 	}
@@ -40,7 +41,7 @@ func (m *Model) toggleSQLSplit() tea.Cmd {
 }
 
 func (m *Model) splitWith(b *sqlBuffer) tea.Cmd {
-	m.split = sqlSplit{other: m.sqlBuffer, activeRight: true, fraction: 0.5}
+	m.split = sqlSplit{other: m.sqlBuffer, activeRight: true, fraction: m.splitFraction()}
 	return m.selectBuffer(b)
 }
 
@@ -58,7 +59,7 @@ const minSQLPane = 32
 // left pane. Zero means only the selected buffer is visible.
 func (m Model) sqlDivider() int {
 	space := m.width - m.leftWidth() - 1
-	if m.split.other == nil || m.split.collapsed || space < 2*minSQLPane {
+	if m.split.other == nil || m.split.collapsed || m.queryeditor.FocusMode() || space < 2*minSQLPane {
 		return 0
 	}
 	return min(space-minSQLPane, max(minSQLPane, int(math.Round(float64(space)*m.split.fraction))))
@@ -79,19 +80,16 @@ func (m *Model) resizeSQLSplit(x int) {
 }
 
 func (m Model) activeGridWidth() int {
-	width := m.width - m.leftWidth()
-	if x := m.sqlDivider(); m.activePanel == panelQuery && x > 0 {
-		if m.split.activeRight {
-			width -= x + 1
-		} else {
-			width = x
-		}
+	if m.activePanel == panelQuery {
+		return m.queryeditor.ResultWidth()
 	}
-	return width - 1
+	return m.width - m.leftWidth() - 1
 }
 
 func (m *Model) layoutSQL(w, h int) {
+	m.queryeditor.SetResultLayout(m.panes.Beside, m.panes.EditorPercent)
 	if x := m.sqlDivider(); x > 0 {
+		m.split.other.queryeditor.SetResultLayout(m.panes.Beside, m.panes.EditorPercent)
 		left, right := m.sqlPanes()
 		left.queryeditor.SetPaneSize(x, h, "L")
 		right.queryeditor.SetPaneSize(w-x-1, h, "R")
@@ -119,7 +117,7 @@ func (m Model) sqlView(top, height int) string {
 				hint = "click city to filter"
 			}
 		}
-		return b.queryeditor.ViewBuffer(b.label(), hint)
+		return b.queryeditor.ViewBuffer(b.label(), hint, m.progress.marker())
 	}
 	if m.sqlDivider() == 0 {
 		return view(m.sqlBuffer)
@@ -134,6 +132,9 @@ func (m Model) sqlView(top, height int) string {
 // Tab follows the visual order Explorer, table, left SQL, right SQL. Keep
 // normal panel traversal if only the selected buffer fits.
 func (m *Model) cyclePanel(back bool) tea.Cmd {
+	if m.queryeditor.FocusMode() {
+		m.toggleSQLFocus()
+	}
 	count, direction := panel(2), panel(1)
 	if m.showQuery {
 		count++
@@ -151,6 +152,13 @@ func (m *Model) cyclePanel(back bool) tea.Cmd {
 	}
 	m.focus(next)
 	return m.transition()
+}
+
+// Temporarily override geometry, leaving the tab's expansion, split ratio,
+// pane order and preferred sizes untouched. No query or animation is needed.
+func (m *Model) toggleSQLFocus() {
+	m.queryeditor.SetFocusMode(!m.queryeditor.FocusMode())
+	m.snapLayout()
 }
 
 func (m Model) bufferShortcuts() []bufferShortcut {

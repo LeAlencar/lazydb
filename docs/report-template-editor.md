@@ -6,6 +6,9 @@ selection is highlighted. Choose a saved name instead to edit that file.
 Opening, reviewing and saving work offline. Your SQL buffer, cursor and
 results stay in place.
 
+On a replacement review, press **h** to [keep and restore prior SQL](template-versions.md).
+Retention is off by default. Review the old SQL for sensitive literals first.
+
 ## Try it with demo orders
 
 Start `lazydb --demo`. Press **Ctrl+B** followed by **a** to open an empty

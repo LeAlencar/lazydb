@@ -65,6 +65,54 @@ func TestOfflineCLI(t *testing.T) {
 	}
 }
 
+func TestDeliveryQualityCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(testutil.RealTempDir(t))
+	saveReportSQL(t, "orders", "SELECT 1 AS id UNION ALL SELECT 2")
+	doc := readCommandHelp(t, "report deliver")
+	guide, _ := run(t, "", 0, "--help", "--json")
+	for _, flag := range qualityFlags {
+		f := doc.Forms[0].Flags[flag]
+		if f == nil || f.Minimum == nil || *f.Minimum != 0 || f.Default != "" || !strings.Contains(guide, flag) {
+			t.Fatal(flag)
+		}
+		for _, shell := range []string{"bash", "fish", "zsh"} {
+			script, err := completion(shell)
+			if err != nil || !strings.Contains(script, flag) {
+				t.Fatal(shell, flag, err)
+			}
+		}
+	}
+	base := []string{"report", "deliver", "orders", "--output-format=csv", "--zip=private.zip", "--json"}
+	for _, extra := range [][]string{
+		{"--demo", "--min-rows=-1"}, {"--demo", "--min-rows=2", "--max-rows=1"}, {"--demo", "--max-rows=private"},
+		{"--demo", "--max-rows=1", "--max-rows=2"}, {"--demo", "--max-drop-percent=10", "--delivery-id=test"},
+		{"--conn=reader", "--max-rise-percent=0"}, {"--conn=reader", "--max-drop-percent=101", "--delivery-id=test"},
+		{"--conn=reader", "--max-drop-percent=10", "--delivery-id=private/id"}, {"--conn=reader", "--delivery-id=test"},
+		{"--demo", "--mask", "--max-rows=1"},
+	} {
+		_, msg := run(t, "", 2, slices.Concat(base, extra)...)
+		if strings.Contains(msg, "private") {
+			t.Fatal(msg)
+		}
+	}
+	run(t, "", 2, "--demo", "query", "SELECT 1", "--max-rows=0")
+	out, _ := run(t, "", 0, append(base, "--conn=reader", "--delivery-id=test", "--max-drop-percent=10", "--dry-run")...)
+	plan := readReportPlan(t, out)
+	if !slices.Contains(plan.Deferred, "compatible_baseline") || !slices.Contains(plan.Verified, "quality_thresholds") {
+		t.Fatal(out)
+	}
+	_, msg := run(t, "", 1, append(base, "--demo", "--limit=1", "--max-rows=1")...)
+	if !strings.Contains(msg, "export_incomplete") {
+		t.Fatal(msg)
+	}
+	_, msg = run(t, "", 1, append(base, "--demo", "--max-rows=1")...)
+	if !strings.Contains(msg, `"quality_rule":"max_rows"`) {
+		t.Fatal(msg)
+	}
+	run(t, "", 0, append(base, "--demo", "--min-rows=2", "--max-rows=02")...)
+}
+
 func TestReceiptTrendCLI(t *testing.T) {
 	reportMaskProfiles(t)
 	t.Chdir(t.TempDir())
@@ -175,6 +223,54 @@ func TestBatchReportCLI(t *testing.T) {
 		got.Targets[0].Receipt.RowCount != 7 || got.Targets[1].ErrorCode != "invalid_input" || got.Targets[1].Receipt != nil {
 		t.Fatal(out.String(), err)
 	}
+	checkCLIRecovery(t, stderr.String(), "inspect_batch")
+	raw, err := os.ReadFile(got.Manifest)
+	if err != nil || bytes.Contains(raw, []byte(`"recovery"`)) || bytes.Contains(out.Bytes(), []byte(`"recovery"`)) {
+		t.Fatal("recovery must not change the batch receipt or canonical manifest")
+	}
+}
+
+func TestBatchCheckCLI(t *testing.T) {
+	isolatedCLI(t)
+	schemaFile(t, "north-dev", "CREATE TABLE Sales(Amount INT, Email TEXT DEFAULT 'private_default'); INSERT INTO Sales VALUES(1, 'private_row')")
+	schemaFile(t, "south-dev", "CREATE TABLE Sales(Amount INT)")
+	schemaFile(t, "west-dev", "CREATE TABLE sales(Amount INT, Email TEXT)")
+	schemaFile(t, "east-dev", "CREATE TABLE Sales(Amount TEXT, email TEXT)")
+	for _, client := range []string{"north", "south", "west", "east"} {
+		run(t, "", 0, "clients", "add", client, "--profile", client+"-dev")
+	}
+	t.Setenv("CHECK_PRIVATE_URL", "")
+	run(t, "", 0, "connections", "add", "offline", "--env", "CHECK_PRIVATE_URL")
+	saveBatchRequirements(t, "sales", "SELECT lazydb_report_fault('private_check'), Email, Amount FROM Sales", batchSalesRequirements)
+	reportFaults.Store("private_check", func() error { t.Error("ran the report"); return nil })
+	defer reportFaults.Delete("private_check")
+	doc := readCommandHelp(t, "batch check")
+	flags := doc.Forms[0].Flags
+	if flags["param"] != nil || flags["dry-run"] != nil || flags["limit"] != nil || flags["target"] == nil || !flags["target"].Repeatable {
+		t.Fatal("invalid batch check flags")
+	}
+	args := []string{"batch", "check", "sales", "--clients", "north,south,west,east", "--target", "offline", "--concurrency", "2"}
+	var out, stderr bytes.Buffer
+	if Run(t.Context(), "test", append(args, "--json"), nil, &out, &stderr) != 1 || strings.Contains(out.String()+stderr.String(), "private") {
+		t.Fatal(out.String(), stderr.String())
+	}
+	checkHelpSchema(t, doc.Forms[0].Result, out.String(), true)
+	checkHelpSchema(t, doc.ErrorSchema, stderr.String(), true)
+	var got batchCheckResult
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Compatible != 1 || got.Incompatible != 3 || got.Unknown != 1 || len(got.Targets) != 5 ||
+		len(got.Targets[1].Reasons) != 1 || len(got.Targets[2].Reasons) != 1 || len(got.Targets[3].Reasons) != 2 || len(got.Targets[4].Reasons) != 1 ||
+		got.Targets[0].Status != "compatible" || got.Targets[1].Reasons[0] != (batchCheckReason{Code: "missing_column", Schema: "main", Table: "Sales", Column: "Email"}) ||
+		got.Targets[2].Reasons[0].Code != "missing_table" || got.Targets[3].Reasons[0].Code != "type_mismatch" ||
+		got.Targets[3].Reasons[1].Code != "missing_column" || got.Targets[4].Reasons[0].ErrorCode != errcode.InvalidProfile {
+		t.Fatal(out.String(), err)
+	}
+	out.Reset()
+	stderr.Reset()
+	if Run(t.Context(), "test", append(args, "--format", "table"), nil, &out, &stderr) != 1 ||
+		!strings.Contains(out.String(), "south / south-dev · incompatible\n  missing_column · main · Sales · Email") ||
+		!strings.Contains(out.String(), "offline · unknown") || strings.Contains(out.String()+stderr.String(), "private") {
+		t.Fatal(out.String(), stderr.String())
+	}
 }
 
 // A completed integrity check has a result even when the delivery fails.
@@ -193,6 +289,7 @@ func TestReportVerifyCLI(t *testing.T) {
 	checkHelpSchema(t, doc.Forms[0].Result, strings.Replace(out.String(), `"status":"match"`, `"status":"unknown"`, 1), false)
 	checkHelpSchema(t, doc.ErrorSchema, stderr.String(), true)
 	var v export.Verification
+	checkCLIRecovery(t, stderr.String(), "inspect_verification")
 	if err := json.Unmarshal(out.Bytes(), &v); err != nil || v.OK || !v.Observed.OK || v.Declared.Completeness != "incomplete" ||
 		v.Declared.RowCount != 2 || !slices.Equal(v.Declared.MaskedColumns, []int{1}) || len(v.MissingMasks) != 0 {
 		t.Fatal(out.String(), err)
@@ -205,6 +302,9 @@ func TestReportDeliverCLI(t *testing.T) {
 	saveReportSQL(t, "orders", "SELECT id FROM orders ORDER BY id")
 	args := []string{"--demo", "report", "deliver", "orders", "--output-format", "csv", "--zip", "orders.zip"}
 	doc := readCommandHelp(t, "report deliver")
+	_, reviewErr := run(t, "publish\n", 2, append(args, "--review", "--json")...)
+	checkHelpSchema(t, doc.ErrorSchema, reviewErr, true)
+	checkErrorCode(t, reviewErr, "invalid_input", "correct_input")
 	out, _ := run(t, "", 0, append(args, "--format=json")...)
 	checkHelpSchema(t, doc.Forms[0].Result, out, true)
 	var receipt export.DeliveryReceipt
@@ -219,6 +319,41 @@ func TestReportDeliverCLI(t *testing.T) {
 	if !strings.Contains(human, "Verified local ZIP human.zip") || !strings.Contains(human, "7 rows per file") {
 		t.Fatal(human)
 	}
+}
+
+func TestReportPackageCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(testutil.RealTempDir(t))
+	prepareHelpExample(t, "report package")
+	doc := readCommandHelp(t, "report package")
+	form := doc.Forms[0]
+	if !form.Flags["file"].Required || !form.Flags["zip"].Required || !form.Flags["param"].Repeatable ||
+		form.Flags["dry-run"] == nil || form.Flags["report-theme"] == nil || len(form.ExactlyOne) != 4 || form.Flags["output-format"] != nil {
+		t.Fatal("wrong package flags")
+	}
+	args := []string{"report", "package", "-f", "package.json", "--param=minimum=0", "--zip=overview.zip"}
+	for _, flags := range [][]string{
+		nil, {"--demo=false"}, {"--conn=reader", "--demo"}, {"--demo", "--demo"},
+		{"--demo", "--dry-run", "--html=other.html"}, {"--demo", "--output-format=csv"},
+		{"--demo", "--param=minimum=1"}, {"--demo", "--timeout=0s"}, {"--demo", "--mask=email"},
+		{"--demo", "--zip=second.zip"}, {"--demo", "--format=csv"},
+	} {
+		_, message := run(t, "", 2, slices.Concat(args, []string{"--json"}, flags)...)
+		checkHelpSchema(t, doc.ErrorSchema, message, true)
+	}
+	out, _ := run(t, "", 0, append(args, "--conn=unknown", "--dry-run")...)
+	checkHelpSchema(t, form.Result, out, true)
+	if !strings.Contains(out, "required_profile_masks") || strings.Contains(out, "unknown") {
+		t.Fatal(out)
+	}
+	human, _ := run(t, "", 0, append(args, "--demo", "--format=table")...)
+	for _, want := range []string{"Verified local ZIP overview.zip", "section-01.csv", "section-02.csv", "7 rows", "Review overview.html", "separate read-only queries"} {
+		if !strings.Contains(human, want) {
+			t.Fatal(human)
+		}
+	}
+	_, message := run(t, "", 1, append(args, "--demo")...)
+	checkErrorCode(t, message, "export_conflict", "choose_new_file")
 }
 
 func TestReportCompareCLI(t *testing.T) {
@@ -313,6 +448,46 @@ func TestBriefHelpCLI(t *testing.T) {
 		{"query", "--brief", "--json"}, {"setup", "--brief", "--json"}, {"update", "--brief", "--json"},
 	} {
 		_, msg := run(t, "", 2, args...)
+		if strings.Contains(msg, "private") || !strings.Contains(msg, `"code":"invalid_input"`) {
+			t.Fatalf("%v: %s", args, msg)
+		}
+		checkHelpSchema(t, s, msg, true)
+	}
+}
+
+func TestTaskHelpCLI(t *testing.T) {
+	isolatedHelpCLI(t)
+	t.Setenv("LAZYDB_DSN", "private-invalid-dsn")
+	var out, stderr bytes.Buffer
+	args := []string{"help", "task", "delivery", "--json", "--limit", "1"}
+	if code := Run(t.Context(), "test", args, nil, &out, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("task help without stdin: %d, %s", code, stderr.String())
+	}
+	again, _ := run(t, "private input", 0, "--format=json", "help", "--limit=1", "task", "delivery")
+	if out.String() != again || strings.Contains(again, "private") {
+		t.Fatal("expected stable offline task help")
+	}
+	var result taskResult
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil || len(result.Commands) != 1 ||
+		result.Commands[0].Name != "report deliver" || !result.Truncated || result.Omitted != 4 {
+		t.Fatalf("unexpected limited result: %v, %s", err, again)
+	}
+
+	s := readCommandHelp(t, "query").ErrorSchema
+	for _, args := range [][]string{
+		{"help", "task"}, {"help", "task", "--limit", "1", "--json"},
+		{"help", "task", "", "--json"}, {"help", "task", "private", "--json"},
+		{"help", "task", "re", "--json"}, {"help", "task", "review", "render", "--json"},
+		{"help", "task", "preview", "--format=table"}, {"help", "task", "render", "--json=false"},
+		{"help", "task", "render", "--json", "--format=json"}, {"help", "task", "render", "--json", "--json"},
+		{"help", "task", "render", "--json", "--limit=0"}, {"help", "task", "review", "--limit=11", "--json"},
+		{"help", "task", "verify", "--limit=1", "--limit=2", "--json"},
+		{"help", "task", "verify", "--limit=private", "--json"}, {"--private=value", "help", "task", "--json"},
+		{"help", "task", "delivery", "--dsn=private", "--json"}, {"help", "task", "delivery", "--zip=private", "--json"},
+		{"help", "task", "review", "--file=-", "--json"}, {"help", "task", "query", "--demo", "--json"},
+		{"help", "task", "discovery", "--brief", "--json"}, {"help", "task", "preview", "--task=private", "--json"},
+	} {
+		_, msg := run(t, "private input", 2, args...)
 		if strings.Contains(msg, "private") || !strings.Contains(msg, `"code":"invalid_input"`) {
 			t.Fatalf("%v: %s", args, msg)
 		}
@@ -681,6 +856,24 @@ func TestConnectionsImportOPPrivateInput(t *testing.T) {
 	}
 }
 
+func TestConnectionsImportOPClientErrors(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("PATH", t.TempDir())
+	for _, format := range []string{"json", "table"} {
+		for _, change := range [][2]string{
+			{"private_email", "do_not_emit,private"},
+			{`"alias":"prod"`, `"alias":"do_not_emit/path"`},
+			{`"f2"`, `"postgres://do_not_emit@host/db"`},
+		} {
+			raw := strings.Replace(opOnboarding, change[0], change[1], 1)
+			_, msg := run(t, raw, 2, "connections", "import-op", "-f", "-", "--dry-run", "--format", format)
+			if !strings.Contains(msg, "profiles[1]") || strings.Contains(msg, "do_not_emit") || strings.Contains(msg, "op://") {
+				t.Fatal("unsafe or imprecise onboarding error")
+			}
+		}
+	}
+}
+
 func TestSchemaDiffTargets(t *testing.T) {
 	isolatedCLI(t)
 	t.Setenv("LAZYDB_DSN", db.DemoDSN)
@@ -931,6 +1124,7 @@ func TestErrorCodes(t *testing.T) {
 		t.Fatal("expected cancelled command with empty stdout")
 	}
 	checkErrorCode(t, stderr.String(), "cancelled", "stop")
+	checkCLIRecovery(t, stderr.String(), "stop")
 
 	_, msg := run(t, "", 2, "query", "--format", "table", "--limit", "0")
 	if msg != "lazydb: --timeout and --limit must be positive\n" {
@@ -999,11 +1193,13 @@ func TestReportBrokenStdout(t *testing.T) {
 		t.Fatal("expected failure after a partial stdout write")
 	}
 	checkErrorCode(t, stderr.String(), "operation_failed", "stop")
+	checkCLIRecovery(t, stderr.String(), "inspect_outputs")
 
 	// Receipt delivery happens after the completed file is closed. A retry
 	// must still treat that path as occupied.
 	_, msg := run(t, "SELECT 2 AS id", 1, args...)
 	checkErrorCode(t, msg, "export_conflict", "choose_new_file")
+	checkCLIRecovery(t, msg, "inspect_outputs")
 	if data, err := os.ReadFile(path); err != nil || string(data) != "\"id\"\n\"1\"\n" {
 		t.Fatal("lost the completed file after a receipt error or retry")
 	}
@@ -1225,6 +1421,180 @@ func TestFileReceiptMetadata(t *testing.T) {
 	}
 }
 
+const analysisFixture = `{"columns":["email","email","city","total"],"rows":[["secret",null,"Belém",1.20],["","secret","",null]],"row_count":2,"truncated":true,"sql":"private","dsn":"private","source":"/private","metadata":{"masked_columns":[2]},"next_page_token":"private"}`
+
+func saveAnalysisFixture(t *testing.T) string {
+	t.Helper()
+	out, _ := run(t, analysisFixture, 0, "analysis", "save", "--mask", "Email", "--json")
+	var m struct{ ID string }
+	if json.Unmarshal([]byte(out), &m) != nil || len(m.ID) != 32 {
+		t.Fatal(out)
+	}
+	return m.ID
+}
+
+func TestOpenSavedAnalysisCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("LAZYDB_DSN", "")
+	id := saveAnalysisFixture(t)
+	expected, _ := run(t, "", 0, "analysis", "inspect", id, "--json")
+	for _, flags := range [][]string{{"--json"}, {"--format", "json"}} {
+		out, _ := run(t, "ignored stdin", 0, append([]string{"open", id}, flags...)...)
+		if out != expected || strings.Contains(out, "email") || strings.Contains(out, "Belém") || strings.Contains(out, "secret") {
+			t.Fatal(out)
+		}
+		checkHelpSchema(t, readCommandHelp(t, "open").Forms[0].Result, out, true)
+	}
+	for _, args := range [][]string{
+		{}, {id}, {id, "--format", "table"}, {id, "--json=false"}, {"../private", "--json"}, {id, id, "--json"},
+		{id, "--json", "--conn", "private"}, {id, "--json", "--demo"}, {id, "--json", "-f", "private"},
+		{id, "--json", "--mask", "private"}, {id, "--json", "--json"}, {id, "--json", "--unknown=private"},
+	} {
+		_, msg := run(t, "", 2, append([]string{"open"}, args...)...)
+		if strings.Contains(msg, "private") || strings.Contains(msg, id) || strings.Contains(msg, "secret") {
+			t.Fatal(msg)
+		}
+	}
+}
+
+func TestOpenSavedAnalysisErrors(t *testing.T) {
+	isolatedCLI(t)
+	live := saveAnalysisFixture(t)
+	check := func(id, want string) {
+		t.Helper()
+		_, msg := run(t, "", 1, "open", id, "--json")
+		if !strings.Contains(msg, want) || strings.Contains(msg, id) || strings.Contains(msg, "Belém") || strings.Contains(msg, "secret") {
+			t.Fatal(msg)
+		}
+		checkHelpSchema(t, readCommandHelp(t, "open").ErrorSchema, msg, true)
+	}
+	check(strings.Repeat("0", 32), "not found")
+	out, _ := run(t, analysisFixture, 0, "analysis", "save", "--mask", "email", "--ttl", "1s", "--json")
+	var short struct {
+		ID      string
+		Expires time.Time `json:"expires_at"`
+	}
+	if err := json.Unmarshal([]byte(out), &short); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Until(short.Expires))
+	check(short.ID, "expired")
+	run(t, "", 0, "open", live, "--json")
+	path, err := config.Path()
+	if err != nil || os.Remove(filepath.Join(filepath.Dir(path), "analyses", "results.key")) != nil {
+		t.Fatal("cannot remove test key")
+	}
+	check(live, "unreadable")
+}
+
+func TestAnalysisOfflineCLI(t *testing.T) {
+	isolatedCLI(t)
+	path, err := config.Path()
+	if err != nil || os.MkdirAll(filepath.Dir(path), 0700) != nil || os.WriteFile(path, []byte("private invalid config"), 0600) != nil {
+		t.Fatal("set up unusable config")
+	}
+	run(t, `{"rows":[],"columns":["name"],"truncated":false}`, 0, "render", "--json")
+	run(t, "", 0, "analysis", "prune")
+	_, msg := run(t, "", 1, "analysis", "read", strings.Repeat("0", 32))
+	if !strings.Contains(msg, "not found") {
+		t.Fatal(msg)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "analyses")); !os.IsNotExist(err) {
+		t.Fatal("created storage before save")
+	}
+	out, _ := run(t, analysisFixture, 0, "analysis", "save", "--mask", "email", "--mask", "EMAIL", "--ttl", "3m", "--json")
+	var m struct {
+		ID           string
+		Captured     time.Time `json:"captured_at"`
+		Expires      time.Time `json:"expires_at"`
+		Count        int       `json:"row_count"`
+		Masked       []int     `json:"masked_columns"`
+		Truncated    bool
+		Completeness string
+	}
+	if json.Unmarshal([]byte(out), &m) != nil || len(m.ID) != 32 || m.Count != 2 || !slices.Equal(m.Masked, []int{0, 1}) ||
+		m.Expires.Sub(m.Captured) != 3*time.Minute || !m.Truncated || m.Completeness != "incomplete" {
+		t.Fatal(out)
+	}
+	inspect, _ := run(t, "", 0, "analysis", "inspect", m.ID, "--json")
+	human, _ := run(t, "", 0, "analysis", "inspect", m.ID, "--format", "table")
+	if inspect != out || !strings.Contains(human, "incomplete") || !strings.Contains(human, "[0 1]") {
+		t.Fatal(inspect, human)
+	}
+	rows, _ := run(t, "", 0, "analysis", "read", m.ID, "--json")
+	for _, forbidden := range []string{"private", "secret", "email", "Belém", "rows\":["} {
+		if strings.Contains(inspect+human, forbidden) {
+			t.Fatal("unexpected metadata", forbidden)
+		}
+	}
+	if rows != `{"columns":["email","email","city","total"],"row_count":2,"rows":[["[REDACTED]",null,"Belém","1.20"],["[REDACTED]","[REDACTED]","",null]],"truncated":true}`+"\n" {
+		t.Fatal(rows)
+	}
+	if rendered, _ := run(t, rows, 0, "render", "--json"); rendered != rows {
+		t.Fatal(rendered)
+	}
+	stats, _ := run(t, rows, 0, "stats", "--column", "total", "--metrics", "sum", "--json")
+	if !strings.Contains(stats, `"truncated":true`) || !strings.Contains(stats, `"sum":"1.2"`) {
+		t.Fatal(stats)
+	}
+	table, _ := run(t, "", 0, "analysis", "read", m.ID, "--format", "table")
+	if !strings.Contains(table, "[REDACTED]") || !strings.Contains(table, "truncated") {
+		t.Fatal(table)
+	}
+	run(t, "", 0, "analysis", "delete", m.ID)
+	run(t, "", 1, "analysis", "inspect", m.ID)
+}
+
+func TestAnalysisCLIValidation(t *testing.T) {
+	isolatedCLI(t)
+	for _, args := range [][]string{
+		{"save", "extra"}, {"save", "--ttl", "0s"}, {"save", "--ttl", "2h"}, {"save", "--ttl", "private"},
+		{"save", "--mask", "private"}, {"save", "--mask", ""}, {"save", "--demo"}, {"save", "-f", "private"},
+		{"save", "--conn", "private"}, {"save", "--limit", "10"}, {"save", "--ttl", "3m", "--ttl", "4m"},
+		{"save", "--format", "csv"}, {"inspect"}, {"inspect", "../private"}, {"read", "private", "extra"},
+		{"delete", strings.Repeat("a", 32), "--mask", "private"}, {"prune", "private"}, {"private"},
+	} {
+		_, msg := run(t, analysisFixture, 2, append([]string{"analysis", "--json"}, args...)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") || strings.Contains(msg, "secret") {
+			t.Fatal(msg)
+		}
+	}
+	for _, input := range []string{
+		`[{"email":"secret"}]`, `{"columns":["email"],"rows":[["secret"]]}`,
+		`{"columns":["email"],"rows":[],"truncated":false,"truncated":true}`,
+		`{"columns":["email"],"rows":[["secret",null]],"truncated":false}`,
+		`{"columns":["email"],"rows":[],"truncated":false,"row_count":1}`,
+	} {
+		_, msg := run(t, input, 2, "analysis", "save", "--json")
+		if strings.Contains(msg, "secret") {
+			t.Fatal(msg)
+		}
+	}
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(path)); !os.IsNotExist(err) {
+		t.Fatal("created configuration on bad input")
+	}
+}
+
+func TestAnalysisTableLimitPreservesFullJSON(t *testing.T) {
+	isolatedCLI(t)
+	input := `{"columns":["value"],"truncated":false,"rows":[` + strings.Repeat(`["a"],`, defaultLimit) + `["tail"]]}`
+	out, _ := run(t, input, 0, "analysis", "save", "--json")
+	var saved struct{ ID string }
+	if json.Unmarshal([]byte(out), &saved) != nil || !strings.Contains(out, `"masked_columns":[]`) {
+		t.Fatal(out)
+	}
+	table, _ := run(t, "", 0, "analysis", "read", saved.ID, "--format", "table")
+	rows, _ := run(t, "", 0, "analysis", "read", saved.ID, "--json")
+	if !strings.Contains(table, "truncated") || strings.Contains(table, "tail") ||
+		!strings.Contains(rows, "tail") || !strings.Contains(rows, `"truncated":false`) {
+		t.Fatal("table preview changed the saved result")
+	}
+}
+
 func TestRenderFileReceiptError(t *testing.T) {
 	isolatedCLI(t)
 	dir := t.TempDir()
@@ -1357,6 +1727,41 @@ func TestResultFormats(t *testing.T) {
 	if out.String() != "a,a,b,c\n,NULL,,\"a,\nβ\"\n" || !strings.Contains(stderr.String(), "truncated") {
 		t.Fatalf("CSV %q, warning %s", out.String(), stderr.String())
 	}
+}
+
+func TestQueryBudgetCLI(t *testing.T) {
+	isolatedCLI(t)
+	const sql = `SELECT '東京' AS "é", NULL AS "é", '' AS x, 'NULL' AS y
+		UNION ALL SELECT printf('%500s',''), NULL, '', 'NULL'
+		UNION ALL SELECT 'small', NULL, '', 'NULL'`
+	raw, _ := run(t, sql, 0, "--demo", "query", "--budget", "200", "--json")
+	var result export.QueryJSON
+	if json.Unmarshal([]byte(raw), &result) != nil || result.Budget != 200 || result.Estimated != len(raw) || len(raw) > 200 ||
+		!result.Truncated || result.LimitedBy != "budget" || result.RowCount != 1 || result.NextPageToken != "" ||
+		!slices.Equal(result.Columns, []string{"é", "é", "x", "y"}) || !strings.Contains(raw, `"rows":[["東京",null,"","NULL"]]`) {
+		t.Fatal(raw)
+	}
+	// The metadata must not hide truncation from an offline consumer.
+	rendered, _ := run(t, raw, 0, "render", "--json")
+	if rendered != "{\"columns\":[\"é\",\"é\",\"x\",\"y\"],\"row_count\":1,\"rows\":[[\"東京\",null,\"\",\"NULL\"]],\"truncated\":true}\n" {
+		t.Fatal(rendered)
+	}
+	form := readCommandHelp(t, "query").Forms[0]
+	if b := form.Flags["budget"]; b == nil || b.Minimum == nil || *b.Minimum != 1 || b.Default != "" {
+		t.Fatal("missing opt-in query budget")
+	}
+	checkHelpSchema(t, form.Result, raw, true)
+	checkHelpSchema(t, form.Result, strings.Replace(raw, `"truncated":true`, `"truncated":false`, 1), false)
+	checkHelpSchema(t, form.Result, strings.Replace(raw, `"rows":`, `"next_page_token":"x","rows":`, 1), false)
+	guide, _ := run(t, "", 0, "--help", "--json")
+	if !strings.Contains(guide, `"query_budget":`) || !strings.Contains(guide, "limited_by") {
+		t.Fatal("missing query budget in global guide")
+	}
+	_, msg := run(t, "SELECT 'private_value' AS private_name", 1, "--demo", "query", "--budget", "1", "--json")
+	if !strings.Contains(msg, "invalid_input") || !strings.Contains(msg, "increase the budget") || strings.Contains(msg, "private") {
+		t.Fatal(msg)
+	}
+	checkHelpSchema(t, readCommandHelp(t, "query").ErrorSchema, msg, true)
 }
 
 func TestQueryPagingCLI(t *testing.T) {
@@ -1522,6 +1927,33 @@ func TestDoctorCLI(t *testing.T) {
 	}
 }
 
+func TestPaletteSettingsStayOffline(t *testing.T) {
+	isolatedCLI(t)
+	if err := config.Save(&config.Config{RememberPalette: true}); err != nil {
+		t.Fatal(err)
+	}
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := filepath.Join(filepath.Dir(path), "palette.json")
+	const fixture = `{"pins":["private-unknown"]}`
+	if err := os.WriteFile(saved, []byte(fixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := run(t, "", 0, "config", "check", "--json")
+	if out != "{\"valid\":true}\n" {
+		t.Fatal("config check disclosed palette state")
+	}
+	run(t, "", 0, "connections", "add", "fixture", "--env", "PALETTE_FIXTURE")
+	if cfg, err := config.Load(); err != nil || !cfg.RememberPalette {
+		t.Fatal("updating a profile lost palette opt-in", err)
+	}
+	if data, err := os.ReadFile(saved); err != nil || string(data) != fixture {
+		t.Fatal("offline command changed palette state", err)
+	}
+}
+
 func TestSessionSettingsStayOffline(t *testing.T) {
 	isolatedCLI(t)
 	cfg := &config.Config{Session: config.Session{Enabled: true, Drafts: true, FilterValues: true}}
@@ -1593,6 +2025,58 @@ func TestAgentInitCLI(t *testing.T) {
 	checkHelpSchema(t, doc.ErrorSchema, msg, true)
 	if strings.Contains(msg, "do_not_emit") {
 		t.Fatal("leaked invalid client value")
+	}
+}
+
+func TestMCPRestrictUsage(t *testing.T) {
+	isolatedCLI(t)
+	audit := filepath.Join(t.TempDir(), "audit")
+	t.Setenv("LAZYDB_AUDIT_DIR", audit)
+	for _, flags := range [][]string{
+		{}, {"--apply"}, {"--dry-run", "--apply"}, {"--dry-run", "--review-id", "do_not_emit"},
+		{"--dry-run", "--dry-run"}, {"--dry-run", "--dsn", "do_not_emit"}, {"--demo=false"},
+		{"--file", "do_not_emit", "--bad=do_not_emit"}, {"--apply=do_not_emit"},
+		{"--dry-run", "--format", "csv"}, {"--dry-run", "--allow-production=false"},
+	} {
+		_, msg := run(t, "", 2, append([]string{"mcp", "restrict", "North", "--json"}, flags...)...)
+		if !json.Valid([]byte(msg)) || strings.Contains(msg, "do_not_emit") {
+			t.Fatal("unsafe restriction error")
+		}
+	}
+	if _, err := os.Stat(audit); !os.IsNotExist(err) {
+		t.Fatal("invalid restriction created audit files")
+	}
+}
+
+func TestAgentSessionCLI(t *testing.T) {
+	isolatedCLI(t)
+	run(t, "", 0, "connections", "add", "reader", "--env", "AGENT_DEMO")
+	doc := readCommandHelp(t, "agent session")
+	flags := doc.Forms[0].Flags
+	if !flags["conn"].Required || !flags["task"].Required || !flags["ttl"].Required ||
+		!flags["tool"].Repeatable || flags["tool"].Default != "ping" || !slices.Contains(flags["tool"].Enum, "query") ||
+		slices.Contains(flags["tool"].Enum, "propose_export") || flags["demo"] != nil || flags["report"] != nil ||
+		flags["apply"] == nil || flags["total-calls"].Default != "10" || flags["total-rows"].Default != "100" ||
+		flags["total-bytes"].Default != "262144" || *flags["limit"].Maximum != 200 || *flags["max-bytes"].Maximum != 1048576 {
+		t.Fatal("incorrect session discovery")
+	}
+	args := []string{"agent", "session", "--conn", "reader", "--task", "review-42", "--ttl", "2m", "--format", "table"}
+	out, _ := run(t, "", 0, args...)
+	for _, part := range []string{"Preview", "--apply", "reader", "review-42", "2m", "ping", "5000 ms", "20 rows", "65536 bytes", "10 calls", "100 rows", "262144 bytes"} {
+		if !strings.Contains(out, part) {
+			t.Fatal("missing session preview detail", part)
+		}
+	}
+	out, _ = run(t, "", 0, append(args, "--tool", "query", "--apply")...)
+	for _, part := range []string{"active", "expires", "database role", "lazydb mcp --grant ", "lazydb grants list", "lazydb grants revoke "} {
+		if !strings.Contains(out, part) {
+			t.Fatal("missing session receipt detail", part)
+		}
+	}
+	_, msg := run(t, "", 2, "agent", "session", "--ttl", "do_not_emit", "--json")
+	checkHelpSchema(t, doc.ErrorSchema, msg, true)
+	if strings.Contains(msg, "do_not_emit") || !strings.Contains(msg, "agent session") {
+		t.Fatal("unsafe or misleading session diagnostic")
 	}
 }
 
@@ -2892,6 +3376,27 @@ func TestSecretRefOfflineCLI(t *testing.T) {
 	}
 }
 
+func TestDoctorMissingSecretProvider(t *testing.T) {
+	log := fakeSecretProvider(t, testSecretRef)
+	run(t, "", 0, "connections", "add", "reader", "--secret-ref", testSecretRef)
+	runDoctor(t, "")
+	run(t, "", 0, "connections", "--json")
+	if _, err := os.Stat(log); !os.IsNotExist(err) {
+		t.Fatal("offline discovery read a reference")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	runDoctor(t, "")
+	report := runDoctor(t, "provider_missing", "--ping", "--conn", "reader")
+	if report.Driver != "" || report.Error["message"] != "Install the provider CLI and check PATH in the session running lazydb." {
+		t.Fatal("missing executable should stop before driver selection")
+	}
+	_, diagnostic := run(t, "", 1, "doctor", "--ping", "--conn", "reader", "--format", "table")
+	if !strings.Contains(diagnostic, "provider CLI") || strings.Contains(diagnostic, dir) || strings.Contains(diagnostic, testSecretRef) {
+		t.Fatal("unsafe or missing human diagnosis")
+	}
+}
+
 func TestSecretRefFailuresCLI(t *testing.T) {
 	checkProviderCLI(t, testSecretRef, "read "+testSecretRef)
 }
@@ -3126,6 +3631,32 @@ func TestClientsAddRejectsPartialChanges(t *testing.T) {
 		_, msg := run(t, "", 2, append([]string{"--json"}, args...)...)
 		if !json.Valid([]byte(msg)) || strings.Contains(msg, "private") || readProfileConfig(t) != before {
 			t.Fatalf("%v exposed input or changed the config: %s", args, msg)
+		}
+	}
+}
+
+func TestDeliveryHistoryCLI(t *testing.T) {
+	isolatedCLI(t)
+	for _, cmd := range []string{"report deliver", "mcp"} {
+		f := readCommandHelp(t, cmd).Forms[0].Flags["keep-receipts"]
+		if f == nil || *f.Minimum != 1 || *f.Maximum != 1000 {
+			t.Fatal(cmd, f)
+		}
+	}
+	flags := readCommandHelp(t, "receipts list").Forms[0].Flags
+	if flags["conn"] == nil || !slices.Equal(flags["source"].Enum, historySources) || !slices.Equal(flags["verification"].Enum, historyVerification) || !slices.Equal(flags["output-format"].Enum, historyFormats) {
+		t.Fatal(flags)
+	}
+	for _, args := range [][]string{
+		{"receipts", "list", "--source=private_value"}, {"receipts", "list", "--verification=private_value"},
+		{"receipts", "list", "--source="}, {"receipts", "list", "--output-format=zip", "--output-format=zip"},
+		{"query", "--demo", "--source=tui"}, {"receipts", "clear", "--yes", "--verification=unchecked"},
+		{"report", "deliver", "orders", "--sqlite=private_value", "--keep-receipts=2", "--zip=private_value.zip", "--output-format=csv"},
+		{"mcp", "--grant=private_value", "--keep-receipts=0"},
+	} {
+		_, msg := run(t, "", 2, append(args, "--json")...)
+		if strings.Contains(msg, "private_value") {
+			t.Fatal(msg)
 		}
 	}
 }

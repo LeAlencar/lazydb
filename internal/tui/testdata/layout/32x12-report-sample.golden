@@ -1,4 +1,4 @@
- ▞ lazydb  ●  North / first  +
+ ▞ lazydb ● Nor…/fir…/orders  +
 ────────────────────────────────
   Sample  orders
   Target  North / first · SQL…
@@ -8,5 +8,5 @@
          102   [REDACTED]
   ›      103   [REDACTED]
   Export reruns for all rows
-  e export  tab edit  esc
+  e export  c chart  tab edit
 ────────────────────────────────

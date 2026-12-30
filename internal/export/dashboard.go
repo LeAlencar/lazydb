@@ -70,13 +70,7 @@ func Dashboard(ctx context.Context, path, title string, sections []DashboardSect
 		}
 	}()
 	w := bufio.NewWriter(f)
-	writePageHeader(w, title, dashboardCSS, nil)
-	w.WriteString(`<p>Sections run as separate read-only queries. They may reflect different points in time.</p>
-<nav id="contents" tabindex="-1" aria-label="Dashboard sections"><ol>`)
-	for i, s := range sections {
-		fmt.Fprintf(w, `<li><a href="#section-%d" dir="auto">%s</a></li>`, i+1, template.HTMLEscapeString(s.Name))
-	}
-	w.WriteString("</ol></nav>\n")
+	writeDashboardHeader(w, title, sections, nil)
 	summary.Files = []string{path}
 	summary.Complete = true
 	for i, s := range sections {
@@ -100,11 +94,25 @@ func Dashboard(ctx context.Context, path, title string, sections []DashboardSect
 	return summary, nil
 }
 
+func writeDashboardHeader(w *bufio.Writer, title string, sections []DashboardSection, theme *ReportTheme) {
+	writePageHeader(w, title, dashboardCSS, theme)
+	w.WriteString(`<p>` + PackageTiming + `</p>
+<nav id="contents" tabindex="-1" aria-label="Dashboard sections"><ol>`)
+	for i, s := range sections {
+		fmt.Fprintf(w, `<li><a href="#section-%d" dir="auto">%s</a></li>`, i+1, template.HTMLEscapeString(s.Name))
+	}
+	w.WriteString("</ol></nav>\n")
+}
+
 func (s DashboardSection) write(ctx context.Context, w *bufio.Writer, index int) (SectionSummary, error) {
 	data, err := s.Read(ctx)
 	if err != nil {
 		return SectionSummary{}, fmt.Errorf("section %d failed, check the saved read-only query, mask and result limits", index)
 	}
+	return s.writePanel(ctx, w, index, data, nil)
+}
+
+func (s DashboardSection) writePanel(ctx context.Context, w *bufio.Writer, index int, data *db.QueryResult, theme *ReportTheme) (SectionSummary, error) {
 	if err := ctx.Err(); err != nil {
 		return SectionSummary{}, err
 	}
@@ -135,7 +143,7 @@ func (s DashboardSection) write(ctx context.Context, w *bufio.Writer, index int)
 <table aria-labelledby="%s" aria-describedby="%s">
 `, id, id, countID)
 	writeTableColumns(w, data.Columns)
-	writeHTMLRows(w, data, nil)
+	writeHTMLRows(w, data, theme)
 	w.WriteString(`</tbody></table></div>
 <a href="#contents">Back to sections</a>
 </section>

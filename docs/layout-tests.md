@@ -48,9 +48,9 @@ Use these checkpoints when reviewing a change.
 | Screen | What to check |
 | --- | --- |
 | [Quick Look](quick-look.md) | The selected route clips at a grapheme boundary. **Truncated** describes the result. **Esc** restores the original row and column. |
-| [Template review](report-template-editor.md) | The relative filename, required parameter count and replace action identify the offline change. **Esc** leaves the SQL draft intact. |
+| [Template review](report-template-editor.md) | Check the history setting and replacement action. At 32 columns, press **Down** to reveal the relative filename. **Esc** leaves the SQL draft intact. |
 | [Report Center](report-center.md) | **North / first** owns the selected **Orders 東京** template. The filter and selection return after closing the sample. |
-| [Report review and sample](browser-reports.md) | Review the required email mask before approving the sample. Starting at order 102 leaves six matches. Five rows fit the sample limit, so **truncated** must stay visible beside the masked result. |
+| [Report review and sample](browser-reports.md) | Review the required email mask before approving the sample. Starting at order 102 leaves six matches. Five rows fit the sample limit, so **truncated** must stay visible beside the masked result. The chart shortcut stays visible at both widths. |
 | [Pending MCP approval](mcp-approvals.md) | **Tab** selects the second synthetic request. Resizing after **a** must clear confirmation, preserve that request and show the read-more hint when space is short. |
 
 The approval model receives in-memory events with a fixed deadline, displayed

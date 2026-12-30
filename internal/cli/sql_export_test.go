@@ -53,7 +53,7 @@ func TestSQLExportReview(t *testing.T) {
 	t.Setenv("LAZYDB_AUDIT_DIR", audit)
 	g := sqlExportGrant(t, output, "5m", "65536")
 	dir, inbox := approvalInbox(t)
-	s, _ := approvalSession(t, dir, "--grant", g.ID)
+	s, _ := approvalSession(t, dir, "--grant", g.ID, "--keep-receipts", "5")
 	list, err := s.ListTools(t.Context(), nil)
 	if err != nil || len(list.Tools) != 1 || list.Tools[0].Name != "propose_export" || list.Tools[0].Annotations.ReadOnlyHint {
 		t.Fatal("unexpected export tool set or side effect annotation")
@@ -131,6 +131,11 @@ func TestSQLExportReview(t *testing.T) {
 	files, err := os.ReadDir(output)
 	if err != nil || len(files) != 2 {
 		t.Fatal("rejected retry changed completed exports")
+	}
+	entries := deliveryList(t, "--source=mcp", "--conn=reader")
+	if len(entries) != 1 || entries[0].Report != "" || entries[0].HasPaths() || entries[0].RowCount != 2 ||
+		!slices.Equal(entries[0].Metadata.MaskedColumns, []int{1, 2}) || len(entries[0].Files) != 2 {
+		t.Fatal("expected only the approved SQL export in history", entries)
 	}
 	data, err := os.ReadFile(filepath.Join(audit, "audit.jsonl"))
 	if err != nil || !bytes.Contains(data, []byte(`"action":"propose_export"`)) || bytes.Contains(data, []byte("private_")) ||

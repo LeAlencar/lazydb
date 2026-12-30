@@ -165,9 +165,10 @@ func (s Scope) readHistory(ctx context.Context, available map[string]bool, lates
 		r := result(e.RowCount, e.Metadata)
 		r.when = e.Time
 		formatsText := strings.Join(formats, " ")
-		r.details = append(r.details, "Receipt "+id+"  "+formatsText, stamp(e.Time))
-		list.add(Item{key: id, title: id + "  " + label, Report: e.Report, Receipt: e, search: formatsText,
-			CanReview: available[e.Report], summary: r.summary, details: r.details})
+		origin := strings.ToUpper(e.Source) + " · " + e.Metadata.Scope + " · " + e.Verification
+		r.details = append(r.details, "Receipt "+id+"  "+formatsText, stamp(e.Time), origin)
+		list.add(Item{key: id, title: id + "  " + label, Report: e.Report, Receipt: e, search: formatsText + " " + origin,
+			CanReview: e.HasPaths() && available[e.Report], summary: r.summary, details: r.details})
 		if e.Report != "" && r.when.After(latest[e.Report].when) {
 			latest[e.Report] = r
 		}
