@@ -177,6 +177,49 @@ func TestBatchReportCLI(t *testing.T) {
 	}
 }
 
+func TestBatchCheckCLI(t *testing.T) {
+	isolatedCLI(t)
+	schemaFile(t, "north-dev", "CREATE TABLE Sales(Amount INT, Email TEXT DEFAULT 'private_default'); INSERT INTO Sales VALUES(1, 'private_row')")
+	schemaFile(t, "south-dev", "CREATE TABLE Sales(Amount INT)")
+	schemaFile(t, "west-dev", "CREATE TABLE sales(Amount INT, Email TEXT)")
+	schemaFile(t, "east-dev", "CREATE TABLE Sales(Amount TEXT, email TEXT)")
+	for _, client := range []string{"north", "south", "west", "east"} {
+		run(t, "", 0, "clients", "add", client, "--profile", client+"-dev")
+	}
+	t.Setenv("CHECK_PRIVATE_URL", "")
+	run(t, "", 0, "connections", "add", "offline", "--env", "CHECK_PRIVATE_URL")
+	saveBatchRequirements(t, "sales", "SELECT lazydb_report_fault('private_check'), Email, Amount FROM Sales", batchSalesRequirements)
+	reportFaults.Store("private_check", func() error { t.Error("ran the report"); return nil })
+	defer reportFaults.Delete("private_check")
+	doc := readCommandHelp(t, "batch check")
+	flags := doc.Forms[0].Flags
+	if flags["param"] != nil || flags["dry-run"] != nil || flags["limit"] != nil || flags["target"] == nil || !flags["target"].Repeatable {
+		t.Fatal("invalid batch check flags")
+	}
+	args := []string{"batch", "check", "sales", "--clients", "north,south,west,east", "--target", "offline", "--concurrency", "2"}
+	var out, stderr bytes.Buffer
+	if Run(t.Context(), "test", append(args, "--json"), nil, &out, &stderr) != 1 || strings.Contains(out.String()+stderr.String(), "private") {
+		t.Fatal(out.String(), stderr.String())
+	}
+	checkHelpSchema(t, doc.Forms[0].Result, out.String(), true)
+	checkHelpSchema(t, doc.ErrorSchema, stderr.String(), true)
+	var got batchCheckResult
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || got.Compatible != 1 || got.Incompatible != 3 || got.Unknown != 1 || len(got.Targets) != 5 ||
+		len(got.Targets[1].Reasons) != 1 || len(got.Targets[2].Reasons) != 1 || len(got.Targets[3].Reasons) != 2 || len(got.Targets[4].Reasons) != 1 ||
+		got.Targets[0].Status != "compatible" || got.Targets[1].Reasons[0] != (batchCheckReason{Code: "missing_column", Schema: "main", Table: "Sales", Column: "Email"}) ||
+		got.Targets[2].Reasons[0].Code != "missing_table" || got.Targets[3].Reasons[0].Code != "type_mismatch" ||
+		got.Targets[3].Reasons[1].Code != "missing_column" || got.Targets[4].Reasons[0].ErrorCode != errcode.InvalidProfile {
+		t.Fatal(out.String(), err)
+	}
+	out.Reset()
+	stderr.Reset()
+	if Run(t.Context(), "test", append(args, "--format", "table"), nil, &out, &stderr) != 1 ||
+		!strings.Contains(out.String(), "south / south-dev · incompatible\n  missing_column · main · Sales · Email") ||
+		!strings.Contains(out.String(), "offline · unknown") || strings.Contains(out.String()+stderr.String(), "private") {
+		t.Fatal(out.String(), stderr.String())
+	}
+}
+
 // A completed integrity check has a result even when the delivery fails.
 func TestReportVerifyCLI(t *testing.T) {
 	isolatedCLI(t)

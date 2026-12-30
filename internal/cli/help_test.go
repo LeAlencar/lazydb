@@ -231,6 +231,9 @@ func prepareHelpExample(t *testing.T, path string) {
 	case "dashboard":
 		write("layout.json", `{"title":"Sample","sections":[{"name":"Sales","report":"sales","limit":2}]}`)
 		saveReportSQL(t, "sales", "SELECT id FROM orders")
+	case "batch check":
+		schemaFile(t, "north-dev", "CREATE TABLE Sales(Amount INT, Email TEXT)")
+		saveBatchRequirements(t, "sales", "SELECT Email, Amount FROM Sales", batchSalesRequirements)
 	case "batch report":
 		for _, name := range []string{"north", "south"} {
 			run(t, "", 0, "connections", "add", name+"-dev", "--env", "LAZYDB_BATCH_FIXTURE")

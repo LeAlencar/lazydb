@@ -89,6 +89,7 @@ var commands = []command{
 	{"schedule receipts", "NAME", "Show recent attempts and missed runs"},
 	{"dashboard", "-f LAYOUT.json --html NEW.html", "Combine saved reports on one target"},
 	batchReportCommand,
+	batchCheckCommand,
 	{"report list", "", "List saved report names offline"},
 	{"report presets", "", "List saved report preset names offline"},
 	{"report describe", "NAME | --preset NAME", "Show parameter types and requirements offline"},
@@ -761,7 +762,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		// Fail before audit setup even if parsing stopped before --dry-run.
 		requested, format := dryRunFlags(f, args)
 		if (cmd == "batch" || cmd == "" && slices.Contains(args, "batch")) && (err != nil || requested) {
-			return report(stderr, format == "json" || format == "" && !isTerminal(out), 2, errBatchUsage)
+			return report(stderr, format == "json" || format == "" && !isTerminal(out), 2, batchUsage(f))
 		}
 		if importOP && requested || err != nil && slices.Contains(args, "connections") && (slices.Contains(args, "import-op") || slices.Contains(args, "op-list")) {
 			return report(stderr, format == "json" || format == "" && !isTerminal(out), 2, errOPUsage)
@@ -1044,6 +1045,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		return p.listOP(ctx, f.Args()[2:])
 	}
 	if cmd == "batch" {
+		if f.Arg(1) == "check" {
+			return p.batchCheck(ctx, o, f.Arg(2))
+		}
 		if !f.Changed("limit") {
 			o.limit = 0
 		}
