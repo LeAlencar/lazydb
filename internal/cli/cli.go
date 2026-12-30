@@ -166,9 +166,10 @@ func guide(f *pflag.FlagSet, version string) any {
 			"shape":   "SELECT columns FROM schema.table ORDER BY columns ending with the full non-null primary key. No other clauses.",
 			"example": "lazydb --demo query --page --limit 2 'SELECT id, status FROM orders ORDER BY status, id'",
 		},
-		"exit_codes":  map[string]string{"0": "success", "1": "runtime error", "2": "usage error"},
-		"error_codes": errcode.Codes(),
-		"templates":   templateGuide(),
+		"exit_codes":     map[string]string{"0": "success", "1": "runtime error", "2": "usage error"},
+		"error_codes":    errcode.Codes(),
+		"error_recovery": "See error.recovery.next on CLI stderr and _meta.error.recovery.next on MCP tool failures. Never replay an uncertain export. Use scoped help for the CLI error schema.",
+		"templates":      templateGuide(),
 		"mcp": map[string]any{
 			"activity":            activityHelp,
 			"approvals":           "Operator only. Start lazydb approvals DIR in a separate terminal and add --require-approval DIR to mcp to gate query and run_report. Required for propose_export. Each call needs a fresh decision.",
@@ -806,7 +807,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 	if !o.dryRun && o.chart.Kind != "" && !o.writesFiles() && !o.json && o.format == "" {
 		machine = false
 	}
-	fail := func(code int, err error) int { return report(stderr, machine, code, err) }
+	fail := func(code int, err error) int {
+		return reportFor(stderr, machine, code, err, o.recoveryOperation(cmd))
+	}
 	if err != nil && (cmd == "analysis" || cmd == "" && slices.Contains(args, "analysis")) {
 		return fail(2, errAnalysisUsage)
 	}
@@ -1536,6 +1539,10 @@ func readSQL(arg, path string, in io.Reader) (string, error) {
 }
 
 func report(stderr io.Writer, machine bool, code int, err error) int {
+	return reportFor(stderr, machine, code, err, errcode.Other)
+}
+
+func reportFor(stderr io.Writer, machine bool, code int, err error, op errcode.Operation) int {
 	violation, failedContract := errors.AsType[*contract.Violation](err)
 	if failedContract {
 		// A joined cleanup failure might include a private output path.
@@ -1571,6 +1578,7 @@ func report(stderr io.Writer, machine bool, code int, err error) int {
 		}
 	}
 	details["message"] = message
+	op.AddRecovery(details)
 	_ = json.NewEncoder(stderr).Encode(map[string]any{"error": details})
 	return code
 }

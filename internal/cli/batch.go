@@ -255,6 +255,11 @@ func (p printer) batchReport(ctx context.Context, o options, name string, preset
 		if err != nil && result.Succeeded+result.Failed == 0 {
 			return fail(1, err)
 		}
+		// Even an interrupted stdout write can follow successful targets.
+		// Keep recovery advice off the canonical retry manifest.
+		fail = func(code int, err error) int {
+			return reportFor(p.err, p.machine, code, err, errcode.Batch)
+		}
 	}
 	if writeErr := p.printBatch(result); writeErr != nil {
 		return fail(1, errors.New("cannot write batch report result to stdout"))

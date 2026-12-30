@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/errcode"
 	"github.com/lealencar/lazydb/internal/export"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/spf13/pflag"
@@ -63,7 +64,7 @@ func (o options) verifyReport(ctx context.Context, f *pflag.FlagSet, duplicate s
 		return report(p.err, p.machine, 1, errors.New("cannot write report verification result"))
 	}
 	if !result.OK {
-		return report(p.err, p.machine, 1, errors.New("report verification failed, review file integrity, declared completeness and required masks"))
+		return reportFor(p.err, p.machine, 1, errors.New("report verification failed, review file integrity, declared completeness and required masks"), errcode.Verification)
 	}
 	return 0
 }
