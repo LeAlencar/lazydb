@@ -325,6 +325,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | SQL | `Ctrl+S` | [Save the active SQL buffer](docs/sql-buffers.md). An asterisk marks unsaved changes |
 | SQL | `Ctrl+G` | [Edit the draft in `VISUAL` or `EDITOR`](docs/external-editor.md). Saving leaves execution to you |
 | SQL | `Ctrl+O` / `Ctrl+F` | Browse results / expand editor |
+| SQL | `Ctrl+K` → `focus` | [Focus on the editor or results](docs/sql-buffers.md#focus-on-the-editor-or-results). `Esc` restores the layout |
 | SQL | `Alt+N` / `Esc` | [Edit repeated names with multiple cursors](docs/sql-cursors.md) / return to one cursor. Ctrl+Z undoes the group |
 | SQL | `F8` / `F9` | [Previous or next result](docs/result-history.md) in this buffer. Press `V` while browsing to see its SQL |
 | SQL | `Ctrl+K` → Compare SQL drafts | [Review SQL line changes and captured result differences](docs/compare-drafts.md) across buffers in the current tab |

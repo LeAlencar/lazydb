@@ -1,0 +1,12 @@
+ PROD  *  demo/main.orders  +
+ > SQL R *Draft 2   demo / main
+ 36  -- previous line
+ 37  -- previous line
+ 38  -- previous line
+ 39  -- previous line
+ 40  -- previous line
+ 41  -- previous line
+ 42  -- previous line
+ 43  SELECT '東京' AS city
+ 80 · truncated    F6 selection
+ esc exit focus  ctrl+o browse

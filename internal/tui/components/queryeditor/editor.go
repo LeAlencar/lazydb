@@ -64,6 +64,7 @@ type Model struct {
 	cursors                    *cursorSet
 	textarea                   textarea.Model
 	focused, loading, browsing bool
+	focusMode                  bool
 	pending                    *string
 	origin                     *queryOrigin
 	marker                     render.SQLMarker
@@ -94,6 +95,12 @@ func (m Model) editorHeight() int {
 	if m.menu != nil {
 		return max(1, min(14, available/2))
 	}
+	if m.focusMode && m.browsing {
+		return 0 // Keep the buffer and result headers above the grid.
+	}
+	if m.editorOnly() {
+		return available
+	}
 	if m.browsing {
 		return min(4, max(1, available*2/5))
 	}
@@ -116,7 +123,7 @@ func (m *Model) SetPaneSize(w, h int, side string) {
 	m.pane = side
 	m.width, m.height = w, h
 	m.textarea.SetWidth(max(8, w-1))
-	m.textarea.SetHeight(m.editorHeight())
+	m.textarea.SetHeight(max(1, m.editorHeight()))
 }
 
 func (m *Model) SetFocused(focused bool) {
@@ -124,6 +131,7 @@ func (m *Model) SetFocused(focused bool) {
 	if focused {
 		m.textarea.Focus()
 	} else {
+		m.focusMode = false
 		m.DismissCompletion()
 		m.textarea.Blur()
 	}
@@ -257,7 +265,9 @@ func (m *Model) ColumnGrid() *grid.Model {
 	return &m.results
 }
 
-func (m Model) Browsing() bool { return m.browsing }
+func (m Model) Browsing() bool        { return m.browsing }
+func (m Model) FocusMode() bool       { return m.focusMode }
+func (m *Model) SetFocusMode(on bool) { m.focusMode = on }
 
 func (m *Model) Run() tea.Cmd {
 	m.DismissCompletion()
@@ -337,6 +347,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				m.edit()
 			} else {
 				m.browsing = true
+			}
+			if m.focusMode {
+				m.textarea.SetHeight(max(1, m.editorHeight()))
 			}
 			return m, nil
 		}
@@ -476,7 +489,7 @@ func (m *Model) Click(x, y int) bool {
 		return false
 	}
 	if y >= 2+h {
-		if m.visibleResults() != nil && m.results.Click(x, y-(2+h), m.width-1, m.height-h-2) {
+		if m.gridVisible() && m.results.Click(x, y-(2+h), m.width-1, m.height-h-2) {
 			m.browsing = true
 			return true
 		}
@@ -537,9 +550,13 @@ func (m *Model) setCursor(line, col int) {
 	m.textarea.SetCursorColumn(col)
 }
 
+func (m Model) gridVisible() bool {
+	return (!m.focusMode || m.browsing) && m.menu == nil && m.visibleResults() != nil
+}
+
 // RecordWheel hit-tests the visible results before resizing the editor.
 func (m *Model) RecordWheel(button tea.MouseButton, x, y int) bool {
-	if m.menu != nil || m.visibleResults() == nil || !m.results.Detail() {
+	if !m.gridVisible() || !m.results.Detail() {
 		return false
 	}
 	if x >= 0 && x < m.width-1 && y >= m.editorHeight()+2 && y < m.height {
@@ -556,7 +573,7 @@ func (m *Model) Scroll(delta int) {
 		m.moveSuggestion(delta)
 		return
 	}
-	if delta == 0 || m.visibleResults() == nil || len(m.results.Data.Rows) == 0 {
+	if delta == 0 || !m.gridVisible() || len(m.results.Data.Rows) == 0 {
 		return
 	}
 	m.notice = ""
@@ -606,7 +623,7 @@ func (m Model) ViewBuffer(name, resultHint, progress string) string {
 		left += " " + ansi.Truncate(name, room, "…")
 		right = ansi.Truncate(right, max(1, w-3-ansi.StringWidth(left)), "…")
 	}
-	if m.focused && !m.browsing && m.cursors == nil {
+	if m.focused && !m.browsing && m.cursors == nil && !m.focusMode {
 		pos := fmt.Sprintf("Ln %d  Col %d", m.textarea.Line()+1, m.textarea.Column()+1)
 		if m.textarea.HasSelection() {
 			left += components.Muted("  F6 selection")
@@ -615,8 +632,13 @@ func (m Model) ViewBuffer(name, resultHint, progress string) string {
 		right = components.Across(available, right, pos)
 	}
 	header := components.Bar(m.width, left, components.Muted(ansi.Truncate(right, max(1, w-6), "…")))
-	lines, _ := m.sqlWindow()
-	editor := components.Surface(m.width, h, t.Bg, strings.Join(lines, "\n"))
+	if h > 0 {
+		lines, _ := m.sqlWindow()
+		header += "\n" + components.Surface(m.width, h, t.Bg, strings.Join(lines, "\n"))
+	}
+	if m.editorOnly() {
+		return header + "\n" + m.focusStatus(progress)
+	}
 	label = title("Results", m.browsing)
 	var body, hint string
 	switch {
@@ -673,9 +695,46 @@ func (m Model) ViewBuffer(name, resultHint, progress string) string {
 		}
 		body = components.Muted(message)
 	}
+	if m.focusMode && !m.browsing {
+		// Completion and warnings temporarily replace the status line.
+		switch {
+		case m.partial:
+			label += " · partial"
+		case m.loading:
+			label += " · running"
+		case m.results.Data != nil && m.results.Data.Truncated:
+			label += " · truncated"
+		}
+	}
 	heading := components.Bar(m.width, label, components.Muted(hint))
 	if m.height <= h+2 {
-		return components.Surface(m.width, m.height, t.Bg, strings.Join([]string{header, editor, heading}, "\n"))
+		return components.Surface(m.width, m.height, t.Bg, header+"\n"+heading)
 	}
-	return strings.Join([]string{header, editor, heading, components.Surface(m.width, m.height-h-2, t.Bg, body)}, "\n")
+	return strings.Join([]string{header, heading, components.Surface(m.width, m.height-h-2, t.Bg, body)}, "\n")
+}
+
+func (m Model) editorOnly() bool {
+	return m.focusMode && !m.browsing && m.menu == nil && m.notice == "" && (m.err == "" || m.loading)
+}
+
+// In editor-only mode, keep the status of the hidden grid visible without
+// formatting its cells. A selection still determines the scope of F6.
+func (m Model) focusStatus(progress string) string {
+	left := ""
+	right := fmt.Sprintf("Ln %d  Col %d", m.textarea.Line()+1, m.textarea.Column()+1)
+	switch {
+	case m.partial:
+		left = theme.Symbol(progress, "~") + " partial  " + m.results.Data.Summary()
+	case m.loading:
+		left = theme.Symbol(progress, "~") + " Executing query"
+	case m.results.Data != nil:
+		left = render.Cell(m.results.Data.Summary())
+	}
+	if m.textarea.HasSelection() {
+		right = "F6 selection"
+		if !m.loading && m.results.Data != nil && m.results.Data.Truncated && ansi.StringWidth(left+right)+4 > m.width {
+			left = fmt.Sprintf("%d · truncated", len(m.results.Data.Rows))
+		}
+	}
+	return components.Bar(m.width, left, components.Muted(right))
 }

@@ -177,7 +177,7 @@ func (m Model) resultLabel(label, hint string) string {
 	// Show the source when the draft no longer describes this grid. Keep
 	// the row/column hint and bound work per frame, even for large queries.
 	room := m.width - ansi.StringWidth(label+hint) - 7
-	if room >= 10 && r.query != "" && r.query != m.listing.key.source {
+	if !m.focusMode && room >= 10 && r.query != "" && r.query != m.listing.key.source {
 		preview := render.Cell(fmt.Sprintf("%.256s", r.query))
 		label += "   " + components.Muted(ansi.Truncate(preview, room, "…"))
 	}
