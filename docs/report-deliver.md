@@ -64,6 +64,8 @@ The amount rises from 20 to 24, a 20% increase. Omit `--period month
   by `--report-theme FILE`. A nonempty `--title` overrides the title for
   HTML or PDF. Use [`--contract FILE`](result-contracts.md) to validate
   the current masked export, including ordered labels and row bounds.
+  [Delivery quality rules](delivery-quality.md) can also block a ZIP on
+  absolute row counts or a percentage change from retained history.
 - `--dry-run` checks local inputs and typed bindings offline. It lists the
   formats and deferred checks without touching the destination, resolving
   profiles or credentials, running SQL or writing an audit event.

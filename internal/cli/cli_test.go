@@ -65,6 +65,54 @@ func TestOfflineCLI(t *testing.T) {
 	}
 }
 
+func TestDeliveryQualityCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Chdir(testutil.RealTempDir(t))
+	saveReportSQL(t, "orders", "SELECT 1 AS id UNION ALL SELECT 2")
+	doc := readCommandHelp(t, "report deliver")
+	guide, _ := run(t, "", 0, "--help", "--json")
+	for _, flag := range qualityFlags {
+		f := doc.Forms[0].Flags[flag]
+		if f == nil || f.Minimum == nil || *f.Minimum != 0 || f.Default != "" || !strings.Contains(guide, flag) {
+			t.Fatal(flag)
+		}
+		for _, shell := range []string{"bash", "fish", "zsh"} {
+			script, err := completion(shell)
+			if err != nil || !strings.Contains(script, flag) {
+				t.Fatal(shell, flag, err)
+			}
+		}
+	}
+	base := []string{"report", "deliver", "orders", "--output-format=csv", "--zip=private.zip", "--json"}
+	for _, extra := range [][]string{
+		{"--demo", "--min-rows=-1"}, {"--demo", "--min-rows=2", "--max-rows=1"}, {"--demo", "--max-rows=private"},
+		{"--demo", "--max-rows=1", "--max-rows=2"}, {"--demo", "--max-drop-percent=10", "--delivery-id=test"},
+		{"--conn=reader", "--max-rise-percent=0"}, {"--conn=reader", "--max-drop-percent=101", "--delivery-id=test"},
+		{"--conn=reader", "--max-drop-percent=10", "--delivery-id=private/id"}, {"--conn=reader", "--delivery-id=test"},
+		{"--demo", "--mask", "--max-rows=1"},
+	} {
+		_, msg := run(t, "", 2, slices.Concat(base, extra)...)
+		if strings.Contains(msg, "private") {
+			t.Fatal(msg)
+		}
+	}
+	run(t, "", 2, "--demo", "query", "SELECT 1", "--max-rows=0")
+	out, _ := run(t, "", 0, append(base, "--conn=reader", "--delivery-id=test", "--max-drop-percent=10", "--dry-run")...)
+	plan := readReportPlan(t, out)
+	if !slices.Contains(plan.Deferred, "compatible_baseline") || !slices.Contains(plan.Verified, "quality_thresholds") {
+		t.Fatal(out)
+	}
+	_, msg := run(t, "", 1, append(base, "--demo", "--limit=1", "--max-rows=1")...)
+	if !strings.Contains(msg, "export_incomplete") {
+		t.Fatal(msg)
+	}
+	_, msg = run(t, "", 1, append(base, "--demo", "--max-rows=1")...)
+	if !strings.Contains(msg, `"quality_rule":"max_rows"`) {
+		t.Fatal(msg)
+	}
+	run(t, "", 0, append(base, "--demo", "--min-rows=2", "--max-rows=02")...)
+}
+
 func TestReceiptTrendCLI(t *testing.T) {
 	reportMaskProfiles(t)
 	t.Chdir(t.TempDir())

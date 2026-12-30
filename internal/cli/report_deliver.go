@@ -35,6 +35,7 @@ func (o *options) validateDelivery(f *pflag.FlagSet) error {
 			if strings.TrimSpace(flag.Value.String()) == "" {
 				invalid = true
 			}
+		case "min-rows", "max-rows", "max-drop-percent", "max-rise-percent", "delivery-id":
 		case "zip", "review", "output-format", "param", "mask", "require-mask", "mask-suggested", "report-theme", "title",
 			"contract", "require-complete", "timeout", "limit", "period", "key", "value", "dry-run", "format", "json":
 		default:
@@ -122,6 +123,13 @@ func (o options) bindDeliveryPeriods(t *reporttemplate.Template) (*boundReport, 
 
 func (plan *reportPlan) planDelivery(o options) {
 	plan.Destination = "zip"
+	if o.quality != (deliveryQuality{}) {
+		plan.Verified = append(plan.Verified, "quality_thresholds")
+		plan.Deferred = append(plan.Deferred, "quality_rules")
+		if o.quality.relative() {
+			plan.Deferred = append(plan.Deferred, "compatible_baseline")
+		}
+	}
 	plan.Verified = append(plan.Verified, "zip_path")
 	plan.Deferred = append(plan.Deferred, "manifest_verification", "packaged_bytes")
 	if o.reviewDelivery {
@@ -140,9 +148,12 @@ func (plan *reportPlan) planDelivery(o options) {
 	}
 }
 
-func (p printer) deliverReport(ctx context.Context, pool db.Backend, t *boundReport, o options, in io.Reader) int {
+func (p printer) deliverReport(ctx context.Context, pool db.Backend, t *boundReport, o options, cfg *config.Config, in io.Reader) int {
 	d := export.DeliveryOptions{ZIP: o.bundle.ZIP, Formats: o.outputFormats, RequiredMasks: o.deliveryMasks, Report: o.reportOptions()}
 	d.Report.Args = t.args
+	if o.quality != (deliveryQuality{}) {
+		d.CheckQuality = o.deliveryCheck(ctx, pool, t, cfg)
+	}
 	if o.reviewDelivery {
 		d.Review = func(review export.DeliveryReview) error {
 			return confirmDelivery(ctx, in, p.err, o.reviewTarget(pool), t.Name, d.ZIP, review)
@@ -170,6 +181,7 @@ func deliveryGuide() any {
 	return map[string]any{
 		"usage": "report deliver " + deliverCommand.Args, "explicit_target": true, "formats": reportFormats,
 		"require_complete": true, "offline_plan": "--dry-run",
+		"quality":    deliveryQualityGuide,
 		"review":     deliveryReviewRule,
 		"comparison": "Add --period PARAM --key COLUMN --value COLUMN with the current date or month in --param. " + export.DeliveryTiming,
 		"result":     "Private receipt with ZIP path, size, SHA-256, verified inventory and optional comparison. No files are sent.",
@@ -197,6 +209,7 @@ func describeDelivery(form *helpForm, add func(...string), schemas *schemaBuilde
 		fmt.Sprintf("For a comparison, supply the current month or date via --param and name it with --period. Repeat --key for a unique key and --value for numeric measures. Use distinct, unmasked, exact labels. Each period must fit within %d rows by default, %d maximum, and %d bytes. Exports without a comparison have no default row cap.", defaultLimit, export.DisplayMaxRows, export.DisplayMaxBytes),
 		export.DeliveryTiming,
 	}
+	describeQuality(form, add)
 	form.Result = &schema{OneOf: []*schema{schemas.of(export.DeliveryReceipt{}), schemas.of(reportPlan{})}}
 	form.Example = "lazydb --demo report deliver sales --param month=2026-01 --output-format csv --output-format html --zip sales.zip --json"
 }
