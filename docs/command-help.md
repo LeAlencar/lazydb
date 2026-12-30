@@ -1,5 +1,85 @@
 # Discover a command and validate its output
 
+## Find operations by task
+
+Use `lazydb help task --json` to list the installed task keys. Pick one exact
+key to get a short list of operations. This works with no profiles or stdin.
+Help never reads configuration, selects a target, runs SQL or creates files.
+
+```sh
+lazydb help task --json
+lazydb help task delivery --limit 1 --json
+lazydb help report deliver --json
+```
+
+For a saved report ZIP, the limited result suggests [`report deliver`](report-deliver.md)
+and reports four omitted matches. The operation reads the database and writes
+a ZIP. For files you already have, use `lazydb help task verify --json` to
+find [`report verify`](report-verify.md) and [`report bundle`](report-bundle.md).
+Both work offline. Only bundling creates a ZIP.
+
+| Key | Look up |
+| --- | --- |
+| `discovery` | Connections, schemas, tables, columns and relationships |
+| `preview` | Read-only samples of a saved report or query |
+| `delivery` | Saved report parameters, exports and verified ZIP delivery |
+| `verify` | Existing exports, trusted manifests and ZIP packaging |
+| `render` | Display, summarize or export rows supplied locally |
+| `review` | SQL proposals, query plans and MCP approval requests |
+| `compare` | Local rows, live schemas, queries and report periods |
+
+### Task JSON contract
+
+Both responses include `schema_version: 1` and the build `version`.
+Without a key, the response contains `usage`, `default_limit`, `max_limit`
+and `tasks[]` entries with `key` and `description`. The full JSON guide
+includes the same object under `task_help`.
+
+With a key, `task` identifies the selection. `commands[]` lists related
+forms in a fixed order for this build. Inspect the options before choosing
+one. The default is six forms. Pass `--limit N` from 1 to 10 to change it.
+`omitted` counts additional matches and `truncated` is true when that count
+is positive. For example, `lazydb help task discovery --limit 10 --json`
+includes search and joins.
+
+- Each entry has the compact index's `name`, `description` and optional
+  `aliases` and `id`. `scoped_help` gives the exact help command. Pass each
+  word of `name` separately and match the form's `id` when present. In
+  `compare`, both `diff` entries link to `lazydb help diff --json`.
+  Select `rows` for local data or `schema` for live metadata.
+- `reads` identifies the main data source or database operation. `local`
+  needs no database, `catalog` reads live metadata, `query` executes
+  read-only SQL, `plan` asks the database for an estimate and `inbox`
+  receives MCP requests.
+- `writes` describes the operation's effects beyond stdout and diagnostic
+  logging. `none` produces no files, `files` creates new files and
+  `optional_files` depends on the chosen flags. `interactive` opens a
+  [draft](draft.md) without executing it. The operator can later save or
+  run SQL, including writes on a writable target. `decision` sends an
+  operator's approval or denial. Check scoped help for mode-specific
+  rules. For example, `report deliver --dry-run` only plans offline.
+
+Supply exactly one of `--json` and `--format json`. Unknown keys, prefixes
+such as `re`, multiple keys, duplicate flags and extra options exit 2 with
+empty stdout and an `invalid_input` JSON error on stderr. The diagnostic
+omits the supplied value. Use the index below if a task is unavailable.
+
+### Compare output bytes
+
+With 70 registered forms and build label `dev`, the brief index used 7,821
+bytes. Default task results used 1,150 bytes for `discovery`, 1,074 for
+`delivery` and 529 for `verify`, including the final newline. Reproduce
+with a fixed build label from the source tree, or compare your installed
+binary with the same arguments.
+
+```sh
+GOFLAGS=-p=2 GOMAXPROCS=2 go test -count=1 -v -run '^TestTaskHelpBytes$' ./internal/cli
+lazydb help --brief --json | wc -c
+lazydb help task discovery --json | wc -c
+lazydb help task delivery --json | wc -c
+lazydb help task verify --json | wc -c
+```
+
 ## Start with the command index
 
 1. Run `lazydb help --brief --json` and pick a `commands[]` entry by
@@ -21,11 +101,6 @@ The `aliases` array on `connections` also points to `connections list`.
 Both steps work offline without a profile, credentials, stdin or a terminal.
 Use `--brief` only with `help` and one of `--json` or `--format json`. Extra
 flags and command words return status 2.
-
-With 64 registered forms and build version `dev`, the index measured 7,010
-bytes and the full guide measured 44,641 bytes, including the final newline.
-Compare your build with `lazydb help --brief --json | wc -c` and
-`lazydb --help --json | wc -c`.
 
 ## Inspect one operation
 

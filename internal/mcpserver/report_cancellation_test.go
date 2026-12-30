@@ -137,6 +137,7 @@ func testReportCancellation(t *testing.T, mode, dir string, p *Policy) {
 		if !ok || fields["code"] != "timeout" || message.Text != "database operation timed out" {
 			t.Fatalf("expected timeout error, got %+v", result)
 		}
+		checkToolRecovery(t, result, "inspect_outputs")
 	}
 
 	// The same session must release its report lock and be able to run the

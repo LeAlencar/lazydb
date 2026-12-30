@@ -33,7 +33,7 @@ func (g *grantOptions) flags(f *pflag.FlagSet) {
 	f.StringVar(&g.report, "report", "", "Exact reviewed template for grants create. Grants only run_report and requires --output-dir, --output-format and --mask")
 	f.StringArrayVar(&g.tools, "tool", nil, "Read-only tool for agent session or grants create (repeatable): "+strings.Join(mcpserver.GrantTools(), ", ")+". Only grants create accepts propose_export")
 	f.BoolVar(&g.allowSQL, "allow-sql", false, "Allow arbitrary read-only SQL only with grants create --tool propose_export. Requires operator approval for each export")
-	f.DurationVar(&g.ttl, "ttl", 0, "Lifetime for grants create or agent session (1s to 1h)")
+	f.DurationVar(&g.ttl, "ttl", 0, "Lifetime for grants create, agent session or analysis save (1s to 1h)")
 	f.Int64Var(&g.maxBytes, "max-bytes", mcpserver.MaxGrantBytes, "Maximum bytes per call for agent session or grants create, including both files and structured result")
 	f.Int64Var(&g.budget.Calls, "total-calls", 0, "Maximum admitted tool calls across all sessions of a new grant, including failures")
 	f.Int64Var(&g.budget.Rows, "total-rows", 0, "Maximum returned rows or paged catalog items across all sessions of a new grant")

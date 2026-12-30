@@ -31,7 +31,7 @@ type receiptOptions struct {
 func (r *receiptOptions) flags(f *pflag.FlagSet) {
 	f.IntVar(&r.keep, "keep-receipts", 0, fmt.Sprintf("Save this report or report run receipt privately and keep the newest N across all profiles (1–%d, off by default)", receipts.MaxKeep))
 	f.Int64Var(&r.before, "before-id", 0, "List older receipts before this ID (exclusive)")
-	f.StringVar(&r.deliveryID, "delivery-id", "", "Identify one logical report run for receipts trend. Reuse this ID on retries with --conn and --keep-receipts")
+	f.StringVar(&r.deliveryID, "delivery-id", "", "Logical delivery ID for report run with --keep-receipts or report deliver percentage checks. Use --conn and reuse on retries")
 	f.IntVar(&r.trend.Window, "window", receipts.DefaultWindow, "Maximum prior deliveries in the receipts trend median (3–30)")
 	f.IntVar(&r.trend.WarnRows, "warn-rows", 0, "Warn on an absolute receipts trend change of at least this many rows (0 disables)")
 	f.IntVar(&r.trend.WarnPercent, "warn-percent", receipts.DefaultWarnPercent, "Warn on an absolute receipts trend change of at least this whole percentage (0 disables)")
@@ -44,7 +44,7 @@ func (o options) validateReceiptFlags(f *pflag.FlagSet, duplicate string) error 
 	if f.Changed("window") || f.Changed("warn-rows") || f.Changed("warn-percent") {
 		return errors.New("--window, --warn-rows and --warn-percent require receipts trend")
 	}
-	if f.Changed("delivery-id") && (f.Arg(0) != "report" || f.Arg(1) != "run" || !config.ValidReportName(o.receipts.deliveryID) ||
+	if f.Changed("delivery-id") && !isReportDeliver(f) && (f.Arg(0) != "report" || f.Arg(1) != "run" || !config.ValidReportName(o.receipts.deliveryID) ||
 		o.name == "" || !f.Changed("keep-receipts")) {
 		return errors.New("use --delivery-id ID with report run, --conn and --keep-receipts, using report naming rules for the ID")
 	}

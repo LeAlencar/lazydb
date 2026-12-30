@@ -22,6 +22,23 @@ type actionPreview struct {
 
 func (m Model) palettePreview(e paletteEntry) actionPreview {
 	switch e.action {
+	case "template-history":
+		return actionPreview{target: "Report template history", scope: "Local files", effect: "List saved versions offline"}
+	case "report-versions":
+		return actionPreview{target: e.title, scope: "Local files", effect: "Review SQL and parameters"}
+	case "location", "location-client", "location-profile", "location-schema", "location-table", "location-record", "location-visit":
+		p := actionPreview{target: e.title, scope: m.locationScope(80), production: m.production, readOnly: m.readOnly()}
+		switch e.action {
+		case "location":
+			p.effect, p.shortcut = "Browse this location", e.detail
+		case "location-visit":
+			p.effect = "Reload " + e.detail
+		default:
+			p.effect = "Show " + e.detail
+		}
+		return p
+	case "agent-inbox":
+		return actionPreview{target: "Agent Inbox", scope: m.inbox.mode(), effect: "View pending MCP requests"}
 	case "report-editor":
 		return actionPreview{target: "Report template editor", scope: "Local files", effect: "Create or edit offline"}
 	case "report-template":
@@ -30,8 +47,12 @@ func (m Model) palettePreview(e paletteEntry) actionPreview {
 			effect = "Copy draft without running"
 		}
 		return actionPreview{target: e.title, scope: "Local files", effect: effect}
+	case "health":
+		return actionPreview{target: e.title, scope: "Saved profiles", effect: "Select profiles offline"}
 	case "connect":
 		return actionPreview{target: "Connections", scope: "Saved profiles", effect: "Choose a connection", shortcut: e.detail}
+	case "compare-environments":
+		return actionPreview{target: "Compare environments", scope: "Saved profiles", effect: "Choose two profiles offline"}
 	case "client-list":
 		return actionPreview{target: "Clients", scope: "Saved profiles", effect: "Browse client workspaces", shortcut: e.detail}
 	case "client-manage":
@@ -101,6 +122,8 @@ func (m Model) workspaceAction(e paletteEntry) (target, effect, shortcut string)
 		return target, effect, shortcut
 	case "new":
 		return "New tab", "Open another connection", e.detail
+	case "secret-guide":
+		return "Current tab", "Review secret retry offline", ""
 	case "reconnect":
 		return "Current tab", "Reconnect, clear results", e.detail
 	case "snippet", "client-query":
@@ -123,6 +146,8 @@ func (m Model) workspaceAction(e paletteEntry) (target, effect, shortcut string)
 		return m.label(), "Review local bookmark", ""
 	case "reports":
 		return "Saved reports", "List report templates", ""
+	case "report-builder":
+		return table, "Build a template offline", ""
 	case "report-center":
 		return "Report Center", "Browse local outcomes", ""
 	case "report":
@@ -132,6 +157,8 @@ func (m Model) workspaceAction(e paletteEntry) (target, effect, shortcut string)
 			return "Selection or statement", "Review SQL before running", e.detail
 		}
 		return "Selection or statement", "Run SQL in this tab", e.detail
+	case "jump-error":
+		return m.label(), "Reveal SQL error marker", e.detail
 	case "expand-selection":
 		return m.label(), "Select enclosing SQL", e.detail
 	case "shrink-selection":
@@ -215,6 +242,8 @@ func (m Model) workspaceAction(e paletteEntry) (target, effect, shortcut string)
 		return table, "Show SQL and parameters", e.detail
 	case "result-sql":
 		return "SQL results", "Show the submitted SQL", m.keyLabel["V"]
+	case "compare-drafts":
+		return "SQL drafts", "Compare text and captured rows", ""
 	case "compare-results":
 		return "SQL results", "Compare loaded results", e.detail
 	case "filter":
@@ -263,8 +292,10 @@ func (m Model) workspaceAction(e paletteEntry) (target, effect, shortcut string)
 		return grid, "Toggle loaded data chart", ""
 	case "sparkline-order":
 		return grid, "Set chart order column", ""
-	case "record", "record-field":
+	case "record", "record-close", "record-field":
 		return grid, e.title, e.detail
+	case "inspect-cell":
+		return grid, "Inspect loaded cell locally", e.detail
 	case "json":
 		return grid, "Show JSON in selected cell", e.detail
 	case "explorer", "zoom", "reset":

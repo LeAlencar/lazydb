@@ -18,6 +18,40 @@ SELECT id, total FROM orders WHERE customer_id = 2 ORDER BY id;
 
 Place the cursor in the first line and press **F6** to see João in Belém. Move to the second line and press **F6** to see orders 102 and 107. Both lines remain editable.
 
+## Find a query error
+
+When PostgreSQL or CockroachDB supplies a reliable position, look for
+`^` below the character or end of input. The marker follows wrapping,
+including wide characters, and works without color. The explanation and
+[hint](errors.md#query-diagnostics) use fixed text. The editor keeps
+the SQL and selection intact.
+
+Press **Alt+E** or choose **Jump to SQL error** in **Ctrl+K**. With a
+selection, the view scrolls to the error and keeps both endpoints.
+Without one, the caret moves there. An unchanged, focused caret can
+also move automatically on failure. Repeated statements, a moved caret
+and open completions keep their original position.
+
+The marker belongs to the buffer that sent the exact F5 or F6 range.
+Editing, rerunning, recalling results, reconnecting or closing the buffer
+clears it. A late reply after an edit can still show the submitted
+statement's location in Results. Drivers without a trusted position,
+including the SQLite demo, show guidance alone.
+
+### Reproduce the marker offline
+
+From the source checkout, run the synthetic terminal demo.
+
+```sh
+GOFLAGS=-p=2 GOMAXPROCS=2 go test ./internal/tui -run '^TestPlainSQLMarkerDemo$' -count=1 -v
+```
+
+The demo submits `SELECT );`, switches to another buffer with the same
+text and delivers a synthetic syntax error at position 8. In the first
+buffer, look for `^` under `)` and `alt+e jump` in the 32×12 frame.
+The test also cancels and reruns the query, then closes its tab.
+No PostgreSQL connection is needed.
+
 ## Expand and shrink a selection
 
 When using multiple cursors, press **Esc** to keep just the primary cursor before expanding a selection.
