@@ -190,6 +190,8 @@ func (m *Model) reportInput(msg tea.Msg, key string) (tea.Cmd, bool) {
 		switch key {
 		case "c":
 			r.chart = r.sampleChart("bar", 0)
+		case "i":
+			m.cell = r.sample.InspectCell()
 		case "e":
 			if r.plan.options.CSV == "" && r.plan.options.HTML == "" {
 				r.field = len(r.template.Parameters) + 1

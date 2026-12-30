@@ -31,7 +31,8 @@ ORDER BY id
 3. Press **Ctrl+P**. Check the target, masks and inputs, then press **Ctrl+Y**
    to read up to five rows. The demo shows five rows with `[REDACTED]` in both
    masked columns. **Truncated** means more rows exist. Move with the arrow
-   keys and press **Enter** to inspect or close a record.
+   keys and press **Enter** to inspect or close a record. Press **i** to
+   [inspect a cell](cell-view.md) with the sample masks applied.
 4. Press **e** to review the full export. Check the new paths, then press
    **Ctrl+Y** again to run a fresh read and stream **all matching rows** to the
    selected files. The demo receipt lists seven rows. Data can change between

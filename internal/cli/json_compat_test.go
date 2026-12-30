@@ -32,7 +32,23 @@ func TestAgentJSONCompatibility(t *testing.T) {
 
 	// Keep invocations in source. Baselines are data only, never commands.
 	got := map[string]any{}
-	capture := func(name, sql string, args ...string) {
+	capture := agentJSONRecorder(t, got)
+	capture("brief", "", "help", "--brief")
+	capture("scoped", "", "help", "query")
+	capture("query", "SELECT 42 AS id, NULL AS value, '' AS value, 'NULL' AS value, '東京' AS label", "--demo", "query")
+	capture("truncated", "SELECT id FROM orders ORDER BY id", "--demo", "query", "--limit", "2")
+	capture("usage", "SELECT 1", "--demo", "query", "--limit", "0")
+	capture("failure", "SELECT missing_column FROM orders", "--demo", "query")
+	capture("context", "", "--demo", "context", "main", "--table", "orders", "--depth", "0")
+	capture("report", "SELECT id, customer_id FROM orders ORDER BY id LIMIT 2", "--demo", "report",
+		"--csv", "orders.csv", "--manifest", "delivery.json", "--mask", "customer_id")
+	capture("verify", "", "report", "verify", "delivery.json", "--require-mask", "1")
+	capture("missing_mask", "", "report", "verify", "delivery.json", "--require-mask", "0")
+	checkAgentJSONBaseline(t, dir, "v0.7.0", got)
+}
+
+func agentJSONRecorder(t *testing.T, got map[string]any) func(string, string, ...string) []byte {
+	return func(name, sql string, args ...string) []byte {
 		t.Helper()
 		var stdout, stderr bytes.Buffer
 		code := Run(t.Context(), "test", append(args, "--json"), strings.NewReader(sql), &stdout, &stderr)
@@ -49,21 +65,14 @@ func TestAgentJSONCompatibility(t *testing.T) {
 			"stdout": stream("stdout", &stdout),
 			"stderr": stream("stderr", &stderr),
 		}
+		return stdout.Bytes()
 	}
-	capture("brief", "", "help", "--brief")
-	capture("scoped", "", "help", "query")
-	capture("query", "SELECT 42 AS id, NULL AS value, '' AS value, 'NULL' AS value, '東京' AS label", "--demo", "query")
-	capture("truncated", "SELECT id FROM orders ORDER BY id", "--demo", "query", "--limit", "2")
-	capture("usage", "SELECT 1", "--demo", "query", "--limit", "0")
-	capture("failure", "SELECT missing_column FROM orders", "--demo", "query")
-	capture("context", "", "--demo", "context", "main", "--table", "orders", "--depth", "0")
-	capture("report", "SELECT id, customer_id FROM orders ORDER BY id LIMIT 2", "--demo", "report",
-		"--csv", "orders.csv", "--manifest", "delivery.json", "--mask", "customer_id")
-	capture("verify", "", "report", "verify", "delivery.json", "--require-mask", "1")
-	capture("missing_mask", "", "report", "verify", "delivery.json", "--require-mask", "0")
+}
 
+func checkAgentJSONBaseline(t *testing.T, dir, version string, got map[string]any) {
+	t.Helper()
 	if *captureAgentJSON {
-		f, err := os.CreateTemp(dir, "candidate-*.json")
+		f, err := os.CreateTemp(dir, "candidate-"+version+"-*.json")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -74,7 +83,7 @@ func TestAgentJSONCompatibility(t *testing.T) {
 		}
 		t.Logf("Review %s before updating the baseline", f.Name())
 	}
-	data, err := os.ReadFile(filepath.Join(dir, "v0.7.0.json"))
+	data, err := os.ReadFile(filepath.Join(dir, version+".json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,8 +112,29 @@ func agentJSONStream(data []byte) (any, error) {
 	return doc, nil
 }
 
-// Require the old fields at every depth. Keep positional arrays exact, but
-// allow additions and reordering in discovery lists.
+// Discovery sets use names instead of positions. Fixed grants must not
+// widen, and an additional required input would break existing callers.
+func agentJSONList(path string) (unordered, allowMore bool) {
+	switch {
+	case strings.HasPrefix(path, "$.brief."), strings.HasPrefix(path, "$.scoped."):
+		return true, !strings.HasSuffix(path, ".type")
+	case strings.HasPrefix(path, "$.capabilities.stdout.cli."),
+		path == "$.plan.stdout.verified", path == "$.plan.stdout.deferred":
+		return true, true
+	case strings.HasPrefix(path, "$.mcp.stdout.tools.tools["):
+		if strings.HasSuffix(path, ".required") {
+			return true, strings.Contains(path, ".outputSchema.")
+		}
+		return strings.HasSuffix(path, ".type"), false
+	case strings.HasPrefix(path, "$.capabilities.stdout.mcp."),
+		strings.HasPrefix(path, "$.mcp.stdout.connections.structuredContent."),
+		path == "$.mcp.stdout.tools.tools", path == "$.tasks.stdout.grants[0].tools":
+		return true, false
+	}
+	return false, false
+}
+
+// Require the old fields at every depth and keep positional arrays exact.
 func compareAgentJSON(path string, want, got any) error {
 	if reflect.TypeOf(want) != reflect.TypeOf(got) {
 		return fmt.Errorf("%s: expected %T, got %T", path, want, got)
@@ -127,7 +157,7 @@ func compareAgentJSON(path string, want, got any) error {
 		}
 	case []any:
 		g := got.([]any)
-		discovery := strings.HasPrefix(path, "$.brief.") || strings.HasPrefix(path, "$.scoped.")
+		discovery, allowMore := agentJSONList(path)
 		if discovery && strings.HasSuffix(path, ".constraints") {
 			if len(g) == 0 {
 				return fmt.Errorf("%s: missing constraints", path)
@@ -139,7 +169,7 @@ func compareAgentJSON(path string, want, got any) error {
 			}
 			return nil
 		}
-		if (!discovery || strings.HasSuffix(path, ".type")) && len(w) != len(g) {
+		if !allowMore && len(w) != len(g) {
 			return fmt.Errorf("%s: expected %d entries, got %d", path, len(w), len(g))
 		}
 		for i, item := range w {
@@ -162,13 +192,13 @@ func compareAgentJSON(path string, want, got any) error {
 			if strings.HasSuffix(path, ".sha256") && agentJSONDigest.MatchString(value) {
 				return nil
 			}
-			for _, suffix := range []string{".description", ".example", ".message", ".hint"} {
+			for _, suffix := range []string{".description", ".example", ".message", ".hint", ".instructions"} {
 				if strings.HasSuffix(path, suffix) && strings.TrimSpace(value) != "" {
 					return nil
 				}
 			}
 		case float64:
-			if strings.HasSuffix(path, ".size") && value > 0 && value == math.Trunc(value) {
+			if (strings.HasSuffix(path, ".size") || strings.HasSuffix(path, ".size_bytes")) && value > 0 && value == math.Trunc(value) {
 				return nil
 			}
 		}
@@ -227,6 +257,38 @@ func TestAgentJSONComparator(t *testing.T) {
 		{"exit", "$.usage", `{"exit":2}`, `{"exit":1}`, ".exit"},
 		{"unexpected result", "$.failure", `{"stdout":null}`, `{"stdout":{}}`, ".stdout"},
 		{"missing diagnostic", "$.missing_mask", `{"stderr":{"error":{}}}`, `{"stderr":null}`, ".stderr"},
+		{"new CLI capability", "$.capabilities.stdout.cli",
+			`{"commands":["query","report deliver"]}`, `{"commands":["report deliver","new","query"]}`, ""},
+		{"new plan check", "$.plan.stdout",
+			`{"verified":["zip_path"]}`, `{"verified":["new","zip_path"]}`, ""},
+		{"new optional tool input", "$.mcp.stdout.tools",
+			`{"tools":[{"name":"query","inputSchema":{"required":["connection","sql"]}},{"name":"tables"}]}`,
+			`{"tools":[{"name":"tables"},{"name":"query","inputSchema":{"properties":{"extra":{}},"required":["sql","connection"]}}]}`, ""},
+		{"new MCP result field", "$.mcp.stdout.query",
+			`{"structuredContent":{"rows":[[null]]}}`, `{"structuredContent":{"rows":[[null]],"extra":1}}`, ""},
+		{"lost CLI capability", "$.capabilities.stdout.cli",
+			`{"commands":["report deliver"]}`, `{"commands":["report run"]}`, ".commands[0]"},
+		{"changed task cap", "$.tasks.stdout",
+			`{"grants":[{"max_rows":2}]}`, `{"grants":[{"max_rows":3}]}`, ".grants[0].max_rows"},
+		{"lost deferred verification", "$.plan.stdout",
+			`{"deferred":["manifest_verification"]}`, `{"deferred":[]}`, ".deferred[0]"},
+		{"moved mask", "$.delivery.stdout",
+			`{"metadata":{"masked_columns":[1]}}`, `{"metadata":{"masked_columns":[0]}}`, ".metadata.masked_columns[0]"},
+		{"unmasked sample", "$.preview.stdout",
+			`{"rows":[["105","[REDACTED]"]]}`, `{"rows":[["105","pending"]]}`, ".rows[0][1]"},
+		{"invalid ZIP size", "$.delivery.stdout", `{"size_bytes":1005}`, `{"size_bytes":0}`, ".size_bytes"},
+		{"new required tool input", "$.mcp.stdout.tools.tools[0].inputSchema",
+			`{"required":["sql"]}`, `{"required":["sql","limit"]}`, ".required"},
+		{"broadened connection", "$.mcp.stdout.connections.structuredContent",
+			`{"connections":[{"name":"catalog","tools":["tables"]}]}`,
+			`{"connections":[{"name":"catalog","tools":["tables","query"]}]}`, ".connections[0].tools"},
+		{"MCP positional null", "$.mcp.stdout.query.structuredContent",
+			`{"rows":[["101",null,""]]}`, `{"rows":[["101","",null]]}`, ".rows[0][1]"},
+		{"MCP partial result", "$.mcp.stdout.query.structuredContent",
+			`{"truncated":true}`, `{"truncated":false}`, ".truncated"},
+		{"MCP denial code", "$.mcp.stdout.denial",
+			`{"_meta":{"error":{"code":"permission_denied"}}}`, `{"_meta":{"error":{"code":"invalid_input"}}}`, "._meta.error.code"},
+		{"MCP denial flag", "$.mcp.stdout.denial", `{"isError":true}`, `{"isError":false}`, ".isError"},
 		{"bad digest", "$.verify.stdout", `{"files":[{"sha256":"old"}]}`, `{"files":[{"sha256":"short"}]}`, ".files[0].sha256"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

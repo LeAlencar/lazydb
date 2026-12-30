@@ -6,6 +6,9 @@ simulated.** No assistant has been measured. The scorer reads one CSV
 from stdin, writes JSON to stdout and has no client, database or network
 integration.
 
+To measure the actual guidance, results and error bytes a synthetic client
+reads, run the [offline CLI and MCP cost benchmark](agent-cost.md) separately.
+
 From a checkout with Go and the project dependencies already available, run
 
 ```sh

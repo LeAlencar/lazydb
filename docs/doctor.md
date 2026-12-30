@@ -56,8 +56,12 @@ Piped output defaults to JSON. Use `--json` to request it in a terminal.
 The report has `ok`, an ordered `checks` array and a `driver` ID when
 selected. Each check has a `name`, a `status` of `ok`, `skipped` or `error`,
 and a `message`. Failed checks include a `code` such as `config_permissions`,
-`profile_driver`, `profile_secret_ref`, `secret_unavailable`, `environment_missing`
-or `timeout`. A `profile_index` points
+`profile_driver`, `profile_secret_ref`, `provider_missing`, `secret_unavailable`,
+`environment_missing` or `timeout`. During an explicit ping,
+`provider_missing` identifies a CLI missing from PATH. A provider read
+that returns no usable value reports `secret_unavailable`. See the
+[browser reconnection guide](reconnect.md#review-a-secret-connection).
+A `profile_index` points
 to a zero-based entry in `connections`. Diagnostics omit profile names,
 paths, database details, credentials and raw server messages.
 

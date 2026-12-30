@@ -64,7 +64,7 @@ func (m Model) reportView() string {
 		if r.sampleChart("bar", 0) != nil {
 			hint = "e export  c chart  tab edit"
 		}
-		lines = append(lines, "Export reruns for all rows", components.Muted(components.Across(w, hint, "arrows move  enter record")))
+		lines = append(lines, "Export reruns for all rows", components.Muted(components.Across(w, hint, "arrows move  i cell  enter record")))
 	} else {
 		lines = append(lines, m.reportFields(w, h-2)...)
 	}

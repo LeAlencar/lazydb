@@ -16,7 +16,13 @@ import (
 	"github.com/spf13/pflag"
 )
 
-func (o options) validateFocus(f *pflag.FlagSet) error {
+func (o options) validateBudget(f *pflag.FlagSet) error {
+	if f.Arg(0) == "query" && f.Changed("budget") {
+		if o.budget < 1 || o.format != "" && o.format != "json" || f.Changed("page") || f.Changed("page-token") || f.Changed("annotations") || f.Changed("glossary") {
+			return errors.New("use query with a positive --budget and JSON output, without paging or context options")
+		}
+		return nil
+	}
 	if f.Changed("glossary") && (f.Arg(0) != "context" || !catalog.ValidGlossaryTerm(o.glossary) || o.annotationsPath == "" || o.budget < 1) {
 		return fmt.Errorf("use context --glossary TERM --annotations FILE --budget N with a nonblank term of up to %d characters and a positive budget", catalog.MaxGlossaryTerm)
 	}

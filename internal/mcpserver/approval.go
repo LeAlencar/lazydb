@@ -273,6 +273,9 @@ func (w *workspace) operation(ctx context.Context, name string, args any) (appro
 			return op, err
 		}
 		op.SQL, op.Rows, op.Page, op.PageToken = a.SQL, a.Limit, a.Page || a.PageToken != "", a.PageToken
+		if a.Budget > 0 {
+			op.ResultBytes = min(op.ResultBytes, int64(a.Budget))
+		}
 		return op, nil
 	case sqlExportArgs:
 		if name != SQLExportTool || p.grant == nil || p.exportMask.SelectorCount() == 0 {

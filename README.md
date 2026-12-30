@@ -111,6 +111,10 @@ Use [`lazydb workbook`](docs/workbook.md) to combine reviewed local files in nam
 
 Use [`lazydb stats`](docs/stats.md) to check NULLs, exact totals and distributions before opening a wide result. It accepts the same in-memory inputs as `render`. For a live report, try `lazydb --demo stats query 'SELECT total FROM orders' --metrics sum,mean --format table`.
 
+To [keep a result for offline reuse](docs/saved-analysis.md), pipe trusted positional JSON into `lazydb analysis save --mask email --json`. Inspect the private ID with `lazydb analysis inspect ID --json` or pipe `lazydb analysis read ID --json` into `render` or `stats`. IDs expire after 15 minutes by default.
+
+For a [terminal handoff](docs/saved-analysis.md#open-a-saved-analysis-in-a-terminal), run `lazydb open ID` on the same machine and account. Use `lazydb open ID --json` to check the capture, expiry, masks and completeness without printing any cells.
+
 For a grid you can navigate, pipe a result into `lazydb render --interactive`. Try the demo, press **/** to find a value, **Enter** to inspect a row and **q** to quit.
 
 ```sh
@@ -197,9 +201,11 @@ Keep a complete server URL in a [1Password field](docs/1password.md) with `lazyd
 
 For an existing [1Password database item with separate fields](docs/1password-fields.md), use `lazydb connections add orders --op-item op://work/orders --op-driver postgres`. Map custom field names with flags such as `--op-host-field server` and `--op-port-field port`.
 
-To [register several 1Password items from one vault](docs/1password-import.md), use `lazydb connections op-list VAULT_ID databases` to choose items. Review the selection offline with `lazydb connections import-op -f selection.json --dry-run` before applying it with the review ID.
+To [register several 1Password items from one vault](docs/1password-import.md), use `lazydb connections op-list VAULT_ID databases` to choose items. Review the selection offline with `lazydb connections import-op -f selection.json --dry-run` before applying it with the review ID. Use [version 2](docs/1password-import.md#onboard-a-client-with-several-environments) to include a client, environment aliases and required report masks.
 
 For [HashiCorp Vault KV](docs/vault.md), use `--secret-ref 'vault://secret/clients/acme/orders#database_url'`. The `vault` CLI reads the named field from a KV v1 or v2 secret.
+
+To [review a failed connection or renamed reference](docs/reconnect.md#review-a-secret-connection), choose **Secret connection guide** in **Ctrl+K**. **Ctrl+R** reviews a saved reference offline. **F12** reads its current value and reconnects the tab.
 
 ### Connect by profile name
 
@@ -317,6 +323,7 @@ Press **Ctrl+B**, release it, then press the next key. The footer shows the avai
 | SQL | `Ctrl+O` / `Ctrl+F` | Browse results / expand editor |
 | SQL | `Alt+N` / `Esc` | [Edit repeated names with multiple cursors](docs/sql-cursors.md) / return to one cursor. Ctrl+Z undoes the group |
 | SQL | `F8` / `F9` | [Previous or next result](docs/result-history.md) in this buffer. Press `V` while browsing to see its SQL |
+| SQL | `Ctrl+K` → Compare SQL drafts | [Review SQL line changes and captured result differences](docs/compare-drafts.md) across buffers in the current tab |
 | SQL | `F11` | [Compare two retained results](docs/compare-results.md) by one or more key columns. Also available in Ctrl+K |
 | SQL | `Ctrl+P / Ctrl+N` / `Ctrl+R` | Previous or next query / clear input |
 | SQL | `Ctrl+X` / `Esc` | Cancel running query / leave results or close editor |
@@ -418,7 +425,9 @@ Set `"remember_layouts": true` to [remember column widths, order, visibility and
 <details>
 <summary><strong>CLI for scripts and AI agents</strong> · commands, formats, exit codes and query limits</summary>
 
-Start with the [compact command index](docs/command-help.md) from `lazydb help --brief --json`. Then run `lazydb help query --json` or `lazydb help report preview --json` for that operation's flags, examples and JSON schemas. Use `lazydb --help --json` for the full offline guide, including engine restrictions.
+Find [operations by task](docs/command-help.md#find-operations-by-task) with `lazydb help task --json`. For example, `lazydb help task delivery --json` lists ways to deliver a saved report and shows which operations read the database or write files. All help works offline.
+
+Use `lazydb help --brief --json` for the [compact command index](docs/command-help.md#start-with-the-command-index). Then run `lazydb help query --json` or `lazydb help report preview --json` for that operation's flags, examples and JSON schemas. Use `lazydb --help --json` for the full guide, including engine restrictions.
 
 Run [`lazydb capabilities --json`](docs/capabilities.md) to inspect CLI support and default MCP tools offline. Use `--conn NAME` for driver features or match the server's `--policy`, `--discovery` or `--grant` flags to see MCP permissions, approvals and limits. Database privileges remain unknown.
 
@@ -450,6 +459,7 @@ printf '%s\n' 'SELECT id, total FROM orders ORDER BY id' | lazydb --demo query -
 - `tables` lists visible tables and views. Pass schema and table as separate arguments for names containing dots. `describe` includes types, nullability, defaults, primary keys, indexes and outgoing foreign keys. Pair `columns` and `target_columns` by index within each foreign key.
 - Each result row is an array in column order, preserving duplicate labels. SQL NULL becomes JSON `null`. Other values are strings. Numeric formatting depends on the driver. Oracle NUMBER can omit trailing fractional zeros.
 - `row_count` counts returned rows. The default `query` limit is 200, adjustable with `--limit` from 1 to 10,000. The default `--timeout 15s` covers connection and database work.
+- For a [budgeted JSON preview](docs/query-budget.md), use `query --json --budget 1200`. Lazydb estimates one token per serialized UTF-8 byte. Check `limited_by` and `truncated` before interpreting the returned rows.
 - For a single table, [`query --page --limit 20`](docs/query-paging.md) returns JSON and a `next_page_token` when truncated. End `ORDER BY` with the complete primary key and repeat the SQL with `--page-token` to continue.
 - Database commands default to JSON on redirected stdout and a table on a terminal. Use `--json` or `--format table` to pin the format. JSON contains no terminal styling. Use `NO_COLOR=1` for plain CLI text.
 - Exit codes are **0** for success, **1** for runtime errors and **2** for invalid usage. In JSON mode stderr carries one error object with `message`, `code` and `action`. Direct query failures include a [diagnostic category and hint](docs/errors.md#query-diagnostics). PostgreSQL can also provide `sqlstate`, `position`, `line` and `column`. See [CLI and MCP error codes](docs/errors.md) for retry guidance and a Python example.
@@ -479,6 +489,8 @@ lazydb --conn acme report -f orders.sql --csv orders.csv --html orders.html \
 
 Combine saved reports with shared parameters in a [printable offline dashboard](docs/dashboards.md).
 
+For a [local executive package](docs/report-package.md), run `lazydb --conn acme report package -f package.json --zip orders.zip --dry-run`. Omit `--dry-run` to produce a branded HTML overview, complete CSV files and a SHA-256 inventory in one ZIP.
+
 The [report](docs/reports.md) streams all rows by default. Check the [JSON receipt](docs/receipts.md) for `row_count`, `truncated`, `files` and `metadata` describing completeness, limits and masked columns. The HTML works offline and contains no automatic query or connection details. The CSV preserves raw fields. Import them as text in spreadsheets. Both files contain the data you selected. Review them before sharing.
 
 Use [`--require-complete`](docs/receipts.md#require-a-complete-export) with `report`, `report run`, `batch report` or `render` to discard file exports when rows are missing or completeness is unknown.
@@ -488,10 +500,13 @@ Add `--keep-receipts 100` to a file export with `report` or `report run` to save
 For saved reports, also supply `--delivery-id ID` per delivery and reuse it on retries. [Compare row counts offline](docs/receipt-trends.md) with `lazydb receipts trend sales --conn reader --warn-percent 25`.
 
 For one [verified local delivery](docs/report-deliver.md), use `lazydb --conn acme report deliver orders --output-format csv --output-format html --zip orders.zip --json`. Add `--dry-run` to plan offline. Keep the stdout receipt private.
+Add [`--review --timeout 3m`](docs/report-deliver.md#review-the-exact-csv-and-html-before-publication) to inspect the actual masked CSV and HTML in a terminal and confirm the verified ZIP without a second query.
 
 Save the export's JSON stdout as `orders.json`. After reviewing the files, [create an offline ZIP](docs/report-bundle.md) with `lazydb report bundle --receipt orders.json --include orders.csv --include orders.html --zip delivery.zip`. It includes a readable summary and a SHA-256 inventory.
 
 For repeated [saved reports](docs/report-templates.md), use `report run NAME --output-dir DIR --output-format csv` to [generate fresh filenames](docs/report-output-directory.md). Repeat `--output-format` for each additional file.
+
+Use [`lazydb batch check sales --clients north,south --json`](docs/batch-check.md) to check declared schema requirements against live catalogs without running the report.
 
 To [run one report for several clients](docs/batch-reports.md), start with `lazydb batch report sales --clients north,south --param month=2026-01 --output-dir exports --output-format csv --output-format html --dry-run --json`. Each target gets separate files and a receipt. Add `--retry-failed MANIFEST` to retry only unsuccessful targets.
 
@@ -525,7 +540,7 @@ Use a restricted database account for automation. The `query` command is intende
 - [DuckDB](docs/duckdb.md) accepts bounded `SELECT`, `WITH` or `VALUES` queries on one trusted file with external access and extension downloads disabled.
 - MySQL and MariaDB use a read-only transaction, restrict statement types and reject file exports and executable comments.
 - SQL Server runs a single `SELECT` as a derived table and rolls the transaction back. Paging generates a catalog-checked `SELECT` with an outermost `ORDER BY` in the same rollback mode. Leading CTEs, `INTO`, remote rowsets and sequence calls are unsupported. Use a login limited to the required reads.
-- Oracle requires a `SELECT` in a read-only transaction. The CLI rejects `SYS`, leading `WITH`, locking reads, `INTO` and `NEXTVAL`.
+- Oracle requires a `SELECT` in a read-only transaction. The CLI rejects `SYS`, leading `WITH`, locking reads, `INTO` and `NEXTVAL`. Cancelling a read or truncating a streamed export retires that Oracle session so a delayed cancellation cannot interrupt the next query.
 - [ClickHouse](docs/clickhouse.md) accepts one `SELECT` with `readonly=1` across the CLI, TUI and MCP. Restrict table access, external sources and resource usage on the server. Token paging and cell editing are unavailable.
 
 </details>
