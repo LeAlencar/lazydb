@@ -62,7 +62,7 @@ func (m *Model) accept() {
 	m.setCursor(line, col)
 }
 
-func (m Model) suggestionHeight() int { return max(1, m.height-m.editorHeight()-2) }
+func (m Model) suggestionHeight() int { return max(1, m.resultArea().height) }
 
 func (m Model) firstSuggestion() int {
 	h := m.suggestionHeight()
@@ -111,7 +111,7 @@ func (m Model) suggestionView() (string, string, string) {
 	}
 	label += components.Muted(fmt.Sprintf("  %d/%d", m.menu.index+1, len(items)))
 	hint := "↑↓ choose  enter insert  esc cancel"
-	if m.width < 58 {
+	if m.ResultWidth()+1 < 58 {
 		hint = "enter insert"
 	}
 	var rows []string
@@ -122,7 +122,7 @@ func (m Model) suggestionView() (string, string, string) {
 		if i == m.menu.index {
 			left = components.Title(theme.Symbol("› ", "> ") + render.Cell(item.SQL))
 		}
-		row := components.Across(max(1, m.width-1), left, components.Muted(render.Cell(item.Detail)))
+		row := components.Across(max(1, m.ResultWidth()), left, components.Muted(render.Cell(item.Detail)))
 		if i == m.menu.index {
 			row = theme.Fill(row, theme.Active.Selected)
 		}

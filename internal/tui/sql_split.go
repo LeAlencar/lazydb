@@ -41,7 +41,7 @@ func (m *Model) toggleSQLSplit() tea.Cmd {
 }
 
 func (m *Model) splitWith(b *sqlBuffer) tea.Cmd {
-	m.split = sqlSplit{other: m.sqlBuffer, activeRight: true, fraction: 0.5}
+	m.split = sqlSplit{other: m.sqlBuffer, activeRight: true, fraction: m.splitFraction()}
 	return m.selectBuffer(b)
 }
 
@@ -80,19 +80,16 @@ func (m *Model) resizeSQLSplit(x int) {
 }
 
 func (m Model) activeGridWidth() int {
-	width := m.width - m.leftWidth()
-	if x := m.sqlDivider(); m.activePanel == panelQuery && x > 0 {
-		if m.split.activeRight {
-			width -= x + 1
-		} else {
-			width = x
-		}
+	if m.activePanel == panelQuery {
+		return m.queryeditor.ResultWidth()
 	}
-	return width - 1
+	return m.width - m.leftWidth() - 1
 }
 
 func (m *Model) layoutSQL(w, h int) {
+	m.queryeditor.SetResultLayout(m.panes.Beside, m.panes.EditorPercent)
 	if x := m.sqlDivider(); x > 0 {
+		m.split.other.queryeditor.SetResultLayout(m.panes.Beside, m.panes.EditorPercent)
 		left, right := m.sqlPanes()
 		left.queryeditor.SetPaneSize(x, h, "L")
 		right.queryeditor.SetPaneSize(w-x-1, h, "R")

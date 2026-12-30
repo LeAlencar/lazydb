@@ -49,6 +49,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	wasLooking := m.looking()
+	editingPanes := m.dialog != nil && m.dialog.panes != nil
 	wasFocused := m.queryeditor.FocusMode()
 	wasHealth := m.health.panel != nil
 	wasInspecting := m.cell != nil
@@ -101,6 +102,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// related-row read, even when the inspector would become visible.
 	if m.looking() || wasLooking {
 		m.syncQuickLook()
+		return m, cmd
+	}
+	// Applying or resetting a preset may expose an inspector. A layout
+	// command alone should never schedule a related-row query.
+	if editingPanes || m.dialog != nil && m.dialog.panes != nil {
 		return m, cmd
 	}
 	// Retain an existing inspector preview while hidden. Restoring the
@@ -554,6 +560,7 @@ func (m *Model) toggleZoom() tea.Cmd {
 func (m *Model) resetSplits() tea.Cmd {
 	m.queryeditor.SetFocusMode(false)
 	m.customWidth, m.customHeight = 0, 0
+	m.panes.Explorer, m.panes.SQL, m.panes.EditorPercent = 0, 0, 0
 	m.split.fraction = 0.5
 	return m.transition()
 }

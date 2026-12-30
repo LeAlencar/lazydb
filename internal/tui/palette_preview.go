@@ -308,6 +308,8 @@ func (m Model) workspaceAction(e paletteEntry) (target, effect, shortcut string)
 		return grid, "Show JSON in selected cell", e.detail
 	case "explorer", "zoom", "reset":
 		return "Tab layout", e.title, e.detail
+	case "pane-layouts":
+		return "Pane layouts", "Manage pane presets", ""
 	}
 	return "", "", ""
 }

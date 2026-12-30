@@ -198,6 +198,16 @@ func (m Model) shortHelp() string {
 		case m.failed&(schemaWork|pageWork|sqlWork) != 0:
 			keys = append([]key.Binding{hint("F12", "reconnect")}, keys...)
 		}
+		if _, q := m.panelHeights(); q == 0 {
+			// A layout can hide SQL while more rows are arriving.
+			if data, _ := m.queryeditor.SelectedResult(); data != nil {
+				if m.queryeditor.Running() {
+					keys = append([]key.Binding{hint("SQL", "partial")}, keys...)
+				} else if data.Truncated {
+					keys = append([]key.Binding{hint("SQL", "truncated")}, keys...)
+				}
+			}
+		}
 	}
 	if m.inbox.listener != nil && !m.prefix && !m.sidebar.Filtering() {
 		keys = append([]key.Binding{hint("^K", "Inbox "+strconv.Itoa(len(m.inbox.pending)))}, keys...)
@@ -298,6 +308,7 @@ func (m Model) helpLines() []string {
 		files = append(files, hint(a.key, a.title))
 	}
 	left += "\n\n" + group("SQL files after ctrl+b", files)
+	left += "\n\n" + group("Pane layouts", []key.Binding{hint("ctrl+k", "save or apply a layout")})
 	left += "\n\n" + group("SQL panes after ctrl+b", []key.Binding{
 		hint("v", "split/collapse/restore"), hint("tab", "switch SQL pane"),
 		hint("< >", "move divider left/right"), hint("q", "close pane only"),

@@ -151,32 +151,33 @@ func (m *Model) MoveResult(delta int) bool {
 
 func (m Model) resultLabel(label, hint string) string {
 	r := m.resultSet
+	width := m.ResultWidth() + 1
 	if r.bytes > maxResultBytes {
 		label += " live only"
 	} else if i := slices.Index(m.recent, r); i >= 0 && len(m.recent) > 1 {
 		label += fmt.Sprintf(" %d/%d", i+1, len(m.recent))
 	}
 	summary := render.Cell(r.results.Data.Summary())
-	if r.results.Data.Truncated && ansi.StringWidth(label+summary)+7 > m.width {
+	if r.results.Data.Truncated && ansi.StringWidth(label+summary)+7 > width {
 		compact := fmt.Sprintf("  %d · truncated", len(r.results.Data.Rows))
-		if ansi.StringWidth(label+compact) > m.width-2 {
+		if ansi.StringWidth(label+compact) > width-2 {
 			compact = " truncated"
 		}
 		return label + components.Muted(compact)
 	}
 	// Keep navigation beside the result count, leaving the editor's
 	// keyboard hints in place. Truncation takes priority on narrow screens.
-	if m.CanSwitchResults() && ansi.StringWidth(label+summary)+12 <= m.width {
+	if m.CanSwitchResults() && ansi.StringWidth(label+summary)+12 <= width {
 		label += "  " + components.Muted("F8/F9")
 	}
 	separator := "·  "
-	if ansi.StringWidth(label+summary)+7 > m.width {
+	if ansi.StringWidth(label+summary)+7 > width {
 		separator = ""
 	}
 	label += "  " + components.Muted(separator+summary)
 	// Show the source when the draft no longer describes this grid. Keep
 	// the row/column hint and bound work per frame, even for large queries.
-	room := m.width - ansi.StringWidth(label+hint) - 7
+	room := width - ansi.StringWidth(label+hint) - 7
 	if !m.focusMode && room >= 10 && r.query != "" && r.query != m.listing.key.source {
 		preview := render.Cell(fmt.Sprintf("%.256s", r.query))
 		label += "   " + components.Muted(ansi.Truncate(preview, room, "…"))

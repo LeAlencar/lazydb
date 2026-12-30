@@ -388,6 +388,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.move("right")
 	case "zoom":
 		return m.toggleZoom()
+	case "pane-layouts":
+		m.openPaneLayouts()
 	case "sql-focus":
 		m.toggleSQLFocus()
 	case "reset":
@@ -428,6 +430,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Toggle Explorer", detail: "ctrl+b b", action: "explorer"},
 		paletteEntry{title: "Zoom pane", detail: "ctrl+b z", action: "zoom"},
 		paletteEntry{title: "Reset splits", detail: "ctrl+b r", action: "reset"},
+		paletteEntry{title: "Pane layouts", detail: "save / apply", action: "pane-layouts", keyword: "layouts"},
 		paletteEntry{title: "Toggle color theme", detail: "t", action: "theme"},
 		paletteEntry{title: "Edit theme", detail: "live preview", action: "edit-theme", keyword: "theme"},
 		paletteEntry{title: "Keyboard shortcuts", detail: "F1", action: "help"},
@@ -635,6 +638,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " schema diff keyed data"
 		case "client-manage":
 			labels[i] += " production guard"
+		case "pane-layouts":
+			labels[i] += " save apply rename remove reset presets orientation"
 		case "agent-inbox":
 			labels[i] += " MCP activity approvals pending review"
 		case "report-center":

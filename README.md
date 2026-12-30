@@ -423,6 +423,8 @@ To keep [SQL history and favorites](docs/history.md) across restarts, enable `"h
 
 Set `"remember_layouts": true` to [remember column widths, order, visibility and pins](docs/columns.md#remember-table-layouts) for tables on saved profiles. This is off by default. Use **Ctrl+K** → **Reset table column layout** to forget one table.
 
+Use **Ctrl+K** → **Pane layouts** to [save and restore named pane arrangements](docs/pane-layouts.md) for a client or for local use. Set `"remember_pane_layouts": true` to keep them across launches.
+
 </details>
 
 <a name="cli-for-scripts-and-ai-agents"></a>

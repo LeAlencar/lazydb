@@ -1,0 +1,24 @@
+ PROD  *  demo / main.orders  +                                              SQLite   READ ONLY
+ EXPLORER             /  1 Data   2 Columns   3 Indexes   4 Links          main.orders   7 rows
+ - main                            id           customer_id            total   status
+   customers                      101                     1            92.75   paid
+ > orders                         102                     2           154.25   paid
+ * pending_orders                 103                     3            53.75   shipped
+                                  104                     4            86.25   paid
+                                  105                     5            41.75   pending
+                                  106                     1            118.5   paid
+                                  107                     2             18.5   shipped
+
+                         SQL Draft 1        demo / main | > Results  ·  5 rows  f filter orders
+                         1  SELECT city, COUNT(*) AS    |  city          > orders     revenue
+                            orders, SUM(total) AS       |  São Paulo            2      211.25
+                            revenue                     |> Belém                2      172.75
+                         2  FROM orders JOIN customers  |  Recife               1       86.25
+                            USING (customer_id)         |  Tokyo                1       53.75
+                         3  GROUP BY city ORDER BY      |  Porto                1       41.75
+                            revenue DESC;               |
+                                                        |
+                                                        |
+                                                        |
+                                                        |
+ esc edit  F7 columns  hjkl move  enter record  y copy  g/G first/last  pgup/dn scroll
