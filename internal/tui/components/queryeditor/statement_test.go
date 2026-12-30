@@ -11,6 +11,11 @@ import (
 	"github.com/lealencar/lazydb/internal/db"
 )
 
+func statementAt(sql string, caret int, driver string) (string, error) {
+	span, err := statementRangeAt(sql, caret, driver)
+	return sql[span.lo:span.hi], err
+}
+
 func TestStatementAt(t *testing.T) {
 	for _, tc := range []struct {
 		driver, marked, want string

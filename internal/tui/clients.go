@@ -39,14 +39,6 @@ func (w *workspace) clientLabel() string {
 	return render.Cell(w.clientName + " / " + w.profileName)
 }
 
-func (w *workspace) clientBreadcrumb(room int) string {
-	label := w.clientIdentity(room)
-	if table := w.tableview.TableName(); table != "" && ansi.StringWidth(label)+5 <= room {
-		label += " · " + render.Cell(w.tableview.Schema()+"."+table)
-	}
-	return ansi.Truncate(label, room, "…")
-}
-
 func (w *workspace) clientIdentity(room int) string {
 	return clientIdentity(w.clientName, w.profileName, room)
 }

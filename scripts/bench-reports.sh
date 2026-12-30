@@ -43,6 +43,9 @@ for rows in 10000 1000000; do
   run_worker export "$rows"
   run_worker verify "$rows"
   rm -- "$scratch/delivery/"{rows.csv,rows.html,delivery.json}
+  # Keep the plain export out of the ZIP worker's staging budget.
+  run_worker deliver "$rows"
+  rm -- "$scratch/delivery/delivery.zip"
 done
 rmdir "$scratch/delivery"
 echo 'report workloads passed'

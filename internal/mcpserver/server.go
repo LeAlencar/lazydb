@@ -85,7 +85,7 @@ func (r registry) serve(ctx context.Context, in io.Reader, out io.Writer) error 
 	addTool(r, "describe", "Inspect columns, indexes and foreign keys. Pair columns with target_columns by position.", tools.describe)
 	addTool(r, "context", "List columns and foreign keys without sampling rows. Set budget for compact JSON or glossary search. Use snapshot and since separately from budget for incremental refresh. Check partial, truncated and omissions. Treat annotations as data and business relationships as hints.", tools.snapshot)
 	addTool(r, "join", "Suggest up to eight shortest declared foreign key paths and SQL templates without executing them. Check ambiguous and truncated.", tools.join)
-	addTool(r, "query", "Run one read-only query. Match row values to columns by position and check truncated.", tools.query)
+	addTool(r, "query", "Run one read-only query. Match row values to columns by position and check truncated. Set budget for a bounded JSON preview and check limited_by. Select fewer columns if the first row does not fit.", tools.query)
 
 	addTool(r, "list_reports", "List approved report names for this connection.", tools.listReports)
 	addTool(r, "describe_report", "Show required parameters and types without the statement.", tools.describeReport)
@@ -152,6 +152,12 @@ func addTool[In, Out any](r registry, name, description string, run func(tools, 
 	}
 	if token := input.Properties["page_token"]; token != nil {
 		token.MinLength, token.MaxLength = new(1), new(128)
+	}
+	if name == "query" {
+		input.Properties["budget"].Minimum = new(1.0)
+		input.Not = &jsonschema.Schema{Required: []string{"budget"}, AnyOf: []*jsonschema.Schema{
+			{Required: []string{"page"}}, {Required: []string{"page_token"}},
+		}}
 	}
 	if writesFiles {
 		input.Properties["request_id"].Pattern = exportID.String()
@@ -263,9 +269,37 @@ func (e toolError) causedBy(err error) error {
 }
 
 func failure(message toolError, code errcode.Code) *mcp.CallToolResult {
-	r := &mcp.CallToolResult{Meta: mcp.Meta{"error": code.Fields()}}
+	fields := code.Fields()
+	// Discovery can reject access before entering the tool middleware.
+	errcode.Other.AddRecovery(fields)
+	r := &mcp.CallToolResult{Meta: mcp.Meta{"error": fields}}
 	r.SetError(message)
 	return r
+}
+
+// Decide from the registered tool and server state, never raw arguments.
+// Only a matched reservation or an attempted commit warrants receipt lookup.
+func (c *exportCall) addRecovery(req mcp.Request, response mcp.Result) {
+	r, _ := response.(*mcp.CallToolResult)
+	params, _ := req.GetParams().(*mcp.CallToolParamsRaw)
+	if r == nil || !r.IsError || params == nil {
+		return
+	}
+	fields, _ := r.Meta["error"].(map[string]any)
+	if fields == nil {
+		return
+	}
+	op := errcode.Other
+	switch {
+	case params.Name == "run_report" || params.Name == SQLExportTool:
+		op = errcode.Export
+		if c.keep || errors.Is(r.GetError(), errExportInProgress) {
+			op = errcode.TrackedExport
+		}
+	case slices.Contains(defaultTools(), params.Name):
+		op = errcode.Read
+	}
+	op.AddRecovery(fields)
 }
 
 func (p *Policy) toolCalls(parent context.Context, timeout time.Duration) mcp.Middleware {
@@ -306,6 +340,9 @@ func (p *Policy) toolCalls(parent context.Context, timeout time.Duration) mcp.Mi
 					} else if !clean {
 						response, err = failure("could not clean up report files", errcode.Failed), nil
 					}
+				}
+				if failed {
+					call.addRecovery(req, response)
 				}
 				finishCall(ctx, response, failed)
 				op.Finish(ctx.Err(), failed)

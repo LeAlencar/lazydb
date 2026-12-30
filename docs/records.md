@@ -1,5 +1,6 @@
 # Compare rows in record view
 
+Press **i** to [inspect one cell](cell-view.md) and search its contents.
 Select a cell and press **Enter** to read the row vertically. Press **→**
 to see the same field in the next row and **←** to go back. The heading
 shows the row within the loaded result or table page, the original field

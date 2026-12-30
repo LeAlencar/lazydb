@@ -112,6 +112,9 @@ func (p printer) incrementalReport(ctx context.Context, o options, name string, 
 	}
 	p.audit.Target(req.Profile.Name, false)
 	plan, result, err := req.Run(ctx, o.dryRun)
+	if !o.dryRun {
+		fail = p.exportError
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return fail(1, ctx.Err())
