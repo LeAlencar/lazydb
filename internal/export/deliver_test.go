@@ -60,7 +60,7 @@ func TestDeliverChecksCopiedBytes(t *testing.T) {
 			case "incomplete":
 				receipt.Metadata.Completeness = "unknown"
 			}
-			if err := stage.pack(t.Context(), io.Discard, &receipt, nil); err == nil {
+			if err := stage.pack(t.Context(), io.Discard, &receipt, DeliveryOptions{}); err == nil {
 				t.Fatal("accepted changed inputs")
 			}
 			if fault == "same size" && (len(receipt.Files) != 1 || receipt.Files[0].SHA256 == stage.declared.Files[0].SHA256) {

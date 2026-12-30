@@ -144,7 +144,7 @@ func (m *View) View() tea.View {
 	title := fmt.Sprintf("MCP  %s  %d pending", r.Tool, len(m.pending))
 	navigation := "j/k scroll   Tab next   q quit"
 	if m.single {
-		title = "Private review  /  " + r.Tool
+		title = "Private review / " + r.Tool
 		navigation = "j/k scroll   Esc back   q quit"
 	}
 	footer := "a approve once   r reject"

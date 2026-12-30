@@ -75,3 +75,22 @@ func TestBinaryBytesAndTextReplacements(t *testing.T) {
 		}
 	}
 }
+
+func TestBinaryPrefixBounded(t *testing.T) {
+	src := &QueryResult{
+		Rows:   [][]string{{"0xff", "0xff11", `\x00ff`, "0xabzz", "0x123", `\xprivate`}},
+		binary: [][]binaryEncoding{{rawBytes, hexBytes, postgresBytea, hexBytes, hexBytes, postgresBytea}},
+	}
+	for col, want := range []byte{'0', 0xff, 0, 0xab} {
+		b, size, err := src.BinaryPrefix(0, col, 1)
+		if err != nil || !bytes.Equal(b, []byte{want}) || size != []int{4, 2, 2, 2}[col] {
+			t.Fatalf("column %d: %x, size %d, %v", col, b, size, err)
+		}
+	}
+	// The preview never decodes omitted bytes. Full exports still must.
+	for col := 3; col <= 5; col++ {
+		if _, err := src.BinaryBytes(0, col); err == nil || strings.Contains(err.Error(), "private") {
+			t.Fatal("invalid full binary accepted or disclosed")
+		}
+	}
+}

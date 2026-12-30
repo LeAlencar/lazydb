@@ -94,6 +94,17 @@ func rowsSchema(paged bool) *schema {
 	if paged {
 		s.Properties["next_page_token"] = &schema{Type: "string", MinLength: new(1), Description: "Only for truncated pages"}
 		s.DependentSchemas = properties{"next_page_token": {Properties: properties{"truncated": constant(true)}}}
+		s.Properties["budget"] = &schema{Type: "integer", Minimum: new(1.0)}
+		s.Properties["estimated_tokens"] = &schema{Type: "integer", Minimum: new(1.0)}
+		s.Properties["limited_by"] = &schema{Type: "string", Enum: []any{"none", "rows", "budget"}}
+		s.DependentRequired = map[string][]string{"estimated_tokens": {"budget"}, "limited_by": {"budget"}}
+		s.DependentSchemas["budget"] = &schema{
+			Required: []string{"estimated_tokens", "limited_by"},
+			Not:      &schema{Required: []string{"next_page_token"}},
+			If:       &schema{Properties: properties{"truncated": constant(false)}},
+			Then:     &schema{Properties: properties{"limited_by": constant("none")}},
+			Else:     &schema{Properties: properties{"limited_by": {Enum: []any{"rows", "budget"}}}},
+		}
 	}
 	return s
 }
@@ -167,8 +178,12 @@ func (b *schemaBuilder) errors(doctor bool) *schema {
 	}
 	detail.Properties["hint"] = &schema{Type: "string"}
 	detail.Properties["retryable"] = constant(true)
+	steps := make(map[string]bool)
 	// Restrict each code to its registered action and retry policy.
 	for _, code := range errcode.Codes() {
+		for _, op := range []errcode.Operation{errcode.Other, errcode.Read, errcode.Export, errcode.Batch, errcode.Verification} {
+			steps[code.Recovery(op).Next] = true
+		}
 		fields := code.Fields()
 		choice := &schema{Properties: properties{"code": constant(code), "action": constant(fields["action"])}}
 		if fields["retryable"] == true {
@@ -178,6 +193,11 @@ func (b *schemaBuilder) errors(doctor bool) *schema {
 		}
 		detail.OneOf = append(detail.OneOf, choice)
 	}
+	next := &schema{Type: "string", Description: "Manual guidance only. Never replay an uncertain export. A new read can return different rows."}
+	for _, step := range slices.Sorted(maps.Keys(steps)) {
+		next.Enum = append(next.Enum, step)
+	}
+	detail.Properties["recovery"] = object(properties{"next": next})
 	s := object(properties{"error": detail})
 	if doctor {
 		s = &schema{OneOf: []*schema{s, b.doctor(false)}}

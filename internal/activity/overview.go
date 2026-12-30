@@ -2,6 +2,7 @@ package activity
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"regexp"
 	"time"
@@ -24,6 +25,14 @@ type Notice struct {
 
 var publicCallID = regexp.MustCompile(`^[A-Z2-7]{8}$`)
 
+func existingStore() (*sql.DB, error) {
+	cfg, err := config.Path()
+	if err != nil {
+		return nil, errStore
+	}
+	return privatedb.ReadExisting(filepath.Join(filepath.Dir(cfg), "activity", "requests.db"), private)
+}
+
 // ReadOverview is a single, bounded snapshot. Unlike the Activity monitor,
 // it must never initialize or prune the publisher's store. A nonempty target
 // restricts both lists to a saved profile fingerprint or the demo.
@@ -31,12 +40,7 @@ func ReadOverview(ctx context.Context, target string) (Overview, error) {
 	if err := ctx.Err(); err != nil {
 		return Overview{}, err
 	}
-	cfg, err := config.Path()
-	if err != nil {
-		return Overview{}, errStore
-	}
-	file := filepath.Join(filepath.Dir(cfg), "activity", "requests.db")
-	db, err := privatedb.ReadExisting(file, private)
+	db, err := existingStore()
 	if err != nil || db == nil {
 		return Overview{}, err
 	}

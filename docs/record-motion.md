@@ -14,7 +14,8 @@ go run ./cmd/lazydb --demo
 The arrow uses spare header space for 140 ms after the page arrives. The
 grid and cursor are ready immediately. Input or resizing stops the animation.
 Background tabs stay still. Set `LAZYDB_REDUCE_MOTION=1` or enable
-`appearance.reduced_motion` to skip the arrow.
+`appearance.reduced_motion` to skip the arrow. See [panel and record
+feedback](motion.md) for other static modes and a reproducible frame trace.
 
 Backspace reloads the saved page once. lazydb looks for the original primary
 key on that page, even if the row changed position. Without a complete key,

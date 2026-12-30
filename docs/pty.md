@@ -57,11 +57,44 @@ the template outcome, switches to receipts at 32×12 and reveals the path
 with **Ctrl+P**. It opens the report form, then returns through the same
 receipt to the SQL editor.
 
+## Review, cancel and export a client report
+
+Run the [keyboard test](../cmd/lazydb/report_export_linux_test.go) on Linux
+with reduced motion and mouse input disabled by the harness.
+
+```sh
+GOFLAGS=-p=2 GOMAXPROCS=2 go test -race -count=10 -run '^TestReportExportTerminal$' ./cmd/lazydb
+```
+
+Both synthetic clients have a `sales` alias. The test opens an unsaved
+draft on `North/sales` and checks **North / shop** at every step.
+
+1. Open **Report Center** with **Ctrl+K**, filter Templates by `caf` and
+   open **Café orders**. Enter `2` in **first (int)**. Tab to **city (text)**,
+   resize to 32×12, type `Belém` and return to 80×24. Tab to **Masks** and
+   enter `memo`, then tab to **CSV** and enter `out/orders.csv`.
+2. Press **Ctrl+P**. Review the parameters, the profile's required `email`
+   mask and the added `memo` mask. **Ctrl+Y** approves the five-row sample.
+   Check for **truncated** and inspect both redactions with **Enter**.
+3. Press **Enter** to return to the grid and **e** to review the full
+   export. **Esc** returns to the filtered selection. The output directory
+   must still be empty.
+4. Reopen the same template, enter the values again and repeat the review.
+   Only now press **Ctrl+Y** on **Export all rows?**. Expect a six-row
+   receipt and one private CSV with IDs 2 through 7 in order and
+   `[REDACTED]` in columns 3 and 4. Close the receipt and Report Center,
+   continue typing in the original draft and confirm quit.
+
+On a physical terminal, check that the input cursor is easy to follow
+during resize, accented text is readable and the two approval prompts
+are easy to distinguish. The emulator checks visible text, file contents
+and terminal restoration. It cannot judge those usability details.
+
 ## Returning from an interrupted editor
 
 This scenario starts with `--demo`. **:** then **Ctrl+G** hands the
 terminal to a [test editor](../cmd/lazydb/editor_linux_test.go) that changes
-the draft. **Ctrl+C** must trigger its SIGINT trap. The test observes the
+the draft. **Ctrl+C** must reach its buffered SIGINT channel. The test observes the
 acknowledgment before allowing the editor to exit unsuccessfully. It checks
 the cancellation dialog and that the next edit gets the original draft
 byte for byte. The successful retry must show the new draft alongside the

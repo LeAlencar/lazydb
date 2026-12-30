@@ -40,8 +40,16 @@ func (m Model) workspaceBar() (string, []tabHit) {
 		left = lipgloss.NewStyle().Foreground(t.Error).Bold(true).Render(" PROD  ")
 	}
 	if len(m.tabs) == 1 {
-		left += m.indicator(true) + "  "
-		room := m.width - ansi.StringWidth(left) - 5
+		width := m.width - 1
+		if m.width < 40 && !m.production {
+			// Keep the qualified target at 32 columns by trimming the gaps.
+			left = components.Title(theme.Symbol(" ▞ lazydb ", " lazydb ")) + m.indicator(true) + " "
+			width = m.width
+		} else {
+			left += m.indicator(true) + "  "
+		}
+		room := width - ansi.StringWidth(left) - 4
+		start := ansi.StringWidth(left)
 		left += m.breadcrumbs(room)
 		x := ansi.StringWidth(left) + 1
 		left += " " + components.Title(" + ")
@@ -57,7 +65,7 @@ func (m Model) workspaceBar() (string, []tabHit) {
 				right += "   " + components.Muted(engine)
 			}
 		}
-		return components.Surface(m.width, 1, t.Bar, components.Across(m.width-1, left, right)), []tabHit{{x, x + 3, -1}}
+		return components.Surface(m.width, 1, t.Bar, components.Across(width, left, right)), []tabHit{{start, x - 1, m.current}, {x, x + 3, -1}}
 	}
 	// Reserve the new-tab button first. On compact terminals use the
 	// palette hint's space for a second tab, including its activity.
@@ -66,7 +74,7 @@ func (m Model) workspaceBar() (string, []tabHit) {
 		space -= 13
 	}
 	count := min(len(m.tabs), max(2, space/17))
-	if m.clientName != "" {
+	if m.clientName != "" || m.tableview.TableName() != "" {
 		// Reserve enough cells for both parts of the active identity.
 		count = min(len(m.tabs), max(1, space/23))
 	}
@@ -106,9 +114,6 @@ func (m Model) workspaceBar() (string, []tabHit) {
 	status := m.statusbar.View()
 	if ansi.StringWidth(left+status+right)+5 <= m.width {
 		right = status + "   " + right
-	}
-	if detail := m.statusbar.Connection(); detail != "" && ansi.StringWidth(left+detail+right)+5 <= m.width {
-		right = components.Muted(detail) + "   " + right
 	}
 	return components.Surface(m.width, 1, t.Bar, components.Across(m.width, left, right)), hits
 }

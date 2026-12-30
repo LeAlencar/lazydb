@@ -12,7 +12,8 @@ rows.
    to remove the whole new set, including the reserved manifest. A hard
    stop can leave a readable CSV and an empty or partial manifest. If the
    [export receipt](receipts.md#interrupted-reports) is missing or cut
-   short, set the files aside and export again to fresh paths.
+   short, stop and reconcile the files and any saved receipts privately
+   with the operator. See [recovery hints](errors.md#recovery-hints).
 2. If only [verification](report-verify.md) was interrupted, repeat it
    against the trusted manifest and the same files. Require exit 0 and
    `ok: true`. A mismatch can produce JSON on stdout and exit 1. Review the
@@ -20,9 +21,36 @@ rows.
    make a mismatch pass.
 3. A failed [bundle](report-bundle.md) attempts to remove its unfinished
    ZIP. A hard stop can leave a partial ZIP, and losing stdout after close
-   can leave a complete one. Set an unconfirmed archive aside. Verify the
-   original files again and package them under a fresh name using the
-   successful export receipt. Bundling does no manifest check of its own.
+   can leave a complete one. Set an unconfirmed archive aside and check
+   the outcome with the operator. Verify the original files before any
+   new bundle. Bundling does no manifest check of its own.
+
+### Lost connection during a staged delivery
+
+If the source disappears while [`report deliver`](report-deliver.md)
+is reading, let the command finish cleanup. It attempts to remove the
+reserved ZIP, temporary documents and manifest. Treat a surviving ZIP
+without a successful receipt as unconfirmed. A recognized connection
+failure reports `connection_failed` and `reconnect`. A bare end of
+stream can report `operation_failed` and `stop`. A cancelled read reports
+`cancelled` and `stop`. None authorizes an automatic retry.
+
+Check the source and review the template, parameters and masks. Choose
+a fresh ZIP path and run the same delivery with `--dry-run` first.
+This checks the plan offline. Remove `--dry-run` for a new read and
+require exit 0, a verified receipt, complete counts and the expected
+mask positions before inspecting both documents.
+
+Reproduce this from a checkout with a synthetic PostgreSQL peer on
+loopback. It waits for 256 masked rows in both staged documents, with
+row 257 still pending, then sends a fatal error, drops the connection or
+stalls for cancellation. Each case checks cleanup and a reviewed retry
+to a new ZIP containing all 257 rows.
+
+```sh
+GOFLAGS=-p=2 GOMAXPROCS=2 go test -race ./internal/cli ./internal/mcpserver \
+  -run '^TestReport(Deliver)?ConnectionLoss$' -count=10 -timeout 3m
+```
 
 ### Try a rejected export and retry
 
