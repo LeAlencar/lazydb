@@ -86,7 +86,7 @@ func TestBriefHelpRegistry(t *testing.T) {
 
 func TestCommandHelpSelection(t *testing.T) {
 	for path, want := range map[string][]string{
-		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "compare", "run", "incremental", "deliver", "bundle", "verify"},
+		"config": {"path", "check"}, "report": {"list", "presets", "describe", "preview", "compare", "run", "incremental", "deliver", "package", "bundle", "verify"},
 		"connections": {"list", "add", "migrate", "remove", "import", "op-list", "import-op"}, "stats": {"query"}, "diff": {"query"},
 	} {
 		doc := readCommandHelp(t, path)
@@ -155,7 +155,16 @@ func TestCommandHelpExamples(t *testing.T) {
 					if path == "grants revoke" {
 						args[3] = createTestGrant(t).ID
 					}
-					out, _ := run(t, "", 0, args[1:]...)
+					var input string
+					switch path {
+					case "analysis save":
+						input = analysisFixture
+					case "analysis inspect", "analysis read", "analysis delete":
+						args[3] = saveAnalysisFixture(t)
+					case "open":
+						args[2] = saveAnalysisFixture(t)
+					}
+					out, _ := run(t, input, 0, args[1:]...)
 					checkHelpSchema(t, form.Result, out, true)
 					checkHelpSchema(t, form.Result, "{}", false)
 					for _, other := range doc.Forms {
@@ -191,7 +200,15 @@ func prepareHelpExample(t *testing.T, path string) {
 		prepareScheduleExample(t, path)
 	case "update":
 		fakeUpdate(t)
-	case "grants create", "grants revoke":
+	case "mcp restrict":
+		run(t, "", 0, "connections", "add", "reader", "--env", "RESTRICT_FIXTURE")
+		run(t, "", 0, "clients", "add", "North", "--profile", "reader")
+		write("approved.toml", "[[connections]]\nname='test'\nprofile='reader'\nmode='database-role'\ntools=['tables','query']")
+		write("recipe.toml", "version=1\nmode='catalog'\ntools=['tables']\ncatalog=[{schema='main',table='orders'}]")
+		if err := os.Mkdir("reviewed", 0700); err != nil {
+			t.Fatal(err)
+		}
+	case "grants create", "grants revoke", "agent session":
 		run(t, "", 0, "connections", "add", "reader", "--env", "LAZYDB_GRANT_FIXTURE")
 	case "connections add":
 		if err := config.Save(&config.Config{
@@ -219,9 +236,18 @@ func prepareHelpExample(t *testing.T, path string) {
 		write("items.sql", "SELECT id, qty FROM items ORDER BY id")
 		schemaFile(t, "staging", "CREATE TABLE items(id INT, qty INT); INSERT INTO items VALUES(1,NULL)")
 		schemaFile(t, "production", "CREATE TABLE items(id INT, qty INT); INSERT INTO items VALUES(1,3)")
+	case "report package":
+		write("package.json", `{"version":1,"title":"Orders","sections":[
+			{"id":"count","name":"Order count","report":"count","limit":1,"metric":true},
+			{"id":"details","name":"Order details","report":"details","limit":10}]}`)
+		saveReportSQL(t, "count", "SELECT count(*) AS orders FROM orders WHERE total >= {{minimum:int}}")
+		saveReportSQL(t, "details", "SELECT id, total FROM orders WHERE total >= {{minimum:int}} ORDER BY id")
 	case "dashboard":
 		write("layout.json", `{"title":"Sample","sections":[{"name":"Sales","report":"sales","limit":2}]}`)
 		saveReportSQL(t, "sales", "SELECT id FROM orders")
+	case "batch check":
+		schemaFile(t, "north-dev", "CREATE TABLE Sales(Amount INT, Email TEXT)")
+		saveBatchRequirements(t, "sales", "SELECT Email, Amount FROM Sales", batchSalesRequirements)
 	case "batch report", "batch deliver":
 		for _, name := range []string{"north", "south"} {
 			run(t, "", 0, "connections", "add", name+"-dev", "--env", "LAZYDB_BATCH_FIXTURE")

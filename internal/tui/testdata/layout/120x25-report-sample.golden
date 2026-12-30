@@ -1,0 +1,25 @@
+ ▞ lazydb  ●  North / first / main.orders  +                                                         SQLite   READ ONLY
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Sample  orders
+  Target  North / first · SQLite  ·  demo @ local
+  Masks   required: email
+  5/5 rows · truncated                                                                             row 2/5  ·  col 1/2
+               › id   email
+                102   [REDACTED]
+  ›             103   [REDACTED]
+                104   [REDACTED]
+                105   [REDACTED]
+                106   [REDACTED]
+
+
+
+
+
+
+
+
+
+
+  Export reruns for all rows
+  e export  c chart  tab edit                                                        arrows move  i cell  enter record
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

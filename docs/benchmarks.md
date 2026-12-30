@@ -4,8 +4,9 @@ For the opt-in [10 GiB CSV and million-row SQLite paging workload](paging-load.m
 use the separate Linux runner. It records time to first page and peak resident
 memory and checks navigation and cancellation.
 
-For peak RSS during a [masked CSV and HTML export and manifest verification](report-load.md),
-run the opt-in SQLite workload at 10,000 and 1,000,000 rows.
+For peak RSS during [masked CSV and HTML export, manifest verification
+and ZIP delivery](report-load.md), run the opt-in SQLite workload at
+10,000 and 1,000,000 rows.
 
 For process startup, first usable demo frame, keyboard latency through a
 virtual terminal and peak RSS, see [Linux latency measurements](latency.md).

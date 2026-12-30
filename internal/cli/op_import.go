@@ -131,9 +131,25 @@ func (p printer) printOPReview(dryRun bool, review config.OPImportReview) error 
 	if _, err := fmt.Fprintf(p.out, "%s %d profiles (%d conflicts)\n", action, len(review.Profiles), review.Conflicts); err != nil {
 		return err
 	}
-	table := &db.QueryResult{Columns: []string{"Name", "Driver", "Production", "Client", "Conflict"}}
+	table := &db.QueryResult{Columns: []string{"Name", "Driver", "Production", "Client"}}
+	if review.ClientAction != "" {
+		table.Columns = append(table.Columns, "Action", "Alias", "Masks per report")
+	}
+	table.Columns = append(table.Columns, "Conflict")
 	for _, row := range review.Profiles {
-		table.Rows = append(table.Rows, []string{row.Name, row.Driver, strconv.FormatBool(row.Production), row.Client, row.Conflict})
+		cells := []string{row.Name, row.Driver, strconv.FormatBool(row.Production), row.Client}
+		if review.ClientAction != "" {
+			counts := ""
+			if len(row.MaskCounts) > 0 {
+				data, err := json.Marshal(row.MaskCounts)
+				if err != nil {
+					return err
+				}
+				counts = string(data)
+			}
+			cells = append(cells, review.ClientAction, row.Alias, counts)
+		}
+		table.Rows = append(table.Rows, append(cells, row.Conflict))
 	}
 	if err := p.table(table); err != nil || !dryRun {
 		return err

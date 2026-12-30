@@ -82,7 +82,7 @@ func (m *Model) Update(msg tea.Msg, height int) Action {
 		case "ctrl+r":
 			return Refresh
 		case "ctrl+p":
-			if i := m.Selected(); i != nil && i.Receipt != nil {
+			if i := m.Selected(); i != nil && i.Receipt != nil && i.Receipt.HasPaths() {
 				return Paths
 			}
 		case "ctrl+d", "enter":
@@ -136,7 +136,9 @@ func (i Item) heading(required int) string {
 		return i.title
 	}
 	template := "Template  " + i.Report
-	if !i.CanReview {
+	if i.Receipt != nil && !i.Receipt.HasPaths() {
+		template += " · summary only"
+	} else if !i.CanReview {
 		template += " · unavailable"
 	} else if required > 0 {
 		template += fmt.Sprintf(" · required masks %d", required)

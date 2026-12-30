@@ -27,12 +27,16 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 			action = "mcp receipt"
 		}
 	case "batch":
-		if sub := f.Arg(1); sub == "report" || sub == "deliver" {
+		if sub := f.Arg(1); sub == "report" || sub == "check" || sub == "deliver" {
 			action += " " + sub
 		}
 	case "diff":
 		if isQueryDiff(f) {
 			action = "diff query"
+		}
+	case "analysis":
+		if sub := f.Arg(1); sub == "save" || sub == "inspect" || sub == "read" || sub == "delete" || sub == "prune" {
+			action += " " + sub
 		}
 	case "receipts":
 		if sub := f.Arg(1); sub == "list" || sub == "trend" || sub == "paths" || sub == "clear" {
@@ -64,7 +68,7 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 			action = "stats query"
 		}
 	case "report":
-		if sub := f.Arg(1); executesTemplate(f) || reportDiscovery(f) || sub == "bundle" || sub == "verify" {
+		if sub := f.Arg(1); executesTemplate(f) || reportDiscovery(f) || sub == "bundle" || sub == "package" || sub == "verify" {
 			action += " " + sub
 		}
 	}
@@ -78,7 +82,7 @@ func (o options) startAudit(stderr io.Writer, f *pflag.FlagSet, parseFailed bool
 		return op // Only individual tool calls have a target.
 	}
 	switch action {
-	case "databases", "ping", "schemas", "tables", "describe", "search", "context", "join", "mcp", "report", "report run", "report deliver", "report incremental", "query", "report preview", "report compare", "dashboard", "stats query", "explain", "watch":
+	case "databases", "ping", "schemas", "tables", "describe", "search", "context", "join", "mcp", "report", "report run", "report deliver", "report package", "report incremental", "query", "report preview", "report compare", "dashboard", "stats query", "explain", "watch":
 		op.Target(o.name, o.demo)
 	case "doctor":
 		if !o.ping {

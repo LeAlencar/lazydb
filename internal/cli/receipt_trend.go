@@ -44,17 +44,17 @@ func (o *options) bindReceiptSource(t *boundReport, cfg *config.Config, pool db.
 	o.receipts.report = t.Name
 	if o.receipts.deliveryID != "" {
 		o.receipts.provenance = func(m *export.Metadata) *receipts.Provenance {
-			return o.receiptProvenance(t, cfg, pool, m)
+			return o.receiptProvenance(t, cfg, pool, m, true)
 		}
 	}
 }
 
-func (o options) receiptProvenance(t *boundReport, cfg *config.Config, pool db.Backend, m *export.Metadata) *receipts.Provenance {
+func (o options) receiptProvenance(t *boundReport, cfg *config.Config, pool db.Backend, m *export.Metadata, createKey bool) *receipts.Provenance {
 	target, err := db.TargetFingerprint(pool, "lazydb/receipts/v1", o.targetScope(cfg.ActiveConnection().SSH)...)
 	if err != nil {
 		return nil
 	}
-	key, err := privatefile.Key(receiptKey, true)
+	key, err := privatefile.Key(receiptKey, createKey)
 	if err != nil {
 		return nil
 	}
@@ -65,7 +65,11 @@ func (o options) receiptProvenance(t *boundReport, cfg *config.Config, pool db.B
 	}
 	slices.Sort(masks)
 	masks = slices.Compact(masks)
-	scope := receiptTag(key, "scope", owner, t.Name, target, t.SourceHash(), t.args, masks, o.suggestions.accept, m.MaskedColumns, m.Limit)
+	args := t.args
+	if t.afterArgs != nil {
+		args = t.afterArgs
+	}
+	scope := receiptTag(key, "scope", owner, t.Name, target, t.SourceHash(), args, masks, o.suggestions.accept, m.MaskedColumns, m.Limit)
 	delivery := receiptTag(key, "delivery", owner, t.Name, o.receipts.deliveryID)
 	if owner == nil || scope == nil || delivery == nil {
 		return nil

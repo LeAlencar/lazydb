@@ -70,6 +70,7 @@ func reportGuide() any {
 			"offline": true, "result": verifyRule,
 		},
 		"deliver": deliveryGuide(),
+		"package": packageGuide(),
 		"bundle": map[string]any{
 			"offline": true, "usage": bundleCommand.Args, "formats": reportFormats,
 			"review": bundleReview, "max_receipt_bytes": export.MaxBundleReceiptBytes,
@@ -85,7 +86,7 @@ func reportGuide() any {
 
 func reportThemeGuide() any {
 	return map[string]any{
-		"usage":         "--report-theme FILE with HTML output on report, report run, report deliver, batch report, batch deliver or render",
+		"usage":         "--report-theme FILE with HTML output on report, report run, report deliver, report package, batch report, batch deliver or render",
 		"client":        "Set clients[].report_theme to a local NAME.json in the reports directory beside config.json.",
 		"preview":       "Pipe sample rows to render --client NAME --html NEW.html",
 		"precedence":    "--report-theme replaces the preset theme, which replaces the client theme. A nonempty --title overrides the selected title.",

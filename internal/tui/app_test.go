@@ -43,6 +43,54 @@ func typeText(m *Model, s string) {
 	}
 }
 
+func TestAgentInboxFocusAndLayout(t *testing.T) {
+	m, drive := plainApp(t, &config.Config{}, db.DemoDSN)
+	key := bookmarkKeys(m, drive)
+	key(":")
+	m.production = true
+	const draft = "SELECT '未保存 👩‍💻'"
+	m.queryeditor.SetQuery(draft)
+	key(tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModShift})
+	original, result := m.sqlBuffer, m.queryeditor.Results()
+	key(controlKey('k'), "approvals")
+	checkCues(t, m, panelQuery, "Agent Inbox", "Status only")
+	if m.inbox.panel != nil || m.inbox.listener != nil {
+		t.Fatal("palette preview opened the inbox")
+	}
+	load := step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if load == nil || m.inbox.panel == nil {
+		t.Fatal("missing asynchronous activity read")
+	}
+	late := load()
+	step(m, late)
+	checkCues(t, m, panelQuery, "Agent Inbox", "Status only", "No pending reviews", "l listen", "Esc back")
+	key("var", tea.KeyEnter, tea.KeyF5, controlKey('b'), "c", tea.PasteMsg{Content: "hidden"})
+	key("l", tea.PasteMsg{Content: "東京\x1b[2J"})
+	if view := checkFrame(t, m, 32, 12); !strings.Contains(view, `\u6771\u4eac\x1b`) || strings.Contains(view, "未保存") {
+		t.Fatal("unsafe input or leaked draft", view)
+	}
+	key(tea.KeyEnter, tea.KeyEscape, tea.KeyEscape)
+	if m.inbox.listener != nil || m.inbox.panel != nil || len(m.tabs) != 1 || m.sqlBuffer != original || m.activePanel != panelQuery ||
+		m.queryeditor.SQL() != draft || !m.queryeditor.HasSelection() || m.queryeditor.Results() != result || m.dialog != nil {
+		t.Fatal("inbox changed the editor, tab or selection")
+	}
+	// A queued F5 can arrive after the panel opens. Neither review may
+	// take the other one's confirmation keys.
+	key(tea.KeyRight)
+	submit := step(m, tea.KeyPressMsg{Code: tea.KeyF5})
+	key(controlKey('k'), "inbox")
+	step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	drive(submit)
+	key(controlKey('y'), "a", tea.KeyEnter)
+	if step(m, late) != nil || !m.inbox.panel.loading || m.dialog == nil || m.dialog.mode != runDialog || m.dialog.sql != draft || m.cancelQuery != nil {
+		t.Fatal("stale reply or inbox input interfered with production review")
+	}
+	key(tea.KeyEscape)
+	if m.inbox.panel != nil || m.dialog == nil || !strings.Contains(checkFrame(t, m, 80, 24), "PROD") {
+		t.Fatal("did not restore production confirmation")
+	}
+}
+
 func TestGlobalSearchFocusAndLayout(t *testing.T) {
 	m, drive := plainApp(t, &config.Config{Snippets: map[string]string{"Café 東京": "SELECT 'hidden'"}}, db.DemoDSN)
 	key := bookmarkKeys(m, drive)
@@ -283,6 +331,37 @@ func TestDraftEditorFocusAndGuard(t *testing.T) {
 		t.Fatal("saving a proposal should prompt for a destination")
 	}
 	checkFixtureSQL(t, path, "\ufeff"+strings.ReplaceAll(proposal, "\n", "\r\n"))
+}
+
+func TestDeliveryHistoryCenterFocus(t *testing.T) {
+	m, drive, _ := reportApp(t, "SELECT 1 AS id")
+	m.KeepReceipts(5)
+	key := bookmarkKeys(m, drive)
+	key(":")
+	m.queryeditor.SetQuery("SELECT 'private_draft'")
+	pickReport(t, m, drive)
+	reviewReport(t, m, "id", filepath.Join(t.TempDir(), "private_東京.csv"))
+	key(controlKey('y'), "e", controlKey('y'), tea.KeyEscape)
+	key(controlKey('k'), "report center", tea.KeyEnter, tea.KeyTab, "tui csv unchecked")
+	for _, size := range [][2]int{{32, 12}, {80, 24}, {112, 32}} {
+		frame := checkFrame(t, m, size[0], size[1])
+		if !strings.Contains(frame, "1 row") || !strings.Contains(frame, "[0]") || strings.Contains(frame, "private_") || strings.Contains(frame, "^P paths") ||
+			size[0] > 32 && !strings.Contains(frame, "TUI · query_result · unchecked") {
+			t.Fatal(frame)
+		}
+	}
+	key(controlKey('p'))
+	if m.dialog != nil {
+		t.Fatal("path action on a summary")
+	}
+	key(tea.KeyEnter)
+	if m.dialog == nil || m.dialog.mode != reportCenterDialog {
+		t.Fatal("summary opened an execution flow")
+	}
+	key(tea.KeyEscape, controlKey('u'), tea.PasteMsg{Content: "Café 東京"}, tea.KeyEscape)
+	if m.activePanel != panelQuery || m.queryeditor.SQL() != "SELECT 'private_draft'" || m.hasRunningSQL() {
+		t.Fatal("review changed focus or ran a query")
+	}
 }
 
 func TestSavedReportEditorFocus(t *testing.T) {
@@ -1034,7 +1113,7 @@ func configuredApp(t *testing.T, cfg *config.Config, dsn string) (*Model, func(t
 	}
 	t.Cleanup(func() { m.Close() })
 	step(&m, tea.WindowSizeMsg{Width: 80, Height: 24})
-	// Drive real database requests synchronously. Ignore spinner ticks and
+	// Drive real database requests synchronously. Ignore motion timers and
 	// terminal probes, which are owned by the Bubble Tea runtime.
 	var dispatch func(tea.Cmd)
 	dispatch = func(cmd tea.Cmd) {
@@ -1213,7 +1292,13 @@ func TestRecordMotionResizeAndFocus(t *testing.T) {
 }
 
 func TestAnimationFramesFitAndCanReverse(t *testing.T) {
+	synctest.Test(t, testAnimationFramesFitAndCanReverse)
+}
+
+func testAnimationFramesFitAndCanReverse(t *testing.T) {
 	t.Setenv("LAZYDB_REDUCE_MOTION", "")
+	t.Setenv("NO_COLOR", "")
+	t.Setenv("TERM", "xterm-256color")
 	m := testApp(t)
 	m.tableview.SetLoading("main", "orders")
 	m.tableview.SetData(&db.QueryResult{Columns: []string{"id"}, Rows: [][]string{{"1"}}})
@@ -1222,7 +1307,7 @@ func TestAnimationFramesFitAndCanReverse(t *testing.T) {
 		t.Helper()
 		frames := 0
 		for ; m.animating && frames < 32; frames++ {
-			step(&m, animTickMsg{})
+			step(&m, m.reveal)
 			lines := strings.Split(m.View().Content, "\n")
 			if len(lines) != m.height {
 				t.Fatalf("frame %d height %d", frames, len(lines))
@@ -1245,8 +1330,8 @@ func TestAnimationFramesFitAndCanReverse(t *testing.T) {
 	typeText(&m, "b")
 	settle()
 	typeText(&m, ":")
-	step(&m, animTickMsg{})
-	step(&m, animTickMsg{})
+	step(&m, m.reveal)
+	step(&m, m.reveal)
 	step(&m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	settle()
 	if m.queryHeight != 0 {

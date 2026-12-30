@@ -42,8 +42,9 @@ func (m *Model) useAppearance(a config.Appearance) tea.Cmd {
 	}
 	m.sidebarWidth = a.SidebarWidth
 	m.relatedPreview = a.RelatedPreview == nil || *a.RelatedPreview
-	m.reducedMotion = a.ReducedMotion || os.Getenv("LAZYDB_REDUCE_MOTION") == "1"
+	m.reducedMotion = staticMotion(a)
 	m.mouseEnabled = (a.Mouse == nil || *a.Mouse) && os.Getenv("LAZYDB_MOUSE") != "0"
+	m.stopMotion()
 	m.restyle()
 	m.snapLayout()
 	if !m.manualTheme {

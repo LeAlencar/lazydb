@@ -26,12 +26,21 @@ type DeliveryOptions struct {
 	ZIP           string
 	Formats       []string
 	RequiredMasks []int
+	CheckQuality  func(int, Metadata) QualityViolation
+	Review        func(DeliveryReview) error
 	Report        Options
 	PreviousArgs  []any
 	Keys, Values  []string
 }
 
 // DeliveryReceipt extends the public inventory with private local details.
+// QualityViolation carries only a fixed rule identifier across the
+// cleanup boundary. The empty value means all requested checks passed.
+type QualityViolation string
+
+func (q QualityViolation) Error() string { return "delivery quality check failed " + string(q) }
+
+// DeliveryReceipt extends the public inventory only on private stdout.
 type DeliveryReceipt struct {
 	BundleInventory
 	ZIP        string                    `json:"zip"`
@@ -65,7 +74,8 @@ func ValidateDeliveryZIP(path string) error {
 	return nil
 }
 
-// Deliver reserves the destination before reading. All temporary names are
+// Deliver reserves the destination before reading unless review defers
+// publication until confirmation. All temporary names are
 // private siblings under the same pinned root, removed by original identity.
 func Deliver(ctx context.Context, b db.Backend, sql string, d DeliveryOptions, emit func(DeliveryReceipt) error) (err error) {
 	if err := ctx.Err(); err != nil {
@@ -133,7 +143,14 @@ func DeliverFiles(ctx context.Context, b db.Backend, sql string, d DeliveryOptio
 }
 
 func deliver(ctx context.Context, b db.Backend, sql string, d DeliveryOptions, root *os.Root, emit func(DeliveryReceipt) error) (err error) {
-	out, err := createPrivate(root, filepath.Base(d.ZIP))
+	name := filepath.Base(d.ZIP)
+	if d.Review != nil {
+		if err := checkReviewDestination(root, name); err != nil {
+			return err
+		}
+		name = ".lazydb-review-" + rand.Text() + ".zip"
+	}
+	out, err := createPrivate(root, name)
 	if err != nil {
 		return errcode.Redact(err, "cannot create the ZIP, choose a new file in a writable directory")
 	}
@@ -151,6 +168,9 @@ func deliver(ctx context.Context, b db.Backend, sql string, d DeliveryOptions, r
 		}
 		if v, ok := errors.AsType[*contract.Violation](err); ok {
 			return v
+		}
+		if v, ok := errors.AsType[QualityViolation](err); ok {
+			return errcode.InvalidInput.Wrap(v)
 		}
 		if e, ok := errors.AsType[deliveryComparisonError](err); ok {
 			return errcode.InvalidInput.Wrap(e.error)
@@ -175,9 +195,16 @@ func deliver(ctx context.Context, b db.Backend, sql string, d DeliveryOptions, r
 	info := reader.files[out.path]
 	match := os.SameFile(out.original, info) &&
 		checkDigest(ctx, file, info.Size(), ManifestFile{Size: receipt.SizeBytes, SHA256: receipt.SHA256}) == "match"
+	var reviewErr error
+	if d.Review != nil && match {
+		reviewErr = reviewArchive(ctx, reader, file, out, receipt, stage.declared.ColumnCount, d.Review)
+	}
 	closeErr := file.Close()
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if reviewErr != nil {
+		return reviewErr
 	}
 	if !match || closeErr != nil || !reader.unchanged() {
 		return errcode.ExportUnverified.Wrap(errDeliveryChanged)
@@ -239,7 +266,7 @@ func (s *deliveryStage) prepare(ctx context.Context, b db.Backend, sql string, d
 	}
 	receipt.BundleInventory = BundleInventory{Version: 1, RowCount: result.RowCount, Metadata: *result.Metadata}
 	digest := &fileDigest{sum: sha256.New()}
-	err = s.pack(ctx, io.MultiWriter(out, digest), &receipt, d.RequiredMasks)
+	err = s.pack(ctx, io.MultiWriter(out, digest), &receipt, d)
 	receipt.SizeBytes, receipt.SHA256 = digest.Size, hex.EncodeToString(digest.sum.Sum(nil))
 	return receipt, err
 }
@@ -247,7 +274,7 @@ func (s *deliveryStage) prepare(ctx context.Context, b db.Backend, sql string, d
 // Verify and package in one pass. Parse the on-disk manifest strictly, pin
 // it to the writer's declaration, then compare the hashes computed by the
 // ZIP entry writers themselves. No verified path is reopened for copying.
-func (s *deliveryStage) pack(ctx context.Context, out io.Writer, receipt *DeliveryReceipt, required []int) error {
+func (s *deliveryStage) pack(ctx context.Context, out io.Writer, receipt *DeliveryReceipt, d DeliveryOptions) error {
 	r := deliveryReader{root: s.root, files: make(map[string]os.FileInfo)}
 	files := s.pending.files
 	want := s.declared
@@ -255,9 +282,14 @@ func (s *deliveryStage) pack(ctx context.Context, out io.Writer, receipt *Delive
 		want.RowCount != receipt.RowCount || !slices.Equal(want.MaskedColumns, receipt.Metadata.MaskedColumns) {
 		return errInvalidManifest
 	}
-	for _, col := range required {
+	for _, col := range d.RequiredMasks {
 		if !slices.Contains(want.MaskedColumns, col) {
 			return errMissingDeliveryMask
+		}
+	}
+	if d.CheckQuality != nil {
+		if failed := d.CheckQuality(receipt.RowCount, receipt.Metadata); failed != "" {
+			return failed
 		}
 	}
 	var inputs []bundleInput

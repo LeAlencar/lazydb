@@ -22,7 +22,7 @@ var bundleFlags = []string{"receipt", "include", "zip", "reviewed-status"}
 func (b *bundleOptions) flags(f *pflag.FlagSet) {
 	f.StringVar(&b.Receipt, "receipt", "", "Local JSON file receipt for report bundle (maximum 1 MiB)")
 	f.StringArrayVar(&b.Include, "include", nil, "Existing reviewed export for report bundle, exactly as listed in the receipt (repeat once per format)")
-	f.StringVar(&b.ZIP, "zip", "", "New local ZIP destination for report bundle or report deliver")
+	f.StringVar(&b.ZIP, "zip", "", "New local ZIP destination for report bundle, report deliver or report package")
 	f.StringVar(&b.ReviewedStatus, "reviewed-status", "", "Acknowledge an incomplete or unknown result after review for report bundle")
 }
 
@@ -46,7 +46,7 @@ func (o options) reportBundle(ctx context.Context, f *pflag.FlagSet, duplicate s
 		if errcode.Classify(err, errcode.Failed) == errcode.InvalidInput {
 			code = 2
 		}
-		return report(p.err, p.machine, code, err)
+		return p.exportError(code, err)
 	}
 	p.audit.Result(inventory.RowCount, inventory.Truncated)
 	if p.machine {
@@ -55,7 +55,7 @@ func (o options) reportBundle(ctx context.Context, f *pflag.FlagSet, duplicate s
 		_, err = io.WriteString(p.out, inventory.SummaryText())
 	}
 	if err != nil {
-		return report(p.err, p.machine, 1, errors.New("ZIP written but could not write the bundle result to stdout"))
+		return p.exportError(1, errors.New("ZIP written but could not write the bundle result to stdout"))
 	}
 	return 0
 }

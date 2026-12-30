@@ -8,6 +8,10 @@ import (
 	"time"
 )
 
+// ErrProviderMissing is returned only when executable lookup failed.
+// A nonzero exit cannot establish whether an item is missing or locked.
+var ErrProviderMissing = errors.New("secret provider CLI not found on PATH")
+
 var errRead = errors.New("cannot read secret, check provider authentication, permissions and the referenced field")
 
 // Accept one provider-added line ending on whole URL reads.
@@ -33,7 +37,7 @@ func runRaw(ctx context.Context, name string, args []string, env ...string) (str
 	err := cmd.Run()
 	defer clear(out.data)
 	if errors.Is(err, exec.ErrNotFound) {
-		return "", errors.New("secret provider CLI not found on PATH")
+		return "", ErrProviderMissing
 	}
 	if err != nil || child.Err() != nil {
 		return "", errRead

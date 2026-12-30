@@ -26,14 +26,25 @@ type Discovery struct {
 
 var publicName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$`)
 
+type discoveryEntry struct {
+	Name string `toml:"name"`
+	policyFile
+}
+
+type discoveryFile struct {
+	Connections []discoveryEntry `toml:"connections"`
+}
+
 func LoadDiscovery(path string) (*Discovery, error) {
-	var file struct {
-		Connections []struct {
-			Name string `toml:"name"`
-			policyFile
-		} `toml:"connections"`
+	var file discoveryFile
+	if decodePolicy(path, &file) != nil {
+		return nil, errPolicy
 	}
-	if decodePolicy(path, &file) != nil || len(file.Connections) == 0 || len(file.Connections) > 32 {
+	return file.compile(path)
+}
+
+func (file discoveryFile) compile(path string) (*Discovery, error) {
+	if len(file.Connections) == 0 || len(file.Connections) > 32 {
 		return nil, errPolicy
 	}
 	d := &Discovery{grants: make(map[string]*Policy)}

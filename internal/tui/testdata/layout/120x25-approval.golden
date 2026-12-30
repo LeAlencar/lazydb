@@ -1,0 +1,25 @@
+MCP  run_report  2 pending
+| Target  "North / first"
+| Environment  "demo"
+| Scope  "reports"
+| Limits  "5 rows, 4096 JSON bytes"
+| Report  "orders"
+| Bind  "first=102"
+| Mask  "email"
+| New files  "out"
+| Formats  "csv"
+| File bytes  "65536"
+| Session  "demo-session"
+| Request  "request-2"
+| Review by  "2030-04-05T12:00:00Z"
+SQL  (escaped, read only)
+1 │ SELECT id, email FROM orders WHERE id >= ?
+j/k scroll   Tab next   q quit
+a approve once   r reject
+
+
+
+
+
+
+

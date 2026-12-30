@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -36,6 +35,7 @@ type listingKey struct {
 	width, line, column int
 	passive             bool
 	selection           render.SQLSelection
+	marker              render.SQLMarker
 	cursors             *cursorSet
 	theme               uint64
 }
@@ -63,12 +63,15 @@ type Model struct {
 	undo                       *draftEdit
 	cursors                    *cursorSet
 	textarea                   textarea.Model
-	spinner                    spinner.Model
 	focused, loading, browsing bool
+	focusMode                  bool
 	pending                    *string
 	origin                     *queryOrigin
+	marker                     render.SQLMarker
 	partial                    bool
 	width, height              int
+	beside                     bool
+	editorPercent              int
 	*resultSet
 	recent     []*resultSet
 	err        string
@@ -86,19 +89,35 @@ func New() Model {
 	ta.Prompt = ""
 	ta.MaxHeight = 0
 	ta.MaxWidth = 0
-	return Model{listing: &listing{}, resultSet: &resultSet{}, textarea: ta, spinner: spinner.New(spinner.WithSpinner(spinner.Dot)), historyIdx: -1}
+	return Model{listing: &listing{}, resultSet: &resultSet{}, textarea: ta, historyIdx: -1}
 }
 
 func (m Model) editorHeight() int {
+	if m.sideBySide() {
+		return max(1, m.height-1)
+	}
 	available := max(1, m.height-2)
+	if !m.focusMode && m.editorPercent != 0 && available >= 5 {
+		return min(available-3, max(2, available*m.editorPercent/100))
+	}
 	if m.menu != nil {
 		return max(1, min(14, available/2))
+	}
+	if m.focusMode && m.browsing {
+		return 0 // Keep the buffer and result headers above the grid.
+	}
+	if m.editorOnly() {
+		return available
 	}
 	if m.browsing {
 		return min(4, max(1, available*2/5))
 	}
 	if m.results.Data == nil && m.err == "" && !m.loading {
 		return max(1, available-2)
+	}
+	if m.marker.Line > 0 && available >= 4 {
+		// Leave room below a centered cursor for the annotation.
+		return min(14, max(3, available*2/5))
 	}
 	return min(14, max(1, available*2/5))
 }
@@ -111,8 +130,8 @@ func (m *Model) SetSize(w, h int) {
 func (m *Model) SetPaneSize(w, h int, side string) {
 	m.pane = side
 	m.width, m.height = w, h
-	m.textarea.SetWidth(max(8, w-1))
-	m.textarea.SetHeight(m.editorHeight())
+	m.textarea.SetWidth(max(8, m.editorWidth()-1))
+	m.textarea.SetHeight(max(1, m.editorHeight()))
 }
 
 func (m *Model) SetFocused(focused bool) {
@@ -120,6 +139,7 @@ func (m *Model) SetFocused(focused bool) {
 	if focused {
 		m.textarea.Focus()
 	} else {
+		m.focusMode = false
 		m.DismissCompletion()
 		m.textarea.Blur()
 	}
@@ -178,6 +198,7 @@ func (m *Model) BeginRead() bool {
 	m.DismissCompletion()
 	m.edit()
 	m.notice = ""
+	m.clearDiagnostic()
 	m.loading = true
 	m.pending = nil // Invalidate queued submissions from before this read.
 	return true
@@ -189,6 +210,7 @@ func (m *Model) SetQuery(sql string) {
 }
 
 func (m *Model) resetDraft() {
+	m.clearDiagnostic()
 	m.DismissCompletion()
 	m.scopes = nil
 	m.undo, m.cursors = nil, nil
@@ -221,6 +243,7 @@ func (m *Model) setExactText(sql string, caret int) bool {
 	if next.Value() != sql {
 		return false
 	}
+	m.clearDiagnostic()
 	m.textarea = next
 	m.scopes = nil
 	return true
@@ -250,34 +273,35 @@ func (m *Model) ColumnGrid() *grid.Model {
 	return &m.results
 }
 
-func (m Model) Browsing() bool { return m.browsing }
-func (m Model) Init() tea.Cmd  { return m.spinner.Tick }
+func (m Model) Browsing() bool        { return m.browsing }
+func (m Model) FocusMode() bool       { return m.focusMode }
+func (m *Model) SetFocusMode(on bool) { m.focusMode = on }
 
 func (m *Model) Run() tea.Cmd {
 	m.DismissCompletion()
 	sql := m.SQL()
-	return m.run(sql, sql)
+	return m.run(sql, sqlRange{0, len(sql)}.trim(sql))
 }
 
-func (m *Model) run(query, draft string) tea.Cmd {
+func (m *Model) run(draft string, span sqlRange) tea.Cmd {
 	m.notice = ""
 	if m.cursors != nil {
 		m.notice = "Press Esc to return to one cursor before running SQL."
 		return nil
 	}
-	query = strings.TrimSpace(query)
-	if query == "" || m.loading {
+	if span.lo == span.hi || m.loading {
 		return nil
 	}
+	m.clearDiagnostic()
 	// A statement can be a small substring of a much larger draft.
-	query = strings.Clone(query)
+	query := strings.Clone(draft[span.lo:span.hi])
 	m.loading = true
 	if len(m.history) == 0 || m.history[len(m.history)-1] != query {
 		m.history = append(m.history, query)
 	}
 	m.historyIdx, m.draft = -1, ""
 	// The address identifies this exact submission across all editors.
-	m.origin = &queryOrigin{draft, m.textarea.Line(), m.textarea.Column()}
+	m.origin = &queryOrigin{draft, span, m.textarea.Line(), m.textarea.Column()}
 	m.pending = &query
 	msg := ExecuteQueryMsg{Query: query, token: m.pending}
 	return func() tea.Msg { return msg }
@@ -309,17 +333,11 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			}
 		}
 		return m, nil
-	case spinner.TickMsg:
-		if !m.loading {
-			return m, nil
-		}
-		var cmd tea.Cmd
-		m.spinner, cmd = m.spinner.Update(msg)
-		return m, cmd
 	case QueryResultMsg:
 		m.AddBatch(msg.Query, render.NewGrid(msg.Result), false)
 		return m, nil
 	case QueryErrMsg:
+		m.marker = render.SQLMarker{}
 		m.err = m.queryError(msg)
 		m.CancelRun()
 		m.browsing, m.partial = false, false
@@ -327,6 +345,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 		return m, nil
 	case tea.KeyPressMsg:
 		m.notice = ""
+		m.marker.Reveal = false
 		key := msg.String()
 		if m.menu != nil && m.completionKey(key) {
 			return m, nil
@@ -337,6 +356,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			} else {
 				m.browsing = true
 			}
+			if m.focusMode {
+				m.textarea.SetHeight(max(1, m.editorHeight()))
+			}
 			return m, nil
 		}
 		if m.browsing {
@@ -344,10 +366,14 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 				m.edit()
 				return m, nil
 			}
-			cmd := m.results.Key(key, m.width-1, m.height-m.editorHeight()-2)
+			area := m.resultArea()
+			cmd := m.results.Key(key, area.width, area.height)
 			return m, cmd
 		}
 		switch key {
+		case "alt+e":
+			m.JumpToError()
+			return m, nil
 		case "alt+n":
 			m.SelectNextOccurrence()
 			return m, nil
@@ -358,6 +384,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			m.undoEdit()
 			return m, nil
 		case "ctrl+r":
+			m.clearDiagnostic()
 			m.scopes = nil
 			m.undo, m.cursors = nil, nil
 			m.textarea.Reset()
@@ -367,6 +394,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			if len(m.history) == 0 {
 				return m, nil
 			}
+			m.clearDiagnostic()
 			m.scopes = nil
 			m.undo, m.cursors = nil, nil
 			if m.historyIdx == -1 {
@@ -381,6 +409,7 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 			if m.historyIdx == -1 {
 				return m, nil
 			}
+			m.clearDiagnostic()
 			m.scopes = nil
 			m.undo, m.cursors = nil, nil
 			if m.historyIdx < len(m.history)-1 {
@@ -400,8 +429,18 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 	if m.browsing || m.cursors != nil {
 		return m, nil
 	}
+	// Invalidate the submission on the first change, even if the draft
+	// later returns to identical text before the driver replies.
+	watch := m.origin != nil || m.err != ""
+	var before string
+	if watch {
+		before = m.SQL()
+	}
 	var cmd tea.Cmd
 	m.textarea, cmd = m.textarea.Update(msg)
+	if watch && m.SQL() != before {
+		m.clearDiagnostic()
+	}
 	if _, key := msg.(tea.KeyPressMsg); key || !m.textarea.HasSelection() {
 		m.scopes = nil
 	}
@@ -421,7 +460,8 @@ func (m Model) cursorLine() int {
 // sqlWindow returns the lines on screen and their offset in the wrapped SQL.
 func (m Model) sqlWindow() ([]string, int) {
 	h := m.editorHeight()
-	key := listingKey{source: m.SQL(), width: max(1, m.width-1), line: m.cursorLine(), column: m.textarea.Column(), theme: theme.Revision()}
+	key := listingKey{source: m.SQL(), width: max(1, m.editorWidth()-1), line: m.cursorLine(), column: m.textarea.Column(), theme: theme.Revision()}
+	key.marker = m.marker
 	key.passive = m.pane != "" && (!m.focused || m.browsing)
 	if m.cursors != nil && key.line >= 0 {
 		key.cursors = m.cursors
@@ -432,12 +472,7 @@ func (m Model) sqlWindow() ([]string, int) {
 	cache := m.listing
 	if cache.lines == nil || cache.key != key {
 		cache.key = key
-		ranges := key.ranges()
-		if key.passive {
-			cache.lines, cache.caret = render.PassiveEditorSQL(key.source, key.width, key.line, key.column, ranges...)
-		} else {
-			cache.lines, cache.caret = render.EditorSQLSelection(key.source, key.width, key.line, key.column, key.selection, ranges...)
-		}
+		cache.lines, cache.caret = key.cursor().Draw(key.source, key.width, key.selection)
 		if key.source == "" {
 			cache.lines[0] += components.Muted("SELECT …")
 		}
@@ -454,22 +489,20 @@ func (m *Model) Click(x, y int) bool {
 		return false
 	}
 	m.notice = ""
-	h := m.editorHeight()
-	if m.menu != nil && y > h {
-		if i := m.firstSuggestion() + y - h - 2; y >= h+2 && i < len(m.menu.matches.Items) {
-			m.menu.index = i
-			m.accept()
-		}
-		return false
-	}
-	if y >= 2+h {
-		if m.visibleResults() != nil && m.results.Click(x, y-(2+h), m.width-1, m.height-h-2) {
+	area := m.resultArea()
+	if x >= area.x && y >= area.y && x < area.x+area.width {
+		if m.menu != nil {
+			if i := m.firstSuggestion() + y - area.y; i < len(m.menu.matches.Items) {
+				m.menu.index = i
+				m.accept()
+			}
+		} else if m.gridVisible() && m.results.Click(x-area.x, y-area.y, area.width, area.height) {
 			m.browsing = true
 			return true
 		}
 		return false
 	}
-	if y <= h {
+	if x < m.editorWidth()-1 && y <= m.editorHeight() {
 		m.clickSQL(x, y-1)
 		m.DismissCompletion()
 		m.edit()
@@ -487,17 +520,22 @@ func (m Model) SelectedCell() (*db.QueryResult, int, int) {
 	return m.visibleResults(), row, col
 }
 
+func (key listingKey) cursor() render.SQLCursor {
+	return render.SQLCursor{Line: key.line, Col: key.column, Hidden: key.passive, Ranges: key.ranges(), Marker: key.marker}
+}
+
 func (m *Model) clickSQL(x, y int) {
 	lines, start := m.sqlWindow()
 	m.scopes = nil
 	key := m.listing.key
+	m.marker.Reveal = false
 	m.ClearCursors()
 	m.textarea.ClearSelection()
 	if y >= len(lines) {
 		m.textarea.MoveToEnd()
 		return
 	}
-	line, col := render.SQLPosition(key.source, key.width, key.line, key.column, x, start+y, key.ranges()...)
+	line, col := key.cursor().Position(key.source, key.width, x, start+y)
 	m.setCursor(line, col)
 }
 
@@ -519,15 +557,20 @@ func (m *Model) setCursor(line, col int) {
 	m.textarea.SetCursorColumn(col)
 }
 
+func (m Model) gridVisible() bool {
+	return (!m.focusMode || m.browsing) && m.menu == nil && m.visibleResults() != nil
+}
+
 // RecordWheel hit-tests the visible results before resizing the editor.
 func (m *Model) RecordWheel(button tea.MouseButton, x, y int) bool {
-	if m.menu != nil || m.visibleResults() == nil || !m.results.Detail() {
+	if !m.gridVisible() || !m.results.Detail() {
 		return false
 	}
-	if x >= 0 && x < m.width-1 && y >= m.editorHeight()+2 && y < m.height {
+	area := m.resultArea()
+	if x >= area.x && x < area.x+area.width && y >= area.y && y < m.height {
 		m.notice = ""
 		m.browsing = true
-		m.results.Wheel(button, x, y-m.editorHeight()-2, m.width-1, m.height-m.editorHeight()-2)
+		m.results.Wheel(button, x-area.x, y-area.y, area.width, area.height)
 	}
 	return true
 }
@@ -538,7 +581,7 @@ func (m *Model) Scroll(delta int) {
 		m.moveSuggestion(delta)
 		return
 	}
-	if delta == 0 || m.visibleResults() == nil || len(m.results.Data.Rows) == 0 {
+	if delta == 0 || !m.gridVisible() || len(m.results.Data.Rows) == 0 {
 		return
 	}
 	m.notice = ""
@@ -547,19 +590,20 @@ func (m *Model) Scroll(delta int) {
 	if delta < 0 {
 		key, delta = "up", -delta
 	}
+	area := m.resultArea()
 	for range delta {
-		m.results.Key(key, m.width-1, m.height-m.editorHeight()-2)
+		m.results.Key(key, area.width, area.height)
 	}
 }
 
 func (m Model) View() string { return m.ViewWithHint("") }
 
 func (m Model) ViewWithHint(resultHint string) string {
-	return m.ViewBuffer("", resultHint)
+	return m.ViewBuffer("", resultHint, "◌")
 }
 
-func (m Model) ViewBuffer(name, resultHint string) string {
-	w, h := max(1, m.width-1), m.editorHeight()
+func (m Model) ViewBuffer(name, resultHint, progress string) string {
+	w, h := max(1, m.editorWidth()-1), m.editorHeight()
 	t := theme.Active
 	title := func(label string, active bool) string {
 		if m.focused && active {
@@ -588,7 +632,7 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 		left += " " + ansi.Truncate(name, room, "…")
 		right = ansi.Truncate(right, max(1, w-3-ansi.StringWidth(left)), "…")
 	}
-	if m.focused && !m.browsing && m.cursors == nil {
+	if m.focused && !m.browsing && m.cursors == nil && !m.focusMode {
 		pos := fmt.Sprintf("Ln %d  Col %d", m.textarea.Line()+1, m.textarea.Column()+1)
 		if m.textarea.HasSelection() {
 			left += components.Muted("  F6 selection")
@@ -596,16 +640,23 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 		available := max(1, w-4-ansi.StringWidth(left))
 		right = components.Across(available, right, pos)
 	}
-	header := components.Bar(m.width, left, components.Muted(ansi.Truncate(right, max(1, w-6), "…")))
-	lines, _ := m.sqlWindow()
-	editor := components.Surface(m.width, h, t.Bg, strings.Join(lines, "\n"))
+	header := components.Bar(m.editorWidth(), left, components.Muted(ansi.Truncate(right, max(1, w-6), "…")))
+	if h > 0 {
+		lines, _ := m.sqlWindow()
+		header += "\n" + components.Surface(m.editorWidth(), h, t.Bg, strings.Join(lines, "\n"))
+	}
+	if m.editorOnly() {
+		return header + "\n" + m.focusStatus(progress)
+	}
+	area := m.resultArea()
+	w = max(1, area.width)
 	label = title("Results", m.browsing)
 	var body, hint string
 	switch {
 	case m.menu != nil:
 		label, hint, body = m.suggestionView()
 	case m.loading && !m.partial:
-		body = theme.Symbol(m.spinner.View()+" Executing query…", "~ Executing query...")
+		body = theme.Symbol(progress+" Executing query…", "~ Executing query...")
 		if resultHint != "" {
 			body = components.Muted(resultHint)
 		}
@@ -613,14 +664,17 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 		label = lipgloss.NewStyle().Foreground(t.Warning).Render("Warning")
 		body = lipgloss.NewStyle().Foreground(t.Warning).Render(ansi.Hardwrap(m.notice, w, true))
 	case m.err != "":
-		if len(m.recent) > 0 {
-			hint = "F8 last result"
+		if m.CanJumpToError() {
+			hint = "alt+e jump"
+		}
+		if len(m.recent) > 0 && (hint == "" || w >= 38) {
+			hint = strings.TrimSpace(hint + "  F8 last result")
 		}
 		body = lipgloss.NewStyle().Foreground(t.Error).Render(ansi.Hardwrap(m.err, w, true))
 	case m.results.Data != nil:
 		result := m.results.Data
 		if m.partial {
-			label += " " + theme.Symbol(m.spinner.View(), "~") + components.Muted(" partial  "+result.Summary())
+			label += " " + theme.Symbol(progress, "~") + components.Muted(" partial  "+result.Summary())
 		}
 		if resultHint != "" {
 			hint = resultHint
@@ -633,9 +687,9 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 			label = m.resultLabel(label, hint)
 		}
 		if m.browsing && m.focused {
-			body = m.results.View(w, max(1, m.height-h-2))
+			body = m.results.View(w, max(1, area.height))
 		} else {
-			body = m.results.UnfocusedView(w, max(1, m.height-h-2))
+			body = m.results.UnfocusedView(w, max(1, area.height))
 		}
 	case m.cursors != nil:
 		body = components.Muted("  esc clear  ·  ctrl+z undo")
@@ -652,9 +706,51 @@ func (m Model) ViewBuffer(name, resultHint string) string {
 		}
 		body = components.Muted(message)
 	}
-	heading := components.Bar(m.width, label, components.Muted(hint))
-	if m.height <= h+2 {
-		return components.Surface(m.width, m.height, t.Bg, strings.Join([]string{header, editor, heading}, "\n"))
+	if m.focusMode && !m.browsing {
+		// Completion and warnings temporarily replace the status line.
+		switch {
+		case m.partial:
+			label += " · partial"
+		case m.loading:
+			label += " · running"
+		case m.results.Data != nil && m.results.Data.Truncated:
+			label += " · truncated"
+		}
 	}
-	return strings.Join([]string{header, editor, heading, components.Surface(m.width, m.height-h-2, t.Bg, body)}, "\n")
+	heading := components.Bar(w+1, label, components.Muted(hint))
+	if m.sideBySide() {
+		divider := components.Muted(strings.Repeat(theme.Symbol("│", "|")+"\n", m.height-1) + theme.Symbol("│", "|"))
+		return lipgloss.JoinHorizontal(lipgloss.Top, header, divider,
+			heading+"\n"+components.Surface(w+1, area.height, t.Bg, body))
+	}
+	if area.height <= 0 {
+		return components.Surface(m.width, m.height, t.Bg, strings.Join([]string{header, heading}, "\n"))
+	}
+	return strings.Join([]string{header, heading, components.Surface(m.width, area.height, t.Bg, body)}, "\n")
+}
+
+func (m Model) editorOnly() bool {
+	return m.focusMode && !m.browsing && m.menu == nil && m.notice == "" && (m.err == "" || m.loading)
+}
+
+// In editor-only mode, keep the status of the hidden grid visible without
+// formatting its cells. A selection still determines the scope of F6.
+func (m Model) focusStatus(progress string) string {
+	left := ""
+	right := fmt.Sprintf("Ln %d  Col %d", m.textarea.Line()+1, m.textarea.Column()+1)
+	switch {
+	case m.partial:
+		left = theme.Symbol(progress, "~") + " partial  " + m.results.Data.Summary()
+	case m.loading:
+		left = theme.Symbol(progress, "~") + " Executing query"
+	case m.results.Data != nil:
+		left = render.Cell(m.results.Data.Summary())
+	}
+	if m.textarea.HasSelection() {
+		right = "F6 selection"
+		if !m.loading && m.results.Data != nil && m.results.Data.Truncated && ansi.StringWidth(left+right)+4 > m.width {
+			left = fmt.Sprintf("%d · truncated", len(m.results.Data.Rows))
+		}
+	}
+	return components.Bar(m.width, left, components.Muted(right))
 }

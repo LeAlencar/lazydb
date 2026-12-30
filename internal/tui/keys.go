@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
@@ -39,7 +40,7 @@ func (m Model) sqlKeys() []key.Binding {
 	keys := []key.Binding{hint("F5", "run all"), hint("F6", "run selection/statement"), hint("F10", "format SQL")}
 	keys = append(keys, editorKeys[1:]...)
 	keys = append(keys, hint("alt+up", "expand selection"), hint("alt+down", "shrink selection"))
-	keys = append(keys, hint("alt+n", "select next occurrence"))
+	keys = append(keys, hint("alt+n", "select next occurrence"), hint("alt+e", "jump to SQL error"))
 	if m.clickHouse() || m.isCockroachDB() {
 		keys = slices.DeleteFunc(keys, func(k key.Binding) bool { return k.Help().Key == "F4" })
 	}
@@ -76,6 +77,9 @@ func (m Model) shortHelp() string {
 			question, choices = "Drop all drafts?", " y yes esc no"
 		}
 		return " " + components.Title(question) + choices
+	}
+	if m.queryeditor.FocusMode() && !m.prefix {
+		return m.sqlFocusHelp()
 	}
 	if g := m.activeGrid(); g != nil && g.Detail() && !m.prefix {
 		return " " + components.Title(g.RecordHint(m.width-2))
@@ -194,12 +198,62 @@ func (m Model) shortHelp() string {
 		case m.failed&(schemaWork|pageWork|sqlWork) != 0:
 			keys = append([]key.Binding{hint("F12", "reconnect")}, keys...)
 		}
+		if _, q := m.panelHeights(); q == 0 {
+			// A layout can hide SQL while more rows are arriving.
+			if data, _ := m.queryeditor.SelectedResult(); data != nil {
+				if m.queryeditor.Running() {
+					keys = append([]key.Binding{hint("SQL", "partial")}, keys...)
+				} else if data.Truncated {
+					keys = append([]key.Binding{hint("SQL", "truncated")}, keys...)
+				}
+			}
+		}
+	}
+	if m.inbox.listener != nil && !m.prefix && !m.sidebar.Filtering() {
+		keys = append([]key.Binding{hint("^K", "Inbox "+strconv.Itoa(len(m.inbox.pending)))}, keys...)
 	}
 	return " " + ansi.Truncate(h.ShortHelpView(keys), m.width-2, "…")
 }
 
+func (m Model) sqlFocusHelp() string {
+	if m.vimGrid() != nil {
+		if pending := m.motionHelp(); pending != "" {
+			return pending
+		}
+	}
+	keys := []key.Binding{hint("esc", "exit focus")}
+	if m.queryeditor.Running() {
+		keys = append(keys, hint("ctrl+x", "cancel"))
+	}
+	switch {
+	case m.queryeditor.Completing():
+		keys[0] = hint("esc", "close menu")
+	case m.queryeditor.Browsing():
+		if g := m.activeGrid(); g != nil && g.Detail() {
+			if g.FindingField() {
+				return " " + components.Title(g.RecordHint(m.width-2))
+			}
+			keys = append(keys, hint("enter", "grid"), hint("/", "field"))
+		} else {
+			keys = append(keys, hint("ctrl+o", "edit"), hint("enter", "record"), columnKeyHint)
+		}
+	case m.queryeditor.MultiCursor():
+		keys[0] = hint("esc", "one cursor")
+	default:
+		if data, _ := m.queryeditor.SelectedResult(); data != nil && len(data.Columns) > 0 {
+			keys = append(keys, hint("ctrl+o", "browse"))
+		}
+		if !m.queryeditor.Running() {
+			keys = append(keys, m.sqlKeys()...)
+		}
+	}
+	h := helpModel()
+	h.SetWidth(m.width - 2)
+	return " " + h.ShortHelpView(keys)
+}
+
 func (m Model) workspaceHints() []key.Binding {
-	return append([]key.Binding{hint("s", "client workspaces"), hint("0", "Home"), hint("/", "global search")}, workspaceKeys...)
+	return append([]key.Binding{hint("s", "client workspaces"), hint("0", "Home"), hint(".", "location"), hint("/", "global search")}, workspaceKeys...)
 }
 
 func (m Model) helpLines() []string {
@@ -230,9 +284,14 @@ func (m Model) helpLines() []string {
 	left += "\n\n" + group("Quick Look", []key.Binding{
 		hint("space", "Explorer, Data or results"), hint("F2", "Explorer filter or reports"), hint("esc", "return to selection"),
 	})
+	left += "\n\n" + group("Agent Inbox", []key.Binding{hint("ctrl+k", "search inbox for MCP reviews")})
 	left += "\n\n" + group("Open record", []key.Binding{
 		hint("←/→ or h/l", "previous/next row"), hint("↑/↓ or j/k", "scroll lines"),
 		hint("/", "find field"), hint("n/N", "next/previous match"), hint("enter", "return to grid"),
+	})
+	left += "\n\n" + group("Cell viewer", []key.Binding{
+		hint(m.motionKey("i"), "inspect loaded cell"), hint("t", "text or formatted"),
+		hint("/", "find text"), hint("n/N", "next/previous match"), hint("esc/q", "return to grid"),
 	})
 	left += "\n\n" + group("Sample overview", []key.Binding{
 		hint("overview", "histograms in palette"), hint("p", "open from export masks"),
@@ -249,9 +308,13 @@ func (m Model) helpLines() []string {
 		files = append(files, hint(a.key, a.title))
 	}
 	left += "\n\n" + group("SQL files after ctrl+b", files)
+	left += "\n\n" + group("Pane layouts", []key.Binding{hint("ctrl+k", "save or apply a layout")})
 	left += "\n\n" + group("SQL panes after ctrl+b", []key.Binding{
 		hint("v", "split/collapse/restore"), hint("tab", "switch SQL pane"),
 		hint("< >", "move divider left/right"), hint("q", "close pane only"),
+	})
+	right += "\n\n" + group("SQL focus mode", []key.Binding{
+		hint("ctrl+k", "search for focus in SQL"), hint("ctrl+o", "edit / browse"), hint("esc", "restore tab layout"),
 	})
 	right += "\n\n" + group("SQL files", []key.Binding{hint("ctrl+s", "save SQL file"), hint("*", "unsaved changes")})
 	if m.vimEnabled {
