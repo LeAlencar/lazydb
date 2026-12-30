@@ -1682,6 +1682,33 @@ func TestDoctorCLI(t *testing.T) {
 	}
 }
 
+func TestPaletteSettingsStayOffline(t *testing.T) {
+	isolatedCLI(t)
+	if err := config.Save(&config.Config{RememberPalette: true}); err != nil {
+		t.Fatal(err)
+	}
+	path, err := config.Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := filepath.Join(filepath.Dir(path), "palette.json")
+	const fixture = `{"pins":["private-unknown"]}`
+	if err := os.WriteFile(saved, []byte(fixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := run(t, "", 0, "config", "check", "--json")
+	if out != "{\"valid\":true}\n" {
+		t.Fatal("config check disclosed palette state")
+	}
+	run(t, "", 0, "connections", "add", "fixture", "--env", "PALETTE_FIXTURE")
+	if cfg, err := config.Load(); err != nil || !cfg.RememberPalette {
+		t.Fatal("updating a profile lost palette opt-in", err)
+	}
+	if data, err := os.ReadFile(saved); err != nil || string(data) != fixture {
+		t.Fatal("offline command changed palette state", err)
+	}
+}
+
 func TestSessionSettingsStayOffline(t *testing.T) {
 	isolatedCLI(t)
 	cfg := &config.Config{Session: config.Session{Enabled: true, Drafts: true, FilterValues: true}}

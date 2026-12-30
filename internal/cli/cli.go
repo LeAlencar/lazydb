@@ -1357,6 +1357,9 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 			if err == nil && model.SaveSession() != nil {
 				return fail(1, errors.New("cannot save workspace session"))
 			}
+			if err == nil && model.SavePalette() != nil {
+				return fail(1, errors.New("cannot save private palette preferences"))
+			}
 		}
 		if err != nil && ctx.Err() == nil && !errors.Is(err, tea.ErrInterrupted) {
 			return fail(1, err)
