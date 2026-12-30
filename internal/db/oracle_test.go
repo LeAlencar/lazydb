@@ -239,3 +239,53 @@ func TestOracleIntegration(t *testing.T) {
 	// snapshots can see both fixture tables.
 	checkParentPage(t, b, keys[0], []string{"1", "2"})
 }
+
+// A delayed Oracle break must not reach the next read on this backend.
+// A single pool slot makes physical session reuse observable without sleeps.
+func TestOracleStreamSessionIntegration(t *testing.T) {
+	dsn := os.Getenv("LAZYDB_TEST_ORACLE_DSN")
+	if dsn == "" {
+		t.Skip("set LAZYDB_TEST_ORACLE_DSN to an isolated Oracle test database")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	b, err := openOracle(ctx, dsn, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	b.(*oracleBackend).pool.SetMaxOpenConns(1)
+	session := func() string {
+		t.Helper()
+		r, err := b.ReadQuery(ctx, "SELECT SYS_CONTEXT('USERENV', 'SESSIONID') FROM SYS.DUAL", 1)
+		if err != nil || len(r.Rows) != 1 || r.Rows[0][0] == "" {
+			t.Fatalf("session read failed: %v", err)
+		}
+		return r.Rows[0][0]
+	}
+	before := session()
+	if session() != before {
+		t.Fatal("a complete read did not reuse the healthy session")
+	}
+	const stmt = "SELECT LEVEL FROM SYS.DUAL CONNECT BY LEVEL <= 729"
+	request, stop := context.WithCancel(ctx)
+	defer stop()
+	_, err = StreamRead(request, b, stmt, 0, func(*QueryResult) error {
+		stop()
+		return nil
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled stream: %v", err)
+	}
+	after := session()
+	if after == before {
+		t.Fatal("cancelled stream returned its session to the pool")
+	}
+	truncated, err := StreamRead(ctx, b, stmt, 1, func(*QueryResult) error { return nil })
+	if err != nil || !truncated {
+		t.Fatalf("expected limited stream: truncated=%v err=%v", truncated, err)
+	}
+	if session() == after {
+		t.Fatal("truncated stream returned its interrupted session to the pool")
+	}
+}

@@ -18,11 +18,13 @@ const (
 	pickAfter
 	pickKeys
 	viewChanges
+	viewSQLDiff
 )
 
 // The comparison owns its cursors. In particular, choosing a result doesn't
 // move the editor through history or touch a grid's projection or record.
 type resultComparison struct {
+	drafts        *draftComparison
 	results       []queryeditor.QueryResultMsg
 	step          comparisonStep
 	before, after int
@@ -54,6 +56,9 @@ func (m *Model) openComparison() {
 
 func (w *workspace) closeComparison() {
 	if w.comparison != nil {
+		if d := w.comparison.drafts; d != nil && d.cancel != nil {
+			d.cancel()
+		}
 		w.comparison = nil
 		w.dialog = nil // expanded values or SQL from this comparison
 	}
@@ -61,6 +66,15 @@ func (w *workspace) closeComparison() {
 
 func (m *Model) comparisonKey(key string) tea.Cmd {
 	p := m.comparison
+	if p.drafts != nil {
+		if cmd, handled := m.draftComparisonKey(key); handled {
+			return cmd
+		}
+	}
+	if p.drafts == nil && key == "d" && (p.step == pickBefore || p.step == pickAfter) {
+		m.openDraftComparison()
+		return nil
+	}
 	switch key {
 	case "ctrl+c":
 		return tea.Quit
@@ -207,6 +221,10 @@ func (p *resultComparison) selectChange(i int) {
 
 func (m *Model) changeKey(key string) {
 	p := m.comparison
+	width, height := m.width, m.height-1
+	if p.drafts != nil {
+		width, height = p.drafts.resultSize(width, height)
+	}
 	if len(p.rows) == 0 {
 		return
 	}
@@ -224,9 +242,9 @@ func (m *Model) changeKey(key string) {
 	case "down", "j":
 		p.field = min(len(p.keys)-1, p.field+1)
 	case "pgup":
-		p.field = max(0, p.field-p.fieldPage(m.width, m.height-1))
+		p.field = max(0, p.field-p.fieldPage(width, height))
 	case "pgdown":
-		p.field = min(len(p.keys)-1, p.field+p.fieldPage(m.width, m.height-1))
+		p.field = min(len(p.keys)-1, p.field+p.fieldPage(width, height))
 	case "enter":
 		r := p.rows[p.row]
 		title := r.kind

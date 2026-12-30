@@ -73,10 +73,10 @@ func (p printer) offlineRows(ctx context.Context, cmd string, o options, in io.R
 		opts.InputTruncationKnown = input.TruncationKnown
 		result, err := export.Snapshot(ctx, &input.QueryResult, opts)
 		if err != nil {
-			return fail(1, err)
+			return p.exportError(1, err)
 		}
 		if err := p.receipt(result, "truncated"); err != nil {
-			return fail(1, err)
+			return p.exportError(1, err)
 		}
 		return 0
 	}

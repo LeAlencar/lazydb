@@ -28,6 +28,8 @@ type policySource struct {
 
 type exportCallKey struct{}
 
+const errExportInProgress = toolError("export in progress, check again with recover_only")
+
 type exportCall struct {
 	id      string
 	bound   *Policy
@@ -145,7 +147,7 @@ func prepareExport(ctx context.Context, w *workspace, t tools, tool string, args
 		switch r.Status {
 		case "completed":
 		case "in_progress":
-			return errcode.Failed.Wrap(toolError("export in progress, check again with recover_only"))
+			return errcode.Failed.Wrap(errExportInProgress)
 		case "failed":
 			return errcode.Failed.Wrap(toolError("export failed and files were cleaned up, use a new request_id for a new export"))
 		default:

@@ -1,0 +1,120 @@
+{
+  "schema_version": 1,
+  "reference_version": "v0.8.0",
+  "version": "v0.8.0",
+  "journeys": {
+    "delivery": {
+      "interface": "cli",
+      "stages": {
+        "help": {
+          "calls": 2,
+          "bytes": 14270
+        },
+        "index": {
+          "calls": 1,
+          "bytes": 7824
+        },
+        "result": {
+          "calls": 1,
+          "bytes": 208
+        },
+        "verification": {
+          "calls": 1,
+          "bytes": 351
+        }
+      },
+      "total": {
+        "calls": 5,
+        "bytes": 22653
+      }
+    },
+    "join": {
+      "interface": "mcp",
+      "stages": {
+        "instructions": {
+          "calls": 1,
+          "bytes": 184
+        },
+        "result": {
+          "calls": 1,
+          "bytes": 473
+        },
+        "tools": {
+          "calls": 1,
+          "bytes": 19547
+        }
+      },
+      "total": {
+        "calls": 3,
+        "bytes": 20204
+      }
+    },
+    "preview": {
+      "interface": "mcp",
+      "stages": {
+        "instructions": {
+          "calls": 1,
+          "bytes": 184
+        },
+        "result": {
+          "calls": 1,
+          "bytes": 86
+        },
+        "tools": {
+          "calls": 1,
+          "bytes": 19547
+        }
+      },
+      "total": {
+        "calls": 3,
+        "bytes": 19817
+      }
+    },
+    "recovery": {
+      "interface": "cli",
+      "stages": {
+        "error": {
+          "calls": 1,
+          "bytes": 111
+        },
+        "help": {
+          "calls": 1,
+          "bytes": 4467
+        },
+        "index": {
+          "calls": 1,
+          "bytes": 7824
+        },
+        "retry": {
+          "calls": 1,
+          "bytes": 87
+        }
+      },
+      "total": {
+        "calls": 4,
+        "bytes": 12489
+      }
+    },
+    "schema": {
+      "interface": "cli",
+      "stages": {
+        "help": {
+          "calls": 3,
+          "bytes": 10531
+        },
+        "index": {
+          "calls": 1,
+          "bytes": 7824
+        },
+        "result": {
+          "calls": 3,
+          "bytes": 840
+        }
+      },
+      "total": {
+        "calls": 7,
+        "bytes": 19195
+      }
+    }
+  }
+}

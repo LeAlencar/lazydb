@@ -39,21 +39,22 @@ func (m *Model) RunStatement(driver string) tea.Cmd {
 	if m.loading || m.browsing {
 		return nil
 	}
+	sql := m.SQL()
 	if m.textarea.HasSelection() {
-		query := m.textarea.SelectedText()
-		if strings.TrimSpace(query) == "" {
+		_, lo, hi := m.selectionOffsets(sql)
+		selected := sqlRange{lo, hi}.trim(sql)
+		if selected.lo == selected.hi {
 			m.notice = errNoStatement.Error()
 			return nil
 		}
-		return m.run(query, m.SQL())
+		return m.run(sql, selected)
 	}
-	sql := m.SQL()
-	query, err := statementAt(sql, m.caretByte(sql), driver)
+	span, err := statementRangeAt(sql, m.caretByte(sql), driver)
 	if err != nil {
 		m.notice = err.Error()
 		return nil
 	}
-	return m.run(query, sql)
+	return m.run(sql, span)
 }
 
 // Logical textarea columns count runes, not terminal cells or encoded bytes.
@@ -81,19 +82,19 @@ var (
 	dollarTag      = regexp.MustCompile(`^\$(?:[\pL_][\pL\pN_]*)?\$`)
 )
 
-// statementAt finds a range in the original buffer, without reconstructing
+// statementRangeAt finds a range in the original buffer, without reconstructing
 // tokens. A delimiter belongs to the preceding statement, as does a caret
 // just after it before whitespace. Stop as soon as the chosen statement ends
 // so an unfinished draft below it is harmless.
-func statementAt(sql string, caret int, driver string) (string, error) {
+func statementRangeAt(sql string, caret int, driver string) (sqlRange, error) {
 	start, first, stop, err := statementBounds(sql, caret, driver)
 	if err != nil {
-		return "", err
+		return sqlRange{}, err
 	}
 	if first < 0 || caret < first && strings.ContainsAny(sql[caret:first], "\r\n") {
-		return "", errNoStatement
+		return sqlRange{}, errNoStatement
 	}
-	return strings.TrimSpace(sql[start:min(stop+1, len(sql))]), nil
+	return sqlRange{start, min(stop+1, len(sql))}.trim(sql), nil
 }
 
 // Keep the original offsets even for repeated statements. The first token

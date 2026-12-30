@@ -17,6 +17,9 @@ import (
 )
 
 func (p *resultComparison) view(w, h int) string {
+	if p.drafts != nil && p.step != pickKeys {
+		return p.draftView(w, h)
+	}
 	if p.step == viewChanges {
 		return p.changesView(w, h)
 	}
@@ -24,6 +27,9 @@ func (p *resultComparison) view(w, h int) string {
 }
 
 func (p *resultComparison) pair() string {
+	if p.drafts != nil {
+		return p.drafts.pair()
+	}
 	return fmt.Sprintf("Before #%d %s After #%d", p.before+1, theme.Symbol("→", "->"), p.after+1)
 }
 
@@ -59,7 +65,7 @@ func (p *resultComparison) pickerView(w, h int) string {
 	width := w - 2
 	title := components.Bar(w, components.Title("Compare SQL results"), fmt.Sprintf("%d/3", p.step+1))
 	prompt, detail := "Choose Before", "Oldest first"
-	action, back := "enter select  V view SQL", ""
+	action, back := "enter select  V SQL  d drafts", ""
 	switch p.step {
 	case pickAfter:
 		prompt, detail = "Choose After", fmt.Sprintf("Before #%d", p.before+1)
@@ -171,6 +177,9 @@ func (p *resultComparison) fieldPage(w, h int) int {
 func (p *resultComparison) changesView(w, h int) string {
 	width := w - 2
 	title := components.Bar(w, components.Title("Compare"), p.pair())
+	if p.drafts != nil {
+		title = components.Bar(w, components.Title(p.pair()), "Results")
+	}
 	lines := []string{components.Muted(p.summary(width))}
 	if p.diff.Truncated {
 		lines = append(lines, p.scope())
