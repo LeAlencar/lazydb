@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -72,11 +73,14 @@ func (p printer) workbook(ctx context.Context, o options) int {
 	}
 	result, err := export.Workbook(ctx, o.xlsxPath, sheets)
 	if err != nil {
-		return fail(1, err)
+		return p.exportError(1, err)
 	}
 	if p.machine {
 		p.audit.Result(result.Summary.RowCount, result.Summary.Truncated)
-		return output(p.out, p.err, result)
+		if err := json.NewEncoder(p.out).Encode(result); err != nil {
+			return p.exportError(1, err)
+		}
+		return 0
 	}
 	for _, sheet := range result.Sheets {
 		status := ""

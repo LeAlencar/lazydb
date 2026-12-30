@@ -8,10 +8,48 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/kballard/go-shellquote"
 	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 )
+
+func TestEditorInterruptDeliveryOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name                      string
+		observed, before, dismiss bool
+	}{
+		{"before editorDone", true, true, false},
+		{"after editorDone", true, false, false},
+		{"after dismissal", true, false, true},
+		{"unrelated editor failure", false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := testApp(t)
+			typeText(&m, ":SELECT 1")
+			e := &externalEditor{tab: m.workspace, buffer: m.sqlBuffer, interrupted: tc.observed}
+			m.editor = e
+			sig := tea.InterruptMsg{}
+			if tc.before && FilterEditorInterrupt(m, sig) != nil {
+				t.Fatal("editor interrupt reached the browser during handoff")
+			}
+			step(&m, editorDone{editor: e, err: errors.New("editor failed")})
+			if m.dialog == nil || m.queryeditor.SQL() != "SELECT 1" {
+				t.Fatal("editor failure did not preserve the draft")
+			}
+			if tc.dismiss {
+				step(&m, tea.KeyPressMsg{Code: tea.KeyEsc})
+			}
+			if FilterEditorInterrupt(m, controlKey('c')) == nil || FilterEditorInterrupt(m, tea.QuitMsg{}) == nil {
+				t.Fatal("normal quit input was suppressed")
+			}
+			wantDrop := tc.observed && !tc.before && !tc.dismiss
+			if (FilterEditorInterrupt(m, sig) == nil) != wantDrop || FilterEditorInterrupt(m, sig) == nil {
+				t.Fatal("only one interrupt from the editor may be consumed")
+			}
+		})
+	}
+}
 
 const (
 	editorDraft = "  SELECT 'São Paulo'\n-- 東京  "

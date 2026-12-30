@@ -72,9 +72,12 @@ func (o options) draft(ctx context.Context, f *pflag.FlagSet, duplicate string, 
 	if err != nil {
 		return report(stderr, false, 2, err)
 	}
-	final, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithInput(keys), tea.WithOutput(out)).Run()
+	final, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithFilter(tui.FilterEditorInterrupt), tea.WithInput(keys), tea.WithOutput(out)).Run()
 	if model, ok := final.(tui.Model); ok {
 		model.Close()
+		if err == nil && model.SavePalette() != nil {
+			return report(stderr, false, 1, errors.New("cannot save private palette preferences"))
+		}
 	} else {
 		m.Close()
 	}

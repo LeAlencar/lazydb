@@ -2,6 +2,7 @@ package tui
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"charm.land/bubbles/v2/help"
@@ -39,7 +40,7 @@ func (m Model) sqlKeys() []key.Binding {
 	keys := []key.Binding{hint("F5", "run all"), hint("F6", "run selection/statement"), hint("F10", "format SQL")}
 	keys = append(keys, editorKeys[1:]...)
 	keys = append(keys, hint("alt+up", "expand selection"), hint("alt+down", "shrink selection"))
-	keys = append(keys, hint("alt+n", "select next occurrence"))
+	keys = append(keys, hint("alt+n", "select next occurrence"), hint("alt+e", "jump to SQL error"))
 	if m.clickHouse() || m.isCockroachDB() {
 		keys = slices.DeleteFunc(keys, func(k key.Binding) bool { return k.Help().Key == "F4" })
 	}
@@ -195,6 +196,9 @@ func (m Model) shortHelp() string {
 			keys = append([]key.Binding{hint("F12", "reconnect")}, keys...)
 		}
 	}
+	if m.inbox.listener != nil && !m.prefix && !m.sidebar.Filtering() {
+		keys = append([]key.Binding{hint("^K", "Inbox "+strconv.Itoa(len(m.inbox.pending)))}, keys...)
+	}
 	return " " + ansi.Truncate(h.ShortHelpView(keys), m.width-2, "…")
 }
 
@@ -230,9 +234,14 @@ func (m Model) helpLines() []string {
 	left += "\n\n" + group("Quick Look", []key.Binding{
 		hint("space", "Explorer, Data or results"), hint("F2", "Explorer filter or reports"), hint("esc", "return to selection"),
 	})
+	left += "\n\n" + group("Agent Inbox", []key.Binding{hint("ctrl+k", "search inbox for MCP reviews")})
 	left += "\n\n" + group("Open record", []key.Binding{
 		hint("←/→ or h/l", "previous/next row"), hint("↑/↓ or j/k", "scroll lines"),
 		hint("/", "find field"), hint("n/N", "next/previous match"), hint("enter", "return to grid"),
+	})
+	left += "\n\n" + group("Cell viewer", []key.Binding{
+		hint(m.motionKey("i"), "inspect loaded cell"), hint("t", "text or formatted"),
+		hint("/", "find text"), hint("n/N", "next/previous match"), hint("esc/q", "return to grid"),
 	})
 	left += "\n\n" + group("Sample overview", []key.Binding{
 		hint("overview", "histograms in palette"), hint("p", "open from export masks"),

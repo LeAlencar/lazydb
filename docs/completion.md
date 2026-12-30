@@ -57,6 +57,7 @@ Type each prefix and press **Tab** without executing it.
 
 | Prefix | Expected suggestion |
 | --- | --- |
+| `lazydb help task del` | `delivery` |
 | `lazydb --demo que` | `query` |
 | `lazydb --conn acme/prod rep` | `report` |
 | `lazydb config ch` | `check` |

@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -23,11 +24,35 @@ type externalEditor struct {
 	tab           *workspace
 	buffer        *sqlBuffer
 	before, after string
+	interrupted   bool
 }
 
 type editorDone struct {
 	editor *externalEditor
 	err    error
+}
+
+// FilterEditorInterrupt runs before Bubble Tea can end the program on
+// InterruptMsg. The editor and lazydb share a foreground process group.
+// Bubble Tea normally ignores SIGINT during Exec, but it may process the
+// signal after restoring the terminal, on either side of editorDone.
+func FilterEditorInterrupt(model tea.Model, msg tea.Msg) tea.Msg {
+	if _, ok := msg.(tea.InterruptMsg); !ok {
+		return msg
+	}
+	m, ok := model.(Model)
+	if !ok {
+		return msg
+	}
+	if m.editor != nil && m.editor.interrupted {
+		m.editor.interrupted = false
+		return nil
+	}
+	if m.workspace != nil && m.dialog != nil && m.dialog.interruptSeen {
+		m.dialog.interruptSeen = false
+		return nil
+	}
+	return msg
 }
 
 func (m *Model) editExternally() tea.Cmd {
@@ -92,7 +117,14 @@ func (e *externalEditor) Run() (err error) {
 		return errEditorFile
 	}
 	e.Args = append(e.Args, path)
-	if err := e.Cmd.Run(); err != nil {
+	// Record only signals sent while the editor owns the terminal. Exec
+	// calls Run synchronously on the event loop, before the filter resumes.
+	interrupt := make(chan os.Signal, 1)
+	signal.Notify(interrupt, os.Interrupt)
+	err = e.Cmd.Run()
+	signal.Stop(interrupt)
+	e.interrupted = len(interrupt) != 0
+	if err != nil {
 		return err
 	}
 
@@ -138,6 +170,7 @@ func (m *Model) finishEditor(msg editorDone) tea.Cmd {
 			reason = msg.err.Error()
 		}
 		m.notify("External editor", reason+" Draft unchanged.")
+		m.dialog.interruptSeen = e.interrupted
 	case e.before == e.after:
 		return nil
 	case m.queryeditor.SQL() != e.before:

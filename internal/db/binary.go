@@ -3,6 +3,7 @@ package db
 import (
 	"encoding/hex"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 )
@@ -30,27 +31,39 @@ func rawByteType(name string) bool {
 // BinaryBytes reconstructs a non-NULL binary cell from its recorded encoding.
 // Never include a decoder error in a report, as it may contain input bytes.
 func (r *QueryResult) BinaryBytes(row, col int) ([]byte, error) {
+	data, _, err := r.BinaryPrefix(row, col, math.MaxInt)
+	return data, err
+}
+
+// BinaryPrefix decodes at most limit bytes and returns the full byte count
+// implied by the encoding. Bytes beyond the preview are never decoded.
+func (r *QueryResult) BinaryPrefix(row, col, limit int) ([]byte, int, error) {
 	if !r.IsBinary(row, col) || r.IsNull(row, col) {
-		return nil, errors.New("expected a non-NULL binary cell")
+		return nil, 0, errors.New("expected a non-NULL binary cell")
 	}
 	value := r.Rows[row][col]
+	limit = max(0, limit)
 	switch r.binary[row][col] {
 	case rawBytes:
-		return []byte(value), nil
+		return []byte(value[:min(limit, len(value))]), len(value), nil
 	case postgresBytea:
 		if !strings.HasPrefix(value, `\x`) {
-			return nil, errors.New("PostgreSQL bytea requires hex output")
+			return nil, 0, errors.New("PostgreSQL bytea requires hex output")
 		}
 	case hexBytes:
 		if !strings.HasPrefix(value, "0x") {
-			return nil, errors.New("missing binary prefix")
+			return nil, 0, errors.New("missing binary prefix")
 		}
+	default:
+		return nil, 0, errors.New("unknown binary encoding")
 	}
-	b, err := hex.DecodeString(value[2:])
-	if err != nil {
-		return nil, errors.New("invalid binary encoding")
+	value = value[2:]
+	size := len(value) / 2
+	b, err := hex.DecodeString(value[:2*min(limit, size)])
+	if err != nil || len(value)%2 != 0 {
+		return nil, 0, errors.New("invalid binary encoding")
 	}
-	return b, nil
+	return b, size, nil
 }
 
 // ClearBinaryColumns marks replacements as text on a shallow copy of a

@@ -4,11 +4,13 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/lealencar/lazydb/internal/db"
+	"github.com/lealencar/lazydb/internal/tui/components/cellview"
 	"github.com/lealencar/lazydb/internal/tui/components/grid"
 )
 
 type diffView struct {
 	grid          grid.Model
+	cell          *cellview.Model
 	summary       string
 	width, height int
 }
@@ -20,6 +22,9 @@ func newDiffView(table *db.QueryResult, summary string) diffView {
 func (m diffView) Init() tea.Cmd { return nil }
 
 func (m diffView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if cellInput(&m.cell, &m.grid, msg, m.width, m.height) {
+		return m, nil
+	}
 	if m.grid.FieldInput(msg) {
 		return m, nil
 	}
@@ -46,7 +51,11 @@ func (m diffView) View() tea.View {
 		v.Content = ansi.Truncate("Resize to 24 × 5 or q to quit", m.width, "…")
 		return v
 	}
-	hint := "q quit · ↑↓←→ move · enter detail · " + m.grid.Position()
+	if m.cell != nil {
+		v.Content = m.cell.View(m.width, m.height)
+		return v
+	}
+	hint := "q quit · ↑↓←→ move · enter detail · i cell · " + m.grid.Position()
 	if m.grid.Detail() {
 		hint = m.grid.RecordHint(m.width)
 	}

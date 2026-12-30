@@ -46,7 +46,7 @@ func (m Model) rankCommands(commands []paletteEntry) {
 		}
 	case m.activePanel == panelQuery:
 		prefer(related, "column-profile", "sample-overview", "results")
-		prefer(focused, "columns", "record", "compare-results")
+		prefer(focused, "columns", "record", "record-close", "compare-results")
 		prefer(selected, "result-sql", "record-field")
 	case m.activePanel == panelMain && m.tableview.TableName() != "":
 		prefer(related, "view", "relationships", "diagram", "trail")
@@ -54,7 +54,7 @@ func (m Model) rankCommands(commands []paletteEntry) {
 			prefer(related, "column-profile", "sample-overview", "page")
 			prefer(focused, "filter", "filters", "columns", "preview")
 		}
-		prefer(selected, "record-field", "record")
+		prefer(selected, "record-field", "record", "record-close")
 	default:
 		prefer(related, "global", "sql")
 		if m.pool != nil {
@@ -65,8 +65,18 @@ func (m Model) rankCommands(commands []paletteEntry) {
 	}
 	for i := range commands {
 		commands[i].priority = rank[commands[i].action]
+		commands[i].position = m.palette.position(commands[i])
 	}
 	slices.SortStableFunc(commands, func(a, b paletteEntry) int {
+		if a.position != b.position {
+			if a.position == 0 {
+				return 1
+			}
+			if b.position == 0 {
+				return -1
+			}
+			return cmp.Compare(a.position, b.position)
+		}
 		return cmp.Compare(b.priority, a.priority)
 	})
 }

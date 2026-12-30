@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"charm.land/bubbles/v2/spinner"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -33,7 +32,6 @@ type Model struct {
 	collapsed             map[string]bool
 	items                 []entry
 	filter                textinput.Model
-	spinner               spinner.Model
 	focused, loading      bool
 	width, height, cursor int
 }
@@ -43,7 +41,7 @@ func New() Model {
 	components.StyleFilter(&input)
 	input.Prompt = "/ "
 	input.Placeholder = "Filter tables"
-	return Model{collapsed: make(map[string]bool), filter: input, spinner: spinner.New(spinner.WithSpinner(spinner.Dot))}
+	return Model{collapsed: make(map[string]bool), filter: input}
 }
 
 func (m *Model) Restyle() { components.StyleFilter(&m.filter) }
@@ -54,10 +52,7 @@ func (m *Model) SetSize(w, h int) {
 	m.filter.SetWidth(max(1, w-4))
 }
 
-func (m *Model) StartLoading() tea.Cmd {
-	m.loading = true
-	return m.spinner.Tick
-}
+func (m *Model) StartLoading() { m.loading = true }
 
 func (m *Model) SetSchemas(schemas []SchemaEntry) {
 	was, selected := m.SelectedTable()
@@ -144,11 +139,6 @@ func (m Model) SelectedTable() (TableSelectedMsg, bool) {
 }
 
 func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
-	if _, ok := msg.(spinner.TickMsg); ok && m.loading {
-		var cmd tea.Cmd
-		m.spinner, cmd = m.spinner.Update(msg)
-		return m, cmd
-	}
 	key, pressed := msg.(tea.KeyPressMsg)
 	if m.Filtering() {
 		if pressed {
@@ -227,7 +217,9 @@ func (m Model) Update(msg tea.Msg) (Model, tea.Cmd) {
 func (m Model) Schemas() []SchemaEntry { return m.schemas }
 
 // Only style the visible slice, even for catalogs with thousands of tables.
-func (m Model) View() string {
+func (m Model) View() string { return m.ViewWithProgress("◌") }
+
+func (m Model) ViewWithProgress(progress string) string {
 	t := theme.Active
 	w := max(1, m.width-2)
 	title := components.Muted("EXPLORER")
@@ -244,7 +236,7 @@ func (m Model) View() string {
 	lines := []string{components.Bar(m.width, title, hint)}
 	switch {
 	case m.loading:
-		lines = append(lines, " "+theme.Symbol(m.spinner.View()+" Loading…", "~ Loading..."))
+		lines = append(lines, " "+theme.Symbol(progress+" Loading…", "~ Loading..."))
 	case len(m.items) == 0:
 		label := "No tables"
 		if m.filter.Value() != "" {

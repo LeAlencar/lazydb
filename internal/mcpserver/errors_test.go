@@ -15,7 +15,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func checkToolError(t *testing.T, s *mcp.ClientSession, name string, input args, code, action string) {
+func checkToolError(t *testing.T, s *mcp.ClientSession, name string, input args, code, action string) *mcp.CallToolResult {
 	t.Helper()
 	r, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: input})
 	if err != nil {
@@ -31,6 +31,23 @@ func checkToolError(t *testing.T, s *mcp.ClientSession, name string, input args,
 	data, err := json.Marshal(r)
 	if err != nil || strings.Contains(string(data), "private_value") || strings.Contains(string(data), "SELECT '") {
 		t.Fatal("invalid or unsafe tool error")
+	}
+	return r
+}
+
+func checkToolRecovery(t *testing.T, r *mcp.CallToolResult, next string) {
+	t.Helper()
+	fields, _ := r.Meta["error"].(map[string]any)
+	hint, _ := fields["recovery"].(map[string]any)
+	want := 1
+	if next == "recover_receipt" {
+		want++
+		if hint["recover_only"] != true {
+			t.Fatal("missing receipt-only guard")
+		}
+	}
+	if len(hint) != want || hint["next"] != next {
+		t.Fatalf("expected %q without extra recovery metadata, got %v", next, hint)
 	}
 }
 
@@ -64,19 +81,19 @@ func (b failingBackend) ListSchemas(context.Context) ([]string, error) {
 
 func TestToolDriverErrors(t *testing.T) {
 	for _, tc := range []struct {
-		err          error
-		code, action string
+		err                error
+		code, action, next string
 	}{
-		{&pgconn.PgError{Code: "42501", Message: "private_value"}, "permission_denied", "check_permissions"},
-		{&pgconn.PgError{Code: "40P01", Hint: "private_value"}, "busy", "retry"},
-		{context.Canceled, "cancelled", "stop"},
-		{context.DeadlineExceeded, "timeout", "review_timeout"},
-		{errors.New("private_value deadlock detected"), "operation_failed", "stop"},
+		{&pgconn.PgError{Code: "42501", Message: "private_value"}, "permission_denied", "check_permissions", "check_permissions"},
+		{&pgconn.PgError{Code: "40P01", Hint: "private_value"}, "busy", "retry", "consider_new_read"},
+		{context.Canceled, "cancelled", "stop", "stop"},
+		{context.DeadlineExceeded, "timeout", "review_timeout", "consider_new_read"},
+		{errors.New("private_value deadlock detected"), "operation_failed", "stop", "stop"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			s, _ := connect(t, failingBackend{demo(t), tc.err}, time.Second)
-			checkToolError(t, s, "schemas", args{}, tc.code, tc.action)
-			checkToolError(t, s, "query", args{"sql": "SELECT 'private_value'"}, tc.code, tc.action)
+			checkToolRecovery(t, checkToolError(t, s, "schemas", args{}, tc.code, tc.action), tc.next)
+			checkToolRecovery(t, checkToolError(t, s, "query", args{"sql": "SELECT 'private_value'"}, tc.code, tc.action), tc.next)
 		})
 	}
 }

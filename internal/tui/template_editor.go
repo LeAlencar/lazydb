@@ -10,8 +10,22 @@ import (
 	"github.com/lealencar/lazydb/internal/reporttemplate"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
+	"github.com/lealencar/lazydb/internal/tui/components/reportbuilder"
 	"github.com/lealencar/lazydb/internal/tui/components/reporteditor"
 )
+
+func (m *Model) openReportBuilder() {
+	if m.pool == nil || m.tableview.Blocked() {
+		m.notify("Report builder", "Open a table first.")
+		return
+	}
+	b, err := reportbuilder.New(m.pool.Driver(), m.tableview.Schema(), m.tableview.TableName(), m.tableview.LoadedColumns())
+	if err != nil {
+		m.notify("Report builder", err.Error())
+		return
+	}
+	m.dialog = &dialog{mode: templateDialog, builder: b}
+}
 
 // The authoring picker works offline. Only an explicit selection reads SQL.
 func (m *Model) openTemplatePicker() tea.Cmd {
@@ -114,6 +128,18 @@ func (m *Model) templateInput(msg tea.Msg, key string) tea.Cmd {
 	if m.width < 32 || m.height < 12 {
 		return nil
 	}
+	if d.builder != nil && d.template == nil {
+		if !d.builder.Key(key, m.width, m.height-1) {
+			return nil
+		}
+		draft := d.builder.Draft()
+		ctx, cancel := context.WithCancel(m.session)
+		d.title, d.cancel = "Opening editor", cancel
+		return request(ctx, 5*time.Second, func(context.Context) tea.Msg {
+			names, err := reporttemplate.List()
+			return templateEditResult{owner: d, draft: draft, names: names, err: err}
+		})
+	}
 	if d.mode == templateReviewDialog {
 		switch key {
 		case "tab", "shift+tab":
@@ -122,6 +148,14 @@ func (m *Model) templateInput(msg tea.Msg, key string) tea.Cmd {
 			return m.saveReportTemplate()
 		default:
 			m.scrollDialog(d, key)
+		}
+		return nil
+	}
+	if key == "ctrl+b" && d.builder != nil {
+		if d.builder.Back(d.template.Draft()) {
+			d.template = nil
+		} else {
+			d.template.SaveFailed(errors.New("SQL changed. Undo your SQL edits to return to the builder."))
 		}
 		return nil
 	}
@@ -159,6 +193,9 @@ func (m Model) templateView() string {
 	d := m.dialog
 	if d.cancel != nil || d.mode == templateReviewDialog {
 		return m.dialogView(bar + "\n" + components.Surface(m.width, m.height-1, theme.Active.Bg, ""))
+	}
+	if d.template == nil {
+		return bar + "\n" + d.builder.View(m.width, m.height-1)
 	}
 	return bar + "\n" + d.template.View(m.width, m.height-1)
 }

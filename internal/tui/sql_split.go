@@ -119,7 +119,7 @@ func (m Model) sqlView(top, height int) string {
 				hint = "click city to filter"
 			}
 		}
-		return b.queryeditor.ViewBuffer(b.label(), hint)
+		return b.queryeditor.ViewBuffer(b.label(), hint, m.progress.marker())
 	}
 	if m.sqlDivider() == 0 {
 		return view(m.sqlBuffer)
