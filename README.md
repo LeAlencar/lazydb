@@ -113,6 +113,8 @@ Use [`lazydb stats`](docs/stats.md) to check NULLs, exact totals and distributio
 
 To [keep a result for offline reuse](docs/saved-analysis.md), pipe trusted positional JSON into `lazydb analysis save --mask email --json`. Inspect the private ID with `lazydb analysis inspect ID --json` or pipe `lazydb analysis read ID --json` into `render` or `stats`. IDs expire after 15 minutes by default.
 
+For a [terminal handoff](docs/saved-analysis.md#open-a-saved-analysis-in-a-terminal), run `lazydb open ID` on the same machine and account. Use `lazydb open ID --json` to check the capture, expiry, masks and completeness without printing any cells.
+
 For a grid you can navigate, pipe a result into `lazydb render --interactive`. Try the demo, press **/** to find a value, **Enter** to inspect a row and **q** to quit.
 
 ```sh

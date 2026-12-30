@@ -69,7 +69,7 @@ func completion(shell string) (string, error) {
 			case "tool":
 				fmt.Fprintf(&fishFlags, " -x -a '%s'", strings.Join(grantToolNames(), " "))
 			case "format":
-				fishFlags.WriteString(" -n 'not __lazydb_commands capabilities' -x -a 'table json csv'\n" + fishFlag + "format -n '__lazydb_commands capabilities' -x -a json\n" + fishFlag + "format -n 'contains -- context (commandline -opc)' -x -a markdown")
+				fishFlags.WriteString(" -n 'not __lazydb_commands capabilities; and not __lazydb_commands open' -x -a 'table json csv'\n" + fishFlag + "format -n '__lazydb_commands capabilities; or __lazydb_commands open' -x -a json\n" + fishFlag + "format -n 'contains -- context (commandline -opc)' -x -a markdown")
 			case "output-dir", "require-approval", "approvals":
 				fishFlags.WriteString(" -x -a '(__fish_complete_directories)'")
 			case "output-format":
@@ -171,7 +171,7 @@ const completionBody = `    local word cmd='' pending='' first=''
         candidates=(%s)
     elif [[ $pending == --format ]]; then
         candidates=(table json)
-        if [[ $cmd == capabilities || $first == help_task ]]; then candidates=(json); fi
+        if [[ $cmd == capabilities || $first == open || $first == help_task ]]; then candidates=(json); fi
         if [[ $cmd == query || -z $cmd ]]; then candidates+=(csv); fi
         if [[ $cmd == context || -z $cmd ]]; then candidates+=(markdown); fi
     elif [[ $pending == --output-format ]]; then

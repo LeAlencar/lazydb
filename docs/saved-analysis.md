@@ -29,13 +29,72 @@ Save and inspect return the opaque `id`, UTC `captured_at` and `expires_at`,
 omit labels and values. Treat the ID as private. It only works with the
 same user's local store. There is no MCP tool or grant for saved data.
 
-Only `analysis read` emits the saved rows. Use `--json` for all supplied rows
+Use `analysis read --json` to emit all supplied rows
 in the positional [render](render.md) format. The table preview shows at
 most 200 rows and flags any truncation. JSON preserves the original
 truncation flag. The [statistics](stats.md) above describe only those
 two rows. Repeat `--mask email` on `stats` to omit those columns if
 summarizing the entire result. A new save from a read needs its own
 mask declarations. The replacements cannot be reversed.
+
+## Open a saved analysis in a terminal
+
+After an authorized save, an agent can return the single command
+`lazydb open ID` to the local operator. Replace `ID` with the exact
+32-character lowercase hexadecimal `id` from the successful save.
+For example, a handoff might look like this.
+
+```sh
+lazydb open 0123456789abcdef0123456789abcdef
+```
+
+The example ID is illustrative. Share the command privately and flag any
+partial result. The operator needs the same local store. No SQL, credentials,
+source paths or database grants are needed. Use `lazydb open ID --json`
+to check the metadata without showing cells or labels. It returns the same
+object as `analysis inspect`. Redirected output requires an explicit JSON
+selector. Missing, expired or damaged items fail without querying a database
+or selecting another result.
+
+The viewer opens the saved rows once. **PARTIAL** means the producer
+reported truncation. The header shows the row position and total, and
+masked column indexes starting at zero. Long mask lists collapse to a
+count. Capture and expiry times are UTC. In a very small window, enlarge
+it to see the times or use the JSON check for precise timestamps and the
+full mask list. Expiry stops new reads. An already open view retains its
+in-memory snapshot until closed.
+
+Use the [render viewer controls](render.md#browse-the-rows-in-a-terminal)
+to move, search, pin, inspect a record or copy a cell. These actions can
+only access the already masked result.
+
+### Try the handoff in isolation
+
+Run this in a Linux terminal with `jq`. The subshell uses a temporary
+configuration and no database target. In the viewer, press **Enter**,
+type `/email` and press **Enter**, then **n** to find the second
+`email`. Press **→** to see its NULL in row two. Narrow the terminal,
+then widen it again. Press **Esc** to return to the grid and **q** to
+quit. The final metadata check should report an expired result.
+
+```sh
+(
+  set -eu
+  tmp=$(mktemp -d)
+  trap 'rm -rf -- "$tmp"' EXIT
+  export XDG_CONFIG_HOME="$tmp"
+  unset LAZYDB_DSN LAZYDB_AUDIT_DIR
+  rows='{"columns":["email","email","city"],"rows":[["a","b","Belém"],["c",null,"東京"]],"truncated":true}'
+  saved=$(printf '%s\n' "$rows" | lazydb analysis save --mask email --json)
+  id=$(printf '%s\n' "$saved" | jq -er .id)
+  printf 'lazydb open %s\n' "$id"
+  lazydb open "$id" --json
+  lazydb open "$id"
+  short=$(printf '%s\n' "$rows" | lazydb analysis save --mask email --ttl 1s --json)
+  sleep 2
+  lazydb open "$(printf '%s\n' "$short" | jq -er .id)" --json
+)
+```
 
 ## Input and retention
 

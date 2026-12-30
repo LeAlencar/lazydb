@@ -24,6 +24,7 @@ func analysisGuide() any {
 		"max_result_bytes": analysis.MaxBytes, "max_results": analysis.MaxResults,
 		"default_ttl_seconds": int(analysis.DefaultTTL.Seconds()), "max_ttl_seconds": int(analysis.MaxTTL.Seconds()),
 		"reuse": "analysis inspect ID returns metadata only. Pipe analysis read ID --json into render or stats. Keep partial results marked truncated.",
+		"open":  "Use lazydb open ID to browse the saved rows in a terminal. Add --json for metadata only. Never reruns SQL.",
 	}
 }
 
@@ -43,6 +44,11 @@ func describeAnalysis(form *helpForm, add func(...string), schemas *schemaBuilde
 		form.Example = "lazydb analysis save --mask email --ttl 10m --json"
 		form.Result = schemas.of(analysis.Metadata{})
 	case "analysis inspect":
+		form.Result = schemas.of(analysis.Metadata{})
+	case "open":
+		form.Outputs = []string{"interactive", "json"}
+		form.Flags["format"].Enum = []string{"json"}
+		form.Constraints = append(form.Constraints, "Requires terminal output unless --json or --format json is explicit. JSON returns metadata only, without labels or cells. Never executes SQL.")
 		form.Result = schemas.of(analysis.Metadata{})
 	case "analysis read":
 		form.Constraints = append(form.Constraints, "JSON returns every saved row in positional order. Tables preview up to 200 rows. Check truncated before reuse.")

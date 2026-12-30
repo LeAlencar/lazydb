@@ -1277,6 +1277,60 @@ func saveAnalysisFixture(t *testing.T) string {
 	return m.ID
 }
 
+func TestOpenSavedAnalysisCLI(t *testing.T) {
+	isolatedCLI(t)
+	t.Setenv("LAZYDB_DSN", "")
+	id := saveAnalysisFixture(t)
+	expected, _ := run(t, "", 0, "analysis", "inspect", id, "--json")
+	for _, flags := range [][]string{{"--json"}, {"--format", "json"}} {
+		out, _ := run(t, "ignored stdin", 0, append([]string{"open", id}, flags...)...)
+		if out != expected || strings.Contains(out, "email") || strings.Contains(out, "Belém") || strings.Contains(out, "secret") {
+			t.Fatal(out)
+		}
+		checkHelpSchema(t, readCommandHelp(t, "open").Forms[0].Result, out, true)
+	}
+	for _, args := range [][]string{
+		{}, {id}, {id, "--format", "table"}, {id, "--json=false"}, {"../private", "--json"}, {id, id, "--json"},
+		{id, "--json", "--conn", "private"}, {id, "--json", "--demo"}, {id, "--json", "-f", "private"},
+		{id, "--json", "--mask", "private"}, {id, "--json", "--json"}, {id, "--json", "--unknown=private"},
+	} {
+		_, msg := run(t, "", 2, append([]string{"open"}, args...)...)
+		if strings.Contains(msg, "private") || strings.Contains(msg, id) || strings.Contains(msg, "secret") {
+			t.Fatal(msg)
+		}
+	}
+}
+
+func TestOpenSavedAnalysisErrors(t *testing.T) {
+	isolatedCLI(t)
+	live := saveAnalysisFixture(t)
+	check := func(id, want string) {
+		t.Helper()
+		_, msg := run(t, "", 1, "open", id, "--json")
+		if !strings.Contains(msg, want) || strings.Contains(msg, id) || strings.Contains(msg, "Belém") || strings.Contains(msg, "secret") {
+			t.Fatal(msg)
+		}
+		checkHelpSchema(t, readCommandHelp(t, "open").ErrorSchema, msg, true)
+	}
+	check(strings.Repeat("0", 32), "not found")
+	out, _ := run(t, analysisFixture, 0, "analysis", "save", "--mask", "email", "--ttl", "1s", "--json")
+	var short struct {
+		ID      string
+		Expires time.Time `json:"expires_at"`
+	}
+	if err := json.Unmarshal([]byte(out), &short); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Until(short.Expires))
+	check(short.ID, "expired")
+	run(t, "", 0, "open", live, "--json")
+	path, err := config.Path()
+	if err != nil || os.Remove(filepath.Join(filepath.Dir(path), "analyses", "results.key")) != nil {
+		t.Fatal("cannot remove test key")
+	}
+	check(live, "unreadable")
+}
+
 func TestAnalysisOfflineCLI(t *testing.T) {
 	isolatedCLI(t)
 	path, err := config.Path()
