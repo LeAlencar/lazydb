@@ -2,6 +2,8 @@
 
 Press **F11** while editing SQL or browsing results. You can also open **Ctrl+K** and search for **Compare SQL results** or `diff`. Comparison uses the current SQL buffer's [retained results](result-history.md#retention-and-privacy). It runs no SQL and saves no rows or comparison files. Wait for a running query to finish. Results marked **live only** are unavailable.
 
+For SQL line changes alongside the rows, press **d** in either result picker to [compare drafts and retained executions](compare-drafts.md) across this tab’s buffers.
+
 ## Try it in the demo
 
 Run `lazydb --demo`, press **:** and **Ctrl+R**, then run each statement separately with [F6](statements.md).
