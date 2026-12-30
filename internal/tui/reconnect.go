@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -74,12 +73,12 @@ func (m *Model) connectCmd() tea.Cmd {
 		if profile != nil {
 			resolved, err := profile.ResolveDSNContext(ctx)
 			if err != nil {
-				return connectionMsg{err: err}
+				return connectionMsg{err: secretLookupProblem(err)}
 			}
 			dsn = resolved
 			id = dsnID(dsn)
 			if restore != nil && sessionTarget(name, id, ssh) != restore.Target {
-				return connectionMsg{err: errors.New("saved connection changed, reopen the profile")}
+				return connectionMsg{err: secretTargetChanged}
 			}
 		}
 		// A driver can take time to unwind a dial. Bound the wait and
@@ -89,7 +88,8 @@ func (m *Model) connectCmd() tea.Cmd {
 			start := time.Now()
 			pool, err := open(ctx, dsn, false, ssh)
 			if profile != nil && err != nil {
-				err = errors.New("cannot open saved database connection")
+				err = secretConnectionProblem(err)
+				id = ""
 			}
 			select {
 			case ready <- connectionMsg{secretID: id, pool: pool, latency: time.Since(start), err: err}:

@@ -100,6 +100,7 @@ type workspace struct {
 	dsn                                        string
 	secretProfile                              *config.Connection
 	secretID                                   string
+	secretProblem                              secretProblem
 	restoreSecret                              *savedTab
 	pool                                       db.Backend
 	catalog                                    *db.CatalogCache
@@ -435,7 +436,13 @@ func (m *Model) process(msg tea.Msg) tea.Cmd {
 		m.finishConnect(msg)
 		m.finishWork(connectionWork, msg.err != nil)
 		if msg.err != nil {
-			if m.keyring && m.ssh == nil {
+			if m.secretProfile != nil {
+				m.secretProblem = secretConnectionProblem(msg.err)
+				m.tableview.SetError(m.secretProblem.Error())
+				if m.dialog == nil && m.picker == nil && !m.prefix && !m.confirming {
+					m.showSecretGuide()
+				}
+			} else if m.keyring && m.ssh == nil {
 				m.tableview.SetError("Cannot open saved database connection")
 			} else {
 				m.tableview.SetError(msg.err.Error())

@@ -3052,6 +3052,27 @@ func TestSecretRefOfflineCLI(t *testing.T) {
 	}
 }
 
+func TestDoctorMissingSecretProvider(t *testing.T) {
+	log := fakeSecretProvider(t, testSecretRef)
+	run(t, "", 0, "connections", "add", "reader", "--secret-ref", testSecretRef)
+	runDoctor(t, "")
+	run(t, "", 0, "connections", "--json")
+	if _, err := os.Stat(log); !os.IsNotExist(err) {
+		t.Fatal("offline discovery read a reference")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	runDoctor(t, "")
+	report := runDoctor(t, "provider_missing", "--ping", "--conn", "reader")
+	if report.Driver != "" || report.Error["message"] != "Install the provider CLI and check PATH in the session running lazydb." {
+		t.Fatal("missing executable should stop before driver selection")
+	}
+	_, diagnostic := run(t, "", 1, "doctor", "--ping", "--conn", "reader", "--format", "table")
+	if !strings.Contains(diagnostic, "provider CLI") || strings.Contains(diagnostic, dir) || strings.Contains(diagnostic, testSecretRef) {
+		t.Fatal("unsafe or missing human diagnosis")
+	}
+}
+
 func TestSecretRefFailuresCLI(t *testing.T) {
 	checkProviderCLI(t, testSecretRef, "read "+testSecretRef)
 }

@@ -12,6 +12,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/lealencar/lazydb/internal/config"
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
@@ -26,6 +27,7 @@ type dialogMode int
 const (
 	messageDialog dialogMode = iota
 	restoreDialog
+	secretGuideDialog
 	runDialog
 	valueDialog
 	commitDialog
@@ -63,6 +65,7 @@ type dialog struct {
 	schema, table string
 	value         *string
 	session       *savedSession
+	reference     *config.Connection
 	report        *reportFlow
 	template      *reporteditor.Model
 	plan          *planViewer
@@ -303,6 +306,9 @@ func (m *Model) dialogInput(msg tea.Msg) tea.Cmd {
 		m.dialog = nil
 		return nil
 	}
+	if d.mode == secretGuideDialog {
+		return m.secretGuideKey(key)
+	}
 	if d.mode == sqlPathDialog {
 		if cmd, handled := m.pathInput(msg, key); handled {
 			return cmd
@@ -425,7 +431,11 @@ func (m Model) renderDialog(d *dialog, background string) string {
 		if d.mode == runDialog && ansi.StringWidth(title)+6 > w-4 {
 			title = components.Title("Run SQL?")
 		}
-		title = lipgloss.NewStyle().Foreground(theme.Active.Error).Bold(true).Render("PROD  ") + title
+		label := "PROD  "
+		if d.mode == secretGuideDialog {
+			label = "PROD "
+		}
+		title = lipgloss.NewStyle().Foreground(theme.Active.Error).Bold(true).Render(label) + title
 	}
 	hint, inputHint := "esc close", ""
 	switch d.mode {
@@ -439,6 +449,12 @@ func (m Model) renderDialog(d *dialog, background string) string {
 		hint = "ctrl+y quit    esc cancel"
 	case bookmarkMode:
 		hint = d.bookmark.hint(w)
+	case secretGuideDialog:
+		hint = "F12 retry  ^R reload  esc"
+		if d.reference == nil {
+			hint = "^R reload   esc close"
+		}
+		background = components.Surface(m.width, m.height, theme.Active.Bg, "")
 	case restoreDialog:
 		hint = "ctrl+y restore   esc skip"
 	case messageDialog:
