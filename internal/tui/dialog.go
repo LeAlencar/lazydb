@@ -49,6 +49,7 @@ const (
 )
 
 type dialog struct {
+	interruptSeen bool
 	mode          dialogMode
 	title         string
 	lines         []string

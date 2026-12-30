@@ -1395,7 +1395,7 @@ func Run(ctx context.Context, version string, args []string, in io.Reader, out, 
 		} else {
 			m = tui.NewWithDSN(cfg, o.dsn)
 		}
-		final, err := tea.NewProgram(m, tea.WithContext(ctx)).Run()
+		final, err := tea.NewProgram(m, tea.WithContext(ctx), tea.WithFilter(tui.FilterEditorInterrupt)).Run()
 		if model, ok := final.(tui.Model); ok {
 			model.Close()
 			if err == nil && model.SaveSession() != nil {
