@@ -4,7 +4,6 @@ import (
 	"context"
 	"slices"
 
-	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/lealencar/lazydb/internal/config"
@@ -36,7 +35,7 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 			for i, c := range v {
 				v[i] = bind(tab, c)
 			}
-		case response, slowTableMsg, animTickMsg, *recordMove, spinner.TickMsg, sidebar.TableSelectedMsg,
+		case response, slowTableMsg, *panelReveal, *recordReveal, *progressCue, *recordMove, sidebar.TableSelectedMsg,
 			tableview.RequestPageMsg, tableview.RefreshMsg, tableview.FollowMsg,
 			tableview.CopiedMsg, tableview.CopyErrMsg, tableview.EditExpiredMsg, queryeditor.ExecuteQueryMsg:
 			return tabMsg{tab, msg}
@@ -46,8 +45,14 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if cmd, handled := m.inbox.update(msg); handled {
+		return m, cmd
+	}
 	wasLooking := m.looking()
 	editingPanes := m.dialog != nil && m.dialog.panes != nil
+	wasFocused := m.queryeditor.FocusMode()
+	wasHealth := m.health.panel != nil
+	wasInspecting := m.cell != nil
 	previousHome := m.home
 	cmd := m.dispatch(msg)
 	if p := m.picker; p != nil && p.center != nil && !m.centerCurrent() {
@@ -85,6 +90,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.closePicker()
 		}
 	}
+	// Preserve in-flight batches, but never leave the old cell on a
+	// replacement page or issue a related-row read for viewer input.
+	if m.cell != nil && !m.syncCell() {
+		m.cell = nil
+	}
+	if wasInspecting || m.cell != nil {
+		return m, cmd
+	}
 	// Opening, resizing or dismissing Quick Look must never schedule a
 	// related-row read, even when the inspector would become visible.
 	if m.looking() || wasLooking {
@@ -94,6 +107,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	// Applying or resetting a preset may expose an inspector. A layout
 	// command alone should never schedule a related-row query.
 	if editingPanes || m.dialog != nil && m.dialog.panes != nil {
+		return m, cmd
+	}
+	// Retain an existing inspector preview while hidden. Restoring the
+	// layout alone must never issue a related-row query.
+	if m.queryeditor.FocusMode() || wasFocused {
+		return m, cmd
+	}
+	if wasHealth || m.health.panel != nil || m.inbox.panel != nil {
 		return m, cmd
 	}
 	return m, tea.Batch(cmd, bind(m.workspace, m.syncPreview()))
@@ -106,7 +127,7 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	}
 	switch msg.(type) {
 	case tea.KeyPressMsg, tea.PasteMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.WindowSizeMsg:
-		m.recordMove = nil
+		m.interruptCues()
 	}
 	if event, ok := msg.(tabMsg); ok {
 		if event.tab.session.Err() != nil {
@@ -132,6 +153,23 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 			return nil
 		}
 	}
+	if result, ok := msg.(healthResult); ok {
+		return m.finishHealth(result)
+	}
+	if m.health.panel != nil {
+		switch v := msg.(type) {
+		case tea.KeyPressMsg:
+			return m.healthKey(v)
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return nil
+		}
+	}
+	if m.inbox.panel != nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return m.agentInboxInput(msg)
+		}
+	}
 	if m.home != nil {
 		switch msg.(type) {
 		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
@@ -142,6 +180,18 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	if k, ok := msg.(tea.KeyPressMsg); ok && (k.String() == "ctrl+c" ||
 		k.String() == "q" && m.clients == nil && m.connmanager.CanManageClients()) {
 		return m.requestQuit()
+	}
+	if m.cell != nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "ctrl+x" && m.dialog == nil && m.cancelQuery != nil {
+				return bind(m.workspace, m.input(msg))
+			}
+			if m.cell.Input(msg, m.width, m.height-1) {
+				m.cell = nil
+			}
+			return nil
+		}
 	}
 	if m.themeEditor != nil {
 		switch msg.(type) {
@@ -157,6 +207,9 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	}
 	if k, ok := msg.(tea.KeyPressMsg); ok && m.connmanager.CanManageClients() {
 		switch k.String() {
+		case "ctrl+t":
+			m.showHealth()
+			return nil
 		case "ctrl+e":
 			m.manageClients()
 			return nil
@@ -186,7 +239,15 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	if m.dialog != nil && !m.connmanager.Active() && !m.showHelp {
 		switch msg.(type) {
 		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
-			return bind(m.workspace, m.dialogInput(msg))
+			// A confirmed profile retry replaces the workspace owner.
+			cmd := m.dialogInput(msg)
+			return bind(m.workspace, cmd)
+		}
+	}
+	if m.environments != nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return bind(m.workspace, m.environmentInput(msg))
 		}
 	}
 	if m.comparison != nil {
@@ -278,6 +339,9 @@ func newWorkspace(dsn string, ssh *sshtunnel.Config) *workspace {
 }
 
 func (m *Model) addWorkspaceFor(dsn string, ssh *sshtunnel.Config, profile *config.Connection) {
+	if m.workspace != nil {
+		m.stopMotion()
+	}
 	w := newWorkspace(dsn, ssh)
 	w.sqlTarget = "offline"
 	w.sqlBuffer = w.addBuffer("")
@@ -321,21 +385,27 @@ func (w *workspace) resolvedID() string {
 }
 
 func (m *Model) inheritGuards(w *workspace) {
-	id := w.resolvedID()
+	production, keyring := m.targetGuards(w.resolvedID(), w.secretProfile)
+	w.production = w.production || production
+	w.keyring = w.keyring || keyring
+}
+
+func (m *Model) targetGuards(id string, secret *config.Connection) (production, keyring bool) {
 	for _, profile := range m.cfg.Connections {
-		sameRef := w.secretProfile != nil && profile.SecretRef == w.secretProfile.SecretRef && profile.OPFields == w.secretProfile.OPFields
+		sameRef := secret != nil && secret.HasSecretRef() && profile.SecretRef == secret.SecretRef && profile.OPFields == secret.OPFields
 		if profile.Production && (sameRef || dsnID(profile.DSN()) == id) {
-			w.production = true
+			production = true
 			break
 		}
 	}
 	// A duplicate must preserve the guard even after profile removal.
 	for _, existing := range m.tabs {
 		if existing.resolvedID() == id {
-			w.production = w.production || existing.production
-			w.keyring = w.keyring || existing.keyring
+			production = production || existing.production
+			keyring = keyring || existing.keyring
 		}
 	}
+	return production, keyring
 }
 
 func (w *workspace) initHistory(cfg *config.Config) {
@@ -408,6 +478,7 @@ func (m *Model) activate(index int) {
 	if index < 0 || index >= len(m.tabs) {
 		return
 	}
+	m.stopMotion()
 	m.current, m.workspace = index, m.tabs[index]
 	m.unread = false
 	m.drag = noDivider
@@ -474,6 +545,7 @@ func (m *Model) toggleExplorer() tea.Cmd {
 
 func (m *Model) toggleZoom() tea.Cmd {
 	if m.activePanel == panelQuery {
+		m.queryeditor.SetFocusMode(false)
 		m.fullQuery = !m.fullQuery
 	} else {
 		m.zoomed = !m.zoomed
@@ -486,6 +558,7 @@ func (m *Model) toggleZoom() tea.Cmd {
 }
 
 func (m *Model) resetSplits() tea.Cmd {
+	m.queryeditor.SetFocusMode(false)
 	m.customWidth, m.customHeight = 0, 0
 	m.panes.Explorer, m.panes.SQL, m.panes.EditorPercent = 0, 0, 0
 	m.split.fraction = 0.5

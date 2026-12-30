@@ -51,3 +51,31 @@ func TestPaneLayoutSideBySideInput(t *testing.T) {
 		t.Fatal("caret missed the wide glyph", m.SQL())
 	}
 }
+
+func TestPaneLayoutFocusRestoresPreferredSplit(t *testing.T) {
+	m := setupModel()
+	m.SetQuery("SELECT 1")
+	m.AddBatch(m.SQL(), render.NewGrid(&db.QueryResult{Columns: []string{"id"}, Rows: [][]string{{"1"}}}), false)
+	m.SetResultLayout(true, 70)
+	m.SetSize(100, 18)
+	before := m.View()
+	if !m.sideBySide() || !strings.Contains(strings.Split(ansi.Strip(before), "\n")[0], "Results") {
+		t.Fatal("expected a horizontal split")
+	}
+	m.SetFocusMode(true)
+	m.SetSize(100, 18)
+	if m.sideBySide() || m.editorWidth() != 100 || m.editorHeight() != 16 || strings.Contains(ansi.Strip(m.View()), "Results") {
+		t.Fatal("editor focus should temporarily hide the grid")
+	}
+	m.browsing = true
+	m.SetSize(100, 18)
+	if m.editorHeight() != 0 || m.ResultWidth() != 99 || m.resultArea().height != 16 {
+		t.Fatal("result focus should take the full grid area")
+	}
+	m.browsing = false
+	m.SetFocusMode(false)
+	m.SetSize(100, 18)
+	if m.View() != before {
+		t.Fatal("focus changed the preferred split")
+	}
+}

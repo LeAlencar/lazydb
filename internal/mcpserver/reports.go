@@ -127,10 +127,10 @@ func (t tools) runReport(ctx context.Context, in runReportArgs) (export.Summary,
 	if err != nil {
 		return export.Summary{}, errReport
 	}
-	return t.writeReport(ctx, template.SQL(t.pool.Driver()), args, mask)
+	return t.writeReport(ctx, template.Name, template.SQL(t.pool.Driver()), args, mask)
 }
 
-func (t tools) writeReport(ctx context.Context, sql string, args []any, mask export.Mask) (export.Summary, error) {
+func (t tools) writeReport(ctx context.Context, name, sql string, args []any, mask export.Mask) (export.Summary, error) {
 	s := t.reports
 	pending, _ := ctx.Value(reportKey{}).(*export.PendingReport)
 	if s.root == nil || pending == nil {
@@ -171,6 +171,7 @@ func (t tools) writeReport(ctx context.Context, sql string, args []any, mask exp
 		return export.Summary{}, toolError("report failed, check permissions, output limits and required masks").causedBy(err)
 	}
 	if result.Metadata != nil {
+		stageHistory(ctx, t.policy, name, id, result)
 		activity.StageReceipt(ctx, activity.Receipt{
 			Rows: result.RowCount, Files: len(result.Files), Masked: len(result.Metadata.MaskedColumns), Truncated: result.Truncated,
 		})

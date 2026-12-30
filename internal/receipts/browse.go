@@ -21,10 +21,11 @@ const (
 var ErrNotFound = errors.New("report receipt not found")
 
 type Filter struct {
-	Term    string
-	Formats []string
-	Before  int64
-	Limit   int
+	Profile, Source, Verification string
+	Term                          string
+	Formats                       []string
+	Before                        int64
+	Limit                         int
 }
 
 type Page struct {
@@ -55,7 +56,7 @@ type Location struct {
 
 func (r record) valid() bool {
 	if r.Time.IsZero() || r.RowCount < 0 || r.Profile != "" && !config.ValidPublicName(r.Profile) ||
-		r.Report != "" && !config.ValidReportName(r.Report) || len(r.Files) == 0 || len(r.Files) > 5 {
+		r.Report != "" && !config.ValidReportName(r.Report) {
 		return false
 	}
 	switch r.Target {
@@ -64,8 +65,14 @@ func (r record) valid() bool {
 		return false
 	}
 	m := r.Metadata
-	if m.Scope != "query_result" || m.MaskedColumns == nil || m.OutputTruncated != r.Truncated ||
+	if m.MaskedColumns == nil || m.OutputTruncated != r.Truncated ||
 		r.Truncated && m.Completeness != "incomplete" || !r.Truncated && m.Completeness != "complete" {
+		return false
+	}
+	if r.Event != "" || len(r.Formats) > 0 {
+		return r.validDelivery()
+	}
+	if m.Scope != "query_result" || r.Source != "cli" || r.Verification != "unchecked" || len(r.Files) == 0 || len(r.Files) > 5 {
 		return false
 	}
 	for _, file := range r.Files {
@@ -82,12 +89,16 @@ func (r record) valid() bool {
 }
 
 func (r record) matches(f Filter) bool {
+	if f.Profile != "" && (r.Target != "saved" || r.Profile != f.Profile) ||
+		f.Source != "" && r.Source != f.Source || f.Verification != "" && r.Verification != f.Verification {
+		return false
+	}
 	if f.Term != "" && !strings.Contains(strings.ToLower(r.Profile), f.Term) &&
-		!strings.Contains(strings.ToLower(r.Report), f.Term) && !strings.Contains(r.Target, f.Term) {
+		!strings.Contains(strings.ToLower(r.Report), f.Term) && !strings.Contains(r.Target, f.Term) && !strings.Contains(r.Metadata.Scope, f.Term) {
 		return false
 	}
 	for _, format := range f.Formats {
-		if !slices.ContainsFunc(r.Files, func(ref reference) bool { return ref.Format == format }) {
+		if !slices.Contains(r.Formats, format) && !slices.ContainsFunc(r.Files, func(ref reference) bool { return ref.Format == format }) {
 			return false
 		}
 	}
@@ -109,7 +120,8 @@ func (ref reference) file() File {
 }
 
 func decode(data []byte) (record, error) {
-	var r record
+	// Records predating summaries were CLI file exports without verification.
+	r := record{Details: Details{Source: "cli", Verification: "unchecked"}}
 	r.RowCount = -1 // A missing count is not a measured zero.
 	if len(data) > maxRecordBytes || json.Unmarshal(data, &r) != nil || !r.valid() {
 		return record{}, errStore
@@ -165,7 +177,7 @@ func List(ctx context.Context, f Filter) (Page, error) {
 			page.Truncated = true
 			return false
 		}
-		page.Receipts = append(page.Receipts, Entry{ID: id, Details: r.Details})
+		page.Receipts = append(page.Receipts, r.entry(id))
 		refs = append(refs, r.Files)
 		return true
 	})
@@ -199,7 +211,7 @@ func ForTarget(ctx context.Context, profile string, demo bool) ([]Entry, error) 
 		} else if r.Target != "demo" || r.Profile != "" {
 			return true
 		}
-		entry := Entry{ID: id, Details: r.Details}
+		entry := r.entry(id)
 		for _, ref := range r.Files {
 			entry.Files = append(entry.Files, File{Format: ref.Format})
 		}
@@ -248,6 +260,9 @@ func reveal(ctx context.Context, id int64, selected *Details) (Paths, error) {
 	if selected != nil && (selected.Target != r.Target || selected.Profile != r.Profile ||
 		selected.Report != r.Report || !selected.Time.Equal(r.Time)) {
 		return Paths{}, ErrNotFound
+	}
+	if len(r.Files) == 0 {
+		return Paths{}, ErrNoPaths
 	}
 	paths := Paths{ID: id}
 	for _, ref := range r.Files {

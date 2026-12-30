@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
@@ -31,7 +30,7 @@ func checkActivity(t *testing.T, m *Model, w *workspace, want string) {
 }
 
 // Run the demo reads but choose the order in which their replies arrive.
-// The renderer can include spinner or terminal probe commands in the batch.
+// The renderer can include progress or terminal probe commands in the batch.
 func tabReplies(cmd tea.Cmd) []tabMsg {
 	var replies []tabMsg
 	switch event := cmd().(type) {
@@ -95,7 +94,7 @@ func TestTabActivityOverlappingLoads(t *testing.T) {
 	step(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	m.activate(0)
 	checkActivity(t, m, origin, "●")
-	if m.unread || step(m, tabMsg{origin, spinner.TickMsg{}}) != nil {
+	if m.unread || step(m, tabMsg{origin, &progressCue{}}) != nil {
 		t.Fatal("active idle tab retained unread state or scheduled a tick")
 	}
 }

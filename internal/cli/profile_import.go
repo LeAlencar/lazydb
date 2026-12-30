@@ -95,6 +95,9 @@ func (p printer) importProfiles(ctx context.Context, o options, in io.Reader, fr
 	var review config.OPImportReview
 	if fromOP {
 		next, review, err = cfg.PlanOPImport(raw)
+		if err == nil && review.BindConfigRevision() != nil {
+			return fail(1, errors.New("cannot check config.json revision, repeat --dry-run"))
+		}
 		if err == nil && o.apply && (next == nil || o.reviewID != review.ReviewID) {
 			return fail(2, errors.New("selection changed, conflicts found or review ID mismatch, repeat --dry-run and review the plan"))
 		}
@@ -108,7 +111,12 @@ func (p printer) importProfiles(ctx context.Context, o options, in io.Reader, fr
 		return fail(1, err)
 	}
 	if o.apply {
-		if err := config.Save(next); err != nil {
+		if review.ClientAction != "" {
+			err = cfg.SaveOPImport(ctx, next)
+			if err != nil {
+				return fail(1, errcode.Redact(err, "cannot save client and profiles, check for config.json changes or permission errors and repeat --dry-run"))
+			}
+		} else if err := config.Save(next); err != nil {
 			return fail(1, errcode.Redact(err, "cannot save the imported profiles, check config.json directory permissions"))
 		}
 	}

@@ -13,6 +13,8 @@ then **b** toggles the explorer. **:** opens SQL. **Ctrl+F** expands the
 SQL area. In a [split](sql-buffers.md#view-two-buffers), **Ctrl+B** then
 **<** or **>** moves the divider and **Ctrl+B** then **v** collapses it.
 
+Focus mode temporarily fills the SQL area with the editor or results. Leaving focus mode restores the previous split and proportions.
+
 In **Pane layouts**, use these controls.
 
 | Key | Effect |

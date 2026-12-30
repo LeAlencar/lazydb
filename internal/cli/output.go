@@ -130,6 +130,17 @@ func (p printer) database(ctx context.Context, pool db.Backend, cmd string, args
 		if err != nil {
 			return errcode.Diagnose(err, sql)
 		}
+		if opts.budget > 0 {
+			fit, err := (export.QueryBudget{Tokens: opts.budget, Newline: true}).Fit(ctx, result)
+			if err == export.ErrQueryBudget {
+				return errcode.InvalidInput.Wrap(err)
+			}
+			if err != nil {
+				return err
+			}
+			p.audit.Result(fit.RowCount, fit.Truncated)
+			return json.NewEncoder(p.out).Encode(fit)
+		}
 		return p.query(sql, result, time.Since(start))
 	}
 	return fmt.Errorf("unknown command %q", cmd)

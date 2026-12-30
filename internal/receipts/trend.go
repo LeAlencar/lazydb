@@ -81,50 +81,7 @@ func Compare(ctx context.Context, profile, report string, owner []byte, opts Tre
 		return Trend{}, errStore
 	}
 	t := Trend{Profile: profile, Report: report, TrendOptions: opts, Status: "no_history", Baseline: []Run{}}
-	var scope []byte
-	seen := make(map[string]bool)
-	err := scan(ctx, 0, func(id int64, r record) bool {
-		if r.Target != "saved" || r.Profile != profile || r.Report != report {
-			return true
-		}
-		p := r.Provenance
-		if !p.known() || !bytes.Equal(p.Owner, owner) {
-			if t.Current == nil {
-				t.Status = "unknown_scope"
-				return false
-			}
-			t.Excluded.UnknownScope++
-			return true
-		}
-		// The last recorded attempt supersedes earlier attempts even when
-		// it was incomplete or used different filters.
-		if seen[string(p.Delivery)] {
-			t.Excluded.Retries++
-			return true
-		}
-		seen[string(p.Delivery)] = true
-		run := Run{ID: id, Time: r.Time, RowCount: r.RowCount}
-		if t.Current == nil {
-			t.Current = &run
-			if r.Metadata.Completeness != "complete" {
-				t.Status = "incomplete"
-				return false
-			}
-			scope = p.Scope
-			t.Status = "insufficient_history"
-			return true
-		}
-		switch {
-		case r.Metadata.Completeness != "complete":
-			t.Excluded.Incomplete++
-		case !bytes.Equal(p.Scope, scope):
-			t.Excluded.DifferentScope++
-		default:
-			t.Baseline = append(t.Baseline, run)
-		}
-		return len(t.Baseline) < opts.Window
-	})
-	if err != nil {
+	if err := t.collect(ctx, owner, nil); err != nil {
 		return Trend{}, err
 	}
 	if n := len(t.Baseline); n > 0 {
@@ -143,6 +100,73 @@ func Compare(ctx context.Context, profile, report string, owner []byte, opts Tre
 		}
 	}
 	return t, nil
+}
+
+// Previous uses the same selection as trend with an in-flight delivery
+// as the anchor. A retry cannot provide its own baseline.
+func Previous(ctx context.Context, profile, report string, current *Provenance) (int, bool, error) {
+	if !current.known() {
+		return 0, false, nil
+	}
+	t := Trend{Profile: profile, Report: report, TrendOptions: TrendOptions{Window: 1}}
+	if err := t.collect(ctx, current.Owner, current); err != nil || len(t.Baseline) == 0 {
+		return 0, false, err
+	}
+	return t.Baseline[0].RowCount, true, nil
+}
+
+func (t *Trend) collect(ctx context.Context, owner []byte, current *Provenance) error {
+	var scope []byte
+	seen := make(map[string]bool)
+	if current != nil {
+		scope = current.Scope
+		seen[string(current.Delivery)] = true
+	}
+	return scan(ctx, 0, func(id int64, r record) bool {
+		if r.Target != "saved" || r.Profile != t.Profile || r.Report != t.Report {
+			return true
+		}
+		// Exclude summary-only producers from both trends and quality baselines.
+		if len(r.Formats) > 0 {
+			return true
+		}
+		p := r.Provenance
+		if !p.known() || !bytes.Equal(p.Owner, owner) {
+			if scope == nil {
+				t.Status = "unknown_scope"
+				return false
+			}
+			t.Excluded.UnknownScope++
+			return true
+		}
+		// The last recorded attempt supersedes earlier attempts even when
+		// it was incomplete or used different filters.
+		if seen[string(p.Delivery)] {
+			t.Excluded.Retries++
+			return true
+		}
+		seen[string(p.Delivery)] = true
+		run := Run{ID: id, Time: r.Time, RowCount: r.RowCount}
+		if scope == nil {
+			t.Current = &run
+			if r.Metadata.Completeness != "complete" {
+				t.Status = "incomplete"
+				return false
+			}
+			scope = p.Scope
+			t.Status = "insufficient_history"
+			return true
+		}
+		switch {
+		case r.Metadata.Completeness != "complete":
+			t.Excluded.Incomplete++
+		case !bytes.Equal(p.Scope, scope):
+			t.Excluded.DifferentScope++
+		default:
+			t.Baseline = append(t.Baseline, run)
+		}
+		return len(t.Baseline) < t.Window
+	})
 }
 
 // Average the two middle counts for even samples. Subtract before conversion

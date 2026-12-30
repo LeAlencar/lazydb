@@ -78,7 +78,8 @@ func (m *Model) reloadCatalog(afterSQL bool) tea.Cmd {
 	m.discardCatalog()
 	catalog := m.metadata()
 	m.beginWork(schemaWork)
-	return tea.Batch(loadSchemasCmd(m.catalogCtx, catalog, afterSQL), m.sidebar.StartLoading())
+	m.sidebar.StartLoading()
+	return tea.Batch(loadSchemasCmd(m.catalogCtx, catalog, afterSQL), m.beginProgress())
 }
 
 // Replies reach the owning workspace only after cancellation and target
@@ -89,6 +90,9 @@ func (m *Model) finishWork(work tabWork, failed bool) {
 		return
 	}
 	m.running &^= work
+	if m.running&(schemaWork|sqlWork) == 0 {
+		m.stopProgress()
+	}
 	if failed {
 		m.failed |= work
 	}

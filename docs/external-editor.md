@@ -17,6 +17,8 @@ Your editor saves a temporary copy. Press **Ctrl+S** back in lazydb to save the 
 
 Quit without saving to keep the draft unchanged. In Neovim, use `:cq` to cancel even after writing the file. lazydb ignores edits on a nonzero exit, if the active tab or buffer changed or if the original draft changed. A successful save of an empty file clears the draft.
 
+If **Ctrl+C** interrupts the editor and it exits with an error, lazydb keeps the original SQL and shows a cancellation notice. Press **Esc** to return to the draft. **Ctrl+C** typed in lazydb still follows the normal quit flow.
+
 ## Editor settings and privacy
 
 lazydb uses the first nonblank value of `VISUAL`, then `EDITOR`. Set one to a trusted editor that waits until you finish, such as `nvim`, `nano` or `code --wait`. Quote paths or arguments containing spaces. lazydb splits quoted arguments, appends the SQL filename and launches the program directly. Shell expansions and pipelines are unavailable.

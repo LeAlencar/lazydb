@@ -99,13 +99,9 @@ func WritePageJSON(out io.Writer, result *db.QueryResult, next string) error {
 	for i := range result.Rows {
 		rows[i] = jsonRow(result, i)
 	}
-	data := map[string]any{
-		"columns": result.Columns, "rows": rows, "row_count": len(rows), "truncated": result.Truncated,
-	}
-	if next != "" {
-		data["next_page_token"] = next
-	}
-	return json.NewEncoder(out).Encode(data)
+	return json.NewEncoder(out).Encode(QueryJSON{
+		Columns: result.Columns, NextPageToken: next, RowCount: len(rows), Rows: rows, Truncated: result.Truncated,
+	})
 }
 
 func jsonRow(result *db.QueryResult, i int) []*string {

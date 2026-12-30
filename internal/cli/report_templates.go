@@ -54,8 +54,8 @@ func templateGuide() any {
 	return map[string]any{
 		"source":                "reports/NAME.sql beside config.json (see config path)",
 		"max_bytes":             reporttemplate.MaxBytes,
-		"offline":               []string{"report list", "report describe NAME", "report run NAME --dry-run", "report deliver NAME --dry-run", "report incremental NAME --dry-run"},
-		"required_report_masks": "Saved profiles can require column labels per report for preview, compare, run, deliver, incremental, dashboard and approved MCP exports. Other masks add to these.",
+		"offline":               []string{"report list", "report describe NAME", "report run NAME --dry-run", "report deliver NAME --dry-run", "report package -f LAYOUT.json --zip NEW.zip --dry-run", "report incremental NAME --dry-run"},
+		"required_report_masks": "Saved profiles can require column labels per report for preview, compare, run, deliver, package, incremental, dashboard and approved MCP exports. Other masks add to these.",
 		"compare":               reportCompareGuide(),
 		"presets":               presetGuide(),
 		"incremental":           "Use --conn PROFILE report incremental NAME [--lower VALUE] --upper VALUE --csv FILE. Matching lower and upper markers (int, date or month), [lower,upper). Use --dry-run to check local state.",

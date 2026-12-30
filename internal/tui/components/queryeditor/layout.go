@@ -6,7 +6,7 @@ func (m *Model) SetResultLayout(beside bool, editorPercent int) {
 	m.beside, m.editorPercent = beside, editorPercent
 }
 
-func (m Model) sideBySide() bool { return m.beside && m.width >= 65 && m.height >= 3 }
+func (m Model) sideBySide() bool { return !m.focusMode && m.beside && m.width >= 65 && m.height >= 3 }
 
 func (m Model) editorWidth() int {
 	if !m.sideBySide() {

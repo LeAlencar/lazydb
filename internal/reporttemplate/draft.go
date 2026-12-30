@@ -119,6 +119,29 @@ func readDraft(root *os.Root, name string) (Draft, error) {
 // Save publishes complete files only. The exclusive staging name serializes
 // writers to this report across processes, including the final version check.
 func (d Draft) Save(ctx context.Context) error {
+	return d.save(ctx, false, nil)
+}
+
+func stageName(name string) string { return ".lazydb-" + name + ".sql.tmp" }
+
+func (d Draft) current(root *os.Root) (Draft, error) {
+	current, err := readDraft(root, d.Name)
+	if err != nil || !os.SameFile(d.info, current.info) || d.hash != current.hash {
+		return Draft{}, errChanged
+	}
+	// An external editor can replace the name while we read the old file.
+	info, err := root.Lstat(d.Name + ".sql")
+	if err != nil || !os.SameFile(d.info, info) || !d.info.ModTime().Equal(info.ModTime()) ||
+		d.info.Size() != info.Size() || d.info.Mode() != info.Mode() {
+		return Draft{}, errChanged
+	}
+	if info.Mode().Perm()&0200 == 0 {
+		return Draft{}, errWrite
+	}
+	return current, nil
+}
+
+func (d Draft) save(ctx context.Context, keep bool, reviewed *History) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -131,7 +154,7 @@ func (d Draft) Save(ctx context.Context) error {
 	}
 	defer root.Close()
 	dst := d.Name + ".sql"
-	tmp := ".lazydb-" + dst + ".tmp"
+	tmp := stageName(d.Name)
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return errors.New("cannot stage report. Check for another writer or a leftover temporary file")
@@ -156,18 +179,17 @@ func (d Draft) Save(ctx context.Context) error {
 		return errWrite
 	}
 	if d.Replacing() {
-		current, err := readDraft(root, d.Name)
-		if err != nil || !os.SameFile(d.info, current.info) || d.hash != current.hash {
-			return errChanged
+		current, err := d.current(root)
+		if err != nil {
+			return err
 		}
-		// An external editor can replace the name while we read the old file.
-		info, err := root.Lstat(dst)
-		if err != nil || !os.SameFile(d.info, info) || !d.info.ModTime().Equal(info.ModTime()) ||
-			d.info.Size() != info.Size() || d.info.Mode() != info.Mode() {
-			return errChanged
-		}
-		if info.Mode().Perm()&0200 == 0 {
-			return errWrite
+		if keep || reviewed != nil {
+			if err := saveVersion(ctx, root, current, keep, reviewed); err != nil {
+				return err
+			}
+			if _, err := d.current(root); err != nil {
+				return err
+			}
 		}
 	}
 	if err := ctx.Err(); err != nil {

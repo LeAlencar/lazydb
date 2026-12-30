@@ -211,14 +211,21 @@ func (m *Model) saveExport(fields []export.Field) tea.Cmd {
 	} else if e.full {
 		job.Full = e.read
 	}
+	history := m.deliveryHistory()
 	m.beginWork(exportWork)
 	save := func() tea.Msg {
 		e.writing.Lock()
 		defer e.writing.Unlock()
 		defer cancel()
 		count, err := job.Write(ctx, path, format)
+		var lines []string
+		if err == nil {
+			if warning := history.grid(ctx, e, fields, count); warning != "" {
+				lines = []string{warning}
+			}
+		}
 		// Route cancellation through the live tab, even after ctx expires.
-		return response{owner, dialogResult{owner: d, rows: count, err: err}}
+		return response{owner, dialogResult{owner: d, rows: count, err: err, lines: lines}}
 	}
 	return tea.Batch(save, progress)
 }
@@ -252,4 +259,5 @@ func (m *Model) finishExport(r dialogResult) {
 	}
 	m.notify("Export complete", fmt.Sprintf("%s saved to %s", count, d.input.Value()))
 	m.dialog.exportMaskReceipt(d.export.fields())
+	m.dialog.lines = append(m.dialog.lines, r.lines...)
 }

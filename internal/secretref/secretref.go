@@ -26,6 +26,13 @@ const (
 type Reference string
 
 var errReference = errors.New("invalid secret reference, see lazydb help connections add --json")
+var errURL = errors.New("secret must contain a single server database URL, see lazydb drivers")
+
+// Unavailable reports a failed provider read or unusable returned value.
+// It says nothing about whether the referenced item exists.
+func Unavailable(err error) bool {
+	return errors.Is(err, errRead) || errors.Is(err, errField) || errors.Is(err, errURL)
+}
 
 func (r *Reference) UnmarshalJSON(data []byte) error {
 	var ref string
@@ -96,6 +103,13 @@ func (r Reference) command() (provider, []string, error) {
 	return p, args, nil
 }
 
+// Executable returns the registered CLI name without looking it up or
+// exposing the arguments built from the reference.
+func (r Reference) Executable() string {
+	p, _, _ := r.command()
+	return p.program
+}
+
 func (r Reference) Validate() error {
 	_, _, err := r.command()
 	return err
@@ -119,7 +133,7 @@ func (r Reference) Resolve(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if !serverURL(dsn) {
-		return "", errors.New("secret must contain a single server database URL, see lazydb drivers")
+		return "", errURL
 	}
 	return dsn, nil
 }

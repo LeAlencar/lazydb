@@ -215,7 +215,7 @@ func TestTaskGrantLiveCLI(t *testing.T) {
 	}
 }
 
-func liveGrantCLI(t *testing.T, id string) *mcp.ClientSession {
+func liveGrantCLI(t *testing.T, id string, extra ...string) *mcp.ClientSession {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
@@ -224,7 +224,7 @@ func liveGrantCLI(t *testing.T, id string) *mcp.ClientSession {
 	var stderr bytes.Buffer
 	done := make(chan int, 1)
 	go func() {
-		code := Run(ctx, "test", []string{"mcp", "--grant", id}, stdin, stdout, &stderr)
+		code := Run(ctx, "test", append([]string{"mcp", "--grant", id}, extra...), stdin, stdout, &stderr)
 		stdout.Close()
 		done <- code
 	}()

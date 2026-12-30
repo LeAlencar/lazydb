@@ -104,7 +104,9 @@ func TestMCPExportRecoveryAcrossSessions(t *testing.T) {
 		t.Fatal("export never started")
 	}
 	progress := exportState(t, id, "in_progress")
-	if msg := call(t, other, "run_report", in, true); !strings.Contains(msg, "in progress") {
+	r := checkToolError(t, other, "run_report", in, "operation_failed", "stop")
+	checkToolRecovery(t, r, "recover_receipt")
+	if msg := r.Content[0].(*mcp.TextContent).Text; !strings.Contains(msg, "in progress") {
 		t.Fatal(msg)
 	}
 	resume()
@@ -122,7 +124,8 @@ func TestMCPExportRecoveryAcrossSessions(t *testing.T) {
 		t.Fatal("did not recover the same sanitized receipt")
 	}
 	in["params"] = []string{"key=" + t.Name(), "value=other"}
-	checkToolError(t, other, "run_report", in, "permission_denied", "check_permissions")
+	denied := checkToolError(t, other, "run_report", in, "permission_denied", "check_permissions")
+	checkToolRecovery(t, denied, "check_permissions")
 	in["params"] = []string{"key=" + t.Name(), "value=private_value"}
 	another := reportGrant(t, dir, 65536, "csv")
 	checkToolError(t, reportSession(t, another), "run_report", in, "permission_denied", "check_permissions")
@@ -163,7 +166,8 @@ func TestMCPExportRecoveryValidation(t *testing.T) {
 		{"request_id": fmt.Sprint(time.Now().Add(time.Hour).Unix()) + id[10:]},
 	} {
 		in["name"] = "orders"
-		checkToolError(t, s, "run_report", in, "operation_failed", "stop")
+		r := checkToolError(t, s, "run_report", in, "operation_failed", "stop")
+		checkToolRecovery(t, r, "inspect_outputs")
 	}
 	exportState(t, id, "unknown")
 	assertEmpty(t, dir)
@@ -223,13 +227,23 @@ func TestMCPExportRecoveryCleanup(t *testing.T) {
 			})
 			defer reportSteps.Delete(t.Name())
 			in := args{"name": "orders", "params": []string{"key=" + t.Name()}, "request_id": id}
-			call(t, s, "run_report", in, true)
+			if mode == "commit failure" {
+				r := checkToolError(t, s, "run_report", in, "operation_failed", "stop")
+				checkToolRecovery(t, r, "recover_receipt")
+			} else {
+				call(t, s, "run_report", in, true)
+			}
 			want := "failed"
 			if mode == "replaced" || mode == "commit failure" {
 				want = "indeterminate"
 			}
 			state := exportState(t, id, want)
 			call(t, s, "run_report", in, true)
+			if want == "indeterminate" {
+				in["recover_only"] = true
+				r := checkToolError(t, s, "run_report", in, "operation_failed", "stop")
+				checkToolRecovery(t, r, "inspect_outputs")
+			}
 			if calls.Load() != 1 {
 				t.Fatal("failed or indeterminate export executed again")
 			}

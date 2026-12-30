@@ -83,7 +83,7 @@ func TestFocusCLIErrors(t *testing.T) {
 		{"context", "--budget", "500"}, {"context", "--table", "orders", "--budget", "0"}, {"context", "--table", "orders", "--budget", "-1"},
 		{"context", "--table", "orders", "--budget", "500", "--format", "table"}, {"context", "--table", "orders", "--format", "markdown"},
 		{"context", "--table", "orders", "--annotations", "a.json"}, {"context", "--table", "orders", "--budget", "500", "--annotations", "-"},
-		{"context", "--table", "orders", "--budget", "500", "--budget", "600"}, {"query", "SELECT 1", "--budget", "2"},
+		{"context", "--table", "orders", "--budget", "500", "--budget", "600"}, {"query", "SELECT 1", "--budget", "500", "--annotations", "a.json"},
 		{"mcp", "--annotations", "private_value"}, {"tables", "--format", "markdown"},
 	} {
 		run(t, "", 2, append([]string{"--demo"}, args...)...)

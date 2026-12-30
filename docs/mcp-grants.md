@@ -10,6 +10,10 @@ installation.
 
 ## Operator workflow
 
+To preview read-only tools and finite limits before creating a grant, use
+[`lazydb agent session`](agent-session.md). It prints launch and revocation
+commands on apply. Both workflows use the same grant store and checks.
+
 For a self-contained Linux example, use a temporary config and the in-memory
 demo. Run these commands in the operator's terminal.
 
