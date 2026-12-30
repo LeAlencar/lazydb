@@ -7,39 +7,12 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/lealencar/lazydb/internal/db"
 	"github.com/lealencar/lazydb/internal/render"
-	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components/sidebar"
 	"github.com/lealencar/lazydb/internal/tui/components/tableview"
 )
-
-func (w *workspace) breadcrumbs(room int) string {
-	if w.clientName != "" {
-		return w.clientBreadcrumb(room)
-	}
-	if len(w.back) == 0 || w.pool == nil {
-		return ansi.Truncate(w.title(), room, "…")
-	}
-	sep := theme.Symbol(" › ", " > ")
-	trail := render.Cell(w.tableview.Schema() + "." + w.tableview.TableName())
-	for i := len(w.back) - 1; i >= 0; i-- {
-		name := render.Cell(w.back[i].target.Table)
-		if ansi.StringWidth(name+sep+trail) > room {
-			if ansi.StringWidth("…"+sep+trail) <= room {
-				trail = "…" + sep + trail
-			}
-			break
-		}
-		trail = name + sep + trail
-	}
-	if label := render.Cell(w.pool.Database()) + " / " + trail; ansi.StringWidth(label) <= room {
-		trail = label
-	}
-	return ansi.Truncate(trail, room, "…")
-}
 
 func (m *Model) showTrail() {
 	if len(m.back) == 0 {

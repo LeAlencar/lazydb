@@ -71,6 +71,10 @@ func (m *Model) tabMouse(e tea.Mouse, wheel bool) tea.Cmd {
 			if hit.index < 0 {
 				return m.openConnection(m.dsn, m.ssh)
 			}
+			if hit.index == m.current && m.dialog == nil && m.picker == nil {
+				m.showLocation()
+				return nil
+			}
 			m.activate(hit.index)
 			return nil
 		}

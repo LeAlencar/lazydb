@@ -22,6 +22,17 @@ type actionPreview struct {
 
 func (m Model) palettePreview(e paletteEntry) actionPreview {
 	switch e.action {
+	case "location", "location-client", "location-profile", "location-schema", "location-table", "location-record", "location-visit":
+		p := actionPreview{target: e.title, scope: m.locationScope(80), production: m.production, readOnly: m.readOnly()}
+		switch e.action {
+		case "location":
+			p.effect, p.shortcut = "Browse this location", e.detail
+		case "location-visit":
+			p.effect = "Reload " + e.detail
+		default:
+			p.effect = "Show " + e.detail
+		}
+		return p
 	case "agent-inbox":
 		return actionPreview{target: "Agent Inbox", scope: m.inbox.mode(), effect: "View pending MCP requests"}
 	case "report-editor":

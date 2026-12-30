@@ -18,6 +18,7 @@ type navigation int
 const (
 	browseTable navigation = iota
 	followLink
+	revisitRecord
 	returnToRecord
 )
 
@@ -31,7 +32,7 @@ func (m *Model) openTable(target sidebar.TableSelectedMsg) tea.Cmd {
 
 func (m *Model) navigate(dest location, way navigation) tea.Cmd {
 	prev := m.currentTable()
-	if way != returnToRecord && prev.Table != "" && (prev != dest.target || way == followLink) {
+	if way != returnToRecord && prev.Table != "" && (prev != dest.target || way != browseTable) {
 		m.back = append(m.back, location{prev, m.tableview.HistoryBookmark()})
 		if len(m.back) > 100 {
 			m.back = m.back[1:]
@@ -45,7 +46,7 @@ func (m *Model) navigate(dest location, way navigation) tea.Cmd {
 	m.sidebar.SelectTable(dest.target.Schema, dest.target.Table)
 	m.focus(panelMain)
 	m.tableview.SelectTab(tableview.TabData)
-	if way != returnToRecord {
+	if way == browseTable || way == followLink {
 		dest.view.LoadLayout = true
 	}
 	cmd := m.loadView(dest.target.Schema, dest.target.Table, dest.view, true)
