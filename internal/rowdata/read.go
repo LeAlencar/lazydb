@@ -25,11 +25,12 @@ const (
 )
 
 type reader struct {
-	ctx       context.Context
-	result    Input
-	cells     int
-	rowOffset int
-	positions map[string]int
+	ctx            context.Context
+	positionalOnly bool
+	result         Input
+	cells          int
+	rowOffset      int
+	positions      map[string]int
 }
 
 // Read validates the complete input before returning any rows.
@@ -49,6 +50,24 @@ type Input struct {
 }
 
 func ReadInput(ctx context.Context, input io.Reader, format string) (*Input, error) {
+	return readInput(ctx, input, format, false)
+}
+
+// ReadPositional selects only the positional fields of a trusted envelope.
+// Ignore producer-specific metadata and require a definite truncation flag
+// so that serializing the result cannot promote unknown to complete.
+func ReadPositional(ctx context.Context, input io.Reader) (*db.QueryResult, error) {
+	data, err := readInput(ctx, input, "json", true)
+	if err != nil {
+		return nil, err
+	}
+	if !data.TruncationKnown {
+		return nil, errors.New("expected an explicit boolean truncated field")
+	}
+	return &data.QueryResult, nil
+}
+
+func readInput(ctx context.Context, input io.Reader, format string, positionalOnly bool) (*Input, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -63,7 +82,7 @@ func ReadInput(ctx context.Context, input io.Reader, format string) (*Input, err
 		return nil, errors.New("row data must be UTF-8")
 	}
 	raw = bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))
-	r := reader{ctx: ctx}
+	r := reader{ctx: ctx, positionalOnly: positionalOnly}
 	switch format {
 	case "csv":
 		err = r.csv(raw)
@@ -190,6 +209,9 @@ func (r *reader) json(raw []byte, lines bool) error {
 	}
 	d := decoder(raw)
 	start, err := d.Token()
+	if r.positionalOnly && start != json.Delim('{') {
+		return errors.New("expected positional JSON with columns, rows and truncated")
+	}
 	if err != nil {
 		return invalidJSON
 	}
@@ -225,8 +247,10 @@ func decoder(raw []byte) *json.Decoder {
 // The order of envelope fields is immaterial. Read each row separately so
 // limits apply even when a producer sends rows before the column definitions.
 type envelope struct {
-	seen  map[string]bool
-	count int
+	seen              map[string]bool
+	count             int
+	budget, estimated int
+	limitedBy         string
 }
 
 func (r *reader) envelope(d *json.Decoder) error {
@@ -249,6 +273,13 @@ func (e *envelope) fields(r *reader, d *json.Decoder) error {
 		name, ok := key.(string)
 		if err != nil || !ok {
 			return invalidJSON
+		}
+		if r.positionalOnly && name != "columns" && name != "rows" && name != "row_count" && name != "truncated" {
+			var ignored json.RawMessage
+			if d.Decode(&ignored) != nil {
+				return invalidJSON
+			}
+			continue
 		}
 		if e.seen[name] {
 			return errors.New("duplicate result field")
@@ -285,16 +316,31 @@ func (e *envelope) fields(r *reader, d *json.Decoder) error {
 			}
 			r.result.Truncated = b
 			r.result.TruncationKnown = true
-		case "row_count":
+		case "row_count", "budget", "estimated_tokens":
 			v, err := d.Token()
 			n, ok := v.(json.Number)
 			if err != nil || !ok {
 				return invalidJSON
 			}
-			e.count, err = strconv.Atoi(n.String())
-			if err != nil || e.count < 0 {
+			value, err := strconv.Atoi(n.String())
+			if err != nil || value < 0 || name != "row_count" && value == 0 {
 				return invalidJSON
 			}
+			switch name {
+			case "row_count":
+				e.count = value
+			case "budget":
+				e.budget = value
+			case "estimated_tokens":
+				e.estimated = value
+			}
+		case "limited_by":
+			v, err := d.Token()
+			by, ok := v.(string)
+			if err != nil || !ok || by != "none" && by != "budget" && by != "bytes" && by != "rows" {
+				return invalidJSON
+			}
+			e.limitedBy = by
 		default:
 			return errors.New("unrecognized result field")
 		}
@@ -317,6 +363,14 @@ func (e *envelope) finish(r *reader, d *json.Decoder, rows int) error {
 	}
 	if e.count >= 0 && e.count != rows {
 		return errors.New("row_count does not match rows")
+	}
+	// A budgeted preview must explicitly declare whether it is partial.
+	// Never let inconsistent metadata pass as a complete export input.
+	if e.budget > 0 || e.estimated > 0 || e.limitedBy != "" {
+		if e.estimated == 0 || e.estimated > e.budget || e.limitedBy == "" || e.count < 0 ||
+			!e.seen["truncated"] || r.result.Truncated != (e.limitedBy != "none") {
+			return errors.New("inconsistent query budget metadata")
+		}
 	}
 	return nil
 }

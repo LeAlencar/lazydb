@@ -16,6 +16,7 @@ import (
 	"github.com/lealencar/lazydb/internal/render"
 	"github.com/lealencar/lazydb/internal/theme"
 	"github.com/lealencar/lazydb/internal/tui/components"
+	"github.com/lealencar/lazydb/internal/tui/components/cellview"
 	"github.com/lealencar/lazydb/internal/tui/components/grid"
 )
 
@@ -36,6 +37,7 @@ func (p printer) browseTerminal(ctx context.Context, in io.Reader, name string, 
 // refer to source columns, including when labels repeat or a column is pinned.
 type renderView struct {
 	grid          grid.Model
+	cell          *cellview.Model
 	format        string
 	width, height int
 	pinned        int
@@ -67,6 +69,9 @@ func (m *renderView) Init() tea.Cmd { return nil }
 func (m *renderView) gridHeight() int { return max(1, m.height-3) }
 
 func (m *renderView) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if !m.input.Focused() && cellInput(&m.cell, &m.grid, msg, m.width, m.height) {
+		return m, nil
+	}
 	if m.grid.FieldInput(msg) {
 		m.notice = ""
 		return m, nil
@@ -275,7 +280,7 @@ func (m *renderView) hints() string {
 	case m.width < 72:
 		return "↑↓←→ move  / find  enter row  y copy  q quit"
 	default:
-		return "↑↓←→ move   / find   enter record   P pin   y copy   q quit"
+		return "↑↓←→ move   / find   enter record   i cell   P pin   y copy   q quit"
 	}
 }
 
@@ -292,6 +297,10 @@ func (m *renderView) frame(header, status, hints func() string) tea.View {
 		v.Content = ansi.Truncate("Resize to 24 × 5 or q to quit", m.width, "…")
 		return v
 	}
+	if m.cell != nil {
+		v.Content = m.cell.View(m.width, m.height)
+		return v
+	}
 	if m.mouse {
 		v.MouseMode = tea.MouseModeCellMotion
 	}
@@ -300,4 +309,28 @@ func (m *renderView) frame(header, status, hints func() string) tea.View {
 	footer := components.Surface(m.width, 1, theme.Active.Bg, " "+components.Muted(hints()))
 	v.Content = strings.Join([]string{header(), body, status(), footer}, "\n")
 	return v
+}
+
+// Both offline viewers inspect the already masked grid and keep any field
+// or cell search local to the pane that started it.
+func cellInput(cell **cellview.Model, g *grid.Model, msg tea.Msg, w, h int) bool {
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		if k.String() == "ctrl+c" {
+			return false
+		}
+		if *cell == nil && k.String() == "i" && !g.FindingField() && w >= 24 && h >= 5 {
+			*cell = g.InspectCell()
+			return true
+		}
+	}
+	if *cell != nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			if (*cell).Input(msg, w, h) {
+				*cell = nil
+			}
+			return true
+		}
+	}
+	return false
 }

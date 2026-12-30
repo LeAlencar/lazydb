@@ -68,6 +68,10 @@ func (m *Model) workspaceKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		return nil, true
 	}
 	if m.picker != nil {
+		if m.picker.commands() && (key == "ctrl+p" || key == "ctrl+r") {
+			m.paletteKey(key)
+			return nil, true
+		}
 		if m.picker.history && (key == "ctrl+s" || key == "ctrl+d") {
 			if rows := m.matches(); !m.picker.loading && m.picker.row < len(rows) {
 				return m.updateHistory(key, rows[m.picker.row].value), true
@@ -180,11 +184,15 @@ type paletteEntry struct {
 	title, detail, value string
 	action, keyword      string
 	tab, priority        int
+	position             int
 	table                sidebar.TableSelectedMsg
 	isView               bool
 }
 
 func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
+	if m.picker != nil && m.picker.commands() {
+		m.palette.remember(e)
+	}
 	if e.action == "report-template" {
 		return m.editReportTemplate(e.value)
 	}
@@ -245,6 +253,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.openReports()
 	case "report-center":
 		return m.openReportCenter()
+	case "agent-inbox":
+		return m.inbox.open()
 	case "report-editor":
 		return m.openTemplatePicker()
 	case "report":
@@ -261,16 +271,20 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		m.toggleSparkline()
 	case "sparkline-order":
 		m.showSparkline(e.tab)
-	case "record", "record-field":
+	case "record", "record-close", "record-field":
 		if g := m.activeGrid(); g != nil {
 			return g.Key(e.value, 0, 0)
 		}
 	case "vim":
 		m.vimEnabled = !m.vimEnabled
+	case "inspect-cell":
+		m.inspectCell()
 	case "json":
 		m.openJSON()
 	case "statement":
 		return m.runStatement()
+	case "jump-error":
+		m.queryeditor.JumpToError()
 	case "expand-selection", "shrink-selection":
 		m.selectSQLScope(e.action == "expand-selection")
 	case "next-occurrence":
@@ -307,6 +321,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.openConnection(m.dsn, m.ssh)
 	case "connect":
 		return m.connections()
+	case "secret-guide":
+		m.showSecretGuide()
 	case "reconnect":
 		return m.reconnect()
 	case "sql":
@@ -323,6 +339,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.previewSQL()
 	case "result-sql":
 		m.previewResultSQL()
+	case "compare-drafts":
+		m.openDraftComparison()
 	case "compare-results":
 		m.openComparison()
 	case "filters":
@@ -392,11 +410,15 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		paletteEntry{title: "Edit theme", detail: "live preview", action: "edit-theme", keyword: "theme"},
 		paletteEntry{title: "Keyboard shortcuts", detail: "F1", action: "help"},
 	)
+	if m.secretProfile != nil {
+		entries = append(entries, paletteEntry{title: "Secret connection guide", action: "secret-guide", keyword: "secret"})
+	}
 	for _, a := range m.bufferShortcuts() {
 		entries = append(entries, paletteEntry{title: a.title, detail: "ctrl+b " + a.key, action: a.action})
 	}
 	entries = append(entries,
 		paletteEntry{title: "Global search", detail: "ctrl+b /", action: "global", keyword: "global"},
+		paletteEntry{title: "Agent Inbox", detail: "MCP reviews", action: "agent-inbox", keyword: "inbox"},
 		paletteEntry{title: "Search columns and indexes", detail: "#", action: "catalog"},
 		paletteEntry{title: "Saved reports", detail: "preview / export", action: "reports", keyword: "reports"},
 		paletteEntry{title: "Report Center", detail: "receipts / schedules", action: "report-center", keyword: "report center"},
@@ -412,6 +434,9 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		entries = append(entries,
 			paletteEntry{title: "Expand SQL selection", detail: "alt+up", action: "expand-selection"},
 			paletteEntry{title: "Shrink SQL selection", detail: "alt+down", action: "shrink-selection"})
+	}
+	if m.activePanel == panelQuery && m.queryeditor.CanJumpToError() {
+		entries = append(entries, paletteEntry{title: "Jump to SQL error", detail: "alt+e", action: "jump-error"})
 	}
 	if m.queryeditor.CanSelectNext() {
 		entries = append(entries, paletteEntry{title: "Select next occurrence", detail: "alt+n", action: "next-occurrence"})
@@ -446,9 +471,10 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 		}
 	}
 	if g := m.activeGrid(); g != nil && g.Data != nil && len(g.Data.Rows) > 0 {
+		entries = append(entries, paletteEntry{title: "Inspect cell", detail: m.motionKey("i"), action: "inspect-cell"})
 		if g.Detail() {
 			entries = append(entries, paletteEntry{title: "Find field in record", detail: "/", action: "record-field", value: "/"},
-				paletteEntry{title: "Return to grid", detail: "enter", action: "record", value: "enter"})
+				paletteEntry{title: "Return to grid", detail: "enter", action: "record-close", value: "enter"})
 		} else {
 			entries = append(entries, paletteEntry{title: "View record", detail: "enter", action: "record", value: "enter"})
 		}
@@ -471,6 +497,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	if m.queryeditor.ResultSQL() != "" {
 		entries = append(entries, paletteEntry{title: "Show SQL for current result", action: "result-sql"})
 	}
+	entries = append(entries, paletteEntry{title: "Compare SQL drafts", action: "compare-drafts", keyword: "drafts"})
 	if m.queryeditor.CanCompareResults() {
 		entries = append(entries, paletteEntry{title: "Compare SQL results", detail: "F11", action: "compare-results", keyword: "diff"})
 	}
@@ -571,6 +598,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " " + e.detail
 		case "client-manage":
 			labels[i] += " production guard"
+		case "agent-inbox":
+			labels[i] += " MCP activity approvals pending review"
 		case "report-center":
 			labels[i] += " templates receipts schedules"
 		case "edit-theme":
@@ -583,6 +612,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " " + e.detail + " " + e.value
 		case "relationships":
 			labels[i] += " foreign keys graph"
+		case "compare-drafts":
+			labels[i] += " buffer versions history"
 		case "compare-results":
 			labels[i] += " diff"
 		case "diagram":
@@ -691,6 +722,13 @@ func (m Model) switcherView(background string) string {
 	}
 	if m.picker.commands() {
 		placeholder, hint = "Tabs, tables and commands", "* favorites  # catalog  @ SQL history  enter select  esc close"
+		title = m.paletteHeading(w-4, entries)
+		if w < 60 {
+			placeholder = "P pinned  R recent"
+			if m.picker.row < len(m.tabs) {
+				placeholder = "^P pin · R recent"
+			}
+		}
 		if m.picker.filter == "" {
 			compact = "* stars  # catalog  @ SQL"
 		}
@@ -776,6 +814,12 @@ func (m Model) switcherView(background string) string {
 			icon = " "
 		case "table":
 			icon = components.Muted(theme.Symbol("▦", "#"))
+		}
+		if e.position > 0 {
+			icon = components.Title("R")
+			if e.position <= len(m.palette.Pins) {
+				icon = components.Title("P")
+			}
 		}
 		if m.picker.favorites || e.action == "table" && m.favorites.stars[e.object()] {
 			icon = theme.Symbol("★", "*")

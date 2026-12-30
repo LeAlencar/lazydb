@@ -95,6 +95,46 @@ Use `--limit N` to set the row cap. **Any truncation fails delivery**,
 including truncation of the previous period. SQL filters and SQL limits
 still define the query result.
 
+## Review the exact CSV and HTML before publication
+
+For a synthetic trial, replace the second `lazydb` invocation in the
+monthly example above with the following command in a private terminal.
+
+```sh
+lazydb "$@" --review --timeout 3m --json > "$work/receipt.json"
+```
+
+[`report preview`](report-preview.md) samples a separate query.
+`report deliver --review` prepares the complete delivery once, including
+any requested period comparison. It checks the manifest, builds a private
+ZIP and verifies its bytes before showing the prompt. It accepts CSV, HTML
+or both and requires at least one masked column. Use `--require-mask` for
+each position you expect. A missing position or incomplete result fails
+before the prompt. Add `--dry-run` to check the arguments offline.
+
+Keep stdin and stderr attached to your terminal. Stdout remains the private
+receipt. The review identifies the target, report, row count, completeness,
+mask count, first 32 zero-based mask positions, document names, sizes and
+digests. It shows up to 1,024 bytes of each document as escaped text,
+starting at the CSV header and the HTML table header when found within
+the first MiB. No browser starts or external assets load. A partial excerpt
+cannot establish that all sensitive fields are masked. Protect scrollback
+and review the whole archive before sharing it.
+
+Type the displayed `publish` phrase with its fresh code and press Enter.
+The same timeout covers the reads, inspection and publication. Lazydb
+rechecks the staged file's identity, modification time, size and SHA-256,
+then creates the requested ZIP name with a hard link in the same local
+directory. It never overwrites an existing destination or repeats a query
+after confirmation. Use a filesystem that supports hard links.
+
+Enter alone, an incorrect answer, Ctrl+C or timeout discards staging.
+After a forced stop, check the private destination directory for
+`.lazydb-review-*.zip` and `.lazydb-*` report or manifest files from
+this run. Reconcile any final ZIP with its private receipt before retrying.
+Remove only your own confirmed leftovers. Staging cannot be resumed.
+A retry needs a new destination and a fresh review of newly read data.
+
 ## Check the receipt before sharing
 
 Wait for exit 0. With `--format json` or `--json`, check `verified`,

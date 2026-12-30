@@ -205,6 +205,7 @@ type Config struct {
 	Clients            []Client              `json:"clients,omitempty"`
 	Session            Session               `json:"session,omitzero"`
 	RememberLayouts    bool                  `json:"remember_layouts,omitempty"`
+	RememberPalette    bool                  `json:"remember_palette,omitempty"`
 	History            bool                  `json:"history,omitempty"`
 	SkipCount          bool                  `json:"skip_count,omitempty"`
 	Snippets           map[string]string     `json:"snippets,omitempty"`

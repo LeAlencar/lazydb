@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"time"
@@ -35,7 +36,7 @@ func (o *options) validateDelivery(f *pflag.FlagSet) error {
 				invalid = true
 			}
 		case "min-rows", "max-rows", "max-drop-percent", "max-rise-percent", "delivery-id":
-		case "zip", "output-format", "param", "mask", "require-mask", "mask-suggested", "report-theme", "title",
+		case "zip", "review", "output-format", "param", "mask", "require-mask", "mask-suggested", "report-theme", "title",
 			"contract", "require-complete", "timeout", "limit", "period", "key", "value", "dry-run", "format", "json":
 		default:
 			invalid = true
@@ -64,6 +65,9 @@ func (o *options) validateDelivery(f *pflag.FlagSet) error {
 	}
 	if !validReportFormats(o.outputFormats) {
 		return errors.New("choose each --output-format once from " + strings.Join(reportFormats, ", "))
+	}
+	if o.reviewDelivery && slices.ContainsFunc(o.outputFormats, func(f string) bool { return f != "csv" && f != "html" }) {
+		return errors.New("choose only csv and html formats for --review")
 	}
 	if f.Changed("title") && (!utf8.ValidString(o.title) || !slices.Contains(o.outputFormats, "html") && !slices.Contains(o.outputFormats, "pdf")) {
 		return errors.New("use a UTF-8 --title with HTML or PDF")
@@ -128,6 +132,9 @@ func (plan *reportPlan) planDelivery(o options) {
 	}
 	plan.Verified = append(plan.Verified, "zip_path")
 	plan.Deferred = append(plan.Deferred, "manifest_verification", "packaged_bytes")
+	if o.reviewDelivery {
+		plan.Deferred = append(plan.Deferred, "nonempty_mask_coverage", "terminal_review", "confirmed_publication")
+	}
 	if len(o.deliveryMasks) > 0 {
 		plan.Deferred = append(plan.Deferred, "required_mask_positions")
 	}
@@ -141,11 +148,16 @@ func (plan *reportPlan) planDelivery(o options) {
 	}
 }
 
-func (p printer) deliverReport(ctx context.Context, pool db.Backend, t *boundReport, o options, cfg *config.Config) int {
+func (p printer) deliverReport(ctx context.Context, pool db.Backend, t *boundReport, o options, cfg *config.Config, in io.Reader) int {
 	d := export.DeliveryOptions{ZIP: o.bundle.ZIP, Formats: o.outputFormats, RequiredMasks: o.deliveryMasks, Report: o.reportOptions()}
 	d.Report.Args = t.args
 	if o.quality != (deliveryQuality{}) {
 		d.CheckQuality = o.deliveryCheck(ctx, pool, t, cfg)
+	}
+	if o.reviewDelivery {
+		d.Review = func(review export.DeliveryReview) error {
+			return confirmDelivery(ctx, in, p.err, o.reviewTarget(pool), t.Name, d.ZIP, review)
+		}
 	}
 	if t.afterArgs != nil {
 		d.PreviousArgs, d.Report.Args = t.args, t.afterArgs
@@ -160,7 +172,7 @@ func (p printer) deliverReport(ctx context.Context, pool db.Backend, t *boundRep
 		return err
 	})
 	if err != nil {
-		return report(p.err, p.machine, 1, err)
+		return p.exportError(1, err)
 	}
 	return 0
 }
@@ -170,6 +182,7 @@ func deliveryGuide() any {
 		"usage": "report deliver " + deliverCommand.Args, "explicit_target": true, "formats": reportFormats,
 		"require_complete": true, "offline_plan": "--dry-run",
 		"quality":    deliveryQualityGuide,
+		"review":     deliveryReviewRule,
 		"comparison": "Add --period PARAM --key COLUMN --value COLUMN with the current date or month in --param. " + export.DeliveryTiming,
 		"result":     "Private receipt with ZIP path, size, SHA-256, verified inventory and optional comparison. No files are sent.",
 	}
@@ -177,7 +190,7 @@ func deliveryGuide() any {
 
 func describeDelivery(form *helpForm, add func(...string), schemas *schemaBuilder) {
 	add("zip", "output-format", "param", "mask", "require-mask", "mask-suggested", "title", "report-theme",
-		"contract", "require-complete", "period", "key", "value", "dry-run")
+		"contract", "require-complete", "period", "key", "value", "dry-run", "review")
 	flags := form.Flags
 	flags["zip"].Required, flags["output-format"].Required = true, true
 	flags["output-format"].Enum = reportFormats
@@ -191,6 +204,7 @@ func describeDelivery(form *helpForm, add func(...string), schemas *schemaBuilde
 		"Use an explicit target, a saved template and a new local ZIP. Repeat --param once per name and --output-format once per format. --format selects the private receipt. No files are sent.",
 		"Profile masks always apply. Add --mask or --mask-suggested and optionally require zero-based positions with --require-mask. Use --report-theme for HTML and --title for HTML or PDF.",
 		contractRule,
+		deliveryReviewRule,
 		"One complete export, verified against its manifest as the ZIP is written. --dry-run checks inputs offline without opening a connection, inspecting destinations or writing files.",
 		fmt.Sprintf("For a comparison, supply the current month or date via --param and name it with --period. Repeat --key for a unique key and --value for numeric measures. Use distinct, unmasked, exact labels. Each period must fit within %d rows by default, %d maximum, and %d bytes. Exports without a comparison have no default row cap.", defaultLimit, export.DisplayMaxRows, export.DisplayMaxBytes),
 		export.DeliveryTiming,

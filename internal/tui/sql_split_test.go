@@ -270,7 +270,7 @@ func TestSQLSplitZoomAnimation(t *testing.T) {
 	settle := func(split bool) {
 		t.Helper()
 		for i := 0; i < 32 && m.animating; i++ {
-			step(&m, animTickMsg{})
+			step(&m, m.reveal)
 			frame := ansi.Strip(m.View().Content)
 			if strings.Count(frame, "\n")+1 != m.height {
 				t.Fatal("wrong frame height during zoom")
