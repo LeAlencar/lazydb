@@ -35,6 +35,7 @@ Try it in `lazydb --demo` using **Ctrl+K** before each example.
 
 | Search | What to check before pressing Enter |
 | --- | --- |
+| `agent inbox` | Check **Status only** or **Listening**. Open the [Agent Inbox](agent-inbox.md) across tabs. Starting a listener and approving a call each require separate input. |
 | `main.customers` | The target is `main.customers` on the read-only demo. Opening it loads the first page. |
 | `Export table page as CSV` | Check the page and table. Choose a destination and review the [export and masks](masking.md) before saving. |
 | `reports` | Open the list of [saved reports](browser-reports.md). Highlighting a name describes the next step. Sample and full export each need separate approval. |

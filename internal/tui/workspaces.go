@@ -46,6 +46,9 @@ func bind(tab *workspace, cmd tea.Cmd) tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if cmd, handled := m.inbox.update(msg); handled {
+		return m, cmd
+	}
 	wasLooking := m.looking()
 	previousHome := m.home
 	cmd := m.dispatch(msg)
@@ -90,6 +93,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.syncQuickLook()
 		return m, cmd
 	}
+	if m.inbox.panel != nil {
+		return m, cmd
+	}
 	return m, tea.Batch(cmd, bind(m.workspace, m.syncPreview()))
 }
 
@@ -124,6 +130,12 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 			return nil
 		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
 			return nil
+		}
+	}
+	if m.inbox.panel != nil {
+		switch msg.(type) {
+		case tea.KeyMsg, tea.PasteMsg, tea.MouseMsg:
+			return m.agentInboxInput(msg)
 		}
 	}
 	if m.home != nil {

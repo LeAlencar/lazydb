@@ -22,6 +22,8 @@ type actionPreview struct {
 
 func (m Model) palettePreview(e paletteEntry) actionPreview {
 	switch e.action {
+	case "agent-inbox":
+		return actionPreview{target: "Agent Inbox", scope: m.inbox.mode(), effect: "View pending MCP requests"}
 	case "report-editor":
 		return actionPreview{target: "Report template editor", scope: "Local files", effect: "Create or edit offline"}
 	case "report-template":

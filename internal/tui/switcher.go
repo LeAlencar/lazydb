@@ -245,6 +245,8 @@ func (m *Model) chooseEntry(e paletteEntry) tea.Cmd {
 		return m.openReports()
 	case "report-center":
 		return m.openReportCenter()
+	case "agent-inbox":
+		return m.inbox.open()
 	case "report-editor":
 		return m.openTemplatePicker()
 	case "report":
@@ -399,6 +401,7 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 	}
 	entries = append(entries,
 		paletteEntry{title: "Global search", detail: "ctrl+b /", action: "global", keyword: "global"},
+		paletteEntry{title: "Agent Inbox", detail: "MCP reviews", action: "agent-inbox", keyword: "inbox"},
 		paletteEntry{title: "Search columns and indexes", detail: "#", action: "catalog"},
 		paletteEntry{title: "Saved reports", detail: "preview / export", action: "reports", keyword: "reports"},
 		paletteEntry{title: "Report Center", detail: "receipts / schedules", action: "report-center", keyword: "report center"},
@@ -576,6 +579,8 @@ func (m Model) paletteSource() ([]paletteEntry, []string) {
 			labels[i] += " " + e.detail
 		case "client-manage":
 			labels[i] += " production guard"
+		case "agent-inbox":
+			labels[i] += " MCP activity approvals pending review"
 		case "report-center":
 			labels[i] += " templates receipts schedules"
 		case "edit-theme":

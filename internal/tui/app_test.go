@@ -43,6 +43,54 @@ func typeText(m *Model, s string) {
 	}
 }
 
+func TestAgentInboxFocusAndLayout(t *testing.T) {
+	m, drive := plainApp(t, &config.Config{}, db.DemoDSN)
+	key := bookmarkKeys(m, drive)
+	key(":")
+	m.production = true
+	const draft = "SELECT '未保存 👩‍💻'"
+	m.queryeditor.SetQuery(draft)
+	key(tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModShift})
+	original, result := m.sqlBuffer, m.queryeditor.Results()
+	key(controlKey('k'), "approvals")
+	checkCues(t, m, panelQuery, "Agent Inbox", "Status only")
+	if m.inbox.panel != nil || m.inbox.listener != nil {
+		t.Fatal("palette preview opened the inbox")
+	}
+	load := step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	if load == nil || m.inbox.panel == nil {
+		t.Fatal("missing asynchronous activity read")
+	}
+	late := load()
+	step(m, late)
+	checkCues(t, m, panelQuery, "Agent Inbox", "Status only", "No pending reviews", "l listen", "Esc back")
+	key("var", tea.KeyEnter, tea.KeyF5, controlKey('b'), "c", tea.PasteMsg{Content: "hidden"})
+	key("l", tea.PasteMsg{Content: "東京\x1b[2J"})
+	if view := checkFrame(t, m, 32, 12); !strings.Contains(view, `\u6771\u4eac\x1b`) || strings.Contains(view, "未保存") {
+		t.Fatal("unsafe input or leaked draft", view)
+	}
+	key(tea.KeyEnter, tea.KeyEscape, tea.KeyEscape)
+	if m.inbox.listener != nil || m.inbox.panel != nil || len(m.tabs) != 1 || m.sqlBuffer != original || m.activePanel != panelQuery ||
+		m.queryeditor.SQL() != draft || !m.queryeditor.HasSelection() || m.queryeditor.Results() != result || m.dialog != nil {
+		t.Fatal("inbox changed the editor, tab or selection")
+	}
+	// A queued F5 can arrive after the panel opens. Neither review may
+	// take the other one's confirmation keys.
+	key(tea.KeyRight)
+	submit := step(m, tea.KeyPressMsg{Code: tea.KeyF5})
+	key(controlKey('k'), "inbox")
+	step(m, tea.KeyPressMsg{Code: tea.KeyEnter})
+	drive(submit)
+	key(controlKey('y'), "a", tea.KeyEnter)
+	if step(m, late) != nil || !m.inbox.panel.loading || m.dialog == nil || m.dialog.mode != runDialog || m.dialog.sql != draft || m.cancelQuery != nil {
+		t.Fatal("stale reply or inbox input interfered with production review")
+	}
+	key(tea.KeyEscape)
+	if m.inbox.panel != nil || m.dialog == nil || !strings.Contains(checkFrame(t, m, 80, 24), "PROD") {
+		t.Fatal("did not restore production confirmation")
+	}
+}
+
 func TestGlobalSearchFocusAndLayout(t *testing.T) {
 	m, drive := plainApp(t, &config.Config{Snippets: map[string]string{"Café 東京": "SELECT 'hidden'"}}, db.DemoDSN)
 	key := bookmarkKeys(m, drive)

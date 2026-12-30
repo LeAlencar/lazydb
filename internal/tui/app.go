@@ -52,6 +52,7 @@ type Model struct {
 	current                     int
 	connmanager                 connmanager.Model
 	home                        *homeScreen
+	inbox                       agentInbox
 	clients                     *clientManager
 	themeEditor                 *themeEditor
 	appearanceProfile           string
@@ -862,6 +863,8 @@ func (m Model) View() tea.View {
 		return v
 	case m.width < 32 || m.height < 12:
 		v.Content = ansi.Truncate("Resize to at least 32 × 12", m.width, "…")
+	case m.inbox.panel != nil:
+		v.Content = m.inbox.view(m.width, m.height)
 	case m.home != nil:
 		if m.mouseEnabled {
 			v.MouseMode = tea.MouseModeCellMotion
@@ -948,7 +951,7 @@ func (m Model) View() tea.View {
 	if m.quitPrompt != nil && m.width >= 32 && m.height >= 12 {
 		v.Content = m.renderDialog(m.quitPrompt, v.Content)
 	}
-	if m.home != nil && (os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb") {
+	if (m.home != nil || m.inbox.panel != nil) && (os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb") {
 		v.Content = ansi.Strip(v.Content)
 	}
 	return v
