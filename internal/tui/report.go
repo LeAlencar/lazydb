@@ -86,6 +86,7 @@ type reportFlow struct {
 	problem  string
 	plan     *reportPlan
 	sample   grid.Model
+	chart    *reportChart
 	job      context.Context
 }
 

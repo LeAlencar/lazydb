@@ -15,8 +15,8 @@ import (
 const MaxDepth = 3
 
 type Name struct {
-	Schema string `json:"schema"`
-	Table  string `json:"table"`
+	Schema string `json:"schema" toml:"schema"`
+	Table  string `json:"table" toml:"table"`
 }
 
 func (n Name) String() string { return n.Schema + "." + n.Table }

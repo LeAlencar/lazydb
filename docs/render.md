@@ -46,6 +46,7 @@ lazydb render --input csv --file sales.csv --interactive
 | --- | --- |
 | Select a cell | Arrow keys, **h j k l** or click |
 | Browse records | **PgUp**, **PgDn**, **g** for first, **G** for last or mouse wheel |
+| [Inspect a loaded cell](cell-view.md) | **i** opens the viewer, **/** searches and **Esc** returns |
 | [Compare records](records.md) | **Enter**, then **← →** for rows, **↑ ↓** for lines, **/** to find a field and **Enter** or **Esc** to return |
 | Find text in cells | **/**, type a term, **Enter** to search, **n** or **N** to cycle, **Esc** to clear |
 | Pin or unpin a column | **P** on the selected column |
@@ -95,6 +96,9 @@ to fail and discard its files.
 - **JSON** also accepts the positional `query --json` envelope. Supply
   `columns` and `rows`, with optional `row_count` and `truncated`. Use this
   form for duplicate labels, an empty result or incomplete upstream data.
+  A [budgeted query](query-budget.md) also includes `budget`,
+  `estimated_tokens` and `limited_by`. Render preserves the truncation
+  flag and drops the size metadata when reformatting the result.
 - **JSON Lines** (`--input jsonl`) takes one flat object per nonblank line.
 - **CSV** (`--input csv`) uses a header row and a comma delimiter. All fields
   are text, including empty fields and literal `\N`. Use JSON to carry NULLs.

@@ -21,6 +21,8 @@ printf '%s\n' "$reviews"
 lazydb approvals "$reviews"
 ```
 
+To review while editing SQL, open the [Agent Inbox](agent-inbox.md)
+from the browser's **Ctrl+K** palette and start its listener explicitly.
 To follow reviews and export outcomes in one terminal, use
 [`lazydb activity --approvals "$reviews"`](activity.md#review-in-the-panel)
 as the listener. Only one inbox can own a directory at a time. The keys

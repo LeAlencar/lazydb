@@ -33,10 +33,10 @@ type batchOptions struct {
 }
 
 func (b *batchOptions) flags(f *pflag.FlagSet) {
-	f.StringVar(&b.clients, "clients", "", "Comma-separated client names for batch report, each with exactly one non-production profile")
-	f.StringArrayVar(&b.targets, "target", nil, "Saved profile name or CLIENT/ALIAS for batch report (repeatable)")
-	f.IntVar(&b.concurrency, "concurrency", 1, fmt.Sprintf("Concurrent batch report targets (1–%d)", maxBatchConcurrency))
-	f.BoolVar(&b.allowProduction, "allow-production", false, "Allow explicitly named production --target profiles in batch report")
+	f.StringVar(&b.clients, "clients", "", "Comma-separated client names for batch report or check, each with exactly one non-production profile")
+	f.StringArrayVar(&b.targets, "target", nil, "Saved profile name or CLIENT/ALIAS for batch report or check (repeatable)")
+	f.IntVar(&b.concurrency, "concurrency", 1, fmt.Sprintf("Concurrent batch targets (1–%d)", maxBatchConcurrency))
+	f.BoolVar(&b.allowProduction, "allow-production", false, "Allow approved production profiles in mcp restrict or explicitly named production --target profiles in batch report or check")
 	f.StringVar(&b.retry, "retry-failed", "", "Only run failed or cancelled selections from a previous batch report manifest")
 }
 
@@ -45,11 +45,13 @@ func batchFlags(f *pflag.FlagSet) bool {
 }
 
 func (o options) validateBatch(f *pflag.FlagSet) error {
+	check := f.Arg(1) == "check"
 	var extra bool
 	f.Visit(func(flag *pflag.Flag) {
 		switch flag.Name {
-		case "clients", "target", "concurrency", "allow-production", "retry-failed", "output-dir", "output-format",
-			"mask", "param", "preset", "report-theme", "limit", "require-complete", "timeout", "dry-run", "format", "json":
+		case "clients", "target", "concurrency", "allow-production", "timeout", "format", "json":
+		case "retry-failed", "output-dir", "output-format", "mask", "param", "preset", "report-theme", "limit", "require-complete", "dry-run":
+			extra = extra || check
 		default:
 			extra = true
 		}
@@ -59,13 +61,19 @@ func (o options) validateBatch(f *pflag.FlagSet) error {
 		want = 2
 	}
 	b := o.batch
-	if extra || f.Arg(1) != "report" || f.NArg() != want || f.Changed("clients") && b.clients == "" ||
+	if extra || !check && f.Arg(1) != "report" || f.NArg() != want || f.Changed("clients") && b.clients == "" ||
 		b.clients == "" && len(b.targets) == 0 || f.Changed("retry-failed") && (b.retry == "" || b.retry == "-") ||
 		f.Changed("format") && o.format != "json" && (o.format != "table" || o.json) {
-		return errBatchUsage
+		return batchUsage(f)
 	}
-	if b.concurrency < 1 || b.concurrency > maxBatchConcurrency || o.timeout <= 0 || o.timeout > maxBatchTimeout || o.limit <= 0 {
-		return fmt.Errorf("batch report requires --concurrency 1–%d, a positive --timeout up to 1h and a positive --limit when supplied", maxBatchConcurrency)
+	if b.concurrency < 1 || b.concurrency > maxBatchConcurrency || o.timeout <= 0 || o.timeout > maxBatchTimeout {
+		return fmt.Errorf("batch requires --concurrency 1–%d and a positive --timeout up to 1h", maxBatchConcurrency)
+	}
+	if check {
+		return nil
+	}
+	if o.limit <= 0 {
+		return errors.New("batch report requires a positive --limit when supplied")
 	}
 	return o.validateReportDirectory(f)
 }
@@ -73,6 +81,7 @@ func (o options) validateBatch(f *pflag.FlagSet) error {
 func batchGuide() any {
 	return map[string]any{
 		"command": "batch report", "read_only": true, "dry_run": "Offline selection, typed binding, formats and effective mask counts. No credentials, connections, audit or files.",
+		"check":       "batch check NAME reads live metadata for reports/NAME.requirements.toml without running the report. Exit 1 for incompatible or unknown targets.",
 		"targets":     "Use --clients A,B for single non-production profiles or repeat --target PROFILE or CLIENT/ALIAS. Production requires --target and --allow-production.",
 		"max_targets": maxBatchTargets, "default_concurrency": 1, "max_concurrency": maxBatchConcurrency,
 		"timeout": "Per target including connection setup, default 15s, maximum 1h.",
@@ -82,22 +91,28 @@ func batchGuide() any {
 }
 
 func describeBatch(form *helpForm, add func(...string), schemas *schemaBuilder) {
-	add("clients", "target", "concurrency", "allow-production", "retry-failed", "output-dir", "output-format",
-		"param", "preset", "report-theme", "mask", "timeout", "dry-run", "require-complete")
-	form.Flags["output-dir"].Required = true
-	form.Flags["output-format"].Enum = reportFormats
+	add("clients", "target", "concurrency", "allow-production", "timeout")
 	form.Flags["concurrency"].Minimum, form.Flags["concurrency"].Maximum = new(1), new(maxBatchConcurrency)
 	form.Flags["timeout"].Description = "Per-target deadline including connection setup, maximum 1h"
 	form.AtLeastOne = []string{"clients", "target"}
-	form.Files = reportFormats
 	form.Constraints = []string{
 		fmt.Sprintf("Select up to %d distinct profiles. --clients requires a single non-production profile per client. Production requires --target and --allow-production.", maxBatchTargets),
+	}
+	if form.Name == "batch check" {
+		describeBatchCheck(form, schemas)
+		return
+	}
+	add("retry-failed", "output-dir", "output-format", "param", "preset", "report-theme", "mask", "dry-run", "require-complete")
+	form.Flags["output-dir"].Required = true
+	form.Flags["output-format"].Enum = reportFormats
+	form.Files = reportFormats
+	form.Constraints = append(form.Constraints,
 		"Supply a template name and distinct --output-format values or --preset NAME. Repeat --param once per required value. --mask adds to preset and profile masks.",
 		"For HTML, --report-theme FILE overrides the preset theme. Either replaces individual client themes for every target.",
 		"--dry-run checks local settings only. Live failures return exit 1 and keep successful receipts on stdout.",
 		"--require-complete rejects truncated targets with export_incomplete. Repeat the flag and row limit on retries.",
 		"Add --retry-failed MANIFEST to the original command to retry failed and cancelled targets only. No parameter values are saved.",
-	}
+	)
 	form.Result = schemas.of(batchResult{})
 	if schemas.err == nil {
 		fields := form.Result.Properties["targets"].Items.Properties
@@ -144,7 +159,7 @@ type batchJob struct {
 
 // Finish resolving all identities and guards before opening any profile or
 // creating a run directory. A qualified alias and its saved name are one job.
-func (o options) planBatch(cfg *config.Config, t *boundReport) (*batchResult, []batchJob, error) {
+func (o options) planBatch(cfg *config.Config, t *reporttemplate.Template) (*batchResult, []batchJob, error) {
 	if cfg.ValidateClients() != nil {
 		return nil, nil, errcode.InvalidProfile.New("invalid client assignments or aliases, see lazydb config check")
 	}
@@ -217,7 +232,7 @@ func (p printer) batchReport(ctx context.Context, o options, name string, preset
 	if err != nil {
 		return fail(1, profileError(err))
 	}
-	result, jobs, err := o.planBatch(cfg, t)
+	result, jobs, err := o.planBatch(cfg, t.Template)
 	if err != nil {
 		return fail(2, err)
 	}
@@ -239,6 +254,11 @@ func (p printer) batchReport(ctx context.Context, o options, name string, preset
 		err = p.executeBatch(ctx, o, t, result, jobs)
 		if err != nil && result.Succeeded+result.Failed == 0 {
 			return fail(1, err)
+		}
+		// Even an interrupted stdout write can follow successful targets.
+		// Keep recovery advice off the canonical retry manifest.
+		fail = func(code int, err error) int {
+			return reportFor(p.err, p.machine, code, err, errcode.Batch)
 		}
 	}
 	if writeErr := p.printBatch(result); writeErr != nil {

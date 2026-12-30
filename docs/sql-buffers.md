@@ -62,6 +62,31 @@ focus, resizing and switching tabs never run SQL. **F5**, **F6**, **Ctrl+X**
 and production confirmations apply only to the selected buffer. **F11**
 still [compares retained results](compare-results.md) within that buffer.
 
+## Focus on the editor or results
+
+In SQL, press **Ctrl+K**, type `focus` and press **Enter**. Focus mode shows
+the current editor or result grid. It hides the explorer, inspector, table
+and second SQL pane. **Ctrl+O** switches between editing and browsing loaded
+rows. Check the tab, target and draft name before running SQL. **PROD**
+still requires review. While rows arrive, look for `partial` and use
+**Ctrl+X** to cancel. A final `truncated` result omits rows.
+
+Press **Esc** or choose **Exit focus mode** in the palette to restore the
+layout, including a previously expanded SQL area. Dismiss a completion menu,
+additional cursors or a field search first. Your caret, selections and
+scroll position stay with the buffer. Moving to another panel or buffer
+leaves focus mode. Switching connection tabs keeps each tab's mode in memory.
+**Ctrl+F** still toggles expansion of the whole SQL area, including both panes
+when they fit. None of these layout changes submits the draft.
+
+Try `NO_COLOR=1 LAZYDB_REDUCE_MOTION=1 lazydb --demo` at 100 columns or more.
+After the demo loads, press **:** and enter focus mode. Press **Ctrl+O**,
+move to another city and column, shrink to 32×12, widen the terminal and
+press **Esc**. Check that the same cell stays selected. For examples with
+a synthetic production guard and truncated rows, see the plain
+[editor](../internal/tui/testdata/layout/32x12-focus-editor.golden) and
+[results](../internal/tui/testdata/layout/32x12-focus-results.golden) frames.
+
 ## Try it in the demo
 
 To try a split, start `lazydb --demo` in a terminal at least 100 columns

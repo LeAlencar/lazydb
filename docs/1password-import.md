@@ -83,6 +83,72 @@ to public names, UTF-8 JSON size (1 MiB) and batch size (1–1,000 profiles).
 Unknown keys, duplicate keys, nulls and invalid references fail validation.
 Neither offline step checks whether an item or field exists.
 
+## Onboard a client with several environments
+
+For a single client use version 2. This synthetic example works offline
+without installing `op`. The two items could both be titled Warehouse.
+Use their distinct IDs and check field IDs against your private selection.
+Keep the following placeholders in `north.json` to try a preview.
+
+```json
+{
+  "version": 2,
+  "vault": "v2",
+  "client": {"name": "North", "create": true},
+  "profiles": [
+    {
+      "name": "north-test", "alias": "qa", "item": "i1",
+      "fields": {"driver": "postgres", "host_field": "h2", "password_field": "p1"}
+    },
+    {
+      "name": "north-live", "alias": "prod", "item": "i2",
+      "url_field": "f2", "production": true,
+      "required_report_masks": {"Sales-2": ["private_email", "phone"]}
+    }
+  ]
+}
+```
+
+```sh
+lazydb connections import-op -f north.json --dry-run --json
+```
+
+Expect `client_action` of `create`, two profiles and zero conflicts in
+an empty configuration. Check each alias, the production flag and
+`mask_counts` against the selection. This example requires two labels on
+the saved report `Sales-2` for `north-live` only. The review omits column
+labels. The existing [profile mask rules](masking.md#require-masks-on-a-saved-profile)
+apply. Review checks syntax offline. It cannot check installed templates or
+result labels, and masks do not restrict direct SQL.
+
+- Use `create: true` only for a new client. To add environments to one
+  existing client, use its exact name and `create: false` (`extend` in
+  the plan). Omit per-profile `client`. No profiles or aliases are replaced.
+- Give each profile a new, globally unique name and a unique
+  [short alias](clients.md#choose-a-profile-with-a-short-alias) in this
+  client. Use public names up to 128 characters. Aliases cannot have
+  spaces. An exact saved name like `North/prod` blocks the same alias.
+- Use one item per environment. Reusing a saved item from the same vault,
+  even with another profile name or field, blocks version 2. This check
+  compares the supplied IDs ignoring case. Offline review cannot equate
+  titles with IDs or detect changes inside the vault.
+
+For a real setup replace the placeholders, repeat the dry run and review
+the new ID. Only then apply and inspect the aliases offline.
+
+```sh
+lazydb connections import-op -f north.json --apply --review-id REVIEW_ID --json
+lazydb clients North --json
+```
+
+The same atomic save creates or extends North, registers both profiles
+and maps `North/qa` and `North/prod`. A second apply fails. Version 2
+also binds the review to client aliases, existing reference and mask
+settings, the active index and the configuration file size and modification
+time. Apply checks the loaded settings again just before replacement.
+Avoid concurrent edits. If the selection or configuration changes, start
+with a fresh review.
+
 ## Review and apply
 
 ```sh
